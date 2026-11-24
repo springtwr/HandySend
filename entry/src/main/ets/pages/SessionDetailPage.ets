@@ -347,12 +347,13 @@ export struct SessionDetailPage {
     this.checksumDialogValue = '';
   }
 
-  private openFailedFilesDialog(): void {
+  private openFailedFilesDialog(file: SessionFile | undefined): void {
     // 失败文件可能上千：只展示前 200 条，其余按失败总数给出提示，避免弹窗文本过长
     const MAX_FAILED_SHOWN = 200;
     let names: Array<string> = [];
-    let failed = this.viewModel.failedFiles();
-    let total: number = this.viewModel.failedCount();
+    let failed = file !== undefined ? this.viewModel.failedFilesForFolder(file) : this.viewModel.failedFiles();
+    let total: number = file !== undefined ? this.viewModel.failedCountForFolder(file) :
+      this.viewModel.failedCount();
     let shown: number = Math.min(failed.length, MAX_FAILED_SHOWN);
     for (let i = 0; i < shown; i++) {
       names.push(failed[i].reason.length > 0 ?
@@ -954,8 +955,8 @@ export struct SessionDetailPage {
         onShowFullName: (file: SessionFile) => {
           this.openFullNameDialog(file);
         },
-        onShowFailedFiles: () => {
-          this.openFailedFilesDialog();
+        onShowFailedFiles: (file: SessionFile | undefined) => {
+          this.openFailedFilesDialog(file);
         }
       })
     }

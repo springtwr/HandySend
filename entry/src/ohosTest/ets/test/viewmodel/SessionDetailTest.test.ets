@@ -327,6 +327,114 @@ export default function SessionDetailTest() {
       resetSessionHistoryCache()
     })
 
+    it('folderSession_multiRoot_partialRowsPerRoot', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-multi',
+        protocolSessionId: 'folder-multi',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 10, 10)
+      finish(s.id, SessionStage.partiallyFailed, 'B 根失败')
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].fileName).assertEqual('A');
+        expect(rows[0].path).assertEqual('/storage/Users/currentUser/Download/A');
+        expect(rows[0].folderFileCount).assertEqual(2);
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[1].fileName).assertEqual('B');
+        expect(rows[1].path).assertEqual('/storage/Users/currentUser/Download/B');
+        expect(rows[1].stage).assertEqual(SessionFileStage.failed);
+        expect(vm.failedCountForFolder(rows[0])).assertEqual(0);
+        expect(vm.failedCountForFolder(rows[1])).assertEqual(1);
+        expect(vm.failedFilesForFolder(rows[1]).length).assertEqual(1);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_multiRoot_realtimeRows', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-live',
+        protocolSessionId: 'folder-live',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }],
+        capabilities: { canCancel: true, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 10, 10)
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[0].bytesSent).assertEqual(20);
+        expect(rows[1].stage).assertEqual(SessionFileStage.waiting);
+        expect(rows[1].bytesSent).assertEqual(0);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
     it('mixedFolder_displaysFolderRowAndLooseFiles', 0, () => {
       resetRegistry()
       let folder: SessionFolderInfo = {

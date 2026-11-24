@@ -57,8 +57,8 @@ export struct SessionFileList {
   // 查看校验和（由详情页统一弹出完整值弹窗，与页内其它弹窗同一层管理）
   @Event onShowChecksum: (file: SessionFile) => void = (_file: SessionFile) => {
   }
-  // 文件夹聚合行的「查看失败文件」动作
-  @Event onShowFailedFiles: () => void = () => {
+  // 文件夹行的「查看失败文件」动作；undefined 表示摘要说明行的全量失败入口
+  @Event onShowFailedFiles: (file: SessionFile | undefined) => void = (_file: SessionFile | undefined) => {
   }
   // 查看完整文件名（列表最多两行会省略，由详情页弹出完整值弹窗）
   @Event onShowFullName: (file: SessionFile) => void = (_file: SessionFile) => {
@@ -131,6 +131,7 @@ export struct SessionFileList {
       file.stage === SessionFileStage.completed &&
       isSaveToGalleryCandidate(file.path, file.fileType, file.fileName);
     let savedToGallery: boolean = saveCandidate && this.viewModel.isSavedToGallery(file);
+    let folderFailedCount: number = isFolder ? this.viewModel.failedCountForFolder(file) : 0;
     return {
       showPreviewItem: isText,
       canPreviewText: isTextPreviewable(isText, file.path, file.totalBytes) || overLimit,
@@ -164,9 +165,9 @@ export struct SessionFileList {
       onShowChecksum: (): void => {
         this.onShowChecksum(file);
       },
-      showFailedFiles: isFolder && this.viewModel.failedCount() > 0,
+      showFailedFiles: isFolder && folderFailedCount > 0,
       onShowFailedFiles: (): void => {
-        this.onShowFailedFiles();
+        this.onShowFailedFiles(file);
       }
     };
   }
@@ -293,7 +294,8 @@ export struct SessionFileList {
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
           .bindMenu(this.entryMenu(ri.item))
-          .id(ri.item.fileType === 'folder' ? 'session_detail_folder_item' : 'session_detail_file_item')
+          .id(ri.item.fileType === 'folder' ?
+            'session_detail_folder_item_' + ri.item.fileId : 'session_detail_file_item')
         })
         .key((item: SessionFile) => item.fileId + '#' + item.occurrence)
 
@@ -317,7 +319,7 @@ export struct SessionFileList {
             // 上下内边距与「加载更多」入口同量级，保证点击热区；底部视觉间距由此行提供
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
             .onClick(() => {
-              this.onShowFailedFiles();
+              this.onShowFailedFiles(undefined);
             })
             .id('session_detail_failed_files')
           }
