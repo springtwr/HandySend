@@ -42,7 +42,7 @@ import {
 } from '../service/log/DiagnosticLogService';
 import { NAVIGATION_PARAM_KEY, NAVIGATION_SESSION_PARAM_KEY, NAV_TARGET_SESSION_DETAIL,
   NAV_TARGET_TRANSFER_CENTER } from '../utils/WantAgentUtil';
-import { cleanLivePhotoSendCache } from '../service/livephoto/LivePhotoPreparer';
+import { cleanLivePhotoCaches } from '../service/livephoto/LivePhotoPreparer';
 import { initFavorites } from '../service/repository/FavoritesService';
 import { initHistory } from '../service/repository/ReceiveHistoryService';
 import { initDeviceIdentity } from '../service/repository/DeviceRepository';
@@ -107,8 +107,8 @@ export default class EntryAbility extends UIAbility {
     initAllPreferences(this.context);
     // 先发布应用上下文：接收历史初始化与后续会话草稿写入都依赖 filesDir。
     setAppContext(this.context);
-    // 动态照片发送缓存属于上一次进程的临时产物，冷启动时清理，避免跨会话累积。
-    cleanLivePhotoSendCache(this.context);
+    // 动态照片临时目录属于上一次进程的临时产物，冷启动时清理，避免跨会话累积。
+    cleanLivePhotoCaches(this.context);
 
     // 初始化 FavoritesService 和 ReceiveHistoryService
     initFavorites(this.context);

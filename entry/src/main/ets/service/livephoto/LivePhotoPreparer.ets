@@ -96,15 +96,30 @@ function removeFileQuietly(path: string): void {
   }
 }
 
-/** 应用启动时清理上次进程留下的发送缓存，避免跨会话累积。 */
+/** 清空暂存后清理发送目标缓存（调用方确认无在途发送/网页分享）。 */
 export function cleanLivePhotoSendCache(context: common.Context): void {
-  // 同进程内缓存非空时可能仍有发送在使用目标文件，跳过；由暂存清空流程处理
+  // 同进程内缓存非空时可能仍有发送在使用目标文件，跳过
   if (preparedCache.size > 0) {
     return;
   }
   try {
     fs.rmdirSync(context.cacheDir + '/live_photo_send');
   } catch (_e) {
+  }
+}
+
+/** 应用启动时清理所有动态照片临时目录，避免跨会话累积。 */
+export function cleanLivePhotoCaches(context: common.Context): void {
+  // 同进程内缓存非空时可能仍有发送/保存/接收在使用目标文件，跳过
+  if (preparedCache.size > 0) {
+    return;
+  }
+  let dirs: Array<string> = ['live_photo_send', 'live_photo_save', 'live_photo_inbox'];
+  for (let i = 0; i < dirs.length; i++) {
+    try {
+      fs.rmdirSync(context.cacheDir + '/' + dirs[i]);
+    } catch (_e) {
+    }
   }
 }
 

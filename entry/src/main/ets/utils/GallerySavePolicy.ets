@@ -2,7 +2,8 @@
  * GallerySavePolicy.ets — 「保存到相册」的可用性与已保存状态判定
  *
  * 判定口径：图片 / 视频、可解析出本机路径、且非图库来源（图库资源本身已在相册中）。
- * 已保存状态读取文件接收历史的 savedToGallery 标记，按路径与当前条目匹配。
+ * 已保存状态读取文件接收历史的 savedToGallery 标记，按路径匹配并取时间最新的一条：
+ * 同一路径被新接收覆盖后，旧条目的 saved 标记不能继续代表当前文件。
  * 不做相册副本存在性检测：应用未申请相册读取权限，无法可靠查询用户是否已从图库删除。
  */
 
@@ -46,26 +47,38 @@ export function gallerySaveLocalPath(path: string): string {
 
 /** 某个本机路径是否已在文件接收历史中标记为已保存到相册。 */
 export function isPathSavedToGallery(path: string): boolean {
+  return latestSavedStatusForPath(getHistory(), path);
+}
+
+/**
+ * 按路径取最近一次接收历史的相册保存状态。
+ *
+ * 同一路径可能被后续接收覆盖：旧条目 saved=true 不能代表新文件已保存。
+ * 因此只采用 timestamp 最新的匹配条目，避免新接收后仍显示“已保存到相册”。
+ * 不检测相册副本是否仍存在（应用未申请相册读取权限）。
+ */
+export function latestSavedStatusForPath(history: Array<ReceiveHistoryEntry>, path: string): boolean {
   if (path.length === 0) {
     return false;
   }
   let target: string = normalizeFileLocation(path).localPath;
-  if (target.length === 0) {
-    return false;
-  }
-  let history: Array<ReceiveHistoryEntry> = getHistory();
+  let latestTimestamp: number = -1;
+  let latestSaved: boolean = false;
   for (let i = 0; i < history.length; i++) {
     let entry: ReceiveHistoryEntry = history[i];
-    if (!entry.savedToGallery || entry.path.length === 0) {
+    if (entry.path.length === 0) {
       continue;
     }
-    if (entry.path === path) {
-      return true;
+    let matched: boolean = entry.path === path;
+    if (!matched && target.length > 0) {
+      let entryPath: string = normalizeFileLocation(entry.path).localPath;
+      matched = entryPath.length > 0 && entryPath === target;
     }
-    let entryPath: string = normalizeFileLocation(entry.path).localPath;
-    if (entryPath.length > 0 && entryPath === target) {
-      return true;
+    if (!matched || entry.timestamp < latestTimestamp) {
+      continue;
     }
+    latestTimestamp = entry.timestamp;
+    latestSaved = entry.savedToGallery;
   }
-  return false;
+  return latestSaved;
 }

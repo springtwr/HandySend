@@ -24,6 +24,11 @@ import { ensureUriAccess } from '../utils/UriPermission';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:FileEntryThumb', '缩略图');
 
+/** 动态照片发送生成的临时缓存路径：冷启动/清空缓存后可能已删除，避免按授权失败重试。 */
+function isEphemeralLivePhotoCachePath(path: string): boolean {
+  return path.indexOf('/cache/live_photo_send/') >= 0;
+}
+
 @ComponentV2
 export struct FileEntryThumb {
   /** 文件定位串（沙箱绝对路径或 file:// URI；空串一律回退类型图标） */
@@ -120,6 +125,11 @@ export struct FileEntryThumb {
     if (this.requested || this.path.length === 0) {
       return;
     }
+    if (isEphemeralLivePhotoCachePath(this.path) && !this.ephemeralCacheExists()) {
+      // 发送缓存已被清理：安静回退类型图标，不触发授权激活/解码失败日志
+      this.loadFailed = true;
+      return;
+    }
     this.requested = true;
     if (this.fileType.startsWith('video/')) {
       this.loadVideoThumbnail();
@@ -132,6 +142,18 @@ export struct FileEntryThumb {
       return;
     }
     this.loadImageThumbnail();
+  }
+
+  private ephemeralCacheExists(): boolean {
+    let localPath: string = normalizeFileLocation(this.path).localPath;
+    if (localPath.length === 0) {
+      return false;
+    }
+    try {
+      return fs.accessSync(localPath, fs.AccessModeType.EXIST);
+    } catch (_e) {
+      return false;
+    }
   }
 
   /**
@@ -172,11 +194,12 @@ export struct FileEntryThumb {
     try {
       // 仅 Picker / 媒体库来源需要激活持久化授权；接收文件等普通路径直接可读，
       // 不要对从未持久化的文件 URI 调用 activatePermission。
-      if (location.needsPermissionActivation) {
+      let ephemeral: boolean = isEphemeralLivePhotoCachePath(this.path);
+      if (location.needsPermissionActivation && !ephemeral) {
         await ensureUriAccess(location.uri);
       }
-      let openTarget: string = location.needsPermissionActivation ?
-        location.uri : location.localPath;
+      let openTarget: string = ephemeral ? location.localPath :
+        (location.needsPermissionActivation ? location.uri : location.localPath);
       if (openTarget.length === 0) {
         openTarget = location.uri;
       }

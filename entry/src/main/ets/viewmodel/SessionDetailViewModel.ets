@@ -979,7 +979,7 @@ export class SessionDetailViewModel {
     return recvDir.length > 0 && file.path.startsWith(recvDir);
   }
 
-  /** 文件是否已保存到相册（按接收历史的相册标记与路径匹配；不做相册副本存在性检测）。 */
+  /** 文件是否已保存到相册（同一路径取接收历史最新状态；不做相册副本存在性检测）。 */
   isSavedToGallery(file: SessionFile): boolean {
     return isPathSavedToGallery(file.path);
   }
