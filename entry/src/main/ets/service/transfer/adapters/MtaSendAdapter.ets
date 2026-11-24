@@ -488,7 +488,7 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
       let unique: string = Date.now().toString() + '_' + i;
       try {
         let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context, uri,
-          target, cacheDir, unique, fallbackName);
+          target, cacheDir, unique, fallbackName, descriptor.size);
         if (prepared === undefined) {
           return;
         }

@@ -51,6 +51,43 @@ function buildPrepared(path: string): PreparedLivePhoto {
   return prepared;
 }
 
+// 动态照片目标文件缓存：同一源文件 + 同一目标格式在连续发送/分享时复用，
+// 避免多设备重复导出、转码。缓存只保存路径/名称/大小，文件本身仍在缓存目录。
+const LIVE_PHOTO_PREPARE_CACHE_LIMIT: number = 64;
+const preparedCache: Map<string, PreparedLivePhoto> = new Map<string, PreparedLivePhoto>();
+
+function prepareCacheKey(target: string, uri: string, sourceName: string, sourceSize: number): string {
+  // 用控制字符分隔，避免文件名中的普通分隔符导致键冲突
+  return target + '\u0001' + uri + '\u0001' + sourceName + '\u0001' + sourceSize;
+}
+
+function getCachedPrepared(key: string): PreparedLivePhoto | undefined {
+  let cached: PreparedLivePhoto | undefined = preparedCache.get(key);
+  if (cached === undefined) {
+    return undefined;
+  }
+  try {
+    if (fs.accessSync(cached.filePath, fs.AccessModeType.EXIST)) {
+      return cached;
+    }
+  } catch (_e) {
+  }
+  preparedCache.delete(key);
+  return undefined;
+}
+
+function rememberPrepared(key: string, prepared: PreparedLivePhoto): void {
+  if (preparedCache.size >= LIVE_PHOTO_PREPARE_CACHE_LIMIT) {
+    preparedCache.clear();
+  }
+  preparedCache.set(key, prepared);
+}
+
+/** 暂存内容清空时丢弃生成结果缓存；已生成文件保留给在途发送使用。 */
+export function clearLivePhotoPrepareCache(): void {
+  preparedCache.clear();
+}
+
 /** 条目是否按图片处理：类型或扩展名命中图片。 */
 function isImageItem(item: SendFileItem): boolean {
   return item.fileType.startsWith('image/') || isLivePhotoImageFile(item.fileName);
@@ -91,7 +128,13 @@ function dropDualFileLivePhotoVideos(items: Array<SendFileItem>): Array<SendFile
  * 没有可用于普通文件读取的本机路径。
  */
 export async function prepareLivePhotoFile(context: common.Context, uri: string, target: string,
-  cacheDir: string, unique: string, sourceName: string = ''): Promise<PreparedLivePhoto | undefined> {
+  cacheDir: string, unique: string, sourceName: string = '',
+  sourceSize: number = 0): Promise<PreparedLivePhoto | undefined> {
+  let cacheKey: string = prepareCacheKey(target, uri, sourceName, sourceSize);
+  let cached: PreparedLivePhoto | undefined = getCachedPrepared(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
   let localPath: string = normalizeFileLocation(uri).localPath;
   if (localPath.length > 0) {
     let info: NativeLivePhotoInfo | undefined = inspectLivePhoto(localPath);
@@ -101,7 +144,9 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
       if (split !== undefined) {
         let path: string = await writeLivePhoto(split.imagePath, split.videoPath, cacheDir,
           unique, target, 0, 0, info.stillTimeMs, sourceName);
-        return buildPrepared(path);
+        let prepared: PreparedLivePhoto = buildPrepared(path);
+        rememberPrepared(cacheKey, prepared);
+        return prepared;
       }
     }
     // 本机路径不是图库媒体标识，未命中动态照片时无需再查询媒体库。
@@ -113,7 +158,9 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
   }
   let path: string = await writeLivePhoto(exported.imagePath, exported.videoPath, cacheDir,
     unique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
-  return buildPrepared(path);
+  let prepared: PreparedLivePhoto = buildPrepared(path);
+  rememberPrepared(cacheKey, prepared);
+  return prepared;
 }
 
 /**
@@ -140,7 +187,7 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
       let unique: string = Date.now().toString() + '_' + i;
       try {
         let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context,
-          item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName);
+          item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName, item.size ?? 0);
         if (prepared === undefined) {
           // 普通图片未命中动态照片时不记录，避免每张图片产生日志
           return;

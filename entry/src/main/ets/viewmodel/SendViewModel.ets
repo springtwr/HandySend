@@ -84,7 +84,7 @@ import {
 } from '../service/transfer/adapters/MtaSendAdapter';
 import { collectManualTextUris, isAllManualText } from '../model/SendTextPreparation';
 import { DragDropParseResult } from '../model/DragDropParser';
-import { prepareLocalSendItems } from '../service/livephoto/LivePhotoPreparer';
+import { prepareLocalSendItems, clearLivePhotoPrepareCache } from '../service/livephoto/LivePhotoPreparer';
 import {
   addFavoriteFromDiscovered,
   removeFavorite,
@@ -105,7 +105,7 @@ import {
 import { generateVideoThumbnail, cancelVideoThumbnail } from '../utils/VideoThumbnailUtil';
 import { readJsonString } from '../utils/JsonGuard';
 import { getLogger } from '../utils/Logger';
-import { forEachConcurrently } from '../utils/AsyncBatch';
+import { forEachConcurrently, forEachConcurrentlyWithLimit } from '../utils/AsyncBatch';
 import { persistPickedUris } from '../utils/UriPermission';
 import { LogDomains } from '../common/LogDomains';
 
@@ -117,6 +117,8 @@ const ASSET_COMPATIBLE_CAPABILITY_MIN_API: number = 24;
 const PREFERRED_COMPATIBLE_MODE_MIN_API: number = 26;
 /** 动态照片徽标状态（isMovingPhotoBadgeShown）的起始 API。 */
 const MOVING_PHOTO_BADGE_MIN_API: number = 22;
+/** 图库元数据查询并发上限：媒体库查询不宜过高，避免挤占文件服务。 */
+const MEDIA_QUERY_CONCURRENCY: number = 4;
 
 // 设备来源键（与 DeviceSourceRegistry 中注册的来源描述符 key 一一对应）
 const SOURCE_KEY_LOCAL_SEND: string = 'localsend';
@@ -1430,6 +1432,7 @@ export class SendViewModel {
     }
     this.videoPreviewRequestedUris.clear();
     invalidatePrePreparedItems();
+    clearLivePhotoPrepareCache();
     clearAllSendSessions();
     this.cachedTotalSizeText = '';
   }
@@ -1972,13 +1975,6 @@ export class SendViewModel {
   // ── 私有辅助：选择/统计/prepare 收敛 ──
 
   /**
-   * 补全图库原图的展示名与大小。
-   *
-   * 选择器即使返回原图，URI 末段仍可能是兼容 JPEG 的显示名；媒体库的
-   * DISPLAY_NAME / MEDIA_SUFFIX / SIZE 才是用户选择的原始资产信息。
-   * 展示与发送名均以此为准，实际发送的字节仍来自 URI 指向的文件。
-   */
-  /**
    * 用选择器返回的动态照片徽标状态标记暂存项。
    *
    * 未勾选原图时系统可能返回兼容静态图，媒体库 PHOTO_SUBTYPE 会丢失；
@@ -1989,6 +1985,10 @@ export class SendViewModel {
     if (states === undefined || states.length === 0) {
       return;
     }
+    let itemByUri: Map<string, StagedFile> = new Map<string, StagedFile>();
+    for (let k = 0; k < this.stagedFiles.length; k++) {
+      itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
+    }
     let changed: boolean = false;
     let liveCount: number = 0;
     for (let i = 0; i < uris.length && i < states.length; i++) {
@@ -1996,13 +1996,10 @@ export class SendViewModel {
       if (isLive) {
         liveCount++;
       }
-      for (let k = 0; k < this.stagedFiles.length; k++) {
-        if (this.stagedFiles[k].uri !== uris[i]) {
-          continue;
-        }
-        this.stagedFiles[k].isLivePhoto = isLive;
+      let item: StagedFile | undefined = itemByUri.get(uris[i]);
+      if (item !== undefined && item.isLivePhoto !== isLive) {
+        item.isLivePhoto = isLive;
         changed = true;
-        break;
       }
     }
     if (changed) {
@@ -2023,49 +2020,53 @@ export class SendViewModel {
       return;
     }
     let helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(this.context);
+    let itemByUri: Map<string, StagedFile> = new Map<string, StagedFile>();
+    for (let k = 0; k < this.stagedFiles.length; k++) {
+      itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
+    }
     let changed: boolean = false;
-    for (let i = 0; i < uris.length; i++) {
-      let uri: string = uris[i];
-      if (!uri.startsWith('file://media/Photo/')) {
-        continue;
-      }
-      try {
-        let predicates: dataSharePredicates.DataSharePredicates = new dataSharePredicates.DataSharePredicates();
-        predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
-        let options: photoAccessHelper.FetchOptions = {
-          fetchColumns: [photoAccessHelper.PhotoKeys.DISPLAY_NAME,
-            photoAccessHelper.PhotoKeys.MEDIA_SUFFIX,
-            photoAccessHelper.PhotoKeys.SIZE,
-            photoAccessHelper.PhotoKeys.TITLE,
-            photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE],
-          predicates: predicates
-        };
-        let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> =
-          await helper.getAssets(options);
-        let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
-        let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
-        let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
-        let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
-        let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
-        let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
-        let displayName: string = typeof rawName === 'string' ? rawName : '';
-        let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
-        let title: string = typeof rawTitle === 'string' ? rawTitle : '';
-        let size: number = typeof rawSize === 'number' ? rawSize : 0;
-        let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
-        let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
-        let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
-        if (isLivePhoto) {
-          // 仅记录动态照片；普通图片数量多，逐条记录会造成日志洪水
-          logger.debug('图库动态照片 uri=' + uri + ' suffix=' + suffix + ' size=' + size);
-        } else if (applyOriginalMeta && suffix.toLowerCase() === 'heic') {
-          // HEIC 普通照片保留一条，便于排查格式被转换为 JPEG 的问题
-          logger.debug('图库 HEIC 元数据 uri=' + uri + ' name=' + finalName + ' size=' + size);
+    await forEachConcurrentlyWithLimit(uris.length, MEDIA_QUERY_CONCURRENCY,
+      async (i: number): Promise<void> => {
+        let uri: string = uris[i];
+        if (!uri.startsWith('file://media/Photo/')) {
+          return;
         }
-        for (let k = 0; k < this.stagedFiles.length; k++) {
-          let item: StagedFile = this.stagedFiles[k];
-          if (item.uri !== uri) {
-            continue;
+        try {
+          let predicates: dataSharePredicates.DataSharePredicates = new dataSharePredicates.DataSharePredicates();
+          predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
+          let options: photoAccessHelper.FetchOptions = {
+            fetchColumns: [photoAccessHelper.PhotoKeys.DISPLAY_NAME,
+              photoAccessHelper.PhotoKeys.MEDIA_SUFFIX,
+              photoAccessHelper.PhotoKeys.SIZE,
+              photoAccessHelper.PhotoKeys.TITLE,
+              photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE],
+            predicates: predicates
+          };
+          let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> =
+            await helper.getAssets(options);
+          let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+          let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
+          let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
+          let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
+          let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
+          let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
+          let displayName: string = typeof rawName === 'string' ? rawName : '';
+          let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
+          let title: string = typeof rawTitle === 'string' ? rawTitle : '';
+          let size: number = typeof rawSize === 'number' ? rawSize : 0;
+          let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
+          let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
+          let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+          if (isLivePhoto) {
+            // 仅记录动态照片；普通图片数量多，逐条记录会造成日志洪水
+            logger.debug('图库动态照片 uri=' + uri + ' suffix=' + suffix + ' size=' + size);
+          } else if (applyOriginalMeta && suffix.toLowerCase() === 'heic') {
+            // HEIC 普通照片保留一条，便于排查格式被转换为 JPEG 的问题
+            logger.debug('图库 HEIC 元数据 uri=' + uri + ' name=' + finalName + ' size=' + size);
+          }
+          let item: StagedFile | undefined = itemByUri.get(uri);
+          if (item === undefined) {
+            return;
           }
           if (isLivePhoto) {
             item.isLivePhoto = true;
@@ -2079,12 +2080,10 @@ export class SendViewModel {
             }
           }
           changed = true;
-          break;
+        } catch (error) {
+          logger.warn('图库原图元数据读取失败 uri=' + uri + '：' + String(error));
         }
-      } catch (error) {
-        logger.warn('图库原图元数据读取失败 uri=' + uri + '：' + String(error));
-      }
-    }
+      });
     if (changed) {
       // 整表替换触发暂存列表刷新（displayName/displaySize 参与列表键）。
       this.stagedFiles = this.stagedFiles.slice();
