@@ -170,7 +170,6 @@ export struct TransferCenterList {
                   Checkbox()
                     .select(this.viewModel.isSelected(ri.item.session.sessionId))
                     .shape(CheckBoxShape.ROUNDED_SQUARE)
-                    .selectedColor($r('app.color.accent_blue'))
                     .margin(0)
                     .enabled(rowDeletable(ri.item.session))
                     .hitTestBehavior(HitTestMode.None)

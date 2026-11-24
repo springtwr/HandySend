@@ -312,7 +312,6 @@ export struct FavoriteDevicesSheet {
         Checkbox()
           .select(item.selected)
           .shape(CheckBoxShape.ROUNDED_SQUARE)
-          .selectedColor($r('app.color.accent_blue'))
           .margin(0)
           .hitTestBehavior(HitTestMode.None)
       }
