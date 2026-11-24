@@ -11,7 +11,9 @@ import {
   SessionContentKind,
   SessionDataFlow,
   SessionDisplayDescriptor,
+  SessionFile,
   SessionFileDescriptor,
+  SessionFileStage,
   SessionFolderInfo,
   SessionInitiator,
   SessionPeer,
@@ -183,6 +185,20 @@ export function updateLocalSendProgress(unifiedSessionId: string, fileId: string
   updateFileProgress(unifiedSessionId, fileId, bytesSent, totalBytes);
 }
 
+/**
+ * 非成功终态是否属于「部分完成」：已有文件完成且并非全部完成。
+ * 发送「完成但有错误」的终态据此区分部分失败与整批失败。
+ */
+export function hasPartialCompletedFiles(files: Array<SessionFile>): boolean {
+  let completed: number = 0;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].stage === SessionFileStage.completed) {
+      completed++;
+    }
+  }
+  return completed > 0 && completed < files.length;
+}
+
 /** 按统一会话标识终结发送会话（成功/失败/取消各路径的统一终态入口）。 */
 export function finishLocalSend(unifiedSessionId: string, success: boolean, errorMessage?: string,
   errorCode?: string): void {
@@ -191,12 +207,17 @@ export function finishLocalSend(unifiedSessionId: string, success: boolean, erro
     return;
   }
   // 拒收/取消是独立终态：调用方以 errorCode 透传发送状态（见 SendRepository 的终态错误码约定），
-  // 此处还原为 declined/cancelled 展示为拒收/已取消，其余非成功终态仍为失败
+  // 此处还原为 declined/cancelled 展示为拒收/已取消；完成但有错误且已有文件完成时按部分失败收口，
+  // 其余非成功终态仍为失败
   let stage: SessionStage = success ? SessionStage.succeeded : SessionStage.failed;
   if (!success && errorCode === SendSessionStatus.declined) {
     stage = SessionStage.declined;
   } else if (!success && errorCode === SendSessionStatus.cancelled) {
     stage = SessionStage.cancelled;
+  } else if (!success && errorCode === SendSessionStatus.finishedWithErrors &&
+    hasPartialCompletedFiles(session.files)) {
+    // 已有文件完成、仍有文件未完成：按部分失败收口，避免局部失败把整批显示为失败
+    stage = SessionStage.partiallyFailed;
   }
   finish(unifiedSessionId, stage, errorMessage, errorCode);
 }

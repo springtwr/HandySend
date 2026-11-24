@@ -603,8 +603,11 @@ export class SessionDetailViewModel {
       file.stage = SessionFileStage.completed;
     } else if (overall === SessionStage.cancelled || overall === SessionStage.declined) {
       file.stage = SessionFileStage.cancelled;
-    } else if (overall === SessionStage.failed || overall === SessionStage.partiallyFailed) {
+    } else if (overall === SessionStage.failed) {
       file.stage = SessionFileStage.failed;
+    } else if (overall === SessionStage.partiallyFailed) {
+      // 文件夹聚合行借用会话整体结果：部分失败不再降级为整批失败
+      file.stage = SessionFileStage.partiallyFailed;
     } else if (info.fileCount > 0 && completed >= info.fileCount) {
       file.stage = SessionFileStage.completed;
     } else if (sent > 0) {

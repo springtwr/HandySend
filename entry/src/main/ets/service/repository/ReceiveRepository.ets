@@ -616,13 +616,14 @@ function scheduleSessionEndFinishedCheck(sessionId: string): void {
       logger.debug('会话已结束（已完成） 会话=' + sessionId);
       return;
     }
-    // 仍未完成：按失败处理（网络中断/写入失败导致传输中止），
+    // 仍未完成：按传输中断处理（已有完成文件为部分失败，否则整批失败），
     // 清理进度与半成品文件并通知 UI。
     if (receiveSessionStates[sessionId] === 'sending' || receiveSessionStates[sessionId] === 'failed') {
       receiveSessionStates[sessionId] = 'failed';
       removeProgressForSession(sessionId);
-      finishLocalReceiveSession(sessionId, SessionStage.failed, transferInterruptedMessage(),
-        'transfer_interrupted');
+      let completedFiles: number = sessionCompletedCount[sessionId] || 0;
+      finishLocalReceiveSession(sessionId, interruptedReceiveStage(completedFiles),
+        transferInterruptedMessage(), 'transfer_interrupted');
       // 清理该会话在沙箱目录中的半成品文件
       cleanupSessionReceiveFiles(sessionId);
       logger.info('传输中断（异常结束）');
@@ -1168,6 +1169,14 @@ function transferInterruptedMessage(): string {
   } catch (_e) {
   }
   return fallback;
+}
+
+/**
+ * 接收传输中断时的终态：已有文件完成则按部分失败收口，否则整批失败。
+ * 已完成文件由中断清理计划保留并补记接收历史，故部分失败与实际交付一致。
+ */
+export function interruptedReceiveStage(completedFiles: number): SessionStage {
+  return completedFiles > 0 ? SessionStage.partiallyFailed : SessionStage.failed;
 }
 
 // 目标准备失败提示文案（本地化；资源读取失败时回退中文文案）

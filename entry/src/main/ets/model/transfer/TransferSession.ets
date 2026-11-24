@@ -69,6 +69,8 @@ export enum SessionFileStage {
   transferring = 'transferring',
   completed = 'completed',
   failed = 'failed',
+  // 部分失败：仅用于文件夹聚合行（借用会话整体结果），普通文件不会置为该状态
+  partiallyFailed = 'partiallyFailed',
   // 已取消：会话被取消时，未完成（等待中/传输中）文件置为该终态；已完成/已失败文件不变
   cancelled = 'cancelled'
 }

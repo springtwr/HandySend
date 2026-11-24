@@ -281,6 +281,52 @@ export default function SessionDetailTest() {
       resetRegistry()
     })
 
+    it('folderSession_partialFailed_rowShowsPartial', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 历史摘要中的文件夹聚合行借用会话整体结果：部分失败不得降级为整批失败
+      let folder: SessionFolderInfo = {
+        name: 'Photos',
+        path: '/storage/Users/currentUser/Download/Photos',
+        rootCount: 1,
+        fileCount: 2,
+        totalBytes: 30
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-partial',
+        protocolSessionId: 'folder-partial',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'Photos/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'Photos/b.txt', fileType: 'text/plain', totalBytes: 20
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      finish(s.id, SessionStage.partiallyFailed, '部分文件失败')
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      expect(vm.isReadOnly()).assertTrue();
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(1);
+      if (rows.length === 1) {
+        expect(rows[0].fileType).assertEqual('folder');
+        expect(rows[0].stage).assertEqual(SessionFileStage.partiallyFailed);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
     it('mixedFolder_displaysFolderRowAndLooseFiles', 0, () => {
       resetRegistry()
       let folder: SessionFolderInfo = {

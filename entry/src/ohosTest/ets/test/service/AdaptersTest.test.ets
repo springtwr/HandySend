@@ -4,6 +4,7 @@ import { DiscoveredDevice, MediaFileInfo, SendFileItem } from '../../../../main/
 import {
   SessionContentKind,
   SessionDataFlow,
+  SessionFileStage,
   SessionInitiator,
   SessionStage,
   displayFileCount
@@ -208,6 +209,94 @@ export default function AdaptersTest() {
       let failed = getSession(failedId)
       if (failed !== undefined) {
         expect(failed.stage).assertEqual(SessionStage.failed)
+      }
+      resetRegistry()
+    })
+
+    it('localsendSend_partialCompletion_finishedWithErrors_isPartiallyFailed', 0, () => {
+      resetRegistry()
+      // 部分文件已完成、仍有文件未完成（如源文件被删除后打开失败）：按部分失败收口
+      let partialId = beginLocalSendSession('partial_1', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f3',
+          filePath: '/c',
+          fileName: 'c',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      updateLocalSendProgress(partialId, 'f1', 100, 100)
+      updateLocalSendProgress(partialId, 'f2', 100, 100)
+      finishLocalSend(partialId, false, '源文件句柄打开失败', 'finishedWithErrors')
+      let partial = getSession(partialId)
+      if (partial !== undefined) {
+        expect(partial.stage).assertEqual(SessionStage.partiallyFailed)
+        // 终态补齐：已完成保持完成，未完成置失败
+        expect(partial.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(partial.files[1].stage).assertEqual(SessionFileStage.completed)
+        expect(partial.files[2].stage).assertEqual(SessionFileStage.failed)
+      }
+      // 全部未完成：仍为整批失败
+      resetRegistry()
+      let failedId = beginLocalSendSession('partial_2', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      finishLocalSend(failedId, false, '打开失败', 'finishedWithErrors')
+      let failed = getSession(failedId)
+      if (failed !== undefined) {
+        expect(failed.stage).assertEqual(SessionStage.failed)
+      }
+      // 全部完成但会话级错误：不把成功批次改判为部分失败
+      resetRegistry()
+      let allDoneId = beginLocalSendSession('partial_3', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      updateLocalSendProgress(allDoneId, 'f1', 100, 100)
+      updateLocalSendProgress(allDoneId, 'f2', 100, 100)
+      finishLocalSend(allDoneId, false, '响应异常', 'finishedWithErrors')
+      let allDone = getSession(allDoneId)
+      if (allDone !== undefined) {
+        expect(allDone.stage).assertEqual(SessionStage.failed)
       }
       resetRegistry()
     })
