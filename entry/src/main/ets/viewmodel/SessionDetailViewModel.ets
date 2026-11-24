@@ -340,6 +340,13 @@ const LIVE_TIMING_TICK_MS: number = 1000;
 const DETAIL_FILES_INITIAL: number = 40;
 const DETAIL_FILES_BATCH: number = 60;
 
+/** 实时态每根聚合统计：一次遍历文件清单后供各行复用。 */
+interface FolderRootStats {
+  completed: number
+  failed: number
+  sent: number
+}
+
 @ObservedV2
 export class SessionDetailViewModel {
   @Trace public session: TransferSession | undefined = undefined
@@ -567,6 +574,29 @@ export class SessionDetailViewModel {
     }
     let roots: Array<SessionFolderRoot> | undefined = info.roots;
     let rows: Array<SessionFile> = [];
+    // 实时态一次遍历文件清单，按根名聚合，避免每个根各扫一遍全部文件
+    let stats: Map<string, FolderRootStats> = new Map<string, FolderRootStats>();
+    if (this.session !== undefined) {
+      for (let i = 0; i < this.files.length; i++) {
+        let item: SessionFile = this.files[i];
+        let slash: number = item.fileName.indexOf('/');
+        if (slash <= 0) {
+          continue;
+        }
+        let rootName: string = item.fileName.substring(0, slash);
+        let rootStats: FolderRootStats | undefined = stats.get(rootName);
+        if (rootStats === undefined) {
+          rootStats = { completed: 0, failed: 0, sent: 0 };
+          stats.set(rootName, rootStats);
+        }
+        rootStats.sent += item.bytesSent;
+        if (item.stage === SessionFileStage.completed) {
+          rootStats.completed += 1;
+        } else if (item.stage === SessionFileStage.failed) {
+          rootStats.failed += 1;
+        }
+      }
+    }
     if (roots === undefined || roots.length === 0) {
       // 旧摘要没有根列表：保留单行只读展示，不做每根补算
       let legacyId: string = 'folder:legacy:' + info.name + ':' + info.rootCount;
@@ -574,7 +604,7 @@ export class SessionDetailViewModel {
     } else {
       for (let i = 0; i < roots.length; i++) {
         let rowId: string = 'folder:' + roots[i].name;
-        rows.push(this.buildRootFolderRow(roots[i], rowId, previous.get(rowId)));
+        rows.push(this.buildRootFolderRow(roots[i], rowId, previous.get(rowId), stats.get(roots[i].name)));
       }
     }
     this.folderRows = rows;
@@ -618,9 +648,9 @@ export class SessionDetailViewModel {
     return file;
   }
 
-  /** 单个根文件夹行：实时按相对名首段汇总，历史读归档计数。 */
+  /** 单个根文件夹行：实时读一次遍历的聚合结果，历史读归档计数。 */
   private buildRootFolderRow(root: SessionFolderRoot, rowId: string,
-    cached?: SessionFile): SessionFile {
+    cached?: SessionFile, rootStats?: FolderRootStats): SessionFile {
     let file: SessionFile = cached !== undefined ? cached : new SessionFile();
     file.fileId = rowId;
     file.fileName = root.name;
@@ -632,18 +662,10 @@ export class SessionDetailViewModel {
     let failed: number = 0;
     let sent: number = 0;
     if (this.session !== undefined) {
-      let prefix: string = root.name + '/';
-      for (let i = 0; i < this.files.length; i++) {
-        let item: SessionFile = this.files[i];
-        if (!item.fileName.startsWith(prefix)) {
-          continue;
-        }
-        sent += item.bytesSent;
-        if (item.stage === SessionFileStage.completed) {
-          completed++;
-        } else if (item.stage === SessionFileStage.failed) {
-          failed++;
-        }
+      if (rootStats !== undefined) {
+        completed = rootStats.completed;
+        failed = rootStats.failed;
+        sent = rootStats.sent;
       }
     } else if (this.historyEntry !== undefined) {
       completed = root.completedCount ?? 0;
