@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import {
   ComponentContent,
-  TipsDialogV2,
   CustomContentDialogV2,
   AdvancedDialogV2Button,
   promptAction,
@@ -49,7 +48,7 @@ export struct ReceiveHistoryPage {
   // NavDestination 返回栈（onReady 注入）
   // 列表滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
-  // 历史删除/清空确认弹窗（A 类 TipsDialogV2 带 checkTips）状态
+  // 历史删除/清空确认弹窗（A 类 CustomContentDialogV2，正文强制左对齐）状态
   @Local deleteDialogTitle: string = ''
   @Local deleteDialogMessage: string = ''
   @Local deleteDialogCheck: boolean = false
@@ -137,7 +136,7 @@ export struct ReceiveHistoryPage {
     return { value: items };
   }
 
-  // ── DialogV2 弹窗：历史删除/清空确认（A 类 TipsDialogV2 带 checkTips） ──
+  // ── DialogV2 弹窗：历史删除/清空确认（A 类 CustomContentDialogV2，正文强制左对齐） ──
 
   private showHistoryDeleteConfirmDialog(title: ResourceStr, message: string,
     onConfirm: (deleteFiles: boolean) => void, checkLabel?: ResourceStr): void {
@@ -175,32 +174,58 @@ export struct ReceiveHistoryPage {
 
   @Builder
   historyDeleteConfirmDialog() {
-    TipsDialogV2({
-      imageRes: $r('sys.symbol.trash'),
-      title: this.deleteDialogTitle,
-      content: this.deleteDialogMessage,
-      checkTips: this.deleteDialogCheckLabel,
-      checked: this.deleteDialogCheck,
-      onCheckedChange: (checked: boolean) => {
-        this.deleteDialogCheck = checked;
+    CustomContentDialogV2({
+      primaryTitle: this.deleteDialogTitle,
+      contentBuilder: () => {
+        this.historyDeleteConfirmContent();
       },
-      primaryButton: new AdvancedDialogV2Button({
-        content: $r('app.string.dialog_cancel'),
-        action: () => {
-          this.closeActiveDialog();
-        }
-      }),
-      secondaryButton: new AdvancedDialogV2Button({
-        content: $r('app.string.dialog_confirm'),
-        action: () => {
-          this.deleteConfirmCallback(this.deleteDialogCheck);
-          this.closeActiveDialog();
-        }
-      })
+      buttons: [
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_cancel'),
+          action: () => {
+            this.closeActiveDialog();
+          }
+        }),
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_confirm'),
+          action: () => {
+            this.deleteConfirmCallback(this.deleteDialogCheck);
+            this.closeActiveDialog();
+          }
+        })
+      ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({ maxWidth: 480 })
       .id('receive_history_delete_dialog')
+  }
+
+  // 弹窗内容区：系统确认弹窗的正文短文本会居中且无法配置对齐，这里用单段 Text 强制左对齐
+  @Builder
+  historyDeleteConfirmContent() {
+    Column({ space: DesignTokens.space.md }) {
+      Text(this.deleteDialogMessage)
+        .width('100%')
+        .fontSize(DesignTokens.font.subtitleM)
+        .fontColor($r('app.color.text_primary'))
+        .textAlign(TextAlign.Start)
+
+      Row({ space: DesignTokens.space.tiny }) {
+        Checkbox()
+          .select(this.deleteDialogCheck)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
+        Text(this.deleteDialogCheckLabel)
+          .fontSize(DesignTokens.font.subtitleM)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .onClick(() => {
+        this.deleteDialogCheck = !this.deleteDialogCheck;
+      })
+    }
+    .width('100%')
   }
 
   // ── 多选操作条（多选模式下出现于列表顶部） ──

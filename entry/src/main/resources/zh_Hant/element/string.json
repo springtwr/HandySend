@@ -1178,11 +1178,11 @@
     },
     {
       "name": "history_delete_message_file",
-      "value": "將刪除：%s"
+      "value": "此操作不可撤銷。將刪除：%s"
     },
     {
       "name": "history_delete_message_text",
-      "value": "將刪除這條文本訊息記錄"
+      "value": "此操作不可撤銷。將刪除這條文本訊息記錄"
     },
     {
       "name": "large_file_send_confirm_title",
@@ -1214,11 +1214,11 @@
     },
     {
       "name": "history_delete_message_count",
-      "value": "將刪除 %d 條記錄"
+      "value": "此操作不可撤銷。將刪除 %d 條記錄"
     },
     {
       "name": "history_clear_message_count",
-      "value": "將刪除全部 %d 條記錄"
+      "value": "此操作不可撤銷。將刪除全部 %d 條記錄"
     },
     {
       "name": "history_text_content_title",

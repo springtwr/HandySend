@@ -1178,11 +1178,11 @@
     },
     {
       "name": "history_delete_message_file",
-      "value": "Will delete: %s"
+      "value": "This cannot be undone. Will delete: %s"
     },
     {
       "name": "history_delete_message_text",
-      "value": "Will delete this text message record"
+      "value": "This cannot be undone. Will delete this text message record"
     },
     {
       "name": "large_file_send_confirm_title",
@@ -1214,11 +1214,11 @@
     },
     {
       "name": "history_delete_message_count",
-      "value": "Will delete %d records"
+      "value": "This cannot be undone. Will delete %d records"
     },
     {
       "name": "history_clear_message_count",
-      "value": "Will delete all %d records"
+      "value": "This cannot be undone. Will delete all %d records"
     },
     {
       "name": "history_text_content_title",

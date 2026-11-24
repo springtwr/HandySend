@@ -563,8 +563,9 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 - 勾选状态挂在条目上（`viewmodel/ReceiveHistoryItemViewModel.selected`，`@Trace`）；列表重建时按 id 从旧条目回填，
   多选过程中刷新不会清空已勾选项；记录被清空后自动退出多选
 - 批量删除经 `ReceiveHistoryService.removeEntries`（按 id 集合移除，含可选的磁盘文件删除），
-  确认弹窗沿用单条删除的 `TipsDialogV2` + `checkTips`，即保留「同时删除文件」勾选项，
-  仅消息文案由「将删除：文件名」改为按勾选条数计数
+  确认弹窗沿用单条删除的 `CustomContentDialogV2` + 自绘正文与勾选项：系统确认弹窗的正文短文本
+  固定居中且无对齐参数，故正文用单段左对齐 `Text` 强制靠左；正文以「此操作不可撤销」提示开头，
+  保留「同时删除文件」勾选项，仅消息文案由「将删除：文件名」改为按勾选条数计数
 - 历史写入统一走 `ReceiveHistoryService.addEntries`（可传一条或多条）：一次传输的多个文件构建完全部条目后**一次性落盘**，
   避免逐条写入导致「全量序列化次数 = 文件数」；超出 `RECEIVE_HISTORY_CAPACITY` 时按 FIFO 丢弃最旧条目并留痕
 - 接收历史只存路径与元数据，不持久化正文；`ReceiveHistoryEntry.textContent` 是旧版本的兼容字段，
@@ -909,7 +910,7 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
 - 子组件参数：`@Param`（引用语义）
 - 子组件回调：`@Event`
 - 列表渲染：`Repeat` + `.each()/.key()`
-- 弹窗：DialogV2（ConfirmDialogV2/AlertDialogV2/TipsDialogV2/CustomContentDialogV2）经 `openCustomDialog({ builder })` 打开；C 类自定义弹窗保留 DialogService（`@Builder` + `openCustomDialog`）
+- 弹窗：DialogV2（ConfirmDialogV2/AlertDialogV2/CustomContentDialogV2）经 `openCustomDialog({ builder })` 打开；C 类自定义弹窗保留 DialogService（`@Builder` + `openCustomDialog`）
 - 业务/共享状态：ViewModel 属性（@ObservedV2 + @Trace）+ Repository 模块变量（SSOT）
 - 跨组件通知：Repository 事件总线（`subscribe`/`unsubscribe`/`notifyChange`）+ FavoritesService 回调
   （`FavoritesService` 另导出 `renameFavorite`/`restoreDefaultAlias`/`removeFavorites`/`canRestoreDefaultAlias` 等收藏管理接口，供收藏面板消费）
