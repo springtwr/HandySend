@@ -500,7 +500,8 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
           fileType: prepared.fileType,
           isLivePhoto: true
         };
-        logger.info(`动态照片已按 ${target} 生成：${prepared.fileName} (${prepared.size} 字节)`);
+        logger.info('动态照片' + (prepared.fromCache ? '复用缓存' : '已按 ' + target + ' 生成') +
+          '：' + prepared.fileName + ' (' + prepared.size + ' 字节)');
       } catch (error) {
         logger.warn('动态照片目标格式生成失败，回退原文件：' + String(error));
       }

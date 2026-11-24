@@ -38,6 +38,8 @@ export class PreparedLivePhoto {
   fileName: string = '';
   fileType: string = '';
   size: number = 0;
+  // 本次结果是否来自缓存（仅用于日志区分，不参与发送）
+  fromCache: boolean = false;
 }
 
 function buildPrepared(path: string): PreparedLivePhoto {
@@ -55,6 +57,9 @@ function buildPrepared(path: string): PreparedLivePhoto {
 // 避免多设备重复导出、转码。缓存只保存路径/名称/大小，文件本身仍在缓存目录。
 const LIVE_PHOTO_PREPARE_CACHE_LIMIT: number = 64;
 const preparedCache: Map<string, PreparedLivePhoto> = new Map<string, PreparedLivePhoto>();
+// 实际生成时追加进程内序号，避免连续批次在相同毫秒、相同下标时复用同一工作目录，
+// 覆盖已被缓存引用的目标文件。
+let prepareSequence: number = 0;
 
 function prepareCacheKey(target: string, uri: string, sourceName: string, sourceSize: number): string {
   // 用控制字符分隔，避免文件名中的普通分隔符导致键冲突
@@ -68,6 +73,7 @@ function getCachedPrepared(key: string): PreparedLivePhoto | undefined {
   }
   try {
     if (fs.accessSync(cached.filePath, fs.AccessModeType.EXIST)) {
+      cached.fromCache = true;
       return cached;
     }
   } catch (_e) {
@@ -136,14 +142,15 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
     return cached;
   }
   let localPath: string = normalizeFileLocation(uri).localPath;
+  let workUnique: string = unique + '_' + (++prepareSequence).toString();
   if (localPath.length > 0) {
     let info: NativeLivePhotoInfo | undefined = inspectLivePhoto(localPath);
     if (info !== undefined) {
       let split: NativeLivePhotoSplitResult | undefined =
-        await splitLivePhoto(localPath, cacheDir + '/split_' + unique);
+        await splitLivePhoto(localPath, cacheDir + '/split_' + workUnique);
       if (split !== undefined) {
         let path: string = await writeLivePhoto(split.imagePath, split.videoPath, cacheDir,
-          unique, target, 0, 0, info.stillTimeMs, sourceName);
+          workUnique, target, 0, 0, info.stillTimeMs, sourceName);
         let prepared: PreparedLivePhoto = buildPrepared(path);
         rememberPrepared(cacheKey, prepared);
         return prepared;
@@ -152,12 +159,12 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
     // 本机路径不是图库媒体标识，未命中动态照片时无需再查询媒体库。
     return undefined;
   }
-  let exported = await exportMovingPhoto(context, uri, cacheDir, unique);
+  let exported = await exportMovingPhoto(context, uri, cacheDir, workUnique);
   if (exported === undefined) {
     return undefined;
   }
   let path: string = await writeLivePhoto(exported.imagePath, exported.videoPath, cacheDir,
-    unique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
+    workUnique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
   let prepared: PreparedLivePhoto = buildPrepared(path);
   rememberPrepared(cacheKey, prepared);
   return prepared;
@@ -192,7 +199,8 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
           // 普通图片未命中动态照片时不记录，避免每张图片产生日志
           return;
         }
-        logger.info('动态照片目标已生成 target=' + LIVE_PHOTO_TARGET_GOOGLE +
+        logger.info('动态照片目标' + (prepared.fromCache ? '复用缓存' : '已生成') +
+          ' target=' + LIVE_PHOTO_TARGET_GOOGLE +
           ' name=' + prepared.fileName + ' size=' + prepared.size +
           ' sourceSize=' + (item.size ?? 0));
         result[i] = {
