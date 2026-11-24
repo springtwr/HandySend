@@ -136,7 +136,7 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
       let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context,
         item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName);
       if (prepared === undefined) {
-        logger.debug('图片未识别为动态照片，按原条目发送 uri=' + item.filePath);
+        // 普通图片未命中动态照片时不记录，避免每张图片产生日志
         result.push(item);
         continue;
       }

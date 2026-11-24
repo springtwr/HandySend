@@ -40,6 +40,9 @@ export const DEFAULT_CREATE_CHECKSUMS: boolean = false;
 export const DEFAULT_VERIFY_CHECKSUMS: boolean = false;
 
 // ── 发送设置 ──
+// 从图库选择图片/视频时默认保留原始格式与分辨率，避免系统转码或降采样
+export const DEFAULT_SEND_ORIGINAL: boolean = true;
+
 export const DEFAULT_AUTO_CLEAR_STAGED: boolean = false;
 
 // 点击设备发送后自动进入任务详情（默认关闭：保持停留发送页的既有行为）

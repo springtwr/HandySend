@@ -28,6 +28,7 @@ import SendFolderStagingTest from './service/SendFolderStagingTest.test'
 import ReceiveSessionNameTest from './service/ReceiveSessionNameTest.test'
 import ReceiveInterruptedCleanupTest from './repository/ReceiveInterruptedCleanupTest.test'
 import ProtocolToggleSettingsTest from './repository/ProtocolToggleSettingsTest.test'
+import SendOriginalSettingsTest from './repository/SendOriginalSettingsTest.test'
 
 // ── model/ 迁移测试（原 Local Test）──
 import BreakpointsTest from './model/BreakpointsTest.test'
@@ -151,6 +152,7 @@ export default function testsuite() {
   ReceiveSessionNameTest()
   ReceiveInterruptedCleanupTest()
   ProtocolToggleSettingsTest()
+  SendOriginalSettingsTest()
 
   // ── model/ 迁移测试套件 ──
   BreakpointsTest()

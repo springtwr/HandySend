@@ -314,7 +314,7 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
     let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
     let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
     if (subtype !== photoAccessHelper.PhotoSubtype.MOVING_PHOTO) {
-      logger.debug('图库项不是动态照片 uri=' + uri + ' subtype=' + subtype);
+      // 普通图片占多数，未命中不记录，避免发送清单刷屏
       return undefined;
     }
     logger.debug('动态照片导出开始 uri=' + uri + ' subtype=' + subtype);
@@ -430,18 +430,12 @@ function sourceBaseName(sourceName: string, unique: string): string {
   return base.length > 0 ? base : 'live_' + unique;
 }
 
-/** 按目标格式构造输出名：保留源文件名主干，只追加目标后缀/扩展名。 */
+/** 按目标格式构造输出名：保留源文件名主干，只追加正确扩展名。 */
 function livePhotoOutputName(base: string, target: string, imageExt: string): string {
   if (target === LIVE_PHOTO_TARGET_OPENHARMONY) {
-    return imageExt === 'heic' ? base + '.live.heic' : base + '.live.jpg';
+    return imageExt === 'heic' ? base + '.heic' : base + '.jpg';
   }
-  if (target === LIVE_PHOTO_TARGET_OPPO) {
-    return base + '_oppo.jpg';
-  }
-  if (target === LIVE_PHOTO_TARGET_VIVO) {
-    return base + '_vivo.jpg';
-  }
-  return base + 'MP.jpg';
+  return base + '.jpg';
 }
 
 /**

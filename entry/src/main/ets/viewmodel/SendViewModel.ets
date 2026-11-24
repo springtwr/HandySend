@@ -31,6 +31,7 @@ import {
   updateShareFiles,
   processSharedUris,
   isAutoClearStagedAfterSend,
+  isSendOriginal,
   isServerRunning,
   isServerRestarting,
   getNoWifiWarning,
@@ -84,7 +85,6 @@ import {
 import { collectManualTextUris, isAllManualText } from '../model/SendTextPreparation';
 import { DragDropParseResult } from '../model/DragDropParser';
 import { prepareLocalSendItems } from '../service/livephoto/LivePhotoPreparer';
-import { DialogService } from '../service/DialogService';
 import {
   addFavoriteFromDiscovered,
   removeFavorite,
@@ -115,6 +115,8 @@ const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendViewModel', '发送
 const ASSET_COMPATIBLE_CAPABILITY_MIN_API: number = 24;
 /** preferredCompatibleMode 与 supportedMimeType 的起始 API。 */
 const PREFERRED_COMPATIBLE_MODE_MIN_API: number = 26;
+/** 动态照片徽标状态（isMovingPhotoBadgeShown）的起始 API。 */
+const MOVING_PHOTO_BADGE_MIN_API: number = 22;
 
 // 设备来源键（与 DeviceSourceRegistry 中注册的来源描述符 key 一一对应）
 const SOURCE_KEY_LOCAL_SEND: string = 'localsend';
@@ -810,15 +812,22 @@ export class SendViewModel {
    * 再处理数百个 URI 的去重/暂存；否则主线程在 Picker 退场期间继续工作，
    * 用户会感觉 Picker 停在原地没有响应。
    */
-  private enqueuePickedUris(uris: Array<string>, source: string, galleryOriginal: boolean = false): void {
+  private enqueuePickedUris(uris: Array<string>, source: string, galleryOriginal: boolean = false,
+    badgeStates: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined = undefined): void {
     setTimeout((): void => {
       let startMs: number = Date.now();
       if (this.acceptFileCount(countNewStagedUris(uris, this.stagedFiles))) {
         this.stageUris(uris);
+        this.markLivePhotoByBadgeStates(uris, badgeStates);
         if (galleryOriginal) {
           // 原图 URI 末段仍可能是选择器的兼容文件名；用媒体库元数据覆盖展示名与大小。
-          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris).catch((error: Error): void => {
+          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris, true).catch((error: Error): void => {
             logger.warn('图库原图元数据补全失败：' + String(error));
+          });
+        } else if (badgeStates === undefined || badgeStates.length < uris.length) {
+          // 徽标状态缺失时才回退媒体库 subtype 查询，避免普通图片逐张查询。
+          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris, false).catch((error: Error): void => {
+            logger.warn('图库元数据读取失败：' + String(error));
           });
         }
       }
@@ -878,20 +887,29 @@ export class SendViewModel {
     if (this.context === undefined) {
       return;
     }
+    let sendOriginal: boolean = isSendOriginal();
     let photoPicker = new photoAccessHelper.PhotoViewPicker();
     let options = new photoAccessHelper.PhotoSelectOptions();
     options.maxSelectNumber = MAX_PICK_SELECT_NUMBER;
-    // 允许选择「原图」；高分辨率与当前格式分别从 API 24、26 开始提供，
-    // 低版本不能访问对应字段/枚举，否则可能触发运行时异常。
-    options.isOriginalSupported = true;
+    // 让选择器返回动态照片徽标状态：即使原图未勾选、资产被转换为兼容图，
+    // 也能在暂存列表显示动态照片标签（API 22+）。
+    if (deviceInfo.sdkApiVersion >= MOVING_PHOTO_BADGE_MIN_API &&
+      deviceInfo.apiAvailable(MOVING_PHOTO_BADGE_MIN_API)) {
+      options.isMovingPhotoBadgeShown = true;
+    }
+    // 「发送原图」开关决定选择器是否提供原图选项：
+    // - 开启：显示原图按钮，并在 API 24+ 声明高分辨率、API 26+ 声明 HEIF 与 CURRENT；
+    // - 关闭：隐藏原图按钮，只声明标准分辨率，由系统按兼容格式处理。
+    // 高分辨率与当前格式分别从 API 24、26 开始提供，低版本不能访问对应字段/枚举。
+    options.isOriginalSupported = sendOriginal;
     if (deviceInfo.sdkApiVersion >= ASSET_COMPATIBLE_CAPABILITY_MIN_API &&
       deviceInfo.apiAvailable(ASSET_COMPATIBLE_CAPABILITY_MIN_API)) {
       let capability: photoAccessHelper.AssetCompatibleCapability = {
-        supportedHighResolution: true
+        supportedHighResolution: sendOriginal
       };
-      // API 26+ 同时声明 HEIF 能力，与 CURRENT 组合避免系统把 HEIC 转成 JPEG。
-      if (deviceInfo.sdkApiVersion >= PREFERRED_COMPATIBLE_MODE_MIN_API &&
+      if (sendOriginal && deviceInfo.sdkApiVersion >= PREFERRED_COMPATIBLE_MODE_MIN_API &&
         deviceInfo.apiAvailable(PREFERRED_COMPATIBLE_MODE_MIN_API)) {
+        // API 26+ 同时声明 HEIF 能力，与 CURRENT 组合避免系统把 HEIC 转成 JPEG。
         capability.supportedMimeType = ['image/heic'];
         options.preferredCompatibleMode = photoAccessHelper.PreferredCompatibleMode.CURRENT;
       }
@@ -901,24 +919,15 @@ export class SendViewModel {
       let startMs: number = Date.now();
       let result = await photoPicker.select(options);
       let uris: Array<string> = result.photoUris;
+      let badgeStates: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined = undefined;
+      if (deviceInfo.sdkApiVersion >= MOVING_PHOTO_BADGE_MIN_API &&
+        deviceInfo.apiAvailable(MOVING_PHOTO_BADGE_MIN_API)) {
+        badgeStates = result.movingPhotoBadgeStates;
+      }
       logger.debug('图库选择器返回耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length +
-        ' 原图=' + result.isOriginalPhoto);
-      let hasImage: boolean = false;
-      for (let i = 0; i < uris.length; i++) {
-        let name: string = this.extractFileNameFromUri(uris[i]);
-        if (isImageExtension(this.getExtension(name))) {
-          hasImage = true;
-          break;
-        }
-      }
-      if (!result.isOriginalPhoto && hasImage) {
-        // 选择器未勾选「原图」时会返回兼容 JPEG，HEIC/动图会因此变小、失去原始格式。
-        setTimeout((): void => {
-          DialogService.showCenterToast($r('app.string.live_photo_original_hint'), 3200);
-        }, 0);
-      }
-      // 不强制标记为图片：按扩展名区分图片与视频，视频条目由暂存列表懒生成缩略图
-      this.enqueuePickedUris(uris, '图库选择器', result.isOriginalPhoto);
+        ' 原图=' + result.isOriginalPhoto + ' 设置=' + sendOriginal);
+      // 开关开启时 URI 末段可能仍是选择器的兼容文件名，暂存后按媒体库元数据补全展示名与大小。
+      this.enqueuePickedUris(uris, '图库选择器', sendOriginal, badgeStates);
     } catch (e) {
       logger.warn('选择图片或视频失败：' + JSON.stringify(e));
     }
@@ -1966,7 +1975,47 @@ export class SendViewModel {
    * DISPLAY_NAME / MEDIA_SUFFIX / SIZE 才是用户选择的原始资产信息。
    * 展示与发送名均以此为准，实际发送的字节仍来自 URI 指向的文件。
    */
-  private async enrichGalleryOriginalMeta(uris: Array<string>): Promise<void> {
+  /**
+   * 用选择器返回的动态照片徽标状态标记暂存项。
+   *
+   * 未勾选原图时系统可能返回兼容静态图，媒体库 PHOTO_SUBTYPE 会丢失；
+   * 徽标状态来自选择器本身，可在这种情况下仍识别动态照片。
+   */
+  private markLivePhotoByBadgeStates(uris: Array<string>,
+    states: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined): void {
+    if (states === undefined || states.length === 0) {
+      return;
+    }
+    let changed: boolean = false;
+    let liveCount: number = 0;
+    for (let i = 0; i < uris.length && i < states.length; i++) {
+      let isLive: boolean = states[i] !== photoAccessHelper.MovingPhotoBadgeStateType.NOT_MOVING_PHOTO;
+      if (isLive) {
+        liveCount++;
+      }
+      for (let k = 0; k < this.stagedFiles.length; k++) {
+        if (this.stagedFiles[k].uri !== uris[i]) {
+          continue;
+        }
+        this.stagedFiles[k].isLivePhoto = isLive;
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      this.stagedFiles = this.stagedFiles.slice();
+    }
+    if (liveCount > 0) {
+      logger.debug('图库动态照片标记 数量=' + liveCount);
+    }
+  }
+
+  /**
+   * 图库元数据：
+   * - 原图模式覆盖展示名与大小；
+   * - 非原图模式仅在徽标状态缺失时回退，用于识别动态照片。
+   */
+  private async enrichGalleryOriginalMeta(uris: Array<string>, applyOriginalMeta: boolean): Promise<void> {
     if (this.context === undefined || uris.length === 0) {
       return;
     }
@@ -2002,19 +2051,29 @@ export class SendViewModel {
         let size: number = typeof rawSize === 'number' ? rawSize : 0;
         let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
         let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
-        logger.debug('图库原图元数据 uri=' + uri + ' name=' + finalName + ' suffix=' + suffix +
-          ' size=' + size + ' subtype=' + subtype);
-        if (finalName.length === 0) {
-          continue;
+        let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+        if (isLivePhoto) {
+          // 仅记录动态照片；普通图片数量多，逐条记录会造成日志洪水
+          logger.debug('图库动态照片 uri=' + uri + ' suffix=' + suffix + ' size=' + size);
+        } else if (applyOriginalMeta && suffix.toLowerCase() === 'heic') {
+          // HEIC 普通照片保留一条，便于排查格式被转换为 JPEG 的问题
+          logger.debug('图库 HEIC 元数据 uri=' + uri + ' name=' + finalName + ' size=' + size);
         }
         for (let k = 0; k < this.stagedFiles.length; k++) {
           let item: StagedFile = this.stagedFiles[k];
           if (item.uri !== uri) {
             continue;
           }
-          item.displayName = finalName;
-          if (size > 0) {
-            item.displaySize = size;
+          if (isLivePhoto) {
+            item.isLivePhoto = true;
+          } else if (item.isLivePhoto !== true) {
+            item.isLivePhoto = false;
+          }
+          if (applyOriginalMeta && finalName.length > 0) {
+            item.displayName = finalName;
+            if (size > 0) {
+              item.displaySize = size;
+            }
           }
           changed = true;
           break;

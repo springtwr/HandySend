@@ -373,6 +373,26 @@
       "value": "接收的檔案包含圖片時會提示儲存到相簿"
     },
     {
+      "name": "send_original_label",
+      "value": "傳送原圖"
+    },
+    {
+      "name": "send_original_desc",
+      "value": "關閉後圖片可能會被轉換為相容格式"
+    },
+    {
+      "name": "send_original_help",
+      "value": "詳情"
+    },
+    {
+      "name": "send_original_help_body",
+      "value": "開啟：從圖庫選擇時優先保留原始格式與解析度。\n關閉：系統可能將圖片轉換為相容格式（JPEG），動態照片可能以靜態圖片傳送。\n注意：\n1. 如需傳送 HEIC 原圖，請手動在圖庫選擇器中把格式切換為「目前格式」。\n2. 檔案暫存列表中的動態照片顯示主圖大小（不含影片），實際傳送大小以任務詳情為準。\n3. 僅鴻蒙 6.1.0(API 24)及以上版本支援高解析度照片原圖；保留 HEIC 等原始格式需鴻蒙 7.0.0(API 26)及以上。\n4. 僅影響之後從圖庫選擇的檔案，已暫存檔案不變。"
+    },
+    {
+      "name": "live_photo_tag_short",
+      "value": "動態"
+    },
+    {
       "name": "auto_open_session_detail_label",
       "value": "自動進入任務詳情"
     },
@@ -1339,10 +1359,6 @@
     {
       "name": "mta_brand_picker_title",
       "value": "選擇模擬品牌"
-    },
-    {
-      "name": "live_photo_original_hint",
-      "value": "未開啟原圖：圖片/動態照片會以相容格式傳送，需要原始檔案請在選擇器中開啟「原圖」。"
     },
     {
       "name": "mta_transfer_no_content",

@@ -13,6 +13,9 @@ export struct GeneralSettingsSection {
   // 设备名称输入弹窗（B 类 CustomContentDialogV2）状态
   @Local inputDialogTitle: string = ''
   @Local inputDialogValue: string = ''
+  // 发送原图说明弹窗内容（静态文本，打开时填充）
+  @Local helpDialogTitle: string = ''
+  @Local helpDialogBody: string = ''
   // 输入确认回调（打开弹窗时暂存，确认时执行）
   private inputDialogCallback: (value: string) => void = (_value: string) => {
   }
@@ -115,6 +118,25 @@ export struct GeneralSettingsSection {
     }
   }
 
+  // 发送原图说明：设置页只展示一句后果，详细限制放到弹窗，避免描述过长压过开关
+  private showSendOriginalHelp(): void {
+    this.helpDialogTitle = this.resolveTitleString($r('app.string.send_original_label'));
+    this.helpDialogBody = this.resolveTitleString($r('app.string.send_original_help_body'));
+    let dialogOptions: promptAction.CustomDialogOptions = {
+      builder: () => {
+        this.sendOriginalHelpDialog();
+      }
+    };
+    this.getUIContext()
+      .getPromptAction()
+      .openCustomDialog(dialogOptions)
+      .then((id: number) => {
+        this.activeDialogId = id;
+      })
+      .catch(() => {
+      });
+  }
+
   @Builder
   inputDialog() {
     CustomContentDialogV2({
@@ -153,6 +175,38 @@ export struct GeneralSettingsSection {
         })
     }
     .width('100%')
+  }
+
+  @Builder
+  sendOriginalHelpDialog() {
+    CustomContentDialogV2({
+      primaryTitle: this.helpDialogTitle,
+      contentBuilder: () => {
+        this.sendOriginalHelpContent();
+      },
+      buttons: [
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_confirm'),
+          action: () => {
+            this.closeActiveDialog();
+          }
+        })
+      ]
+    })
+      .constraintSize({ maxWidth: 480 })
+  }
+
+  @Builder
+  sendOriginalHelpContent() {
+    Scroll() {
+      Text(this.helpDialogBody)
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 420 })
+    .scrollBar(BarState.Auto)
   }
 
   build() {
@@ -323,6 +377,43 @@ export struct GeneralSettingsSection {
         .fontColor($r('app.color.text_secondary'))
         .alignSelf(ItemAlign.Start)
         .margin({ bottom: DesignTokens.space.tiny })
+
+      // 发送原图：仅影响之后从图库选择的图片/视频，关闭后交给系统转兼容格式
+      Row() {
+        Text($r('app.string.send_original_label'))
+          .fontSize(DesignTokens.font.bodyM)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+
+        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.sendOriginal })
+          .onChange((isOn: boolean) => {
+            this.viewModel.setSendOriginalValue(isOn);
+          })
+          .id('settings_send_original_toggle')
+      }
+      .width('100%')
+      .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Text($r('app.string.send_original_desc'))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_secondary'))
+          .layoutWeight(1)
+
+        Text($r('app.string.send_original_help'))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.accent_blue'))
+          .margin({ left: DesignTokens.space.sm })
+          .onClick(() => {
+            this.showSendOriginalHelp();
+          })
+          .id('settings_send_original_help')
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ bottom: DesignTokens.space.tiny })
 
       // 自动进入任务详情：点击设备发起发送后打开该会话详情
       Row() {

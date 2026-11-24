@@ -198,6 +198,8 @@ export interface StagedFile {
   // 图库原图元数据：选择器 URI 末段可能是兼容 JPEG 名，列表展示以媒体库为准
   displayName?: string
   displaySize?: number
+  // 图库资产是否为动态照片（媒体库 PHOTO_SUBTYPE 判定，仅用于列表标签）
+  isLivePhoto?: boolean
   // 视频缩略图（异步懒加载生成）；未生成/失败时为 undefined（显示类型图标）
   previewPixelMap?: image.PixelMap
 }

@@ -215,32 +215,49 @@ export struct SendContentZone {
     Row({ space: DesignTokens.space.sm }) {
       // 缩略图 40vp（行高 48）：文件夹用目录图标；图片源直显，视频用异步生成的缩略图，
       // 其余回退类型图标
-      if (ri.item.isFolder === true) {
-        SymbolGlyph($r('sys.symbol.folder_fill'))
-          .fontSize(DesignTokens.size.iconLg)
-          .fontColor([$r('app.color.text_secondary')])
-          .width(DesignTokens.size.iconLg)
-          .height(DesignTokens.size.iconLg)
-      } else if (ri.item.isImage) {
-        Image(ri.item.uri)
-          .width(DesignTokens.size.iconLg)
-          .height(DesignTokens.size.iconLg)
-          .borderRadius(DesignTokens.radius.sm)
-          .objectFit(ImageFit.Cover)
-          .autoResize(true)
-      } else if (ri.item.previewPixelMap !== undefined) {
-        Image(ri.item.previewPixelMap)
-          .width(DesignTokens.size.iconLg)
-          .height(DesignTokens.size.iconLg)
-          .borderRadius(DesignTokens.radius.sm)
-          .objectFit(ImageFit.Cover)
-      } else {
-        // 文本消息（isManualText 标记）显示消息图标，与接收历史列表一致；
-        // 普通 .txt 文件不带该标记，仍按 MIME 显示文本文件图标
-        Image(getFileTypeIconResource(ri.item.isManualText === true, ri.item.fileName, ri.item.fileType))
-          .width(DesignTokens.size.iconLg)
-          .height(DesignTokens.size.iconLg)
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        if (ri.item.isFolder === true) {
+          SymbolGlyph($r('sys.symbol.folder_fill'))
+            .fontSize(DesignTokens.size.iconLg)
+            .fontColor([$r('app.color.text_secondary')])
+            .width(DesignTokens.size.iconLg)
+            .height(DesignTokens.size.iconLg)
+        } else if (ri.item.isImage) {
+          Image(ri.item.uri)
+            .width(DesignTokens.size.iconLg)
+            .height(DesignTokens.size.iconLg)
+            .borderRadius(DesignTokens.radius.sm)
+            .objectFit(ImageFit.Cover)
+            .autoResize(true)
+        } else if (ri.item.previewPixelMap !== undefined) {
+          Image(ri.item.previewPixelMap)
+            .width(DesignTokens.size.iconLg)
+            .height(DesignTokens.size.iconLg)
+            .borderRadius(DesignTokens.radius.sm)
+            .objectFit(ImageFit.Cover)
+        } else {
+          // 文本消息（isManualText 标记）显示消息图标，与接收历史列表一致；
+          // 普通 .txt 文件不带该标记，仍按 MIME 显示文本文件图标
+          Image(getFileTypeIconResource(ri.item.isManualText === true, ri.item.fileName, ri.item.fileType))
+            .width(DesignTokens.size.iconLg)
+            .height(DesignTokens.size.iconLg)
+        }
+
+        // 动态照片用缩略图角标，不占文件名行，保持普通文件与动态照片的行布局一致
+        if (ri.item.isLivePhoto === true) {
+          Text($r('app.string.live_photo_tag_short'))
+            .fontSize(DesignTokens.font.captionM)
+            .fontColor($r('app.color.accent_blue_text'))
+            .backgroundColor($r('app.color.accent_blue_bg'))
+            .borderRadius(DesignTokens.radius.sm)
+            .padding({ left: 2, right: 2, top: 0, bottom: 0 })
+            .maxLines(1)
+            .margin({ right: 2, bottom: 2 })
+            .id('send_staged_live_photo_tag')
+        }
       }
+      .width(DesignTokens.size.iconLg)
+      .height(DesignTokens.size.iconLg)
 
       // 文件名（flex 自适应宽度，最多两行，超出尾部截断）。
       // 文本消息条目不展示沙箱文件名（内部实现细节），直接展示正文预览，便于分辨内容；
@@ -404,7 +421,7 @@ export struct SendContentZone {
       })
         .key((item: StagedFile) => item.uri + (item.previewPixelMap !== undefined ? '#p' : '') +
           (item.size !== undefined ? '#s' : '') + '#n' + (item.displayName ?? '') +
-          '#d' + (item.displaySize ?? ''))
+          '#d' + (item.displaySize ?? '') + '#l' + (item.isLivePhoto === true ? '1' : '0'))
         .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
     }
     .scrollBar(BarState.Off)

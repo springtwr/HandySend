@@ -3,6 +3,7 @@ import {
   refreshDeviceInfo,
   setReceivePin,
   setSaveToGallery,
+  setSendOriginal,
   setDestination,
   getReceiveDirectoryUri,
   setReceiveDirectoryUri,
@@ -30,6 +31,7 @@ import {
   getAutoConfirmMode,
   getReceivePin,
   isSaveToGallery,
+  isSendOriginal,
   setBackgroundReceiveEnabled,
   isBackgroundReceiveEnabled,
   getDestination,
@@ -126,6 +128,7 @@ import {
   DEFAULT_AUTO_CONFIRM_MODE,
   DEFAULT_RECEIVE_PIN,
   DEFAULT_SAVE_TO_GALLERY,
+  DEFAULT_SEND_ORIGINAL,
   DEFAULT_BACKGROUND_RECEIVE,
   DEFAULT_DESTINATION,
   DEFAULT_RECEIVE_DIRECTORY_URI,
@@ -199,6 +202,8 @@ export class SettingsViewModel {
   @Trace public autoConfirmMode: string = DEFAULT_AUTO_CONFIRM_MODE as string
   @Trace public receivePin: string = DEFAULT_RECEIVE_PIN
   @Trace public saveToGallery: boolean = DEFAULT_SAVE_TO_GALLERY
+  // 图库选择时是否保留原始格式与分辨率（默认开启，关闭后走系统兼容格式）
+  @Trace public sendOriginal: boolean = DEFAULT_SEND_ORIGINAL
   @Trace public backgroundReceive: boolean = DEFAULT_BACKGROUND_RECEIVE
   @Trace public localSendEnabled: boolean = DEFAULT_LOCALSEND_ENABLED
   @Trace public mtaEnabled: boolean = DEFAULT_MTA_ENABLED
@@ -264,6 +269,7 @@ export class SettingsViewModel {
     this.autoConfirmMode = getAutoConfirmMode() as string;
     this.receivePin = getReceivePin();
     this.saveToGallery = isSaveToGallery();
+    this.sendOriginal = isSendOriginal();
     this.backgroundReceive = isBackgroundReceiveEnabled();
     this.localSendEnabled = getLocalSendEnabled();
     this.mtaEnabled = getMtaEnabled();
@@ -391,6 +397,12 @@ export class SettingsViewModel {
   setGallerySaveEnabled(on: boolean): void {
     this.saveToGallery = on;
     setSaveToGallery(on);
+  }
+
+  /** 图库选择原图开关：仅影响之后从图库选择的图片/视频。 */
+  setSendOriginalValue(on: boolean): void {
+    this.sendOriginal = on;
+    setSendOriginal(on);
   }
 
   /**
@@ -843,6 +855,8 @@ export class SettingsViewModel {
     setReceivePin(DEFAULT_RECEIVE_PIN);
     this.saveToGallery = DEFAULT_SAVE_TO_GALLERY;
     setSaveToGallery(DEFAULT_SAVE_TO_GALLERY);
+    this.sendOriginal = DEFAULT_SEND_ORIGINAL;
+    setSendOriginal(DEFAULT_SEND_ORIGINAL);
     this.backgroundReceive = DEFAULT_BACKGROUND_RECEIVE;
     setBackgroundReceiveEnabled(DEFAULT_BACKGROUND_RECEIVE);
     this.destination = DEFAULT_DESTINATION;

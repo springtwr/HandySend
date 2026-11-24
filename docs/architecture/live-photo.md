@@ -53,24 +53,32 @@ NAPI 导出 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` /
   Rust `inspect` 做完整校验，并在发送前拆出图片/视频。
 - Google/OPPO/vivo 的单文件格式要求 JPEG 主图；HEIC 主图用 Image Kit 解码并重编码为 JPEG。
   OpenHarmony 目标在源为 HEIC 时保留 HEIC 主图，不做多余转码。
-- 输出文件名保留源文件主干，只追加目标后缀：OpenHarmony `.live.heic` / `.live.jpg`，
-  OPPO `_oppo.jpg`，vivo `_vivo.jpg`，Google `MP.jpg`。
+- 输出文件名保留源文件主干，只按目标格式追加正确扩展名：OpenHarmony 在源为 HEIC 时
+  保留 `.heic`，其余目标为 `.jpg`；不追加 `MP` / `_oppo` / `_vivo` / `.live` 等品牌后缀。
 - 磁盘来源的封面时间经 `inspect` 的 `stillTimeMs` 传入目标写入；图库来源读取
   `PhotoKeys.COVER_POSITION`（微秒）并换算为毫秒。
 
-图库选择器同时启用原图与兼容能力声明：
+图库选择器的原图策略由设置页「发送原图」控制（默认开启）：
 
-- `isOriginalSupported`（API 12+）显示「原图」按钮；
-- `assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，
-  避免高像素照片被系统降采样到约 1200 万像素；
-- API 26+ 增加 `supportedMimeType: ['image/heic']` 与
+- 开启时：`isOriginalSupported`（API 12+）显示「原图」按钮；
+  `assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，
+  避免高像素照片被系统降采样到约 1200 万像素；API 26+ 再增加
+  `supportedMimeType: ['image/heic']` 与
   `preferredCompatibleMode = PreferredCompatibleMode.CURRENT`，声明支持 HEIF 且不做转码。
+- 关闭时：`isOriginalSupported = false` 隐藏「原图」按钮；
+  `supportedHighResolution = false` 只接受标准分辨率；不设置
+  `preferredCompatibleMode`，由系统按兼容格式处理。动态照片可能因此降级为静态图片。
+- 低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24/25 没有
+  `preferredCompatibleMode` 与 `supportedMimeType`，即使开启原图，HEIC 仍可能被系统转成
+  JPEG，这是系统能力限制；API 23 及以下只能控制原图按钮显示。
+- 设置只影响之后从图库选择的文件，已暂存项保持选择时的数据。
 
-低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24/25 没有
-`preferredCompatibleMode` 与 `supportedMimeType`，即使启用原图，HEIC 仍可能被系统转成
-JPEG，这是系统能力限制。勾选原图后，暂存列表与发送清单用媒体库
+原图模式下，暂存列表与发送清单用媒体库
 `DISPLAY_NAME` / `MEDIA_SUFFIX` / `SIZE` 覆盖选择器 URI 的兼容显示名与大小；
-实际发送仍使用 URI 指向的文件。
+实际发送仍使用 URI 指向的文件。图库动态照片在暂存列表缩略图右下角显示「动态」角标；
+列表大小仍取媒体库主图大小（不含视频），发送预处理生成的单文件总大小以任务详情为准。
+选择器启用 `isMovingPhotoBadgeShown`（API 22+）并读取 `movingPhotoBadgeStates`，
+未勾选原图、资产被转成兼容图时仍可标记动态照片。
 
 ## 发送目标
 
@@ -124,6 +132,8 @@ MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在
   LocalSend/网页统一走 Google 目标，因此收到的仍是 JPEG 主图的动图文件。
 - 双文件动态照片只发送静态主图，不做合并；vivo X200 及更早机型、Samsung SEF、
   Apple Live Photo 的单文件重建尚未实现。
+- 动态照片输出文件名只保留源文件主干和正确扩展名，不再追加 `MP` / `_oppo` / `_vivo` /
+  `.live`；部分厂商图库若依赖文件名约定辅助识别，需要真机回归。
 - 文件选择器只能拿到磁盘文件：若选中的是从图库导出的 HEIC 静图（无内嵌视频），无法生成
   实况照片；需要视频时请从图库选择 MOVING_PHOTO 资产。
 - API 24/25 没有 `preferredCompatibleMode` / `supportedMimeType`，原图 HEIC 仍可能被系统转成

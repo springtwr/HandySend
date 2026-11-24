@@ -16,6 +16,7 @@ import {
   KEY_CREATE_CHECKSUMS,
   KEY_VERIFY_CHECKSUMS,
   KEY_AUTO_CLEAR_STAGED,
+  KEY_SEND_ORIGINAL,
   KEY_AUTO_OPEN_SESSION_DETAIL,
   KEY_ADVANCED_SETTINGS,
   KEY_PORT,
@@ -47,6 +48,7 @@ import {
   DEFAULT_AUTO_CONFIRM_MODE,
   DEFAULT_RECEIVE_PIN,
   DEFAULT_SAVE_TO_GALLERY,
+  DEFAULT_SEND_ORIGINAL,
   DEFAULT_DESTINATION,
   DEFAULT_RECEIVE_DIRECTORY_URI,
   DEFAULT_THEME,
@@ -91,6 +93,7 @@ let httpsEnabled: boolean = DEFAULT_ENCRYPTED_TRANSFER;
 let autoConfirmMode: AutoConfirmMode = DEFAULT_AUTO_CONFIRM_MODE;
 let receivePin: string = DEFAULT_RECEIVE_PIN;
 let saveToGallery: boolean = DEFAULT_SAVE_TO_GALLERY;
+let sendOriginal: boolean = DEFAULT_SEND_ORIGINAL;
 let destination: string = DEFAULT_DESTINATION;
 let receiveDirectoryUri: string = DEFAULT_RECEIVE_DIRECTORY_URI;
 let theme: string = DEFAULT_THEME;
@@ -140,6 +143,7 @@ export function loadFromPreferences(): void {
 
   receivePin = preferencesRepo.getString(KEY_RECEIVE_PIN, DEFAULT_RECEIVE_PIN);
   saveToGallery = preferencesRepo.getBoolean(KEY_SAVE_TO_GALLERY, DEFAULT_SAVE_TO_GALLERY);
+  sendOriginal = preferencesRepo.getBoolean(KEY_SEND_ORIGINAL, DEFAULT_SEND_ORIGINAL);
   backgroundReceiveEnabled = preferencesRepo.getBoolean(KEY_BACKGROUND_RECEIVE, DEFAULT_BACKGROUND_RECEIVE);
   destination = preferencesRepo.getString(KEY_DESTINATION, DEFAULT_DESTINATION);
   receiveDirectoryUri = preferencesRepo.getString(KEY_RECEIVE_DIRECTORY_URI, DEFAULT_RECEIVE_DIRECTORY_URI);
@@ -229,6 +233,17 @@ export function setSaveToGallery(enabled: boolean): void {
 
 export function isSaveToGallery(): boolean {
   return saveToGallery;
+}
+
+/** 图库选择是否保留原始格式与分辨率。 */
+export function setSendOriginal(enabled: boolean): void {
+  sendOriginal = enabled;
+  preferencesRepo.setBoolean(KEY_SEND_ORIGINAL, enabled);
+  notifyChange();
+}
+
+export function isSendOriginal(): boolean {
+  return sendOriginal;
 }
 
 /** 接收文件保存目录 URI：空串表示默认 Download/<包名>/。 */
