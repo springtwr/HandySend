@@ -23,7 +23,8 @@ import {
   setSessionFiles,
   updateFileProgress,
   updateProtocolSessionId,
-  updateSessionFilePath
+  updateSessionFilePath,
+  updateSessionFileTargets
 } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
 import {
   SessionAdapter, registerAdapter
@@ -482,6 +483,71 @@ export default function SessionDetailTest() {
         expect(rows[0].bytesSent).assertEqual(20);
         expect(rows[1].stage).assertEqual(SessionFileStage.waiting);
         expect(rows[1].bytesSent).assertEqual(0);
+      }
+      // 进度推进后复用同一行对象，@Trace 字段更新驱动状态刷新
+      let firstRow: SessionFile = rows[0];
+      updateFileProgress(s.id, 'f3', 40, 40);
+      vm.refresh();
+      let updatedRows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(updatedRows[0] === firstRow).assertTrue();
+      if (updatedRows.length === 2) {
+        expect(updatedRows[1].stage).assertEqual(SessionFileStage.completed);
+        expect(updatedRows[1].bytesSent).assertEqual(40);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_receiveTargetsRename_refreshesRootsAndProgress', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 2,
+        totalBytes: 30,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 1, totalBytes: 10 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 20 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-receive',
+        protocolSessionId: 'folder-receive',
+        dataFlow: SessionDataFlow.inbound,
+        initiatedBy: SessionInitiator.remote,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'B/b.txt', fileType: 'text/plain', totalBytes: 20
+        }],
+        capabilities: { canCancel: true, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      let targetPaths: Record<string, string> = {};
+      targetPaths['f1'] = '/storage/Users/currentUser/Download/A (1)/a.txt';
+      targetPaths['f2'] = '/storage/Users/currentUser/Download/B (1)/b.txt';
+      let targetNames: Record<string, string> = {};
+      targetNames['f1'] = 'A (1)/a.txt';
+      targetNames['f2'] = 'B (1)/b.txt';
+      updateSessionFileTargets(s.id, targetPaths, targetNames)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 20, 20)
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].fileName).assertEqual('A (1)');
+        expect(rows[0].path).assertEqual('/storage/Users/currentUser/Download/A (1)');
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[1].fileName).assertEqual('B (1)');
+        expect(rows[1].stage).assertEqual(SessionFileStage.completed);
       }
       vm.unload();
       resetRegistry()

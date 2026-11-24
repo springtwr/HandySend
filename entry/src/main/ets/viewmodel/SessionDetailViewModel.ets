@@ -558,26 +558,33 @@ export class SessionDetailViewModel {
     let info: SessionFolderInfo | undefined = this.folderInfo();
     if (info === undefined) {
       this.folderRows = [];
-    this.folderFailedCounts = new Map<string, number>();
       return;
+    }
+    // 复用同 fileId 的行对象：进度更新只改 @Trace 字段，避免 Repeat 同键换对象后仍显示旧状态
+    let previous: Map<string, SessionFile> = new Map<string, SessionFile>();
+    for (let i = 0; i < this.folderRows.length; i++) {
+      previous.set(this.folderRows[i].fileId, this.folderRows[i]);
     }
     let roots: Array<SessionFolderRoot> | undefined = info.roots;
     let rows: Array<SessionFile> = [];
     if (roots === undefined || roots.length === 0) {
       // 旧摘要没有根列表：保留单行只读展示，不做每根补算
-      rows.push(this.buildLegacyFolderRow(info));
+      let legacyId: string = 'folder:legacy:' + info.name + ':' + info.rootCount;
+      rows.push(this.buildLegacyFolderRow(info, legacyId, previous.get(legacyId)));
     } else {
       for (let i = 0; i < roots.length; i++) {
-        rows.push(this.buildRootFolderRow(roots[i]));
+        let rowId: string = 'folder:' + roots[i].name;
+        rows.push(this.buildRootFolderRow(roots[i], rowId, previous.get(rowId)));
       }
     }
     this.folderRows = rows;
   }
 
   /** 旧摘要单行：按整体摘要与归档计数汇总，不区分根。 */
-  private buildLegacyFolderRow(info: SessionFolderInfo): SessionFile {
-    let file = new SessionFile();
-    file.fileId = 'folder:legacy:' + info.name + ':' + info.rootCount;
+  private buildLegacyFolderRow(info: SessionFolderInfo, rowId: string,
+    cached?: SessionFile): SessionFile {
+    let file: SessionFile = cached !== undefined ? cached : new SessionFile();
+    file.fileId = rowId;
     file.fileName = info.name;
     file.fileType = 'folder';
     file.totalBytes = info.totalBytes;
@@ -612,9 +619,10 @@ export class SessionDetailViewModel {
   }
 
   /** 单个根文件夹行：实时按相对名首段汇总，历史读归档计数。 */
-  private buildRootFolderRow(root: SessionFolderRoot): SessionFile {
-    let file = new SessionFile();
-    file.fileId = 'folder:' + root.name;
+  private buildRootFolderRow(root: SessionFolderRoot, rowId: string,
+    cached?: SessionFile): SessionFile {
+    let file: SessionFile = cached !== undefined ? cached : new SessionFile();
+    file.fileId = rowId;
     file.fileName = root.name;
     file.fileType = 'folder';
     file.totalBytes = root.totalBytes;
@@ -850,7 +858,10 @@ export class SessionDetailViewModel {
         this.loadHistoryEntry();
         if (this.historyEntry !== undefined) {
           this.session = undefined;
+          this.files = [];
           this.liveReleased = false;
+          // 历史条目加载时 this.session 仍指向实时会话，需切换后重建每根文件夹行
+          this.updateFolderDisplayRows();
         } else {
           this.liveReleased = true;
         }
