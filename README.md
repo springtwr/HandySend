@@ -128,3 +128,14 @@ HandySend 实现了互传联盟（MTA）协议，可与联盟成员的「分享�
 - [CatShare](https://github.com/kmod-midori/CatShare) — 互传联盟（MTA）协议的开源实现，HandySend 的 MTA 收发流程、消息格式与 taskId/id 字段约定均以其为对照参考（MIT，Copyright 2025 Midori Kochiya）
 - [EasyShare](https://github.com/HotKids/EasyShare) — 基于 CatShare 重构的互传联盟实现，HandySend 的 MTA 品牌图标资源取自该项目（MIT，Copyright 2025 Midori Kochiya）
 - [OPPOShareReceiver](https://github.com/testmybest/OPPOShareReceiver) — 互传联盟协议解析与设备信息字段约定的参考实现（GPL-3.0）
+
+### 动态照片格式参考
+
+动态照片的读取、拆分与跨品牌目标格式写入参考了以下项目，感谢作者对动态照片格式的整理与开源：
+
+- [Petrelgram](https://github.com/miramira8295/Petrelgram) — 鸿蒙动态照片选择、导出与保存流程的参考实现（Apache-2.0）
+- [OpenHarmony multimedia_media_library](https://github.com/openharmony/multimedia_media_library) — 鸿蒙媒体库动态照片尾标与组合文件格式的官方实现参考（Apache-2.0）
+- [HarmonyOS-LivePhoto-Converter](https://github.com/AsBrings/HarmonyOS-LivePhoto-Converter) — 动态照片尾标与 mdta 元数据生成的参考
+- [AnimPhoto](https://github.com/ylin314/AnimPhoto) — OPPO / vivo 等品牌动态照片元数据与目标格式写入的参考
+- [MotionPhoto2](https://github.com/PetrVys/MotionPhoto2) — Google Motion Photo v2/v3 结构与转换的参考
+- [LivePhotoBox](https://github.com/LengxiQwQ/live-photo-box) — 跨品牌动态照片协议解析与转换的参考
