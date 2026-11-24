@@ -2025,6 +2025,10 @@
       "value": "还有 %d 个文件，点击加载更多"
     },
     {
+      "name": "session_detail_files_omitted",
+      "value": "该任务文件过多（共 %d 个），未保留逐文件明细"
+    },
+    {
       "name": "session_file_open_failed",
       "value": "打开文件失败"
     },

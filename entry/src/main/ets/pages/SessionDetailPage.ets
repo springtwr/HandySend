@@ -348,18 +348,20 @@ export struct SessionDetailPage {
   }
 
   private openFailedFilesDialog(): void {
-    // 失败文件可能上千：只展示前 200 条，其余给出总数，避免弹窗文本过长
+    // 失败文件可能上千：只展示前 200 条，其余按失败总数给出提示，避免弹窗文本过长
     const MAX_FAILED_SHOWN = 200;
     let names: Array<string> = [];
     let failed = this.viewModel.failedFiles();
+    let total: number = this.viewModel.failedCount();
     let shown: number = Math.min(failed.length, MAX_FAILED_SHOWN);
     for (let i = 0; i < shown; i++) {
       names.push(failed[i].reason.length > 0 ?
         failed[i].fileName + '：' + failed[i].reason : failed[i].fileName);
     }
-    if (failed.length > shown) {
+    // 历史摘要的名单有归档上限，实际失败数可能更多：按失败总数而非名单长度提示剩余
+    if (total > shown) {
       names.push(getStringSync(this.getUIContext(), $r('app.string.session_folder_failed_more'))
-        .replace('%d', String(failed.length - shown)));
+        .replace('%d', String(total - shown)));
     }
     if (names.length === 0) {
       return;

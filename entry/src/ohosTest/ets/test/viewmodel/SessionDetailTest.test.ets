@@ -8,6 +8,7 @@ import {
   SessionDisplayDescriptor,
   SessionEventKind,
   SessionFile,
+  SessionFileDescriptor,
   SessionFileStage,
   SessionInitiator,
   SessionStage,
@@ -38,6 +39,7 @@ import { initAllPreferences } from '../../../../main/ets/utils/PreferencesUtil'
 import { getTestAppContext } from '../helper/TestContext'
 import { waitUntil, writeTestFileToSandbox } from '../helper/TestHelper'
 import { TEXT_READ_MAX_BYTES } from '../../../../main/ets/utils/FileTextUtil'
+import { SUMMARY_DETAIL_THRESHOLD } from '../../../../main/ets/model/TransferLimits'
 
 const DETAIL_KEY: string = 'test-detail'
 const TEXT_DETAIL_KEY: string = 'test-text-detail'
@@ -995,6 +997,88 @@ export default function SessionDetailTest() {
       expect(vm.meta.taskDurationMs >= 2000).assertTrue()
       expect(vm.meta.transferDurationMs).assertEqual(0)
       expect(vm.meta.averageSpeedBps).assertEqual(0)
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historySummary_omittedFiles_marksFileDetailOmitted', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 超过摘要阈值的普通批次：历史只保留文件计数，不保留逐文件明细
+      let createInput = input()
+      let files: Array<SessionFileDescriptor> = []
+      for (let i = 0; i < SUMMARY_DETAIL_THRESHOLD + 1; i++) {
+        files.push({
+          fileId: 'f' + i,
+          fileName: 'f' + i + '.bin',
+          fileType: 'application/octet-stream',
+          totalBytes: 1
+        })
+      }
+      createInput.files = files
+      let s = createSession(createInput)
+      finish(s.id, SessionStage.succeeded)
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.isReadOnly()).assertTrue()
+      expect(vm.fileCount()).assertEqual(SUMMARY_DETAIL_THRESHOLD + 1)
+      // 明细被省略：清单无行可展示，文件区块据此给出说明
+      expect(vm.detailFilesForDisplay().length).assertEqual(0)
+      expect(vm.isFileDetailOmitted()).assertTrue()
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historyDetail_keptFiles_notMarkedOmitted', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 未超过摘要阈值的普通批次：保留逐文件明细，不出现省略说明
+      let s = createSession(input())
+      finish(s.id, SessionStage.succeeded)
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.detailFilesForDisplay().length).assertEqual(1)
+      expect(vm.isFileDetailOmitted()).assertFalse()
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historySummary_failedFiles_keepCountAndCappedNames', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 超过摘要阈值且全部失败的普通批次：归档保留失败总数，名单按上限截断
+      let createInput = input()
+      let files: Array<SessionFileDescriptor> = []
+      for (let i = 0; i < SUMMARY_DETAIL_THRESHOLD + 1; i++) {
+        files.push({
+          fileId: 'f' + i,
+          fileName: 'f' + i + '.bin',
+          fileType: 'application/octet-stream',
+          totalBytes: 1
+        })
+      }
+      createInput.files = files
+      let s = createSession(createInput)
+      finish(s.id, SessionStage.failed)
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.isReadOnly()).assertTrue()
+      expect(vm.isFileDetailOmitted()).assertTrue()
+      // 摘要说明行的「查看失败文件」入口依赖失败总数 > 0
+      expect(vm.failedCount()).assertEqual(SUMMARY_DETAIL_THRESHOLD + 1)
+      // 名单非空但少于失败总数：弹窗可提示名单截断后的剩余数量
+      expect(vm.failedFiles().length > 0).assertTrue()
+      expect(vm.failedFiles().length < vm.failedCount()).assertTrue()
       vm.unload()
       resetRegistry()
       resetSessionHistoryCache()

@@ -2025,6 +2025,10 @@
       "value": "%d more files, tap to load"
     },
     {
+      "name": "session_detail_files_omitted",
+      "value": "This task has too many files (%d in total); per-file details were not kept."
+    },
+    {
       "name": "session_file_open_failed",
       "value": "Failed to open the file"
     },

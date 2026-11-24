@@ -2025,6 +2025,10 @@
       "value": "還有 %d 個檔案，點擊載入更多"
     },
     {
+      "name": "session_detail_files_omitted",
+      "value": "該任務檔案過多（共 %d 個），未保留逐檔案明細"
+    },
+    {
       "name": "session_file_open_failed",
       "value": "開啟檔案失敗"
     },

@@ -498,6 +498,15 @@ export class SessionDetailViewModel {
     return this.historyFiles.length;
   }
 
+  /**
+   * 历史摘要条目是否省略了逐文件明细，且文件区块当前无行可展示。
+   * 文件数超过摘要阈值的普通批次不保留逐文件清单，详情页据此给出说明，避免文件区块空白。
+   */
+  isFileDetailOmitted(): boolean {
+    return this.historyEntry !== undefined && this.historyEntry.detailOmitted === true &&
+      this.detailFilesForDisplay().length === 0;
+  }
+
   /** 是否为文件夹摘要会话（实时或历史）。 */
   isFolderSession(): boolean {
     if (this.session !== undefined) {
