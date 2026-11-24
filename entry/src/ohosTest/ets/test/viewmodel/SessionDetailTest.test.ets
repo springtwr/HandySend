@@ -386,6 +386,59 @@ export default function SessionDetailTest() {
       resetSessionHistoryCache()
     })
 
+    it('folderSession_multiRoot_mixedLooseFiles', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        looseFileCount: 1,
+        looseBytes: 6,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-mixed-multi',
+        protocolSessionId: 'folder-mixed-multi',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }, {
+          fileId: 'f4', fileName: 'loose.txt', fileType: 'text/plain', totalBytes: 6
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      finish(s.id, SessionStage.succeeded)
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(3);
+      if (rows.length === 3) {
+        expect(rows[0].fileName).assertEqual('A');
+        expect(rows[1].fileName).assertEqual('B');
+        expect(rows[2].fileName).assertEqual('loose.txt');
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
     it('folderSession_multiRoot_realtimeRows', 0, () => {
       resetRegistry()
       let folder: SessionFolderInfo = {
