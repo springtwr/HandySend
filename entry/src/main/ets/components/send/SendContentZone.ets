@@ -248,7 +248,8 @@ export struct SendContentZone {
       Text(ri.item.isFolder === true ?
         ri.item.fileName + '（' + (ri.item.folderFileCount ?? 0) + ' 个文件）' :
         (ri.item.isManualText === true && ri.item.textPreview !== undefined ?
-          ri.item.textPreview : ri.item.fileName))
+          ri.item.textPreview :
+          (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName)))
         .fontSize(DesignTokens.font.bodyS)
         .fontColor($r('app.color.text_primary'))
         // 文件名最多两行，超长尾部截断（48vp 行高内垂直居中）
@@ -402,7 +403,8 @@ export struct SendContentZone {
         }
       })
         .key((item: StagedFile) => item.uri + (item.previewPixelMap !== undefined ? '#p' : '') +
-          (item.size !== undefined ? '#s' : ''))
+          (item.size !== undefined ? '#s' : '') + '#n' + (item.displayName ?? '') +
+          '#d' + (item.displaySize ?? ''))
         .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
     }
     .scrollBar(BarState.Off)

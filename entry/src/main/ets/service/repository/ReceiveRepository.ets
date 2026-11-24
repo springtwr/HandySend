@@ -49,6 +49,7 @@ import {
   SendFileInfo
 } from './SendRepository';
 import { isImage, isVideo } from '../../utils/MimeUtils';
+import { inspectLivePhoto, splitLivePhotoSync } from '../livephoto/LivePhotoService';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
 import {
   RECEIVE_STORAGE_RESERVE_BYTES, StorageCheckVerdict, decideStorageCheck
@@ -247,6 +248,10 @@ export function getPendingRecvMediaPaths(): Array<string> {
       for (let i = 0; i < mediaList.length; i++) {
         if (mediaList[i].filePath.length > 0) {
           result.push(mediaList[i].filePath);
+        }
+        let livePath: string | undefined = mediaList[i].liveVideoPath;
+        if (livePath !== undefined && livePath.length > 0) {
+          result.push(livePath);
         }
       }
     }
@@ -976,19 +981,36 @@ function finishReceiveSession(sessionId: string): void {
     let allEntries = allEntriesForGallery;
     if (allEntries !== undefined && allEntries.length > 0) {
       let mediaFiles: Array<MediaFileInfo> = [];
+      let appContext = getAppContext();
+      let liveDir: string = appContext !== undefined ? appContext.cacheDir + '/live_photo_inbox' : '';
       for (let i = 0; i < allEntries.length; i++) {
         let e = allEntries[i];
         let isImg: boolean = isImage(e.fileType);
         let isVid: boolean = isVideo(e.fileType);
-        if ((isImg || isVid) && e.filePath.length > 0) {
-          let info: MediaFileInfo = {
-            filePath: e.filePath,
-            fileName: e.fileName,
-            fileType: e.fileType,
-            isImage: isImg
-          };
-          mediaFiles.push(info);
+        if (!((isImg || isVid) && e.filePath.length > 0)) {
+          continue;
         }
+        // 单文件动态照片：同步拆分后以 MOVING_PHOTO 双资源保存。
+        if (isImg && liveDir.length > 0 && inspectLivePhoto(e.filePath) !== undefined) {
+          let split = splitLivePhotoSync(e.filePath, liveDir + '/' + Date.now() + '_' + i);
+          if (split !== undefined) {
+            mediaFiles.push({
+              filePath: split.imagePath,
+              fileName: split.imagePath.substring(split.imagePath.lastIndexOf('/') + 1),
+              fileType: split.imagePath.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg',
+              isImage: true,
+              liveVideoPath: split.videoPath,
+              liveStillTimeMs: split.info.stillTimeMs
+            });
+            continue;
+          }
+        }
+        mediaFiles.push({
+          filePath: e.filePath,
+          fileName: e.fileName,
+          fileType: e.fileType,
+          isImage: isImg
+        });
       }
       if (mediaFiles.length > 0) {
         pendingRecvMediaFiles = JSON.stringify(mediaFiles);

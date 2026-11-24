@@ -48,6 +48,7 @@ import PortalSiteTest from './model/PortalSiteTest.test'
 import WebSettingsTest from './model/WebSettingsTest.test'
 import ServerRunConfigTest from './model/ServerRunConfigTest.test'
 import ShareInboxTest from './model/ShareInboxTest.test'
+import LivePhotoTargetTest from './model/LivePhotoTargetTest.test'
 
 // ── utils/ 迁移测试（原 Local Test）──
 import MimeUtilsTest from './utils/MimeUtilsTest.test'
@@ -105,6 +106,7 @@ import CacheCleanupServiceTest from './service/CacheCleanupServiceTest.test'
 import RegistriesTest from './service/RegistriesTest.test'
 import AdaptersTest from './service/AdaptersTest.test'
 import GallerySaveNameTest from './service/GallerySaveNameTest.test'
+import GallerySaveLivePhotoTest from './service/GallerySaveLivePhotoTest.test'
 import SendSessionRegistrationTest from './service/SendSessionRegistrationTest.test'
 import SendDiagnosticsTest from './service/SendDiagnosticsTest.test'
 import TransferCenterTest from './viewmodel/TransferCenterTest.test'
@@ -168,6 +170,7 @@ export default function testsuite() {
   WebSettingsTest()
   ServerRunConfigTest()
   ShareInboxTest()
+  LivePhotoTargetTest()
 
   // ── utils/ 迁移测试套件 ──
   MimeUtilsTest()
@@ -226,6 +229,7 @@ export default function testsuite() {
   RegistriesTest()
   AdaptersTest()
   GallerySaveNameTest()
+  GallerySaveLivePhotoTest()
   SendSessionRegistrationTest()
   SendDiagnosticsTest()
   TransferCenterTest()

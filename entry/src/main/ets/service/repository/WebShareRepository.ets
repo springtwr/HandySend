@@ -50,6 +50,7 @@ import {
   setWebDisplayAddress
 } from './SettingsRepository';
 import { getDeviceAlias } from './DeviceRepository';
+import { prepareLocalSendItems } from '../livephoto/LivePhotoPreparer';
 import {
   WebAddress,
   buildWebUrl,
@@ -613,6 +614,12 @@ export async function createShareLink(files: Array<SendFileItem>, restartService
   if (appContext === undefined) {
     logger.error('应用服务未初始化');
     return;
+  }
+  // 网页下载把动态照片生成为浏览器/PC 可打开的 Google 单文件。
+  try {
+    files = await prepareLocalSendItems(appContext, files);
+  } catch (error) {
+    logger.warn('网页动态照片预处理失败，按原文件挂载：' + String(error));
   }
   // fd-direct：文件表只登记 fd，Rust 每次下载自行 dup 副本、不取得所有权。
   // 因此优先【借用】暂存区已打开的句柄（不额外占用 fd，也不重复 open）；

@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { dataSharePredicates } from '@kit.ArkData';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { USER_DOWNLOAD_URI } from '../utils/UserStoragePaths';
@@ -82,6 +83,8 @@ import {
 } from '../service/transfer/adapters/MtaSendAdapter';
 import { collectManualTextUris, isAllManualText } from '../model/SendTextPreparation';
 import { DragDropParseResult } from '../model/DragDropParser';
+import { prepareLocalSendItems } from '../service/livephoto/LivePhotoPreparer';
+import { DialogService } from '../service/DialogService';
 import {
   addFavoriteFromDiscovered,
   removeFavorite,
@@ -94,7 +97,11 @@ import { buildMtaSendRequest, combineTextContents, MtaSendRequest } from '../mod
 import { canFavoriteDevice, favoriteKeyOf, isMtaFavorite } from '../model/DeviceIdentity';
 import { MtaBluetoothStatus } from '../model/mta/MtaDiscoveryModels';
 import { partitionDevicesByType, DeviceTypePartition } from '../model/SendDeviceGrouping';
-import { getMimeForExt as mimeGetMimeForExt, isImageExtension } from '../utils/MimeUtils';
+import {
+  getMimeForExt as mimeGetMimeForExt,
+  getMimeForFileName as mimeGetMimeForFileName,
+  isImageExtension
+} from '../utils/MimeUtils';
 import { generateVideoThumbnail, cancelVideoThumbnail } from '../utils/VideoThumbnailUtil';
 import { readJsonString } from '../utils/JsonGuard';
 import { getLogger } from '../utils/Logger';
@@ -103,6 +110,11 @@ import { persistPickedUris } from '../utils/UriPermission';
 import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendViewModel', '发送页');
+
+/** 高分辨率资产声明的起始 API：低版本不访问该字段，避免运行时异常。 */
+const ASSET_COMPATIBLE_CAPABILITY_MIN_API: number = 24;
+/** preferredCompatibleMode 与 supportedMimeType 的起始 API。 */
+const PREFERRED_COMPATIBLE_MODE_MIN_API: number = 26;
 
 // 设备来源键（与 DeviceSourceRegistry 中注册的来源描述符 key 一一对应）
 const SOURCE_KEY_LOCAL_SEND: string = 'localsend';
@@ -433,6 +445,8 @@ export class SendViewModel {
   private metaFilledUris: Set<string> = new Set()
   // 元数据补全在途链：同一时刻只保留一条，并供发送/分享准备等待其完成
   private metaPrefetchPromise: Promise<void> | undefined = undefined
+  // 图库原图元数据补全在途链：发送/分享准备前需要拿到真实展示名
+  private galleryMetaPromise: Promise<void> | undefined = undefined
   // 暂存项已打开的只读句柄：发送、网页挂载、校验和据此 dup，避免同一批文件被反复 open
   private stagedHandles: Map<string, fs.File> = new Map()
   // 网页分享仍引用、暂不能关闭的句柄（同一 uri 可能因重写内容产生多个旧句柄）：
@@ -781,10 +795,14 @@ export class SendViewModel {
   /** 暂存项大小文案：元数据尚未补全时显示占位，避免误显示为 0 B。 */
   getStagedFileSizeText(index: number): string {
     let staged: StagedFile | undefined = this.stagedFiles[index];
-    if (staged === undefined || staged.size === undefined) {
+    if (staged === undefined) {
       return '—';
     }
-    return formatSizeDetailed(staged.size);
+    let size: number | undefined = staged.displaySize !== undefined ? staged.displaySize : staged.size;
+    if (size === undefined) {
+      return '—';
+    }
+    return formatSizeDetailed(size);
   }
 
   /**
@@ -792,11 +810,17 @@ export class SendViewModel {
    * 再处理数百个 URI 的去重/暂存；否则主线程在 Picker 退场期间继续工作，
    * 用户会感觉 Picker 停在原地没有响应。
    */
-  private enqueuePickedUris(uris: Array<string>, source: string): void {
+  private enqueuePickedUris(uris: Array<string>, source: string, galleryOriginal: boolean = false): void {
     setTimeout((): void => {
       let startMs: number = Date.now();
       if (this.acceptFileCount(countNewStagedUris(uris, this.stagedFiles))) {
         this.stageUris(uris);
+        if (galleryOriginal) {
+          // 原图 URI 末段仍可能是选择器的兼容文件名；用媒体库元数据覆盖展示名与大小。
+          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris).catch((error: Error): void => {
+            logger.warn('图库原图元数据补全失败：' + String(error));
+          });
+        }
       }
       logger.debug(source + '结果暂存耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length);
     }, 0);
@@ -857,13 +881,44 @@ export class SendViewModel {
     let photoPicker = new photoAccessHelper.PhotoViewPicker();
     let options = new photoAccessHelper.PhotoSelectOptions();
     options.maxSelectNumber = MAX_PICK_SELECT_NUMBER;
+    // 允许选择「原图」；高分辨率与当前格式分别从 API 24、26 开始提供，
+    // 低版本不能访问对应字段/枚举，否则可能触发运行时异常。
+    options.isOriginalSupported = true;
+    if (deviceInfo.sdkApiVersion >= ASSET_COMPATIBLE_CAPABILITY_MIN_API &&
+      deviceInfo.apiAvailable(ASSET_COMPATIBLE_CAPABILITY_MIN_API)) {
+      let capability: photoAccessHelper.AssetCompatibleCapability = {
+        supportedHighResolution: true
+      };
+      // API 26+ 同时声明 HEIF 能力，与 CURRENT 组合避免系统把 HEIC 转成 JPEG。
+      if (deviceInfo.sdkApiVersion >= PREFERRED_COMPATIBLE_MODE_MIN_API &&
+        deviceInfo.apiAvailable(PREFERRED_COMPATIBLE_MODE_MIN_API)) {
+        capability.supportedMimeType = ['image/heic'];
+        options.preferredCompatibleMode = photoAccessHelper.PreferredCompatibleMode.CURRENT;
+      }
+      options.assetCompatibleCapability = capability;
+    }
     try {
       let startMs: number = Date.now();
       let result = await photoPicker.select(options);
       let uris: Array<string> = result.photoUris;
-      logger.debug('图库选择器返回耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length);
+      logger.debug('图库选择器返回耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length +
+        ' 原图=' + result.isOriginalPhoto);
+      let hasImage: boolean = false;
+      for (let i = 0; i < uris.length; i++) {
+        let name: string = this.extractFileNameFromUri(uris[i]);
+        if (isImageExtension(this.getExtension(name))) {
+          hasImage = true;
+          break;
+        }
+      }
+      if (!result.isOriginalPhoto && hasImage) {
+        // 选择器未勾选「原图」时会返回兼容 JPEG，HEIC/动图会因此变小、失去原始格式。
+        setTimeout((): void => {
+          DialogService.showCenterToast($r('app.string.live_photo_original_hint'), 3200);
+        }, 0);
+      }
       // 不强制标记为图片：按扩展名区分图片与视频，视频条目由暂存列表懒生成缩略图
-      this.enqueuePickedUris(uris, '图库选择器');
+      this.enqueuePickedUris(uris, '图库选择器', result.isOriginalPhoto);
     } catch (e) {
       logger.warn('选择图片或视频失败：' + JSON.stringify(e));
     }
@@ -1475,7 +1530,7 @@ export class SendViewModel {
   }
 
   // 构建 MTA 发送页面参数（复用暂存文件；无可发送内容时返回 undefined）
-  buildMtaSendParams(device: DiscoveredDevice): MtaSendRequest | undefined {
+  async buildMtaSendParams(device: DiscoveredDevice): Promise<MtaSendRequest | undefined> {
     if (this.stagedFiles.length === 0) {
       return undefined;
     }
@@ -1484,6 +1539,8 @@ export class SendViewModel {
       this.setBatchNotice(BatchNoticeKind.mtaFolderUnsupported);
       return undefined;
     }
+    // 图库原图的实际文件名与大小由媒体库异步补全，发送前等待其完成
+    await this.ensureStagedMeta();
     // 文本发送：全部暂存项均为手动文本时以 MTA 原生文本方式发送
     // 判定由共享纯函数提供，不再自行遍历暂存项构建布尔数组
     if (isAllManualText(this.stagedFiles)) {
@@ -1511,13 +1568,15 @@ export class SendViewModel {
     for (let i = 0; i < this.stagedFiles.length; i++) {
       let staged = this.stagedFiles[i];
       uris.push(staged.uri);
+      // 图库原图的选择器 URI 末段可能是兼容文件名，发送名以媒体库元数据为准
+      let sendName: string = staged.displayName !== undefined ? staged.displayName : staged.fileName;
       // 尺寸取暂存元数据（异步补全）：MtaSendService 打开直读 fd 时会以句柄属性重算实际大小，
       // 此处仅为请求声明，无需再逐项同步 stat
       descriptors.push({
         fileId: '',
-        fileName: staged.fileName,
+        fileName: sendName,
         size: staged.size !== undefined ? staged.size : 0,
-        fileType: staged.fileType
+        fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType
       });
     }
     return buildMtaSendRequest(device, uris, descriptors, false, '');
@@ -1595,7 +1654,9 @@ export class SendViewModel {
       let inputs: PreparedSendInputs = this.buildPreparedInputs();
       let items: Array<SendFileItem> = await prepareSendFiles(inputs.uris, inputs.manualTextUris,
         inputs.meta, inputs.fds);
-      await updateShareFiles(items);
+      // 暂存内容变化后重新挂载的清单同样使用 Android 通用动态照片格式
+      let preparedItems: Array<SendFileItem> = await prepareLocalSendItems(this.context, items);
+      await updateShareFiles(preparedItems);
     } catch (_e) {
       // 同步失败：保留原有挂载，不打断进行中的下载
     } finally {
@@ -1677,8 +1738,10 @@ export class SendViewModel {
       }
       // 发送前该目标已有会话标识：用于识别本次新建的会话
       let beforeIds: Array<string> = this.sendSessionIdsForIp(device.ip);
+      // LocalSend 目标统一使用 Android 通用格式；缓存 items 不被改写，供其他设备复用
+      let preparedItems: Array<SendFileItem> = await prepareLocalSendItems(this.context, items);
       // 使用 sendToDeviceMulti 发送单设备——它会创建会话并驱动进度（点击即发送，无模式差异）
-      await sendToDeviceMulti([device], items, (unifiedIds: Array<string>) => {
+      await sendToDeviceMulti([device], preparedItems, (unifiedIds: Array<string>) => {
         if (onSessionCreated !== undefined && unifiedIds.length > 0) {
           onSessionCreated(unifiedIds[0]);
         }
@@ -1896,6 +1959,93 @@ export class SendViewModel {
 
   // ── 私有辅助：选择/统计/prepare 收敛 ──
 
+  /**
+   * 补全图库原图的展示名与大小。
+   *
+   * 选择器即使返回原图，URI 末段仍可能是兼容 JPEG 的显示名；媒体库的
+   * DISPLAY_NAME / MEDIA_SUFFIX / SIZE 才是用户选择的原始资产信息。
+   * 展示与发送名均以此为准，实际发送的字节仍来自 URI 指向的文件。
+   */
+  private async enrichGalleryOriginalMeta(uris: Array<string>): Promise<void> {
+    if (this.context === undefined || uris.length === 0) {
+      return;
+    }
+    let helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(this.context);
+    let changed: boolean = false;
+    for (let i = 0; i < uris.length; i++) {
+      let uri: string = uris[i];
+      if (!uri.startsWith('file://media/Photo/')) {
+        continue;
+      }
+      try {
+        let predicates: dataSharePredicates.DataSharePredicates = new dataSharePredicates.DataSharePredicates();
+        predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
+        let options: photoAccessHelper.FetchOptions = {
+          fetchColumns: [photoAccessHelper.PhotoKeys.DISPLAY_NAME,
+            photoAccessHelper.PhotoKeys.MEDIA_SUFFIX,
+            photoAccessHelper.PhotoKeys.SIZE,
+            photoAccessHelper.PhotoKeys.TITLE,
+            photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE],
+          predicates: predicates
+        };
+        let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> =
+          await helper.getAssets(options);
+        let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+        let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
+        let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
+        let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
+        let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
+        let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
+        let displayName: string = typeof rawName === 'string' ? rawName : '';
+        let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
+        let title: string = typeof rawTitle === 'string' ? rawTitle : '';
+        let size: number = typeof rawSize === 'number' ? rawSize : 0;
+        let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
+        let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
+        logger.debug('图库原图元数据 uri=' + uri + ' name=' + finalName + ' suffix=' + suffix +
+          ' size=' + size + ' subtype=' + subtype);
+        if (finalName.length === 0) {
+          continue;
+        }
+        for (let k = 0; k < this.stagedFiles.length; k++) {
+          let item: StagedFile = this.stagedFiles[k];
+          if (item.uri !== uri) {
+            continue;
+          }
+          item.displayName = finalName;
+          if (size > 0) {
+            item.displaySize = size;
+          }
+          changed = true;
+          break;
+        }
+      } catch (error) {
+        logger.warn('图库原图元数据读取失败 uri=' + uri + '：' + String(error));
+      }
+    }
+    if (changed) {
+      // 整表替换触发暂存列表刷新（displayName/displaySize 参与列表键）。
+      this.stagedFiles = this.stagedFiles.slice();
+    }
+  }
+
+  /** 用媒体库扩展名修正选择器显示名：优先保留原名主干，缺失时退回 TITLE。 */
+  private normalizeAssetDisplayName(displayName: string, suffix: string, title: string): string {
+    let name: string = displayName.length > 0 ? displayName : title;
+    if (name.length === 0) {
+      return '';
+    }
+    let normalizedSuffix: string = suffix.toLowerCase();
+    if (normalizedSuffix.length === 0 || name.toLowerCase().endsWith('.' + normalizedSuffix)) {
+      return name;
+    }
+    let dot: number = name.lastIndexOf('.');
+    if (dot > 0) {
+      return name.substring(0, dot) + '.' + suffix;
+    }
+    return name + '.' + suffix;
+  }
+
   // 将选择器返回的 uri 列表去重后暂存为 StagedFile 并刷新总大小缓存；
   // 确有条目新增时使既有预准备结果失效（未新增则保持复用）。
   // 图片与视频按扩展名区分：图片直显缩略图，视频由暂存列表懒生成缩略图。
@@ -2014,7 +2164,16 @@ export class SendViewModel {
       }
       uris.push(staged.uri);
       if (staged.size !== undefined && staged.lastModified !== undefined) {
-        meta.set(staged.uri, { size: staged.size, lastModified: staged.lastModified });
+        // 图库原图的实际文件名可能与选择器 URI 末段不同，发送清单以媒体库展示名为准
+        if (staged.displayName !== undefined) {
+          meta.set(staged.uri, {
+            size: staged.size,
+            lastModified: staged.lastModified,
+            wireName: staged.displayName
+          });
+        } else {
+          meta.set(staged.uri, { size: staged.size, lastModified: staged.lastModified });
+        }
       }
       let handle: fs.File | undefined = this.stagedHandles.get(staged.uri);
       if (handle !== undefined) {
@@ -2058,6 +2217,15 @@ export class SendViewModel {
    * 补全在途则等待其结束，仍有未补全项时再补一轮；补全失败不影响后续流程。
    */
   private async ensureStagedMeta(): Promise<void> {
+    let galleryMeta: Promise<void> | undefined = this.galleryMetaPromise;
+    if (galleryMeta !== undefined) {
+      try {
+        await galleryMeta;
+      } catch (_e) {
+        // 展示名补全失败不影响发送：发送名回退选择器 URI 末段
+      }
+      this.galleryMetaPromise = undefined;
+    }
     for (let round = 0; round < 8; round++) {
       let promise: Promise<void> | undefined = this.metaPrefetchPromise;
       if (promise === undefined) {

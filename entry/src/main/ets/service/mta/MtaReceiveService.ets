@@ -46,6 +46,8 @@ import {
 import { MtaP2pConnector, P2pConnectResult } from './MtaP2pConnector';
 import { MtaTransferClient, DownloadResult } from './MtaTransferClient';
 import { nativeMtaFetchThumbnail } from '../NativeBridge';
+import { inspectLivePhoto, splitLivePhoto } from '../livephoto/LivePhotoService';
+import { NativeLivePhotoInfo, NativeLivePhotoSplitResult } from '../../model/NativeTypes';
 import { getLogger } from '../../utils/Logger';
 import { maskSecret } from '../../utils/LogRedaction';
 import { getMimeForFileName, isImage, isMediaMime } from '../../utils/MimeUtils';
@@ -1566,7 +1568,7 @@ export class MtaReceiveService {
       this.recordReceiveHistory(request, result);
       this.removeReceiveDraft(request);
       // 按「保存到相册」设置收集媒体文件（仅图片/视频），供页面完成后的保存弹窗消费
-      this.state.pendingMediaFiles = this.collectMediaFiles(result);
+      this.state.pendingMediaFiles = await this.collectMediaFiles(result);
       if (this.state.pendingMediaFiles.length > 0) {
         this.appendLog('下载', `检测到 ${this.state.pendingMediaFiles.length} 个媒体文件待保存到相册`, LogLevels.INFO);
       }
@@ -1681,11 +1683,13 @@ export class MtaReceiveService {
    * 按真实类型收集可保存到相册的媒体文件（图片/视频）。
    * 「保存到相册」关闭时返回空表；类型取落盘时解析的真实 MIME。
    */
-  private collectMediaFiles(result: DownloadResult): Array<MediaFileInfo> {
+  private async collectMediaFiles(result: DownloadResult): Promise<Array<MediaFileInfo>> {
     let mediaFiles: Array<MediaFileInfo> = [];
     if (!isSaveToGallery()) {
       return mediaFiles;
     }
+    let context: common.Context | undefined = this.context;
+    let liveDir: string = context !== undefined ? context.cacheDir + '/live_photo_inbox' : '';
     for (let i = 0; i < result.savedFiles.length; i++) {
       let savedPath = result.savedFiles[i];
       if (savedPath.length === 0) {
@@ -1696,6 +1700,30 @@ export class MtaReceiveService {
       if (fileType.length === 0) {
         fileType = getMimeForFileName(fileName);
       }
+
+      // 单文件动态照片：拆成图片 + 视频，按一个 live 媒体项交给保存流程。
+      if (liveDir.length > 0 && isImage(fileType)) {
+        let liveInfo: NativeLivePhotoInfo | undefined = inspectLivePhoto(savedPath);
+        if (liveInfo !== undefined) {
+          let split: NativeLivePhotoSplitResult | undefined =
+            await splitLivePhoto(savedPath, liveDir + '/' + Date.now() + '_' + i);
+          if (split !== undefined) {
+            let liveFileName: string = this.baseNameOf(split.imagePath);
+            let liveFileType: string = getMimeForFileName(liveFileName);
+            let live: MediaFileInfo = {
+              filePath: split.imagePath,
+              fileName: liveFileName,
+              fileType: liveFileType.length > 0 ? liveFileType : 'image/jpeg',
+              isImage: true,
+              liveVideoPath: split.videoPath,
+              liveStillTimeMs: liveInfo.stillTimeMs
+            };
+            mediaFiles.push(live);
+            continue;
+          }
+        }
+      }
+
       if (isMediaMime(fileType)) {
         let info: MediaFileInfo = {
           filePath: savedPath,

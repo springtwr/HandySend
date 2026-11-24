@@ -1341,6 +1341,10 @@
       "value": "选择模拟品牌"
     },
     {
+      "name": "live_photo_original_hint",
+      "value": "未开启原图：图片/动态照片会以兼容格式发送，需要原始文件请在选择器中开启「原图」。"
+    },
+    {
       "name": "mta_transfer_no_content",
       "value": "暂无可发送的内容"
     },

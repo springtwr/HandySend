@@ -54,16 +54,17 @@ export default function SendFolderStagingTest() {
       expect(countNewStagedUris(uris, [])).assertEqual(3);
     })
 
-    it('mta_rejects_folder_batch', 0, () => {
+    it('mta_rejects_folder_batch', 0, async (done: Function) => {
       let vm: SendViewModel = new SendViewModel();
       vm.stagedFiles = [folderItem('Photos', 3)];
       let device: DiscoveredDevice = {
         alias: 'peer', ip: '10.0.0.2', port: 53317, fingerprint: 'fp', version: '2.2',
         deviceModel: 'Phone', deviceType: 'mobile', protocol: 'https', lastSeen: 0, channels: []
       };
-      let request = vm.buildMtaSendParams(device);
+      let request = await vm.buildMtaSendParams(device);
       expect(request === undefined).assertTrue();
       expect(vm.batchNotice).assertEqual(BatchNoticeKind.mtaFolderUnsupported);
+      done()
     })
 
     it('over_limit_notice_shows_limit_not_total', 0, () => {

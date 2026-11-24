@@ -1,0 +1,160 @@
+/**
+ * LivePhotoPreparer.ets — 发送前的动态照片统一预处理。
+ *
+ * 单文件动态照片导出/拆分后按目标写入单文件；双文件动态照片（同名图片 + 视频）
+ * 不合并，只保留静态主图。
+ */
+
+import { common } from '@kit.AbilityKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { NativeLivePhotoInfo, NativeLivePhotoSplitResult } from '../../model/NativeTypes';
+import { SendFileItem } from '../../model/Types';
+import { normalizeFileLocation } from '../../utils/FileLocationUtil';
+import { getMimeForFileName } from '../../utils/MimeUtils';
+import { getLogger } from '../../utils/Logger';
+import { LogDomains } from '../../common/LogDomains';
+import {
+  LIVE_PHOTO_TARGET_GOOGLE,
+  LivePhotoPairEntry,
+  dualFileCompanionVideoIndexes,
+  isLivePhotoImageFile,
+  isLivePhotoVideoFile
+} from '../../model/livephoto/LivePhotoTypes';
+import {
+  exportMovingPhoto,
+  inspectLivePhoto,
+  splitLivePhoto,
+  writeLivePhoto
+} from './LivePhotoService';
+
+const logger = getLogger(LogDomains.TRANSFER, 'HandySend:LivePhotoPrep', '动态照片准备');
+
+export class PreparedLivePhoto {
+  filePath: string = '';
+  fileName: string = '';
+  fileType: string = '';
+  size: number = 0;
+}
+
+function buildPrepared(path: string): PreparedLivePhoto {
+  let slash: number = path.lastIndexOf('/');
+  let name: string = slash >= 0 ? path.substring(slash + 1) : path;
+  let prepared = new PreparedLivePhoto();
+  prepared.filePath = path;
+  prepared.fileName = name;
+  prepared.fileType = getMimeForFileName(name);
+  prepared.size = fs.statSync(path).size;
+  return prepared;
+}
+
+/** 条目是否按图片处理：类型或扩展名命中图片。 */
+function isImageItem(item: SendFileItem): boolean {
+  return item.fileType.startsWith('image/') || isLivePhotoImageFile(item.fileName);
+}
+
+/** 双文件动态照片只发送静态主图：同目录同名图片与 MP4/MOV 同时存在时移除视频。 */
+function dropDualFileLivePhotoVideos(items: Array<SendFileItem>): Array<SendFileItem> {
+  let entries: Array<LivePhotoPairEntry> = [];
+  for (let i = 0; i < items.length; i++) {
+    let item: SendFileItem = items[i];
+    entries.push({
+      location: item.filePath,
+      fileName: item.fileName,
+      isImage: isImageItem(item),
+      isVideo: item.fileType.startsWith('video/') || isLivePhotoVideoFile(item.fileName)
+    });
+  }
+  let dropped: Array<number> = dualFileCompanionVideoIndexes(entries);
+  if (dropped.length === 0) {
+    return items;
+  }
+  let result: Array<SendFileItem> = [];
+  for (let i = 0; i < items.length; i++) {
+    if (dropped.indexOf(i) >= 0) {
+      logger.info('双文件动态照片仅发送静态主图，跳过配套视频 ' + items[i].fileName);
+      continue;
+    }
+    result.push(items[i]);
+  }
+  return result;
+}
+
+/**
+ * 将单个 URI 准备成目标动态照片；非动态照片返回 undefined。
+ *
+ * 先处理磁盘上的单文件动态照片（文件夹、接收历史、文件选择器来源），
+ * 再回退到图库 MovingPhoto 导出：图库资源的 URI 是媒体库虚拟标识，
+ * 没有可用于普通文件读取的本机路径。
+ */
+export async function prepareLivePhotoFile(context: common.Context, uri: string, target: string,
+  cacheDir: string, unique: string, sourceName: string = ''): Promise<PreparedLivePhoto | undefined> {
+  let localPath: string = normalizeFileLocation(uri).localPath;
+  if (localPath.length > 0) {
+    let info: NativeLivePhotoInfo | undefined = inspectLivePhoto(localPath);
+    if (info !== undefined) {
+      let split: NativeLivePhotoSplitResult | undefined =
+        await splitLivePhoto(localPath, cacheDir + '/split_' + unique);
+      if (split !== undefined) {
+        let path: string = await writeLivePhoto(split.imagePath, split.videoPath, cacheDir,
+          unique, target, 0, 0, info.stillTimeMs, sourceName);
+        return buildPrepared(path);
+      }
+    }
+    // 本机路径不是图库媒体标识，未命中动态照片时无需再查询媒体库。
+    return undefined;
+  }
+  let exported = await exportMovingPhoto(context, uri, cacheDir, unique);
+  if (exported === undefined) {
+    return undefined;
+  }
+  let path: string = await writeLivePhoto(exported.imagePath, exported.videoPath, cacheDir,
+    unique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
+  return buildPrepared(path);
+}
+
+/**
+ * LocalSend / 网页发送清单预处理：单文件动态照片生成 Google 单文件，
+ * 双文件动态照片只保留静态主图，其余条目原样保留。
+ */
+export async function prepareLocalSendItems(context: common.Context | undefined,
+  items: Array<SendFileItem>): Promise<Array<SendFileItem>> {
+  if (context === undefined) {
+    return items;
+  }
+  let candidates: Array<SendFileItem> = dropDualFileLivePhotoVideos(items);
+  let cacheDir: string = context.cacheDir + '/live_photo_send';
+  let result: Array<SendFileItem> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    let item: SendFileItem = candidates[i];
+    // 只有图片可能是动态照片；文本/视频直接跳过，避免无谓的媒体库查询。
+    if (!isImageItem(item)) {
+      result.push(item);
+      continue;
+    }
+    let unique: string = Date.now().toString() + '_' + i;
+    try {
+      let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context,
+        item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName);
+      if (prepared === undefined) {
+        logger.debug('图片未识别为动态照片，按原条目发送 uri=' + item.filePath);
+        result.push(item);
+        continue;
+      }
+      logger.info('动态照片目标已生成 target=' + LIVE_PHOTO_TARGET_GOOGLE +
+        ' name=' + prepared.fileName + ' size=' + prepared.size +
+        ' sourceSize=' + (item.size ?? 0));
+      result.push({
+        fileId: item.fileId,
+        filePath: prepared.filePath,
+        fileName: prepared.fileName,
+        fileType: prepared.fileType,
+        size: prepared.size,
+        lastModified: Date.now()
+      });
+    } catch (error) {
+      logger.warn('动态照片目标生成失败，保留原文件：' + String(error));
+      result.push(item);
+    }
+  }
+  return result;
+}

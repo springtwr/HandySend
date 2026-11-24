@@ -86,9 +86,9 @@ HandySend/
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`
   （与页面背景 `page_background` 同值：base `#F2F3F5` / dark `#121212`）；不配置增强启动页 `startWindow` profile
 - `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色
-- 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.10）；
+- 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件
-  （`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.10）
+  （`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
 - 临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
 - 2in1 设备上约束窗口最小尺寸（480×640vp）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
@@ -268,7 +268,14 @@ Web 下载以“下载批次”建模：单文件一批、多文件一个 zip �
 
 详见 [architecture/session-engine.md](architecture/session-engine.md)。
 
-### 4.10 PermissionService — 运行时权限服务
+### 4.10 动态照片传输
+
+动态照片的字节格式、发送目标与相册保存见 [architecture/live-photo.md](architecture/live-photo.md)。
+核心约束：MTA 发送按对端品牌自动生成单文件，双文件来源只发送静态主图；
+LocalSend 与网页发送统一使用 Google 单文件；接收保存时重建为鸿蒙 `MOVING_PHOTO`；
+两鸿蒙设备之间不使用 HandySend。
+
+### 4.11 PermissionService — 运行时权限服务
 
 `entry/src/main/ets/service/PermissionService.ets`
 
@@ -981,7 +988,7 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
 
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
-除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.10）查询。后台传输的实况进度通知（§4.7）
+除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.11）查询。后台传输的实况进度通知（§4.7）
 与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
 通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「通用」分组：未授权时点击先申请；
 已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，

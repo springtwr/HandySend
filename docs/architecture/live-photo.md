@@ -1,0 +1,136 @@
+# 动态照片传输
+
+> 本文是 `docs/ARCHITECTURE.md` 的实现细节子文档，回链主文档「统一会话引擎」与「Rust NAPI 层」章节。
+
+## 范围
+
+HandySend 只在 HarmonyOS 上运行。动态照片能力用于跨品牌 MTA 传输与 LocalSend/网页兜底，
+不覆盖鸿蒙设备之间的传输（该场景由华为分享承担），也不生成 Apple Live Photo。
+
+发送能力只覆盖单文件动态照片。双文件动态照片（同目录同名图片 + MP4/MOV，如 Apple
+Live Photo、vivo X200 及更早机型）不合并，发送时只保留静态主图。
+
+## 格式核心
+
+Rust `localsend_ohrs/rust/bridge/livephoto/` 提供与 UI、协议无关的字节级能力：
+
+- `inspect`：识别单文件动态照片并返回图片/视频偏移与封面时间。
+- `split`：按偏移拆出图片与视频，不重编码。
+- `write_google`：JPEG + 追加 MP4 + Motion Photo XMP（含可选 MicroVideo 字段）。
+- `write_openharmony`：图片 + 追加 MP4 + 60 字节 OpenHarmony 尾标；JPEG 主图写入前移除
+  旧的动态 XMP，避免输出同时带尾标与 XMP 两套标记。
+- `write_oppo`：JPEG + O-Live XMP + EXIF UserComment + 追加 MP4。
+- `write_vivo`：JPEG + VCamera XMP + `cameralbum!` 边界 + MP4 + vivo UUID 盒。
+
+当前识别四类单文件：
+
+| 类型 | 结构 | 识别依据 |
+|---|---|---|
+| Google Motion Photo | JPEG/HEIF + 追加 MP4 + XMP | JPEG EOI 后或 HEIF 顶层盒后的第二个 `ftyp`，XMP 可读封面时间 |
+| OpenHarmony | 图片 + 追加 MP4 + 60B 尾标 | 末尾 20B 以 `LIVE_` 开头 |
+| OPPO O-Live | JPEG + XMP + EXIF + 追加 MP4 | JPEG EOI 后的 `ftyp` |
+| vivo 新单文件 | JPEG + XMP + 边界 + MP4 + UUID 盒 | JPEG EOI 后的 `ftyp` |
+
+OpenHarmony 尾标固定为 20B 版本 + 20B 播放区间 + 20B 视频大小；`LIVE_` 的数值为
+视频字节数 + 版本标签长度，详见 `moving_photo_file_utils.cpp`。
+
+NAPI 导出 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` /
+`nativeLivePhotoSplitSync` / `nativeLivePhotoWriteGoogle` /
+`nativeLivePhotoWriteOpenharmony` / `nativeLivePhotoWriteOppo` /
+`nativeLivePhotoWriteVivo`，由 `NativeBridge.ets` 封装。
+
+## 发送来源
+
+`entry/src/main/ets/service/livephoto/LivePhotoService.ets`：
+
+- 图库来源通过 `PhotoKeys.PHOTO_SUBTYPE == MOVING_PHOTO` 判断，并用
+  `requestMovingPhoto` 的 `HIGH_QUALITY_MODE` + `requestContent(image, video)` 导出；
+  高质量模式拿不到有效视频时回退 `FAST_MODE`。`requestContent` 传 `file://` URI，不传裸路径。
+- 文件夹、接收历史、文件选择器等磁盘来源先经 `normalizeFileLocation` 取本机路径，
+  再探测单文件动态照片。
+- 探测只看文件头 64 KB 内的 XMP 标记与末尾 60 B 的 `LIVE_` 尾标，避免对普通图片做整文件解析；
+  HEIF 的 XMP 可能位于 `mdat`，不走头部探测，直接交给 Rust 按容器结构检测。命中后才交给
+  Rust `inspect` 做完整校验，并在发送前拆出图片/视频。
+- Google/OPPO/vivo 的单文件格式要求 JPEG 主图；HEIC 主图用 Image Kit 解码并重编码为 JPEG。
+  OpenHarmony 目标在源为 HEIC 时保留 HEIC 主图，不做多余转码。
+- 输出文件名保留源文件主干，只追加目标后缀：OpenHarmony `.live.heic` / `.live.jpg`，
+  OPPO `_oppo.jpg`，vivo `_vivo.jpg`，Google `MP.jpg`。
+- 磁盘来源的封面时间经 `inspect` 的 `stillTimeMs` 传入目标写入；图库来源读取
+  `PhotoKeys.COVER_POSITION`（微秒）并换算为毫秒。
+
+图库选择器同时启用原图与兼容能力声明：
+
+- `isOriginalSupported`（API 12+）显示「原图」按钮；
+- `assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，
+  避免高像素照片被系统降采样到约 1200 万像素；
+- API 26+ 增加 `supportedMimeType: ['image/heic']` 与
+  `preferredCompatibleMode = PreferredCompatibleMode.CURRENT`，声明支持 HEIF 且不做转码。
+
+低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24/25 没有
+`preferredCompatibleMode` 与 `supportedMimeType`，即使启用原图，HEIC 仍可能被系统转成
+JPEG，这是系统能力限制。勾选原图后，暂存列表与发送清单用媒体库
+`DISPLAY_NAME` / `MEDIA_SUFFIX` / `SIZE` 覆盖选择器 URI 的兼容显示名与大小；
+实际发送仍使用 URI 指向的文件。
+
+## 发送目标
+
+### MTA
+
+`MtaSendAdapter.startMtaSend` 在构建发送清单前调用 `prepareLivePhotos`，按对端品牌自动选择：
+
+| 对端品牌 | 目标格式 |
+|---|---|
+| 荣耀 | OpenHarmony 尾标 |
+| OPPO / 一加 / realme | OPPO O-Live |
+| vivo | vivo 新单文件 |
+| 小米 / 三星 / 未知 | Google Motion Photo |
+
+单文件动态照片生成目标单文件并替换原发送条目；双文件动态照片只保留静态主图；
+生成失败保留原条目，不阻断发送。
+
+### LocalSend 与网页
+
+LocalSend 发送在 `SendViewModel.sendToMultipleDeviceInline` 中统一使用 Google Motion Photo，
+不再按设备型号选择目标格式。网页下载在 `WebShareRepository.createShareLink` 中同样生成
+Google 单文件，浏览器/PC 可直接下载。
+
+发送预处理对文件夹与接收历史来源同样生效：先识别磁盘上的单文件动态照片，拆分后重写；
+图库来源仍走系统 MovingPhoto 导出。生成结果只替换本次发送清单，不修改预准备缓存，
+避免同一批文件发给不同设备时串格式。
+
+## 接收与保存
+
+MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在
+`ReceiveRepository.finishReceiveSession` 中检测单文件动态照片；其余入口（如网页上传）
+由相册保存前的统一兜底检测覆盖：
+
+- 拆到 `cacheDir/live_photo_inbox/` 的图片与视频；
+- 以单个 `MediaFileInfo` 携带 `liveVideoPath` / `liveStillTimeMs`；
+- 保存流程按 `MOVING_PHOTO` 资产写入，即鸿蒙动态照片；
+- 拆分失败时保留原文件，按普通图片/视频处理。
+
+`GallerySaveService` 对带 `liveVideoPath` 的媒体项使用
+`MediaAssetChangeRequest.createAssetRequest(... subtype: MOVING_PHOTO)`，再分别
+`addResource` 图片与视频；仍沿用 SaveButton 临时授权，不申请常驻相册权限。
+
+`saveMediaToGallery` 写入前统一兜底检测：尚未拆分的单文件动态照片经
+`prepareMediaFileForGallery` 拆出图片/视频后再保存。MTA、LocalSend、网页上传与任务详情/
+接收历史的单条保存因此共用同一转换路径；普通图片或拆分失败时保持原图保存。
+
+## 限制
+
+- 对端相册是否识别取决于品牌、机型与系统版本，MTA 协议不提供能力协商或播放回执。
+- 只有 OpenHarmony 目标保留 HEIC 主图；Google/OPPO/vivo 目标会把 HEIC 主图转成 JPEG，
+  LocalSend/网页统一走 Google 目标，因此收到的仍是 JPEG 主图的动图文件。
+- 双文件动态照片只发送静态主图，不做合并；vivo X200 及更早机型、Samsung SEF、
+  Apple Live Photo 的单文件重建尚未实现。
+- 文件选择器只能拿到磁盘文件：若选中的是从图库导出的 HEIC 静图（无内嵌视频），无法生成
+  实况照片；需要视频时请从图库选择 MOVING_PHOTO 资产。
+- API 24/25 没有 `preferredCompatibleMode` / `supportedMimeType`，原图 HEIC 仍可能被系统转成
+  JPEG；普通非动图 HEIC 走 URI fd 也可能只拿到兼容 JPEG，取原始字节需另走
+  `MediaAssetManager.requestImageData` 高质量链路。
+- OPPO EXIF 当前使用最小 UserComment 结构，不保留源图原有 EXIF/GPS。
+- HEIC 主图转 JPEG 会丢失部分 HDR/EXIF 信息，后续需要画质优先路径。
+- 发送生成的临时文件位于应用缓存，当前未做按会话清理。
+- 手动样本回归：将 `HANDYSEND_LIVE_PHOTO_SAMPLES` 指向样本目录后运行 Rust livephoto 用例，
+  会逐个识别并拆分样本；样本不入库，避免仓库体积膨胀。
