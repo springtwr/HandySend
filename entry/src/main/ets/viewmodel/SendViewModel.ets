@@ -1585,7 +1585,8 @@ export class SendViewModel {
         fileId: '',
         fileName: sendName,
         size: staged.size !== undefined ? staged.size : 0,
-        fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType
+        fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType,
+        isLivePhoto: staged.isLivePhoto
       });
     }
     return buildMtaSendRequest(device, uris, descriptors, false, '');
@@ -1663,6 +1664,7 @@ export class SendViewModel {
       let inputs: PreparedSendInputs = this.buildPreparedInputs();
       let items: Array<SendFileItem> = await prepareSendFiles(inputs.uris, inputs.manualTextUris,
         inputs.meta, inputs.fds);
+      this.applyStagedLivePhotoFlags(items);
       // 暂存内容变化后重新挂载的清单同样使用 Android 通用动态照片格式
       let preparedItems: Array<SendFileItem> = await prepareLocalSendItems(this.context, items);
       await updateShareFiles(preparedItems);
@@ -1699,6 +1701,7 @@ export class SendViewModel {
       let inputs: PreparedSendInputs = this.buildPreparedInputs();
       let items: Array<SendFileItem> = await prepareSendFiles(inputs.uris, inputs.manualTextUris,
         inputs.meta, inputs.fds);
+      this.applyStagedLivePhotoFlags(items);
       if (items.length > 0) {
         await createShareLink(items);
         let shareUrl = getShareLink();
@@ -2490,6 +2493,33 @@ export class SendViewModel {
   // 校验和不在本层计算：改由发送仓储在会话登记（任务即时可见）后于准备态计算，供多设备复用。
   // 手动文本条目的 preview 补设随 uris 一并交由共享准备层统一完成。
   // 返回准备结果；无文件/失败时返回空数组。
+  /**
+   * 按暂存 URI 回填动态照片标记，供发送/分享预处理跳过普通图库图片。
+   * 图库来源在暂存阶段已由徽标或媒体库 subtype 标记；未提供标记的来源保持 undefined。
+   */
+  private applyStagedLivePhotoFlags(items: Array<SendFileItem>): void {
+    if (this.stagedFiles.length === 0 || items.length === 0) {
+      return;
+    }
+    let liveByUri: Map<string, boolean> = new Map<string, boolean>();
+    for (let i = 0; i < this.stagedFiles.length; i++) {
+      let staged: StagedFile = this.stagedFiles[i];
+      let live: boolean | undefined = staged.isLivePhoto;
+      if (live !== undefined) {
+        liveByUri.set(staged.uri, live);
+      }
+    }
+    if (liveByUri.size === 0) {
+      return;
+    }
+    for (let i = 0; i < items.length; i++) {
+      let live: boolean | undefined = liveByUri.get(items[i].filePath);
+      if (live !== undefined) {
+        items[i].isLivePhoto = live;
+      }
+    }
+  }
+
   private async prepareAndCacheItems(): Promise<Array<SendFileItem>> {
     // await 前的暂存指纹：准备期间用户增删暂存会使 await 前后指纹不一致
     let fingerprintBefore: string = this.stagedFingerprint();
@@ -2505,6 +2535,7 @@ export class SendViewModel {
     if (items.length === 0) {
       return items;
     }
+    this.applyStagedLivePhotoFlags(items);
     // 回填源修改时间：按源 URI 匹配（prepareSendFiles 可能跳过失败项，索引不保证对齐）
     let modifiedByUri: Record<string, number> = {};
     for (let i = 0; i < this.stagedFiles.length; i++) {

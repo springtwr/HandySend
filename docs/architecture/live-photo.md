@@ -82,6 +82,9 @@ NAPI 导出 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` /
 
 ## 发送目标
 
+发送前动态照片预处理按低并发（3）执行；暂存阶段已标记为普通图库图片的条目会跳过
+媒体库 subtype 查询，避免图片数量多时逐张往返媒体库。
+
 ### MTA
 
 `MtaSendAdapter.startMtaSend` 在构建发送清单前调用 `prepareLivePhotos`，按对端品牌自动选择：

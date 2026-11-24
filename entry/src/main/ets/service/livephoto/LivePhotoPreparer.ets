@@ -10,6 +10,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { NativeLivePhotoInfo, NativeLivePhotoSplitResult } from '../../model/NativeTypes';
 import { SendFileItem } from '../../model/Types';
 import { normalizeFileLocation } from '../../utils/FileLocationUtil';
+import { forEachConcurrentlyWithLimit } from '../../utils/AsyncBatch';
 import { getMimeForFileName } from '../../utils/MimeUtils';
 import { getLogger } from '../../utils/Logger';
 import { LogDomains } from '../../common/LogDomains';
@@ -28,6 +29,9 @@ import {
 } from './LivePhotoService';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:LivePhotoPrep', '动态照片准备');
+
+/** 动态照片导出/转码的内存峰值较高，发送前预处理限制为低并发。 */
+const LIVE_PHOTO_PREPARE_CONCURRENCY: number = 3;
 
 export class PreparedLivePhoto {
   filePath: string = '';
@@ -123,38 +127,39 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
   }
   let candidates: Array<SendFileItem> = dropDualFileLivePhotoVideos(items);
   let cacheDir: string = context.cacheDir + '/live_photo_send';
-  let result: Array<SendFileItem> = [];
-  for (let i = 0; i < candidates.length; i++) {
-    let item: SendFileItem = candidates[i];
-    // 只有图片可能是动态照片；文本/视频直接跳过，避免无谓的媒体库查询。
-    if (!isImageItem(item)) {
-      result.push(item);
-      continue;
-    }
-    let unique: string = Date.now().toString() + '_' + i;
-    try {
-      let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context,
-        item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName);
-      if (prepared === undefined) {
-        // 普通图片未命中动态照片时不记录，避免每张图片产生日志
-        result.push(item);
-        continue;
+  // 预填原条目：未命中的图片、失败项保持原样
+  let result: Array<SendFileItem> = candidates.slice();
+  await forEachConcurrentlyWithLimit(candidates.length, LIVE_PHOTO_PREPARE_CONCURRENCY,
+    async (i: number): Promise<void> => {
+      let item: SendFileItem = candidates[i];
+      // 图库来源已标记普通图片：无需再查媒体库 subtype。
+      // undefined 表示文件选择器/文件夹等来源，仍需按内容探测。
+      if (!isImageItem(item) || item.isLivePhoto === false) {
+        return;
       }
-      logger.info('动态照片目标已生成 target=' + LIVE_PHOTO_TARGET_GOOGLE +
-        ' name=' + prepared.fileName + ' size=' + prepared.size +
-        ' sourceSize=' + (item.size ?? 0));
-      result.push({
-        fileId: item.fileId,
-        filePath: prepared.filePath,
-        fileName: prepared.fileName,
-        fileType: prepared.fileType,
-        size: prepared.size,
-        lastModified: Date.now()
-      });
-    } catch (error) {
-      logger.warn('动态照片目标生成失败，保留原文件：' + String(error));
-      result.push(item);
-    }
-  }
+      let unique: string = Date.now().toString() + '_' + i;
+      try {
+        let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context,
+          item.filePath, LIVE_PHOTO_TARGET_GOOGLE, cacheDir, unique, item.fileName);
+        if (prepared === undefined) {
+          // 普通图片未命中动态照片时不记录，避免每张图片产生日志
+          return;
+        }
+        logger.info('动态照片目标已生成 target=' + LIVE_PHOTO_TARGET_GOOGLE +
+          ' name=' + prepared.fileName + ' size=' + prepared.size +
+          ' sourceSize=' + (item.size ?? 0));
+        result[i] = {
+          fileId: item.fileId,
+          filePath: prepared.filePath,
+          fileName: prepared.fileName,
+          fileType: prepared.fileType,
+          size: prepared.size,
+          lastModified: Date.now(),
+          isLivePhoto: true
+        };
+      } catch (error) {
+        logger.warn('动态照片目标生成失败，保留原文件：' + String(error));
+      }
+    });
   return result;
 }

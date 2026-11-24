@@ -128,6 +128,9 @@ export interface TransferFileDescriptor {
   fileName: string
   size: number
   fileType: string
+  // 图库来源的动态照片标记：false 表示普通图片，发送前可跳过媒体库 subtype 查询；
+  // undefined 表示来源未提供标记（文件选择器、文件夹等），仍需按内容探测。
+  isLivePhoto?: boolean
 }
 
 export interface SendFileItem {
@@ -146,6 +149,9 @@ export interface SendFileItem {
   // 走路径模式：不打开 fd，发送时把 filePath 交给 Rust 逐文件打开。
   // 文件夹条目与文档 Picker 条目使用；图库来源仍用 fd。
   pathSource?: boolean
+  // 图库来源的动态照片标记：false 表示普通图片，发送前可跳过媒体库 subtype 查询；
+  // undefined 表示来源未提供标记（文件选择器、文件夹等），仍需按内容探测。
+  isLivePhoto?: boolean
 }
 
 /**

@@ -14,13 +14,22 @@ const BATCH_CONCURRENCY_LIMIT: number = 16;
  */
 export async function forEachConcurrently(count: number,
   task: (index: number) => Promise<void>): Promise<void> {
+  await forEachConcurrentlyWithLimit(count, BATCH_CONCURRENCY_LIMIT, task);
+}
+
+/**
+ * 与 forEachConcurrently 相同，但允许调用方指定并发上限。
+ * 动态照片导出/转码内存峰值较高，需使用低于文件打开场景的并发度。
+ */
+export async function forEachConcurrentlyWithLimit(count: number, limit: number,
+  task: (index: number) => Promise<void>): Promise<void> {
   if (count <= 0) {
     return;
   }
   let next: number = 0;
   let failureMessage: string = '';
   let workers: Array<Promise<void>> = [];
-  let workerCount: number = Math.min(BATCH_CONCURRENCY_LIMIT, count);
+  let workerCount: number = Math.min(Math.max(1, limit), count);
 
   let worker: () => Promise<void> = async (): Promise<void> => {
     for (;;) {

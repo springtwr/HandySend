@@ -52,6 +52,7 @@ import {
   resolveMtaLivePhotoTarget
 } from '../../../model/livephoto/LivePhotoTypes';
 import { getMimeForFileName } from '../../../utils/MimeUtils';
+import { forEachConcurrentlyWithLimit } from '../../../utils/AsyncBatch';
 import {
   PeerIdentity,
   createSession,
@@ -81,6 +82,9 @@ function clearPendingSendDraft(): void {
 }
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SessionAdapter', '协议适配');
+
+/** 动态照片导出/转码的内存峰值较高，发送前预处理限制为低并发。 */
+const LIVE_PHOTO_PREPARE_CONCURRENCY: number = 3;
 
 /** MTA 发送终态类别。 */
 export enum MtaSendTerminal {
@@ -450,58 +454,57 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
   dropDualFileLivePhotoVideos(request);
   let cacheDir: string = context.cacheDir + '/live_photo_send';
   let target: string = resolveMtaLivePhotoTarget(request.brandId);
-  let preparedUris: Array<string> = [];
+  let count: number = request.fileUris.length;
+  let preparedUris: Array<string> = request.fileUris.slice();
   let preparedDescriptors: Array<TransferFileDescriptor> = [];
-  for (let i = 0; i < request.fileUris.length; i++) {
-    let uri: string = request.fileUris[i];
+  for (let i = 0; i < count; i++) {
     let descriptor: TransferFileDescriptor | undefined =
       i < request.fileDescriptors.length ? request.fileDescriptors[i] : undefined;
     let fallbackName: string = descriptorName(request, i);
     let fileType: string = descriptor !== undefined ? descriptor.fileType : getMimeForFileName(fallbackName);
-    // 只有图片可能是动态照片；文本/视频直接跳过，避免无谓的整文件检测。
-    if (!fileType.startsWith('image/') && !isLivePhotoImageFile(fallbackName)) {
-      preparedUris.push(uri);
-      preparedDescriptors.push({
-        fileId: descriptor !== undefined ? descriptor.fileId : '',
-        fileName: fallbackName,
-        size: descriptor !== undefined ? descriptor.size : 0,
-        fileType: fileType
-      });
-      continue;
-    }
-    let unique: string = Date.now().toString() + '_' + i;
-    try {
-      let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context, uri,
-        target, cacheDir, unique, fallbackName);
-      if (prepared === undefined) {
-        preparedUris.push(uri);
-        preparedDescriptors.push({
-          fileId: descriptor !== undefined ? descriptor.fileId : '',
-          fileName: fallbackName,
-          size: descriptor !== undefined ? descriptor.size : 0,
-          fileType: fileType
-        });
-        continue;
-      }
-      preparedUris.push(fileUri.getUriFromPath(prepared.filePath));
-      preparedDescriptors.push({
-        fileId: descriptor !== undefined ? descriptor.fileId : '',
-        fileName: prepared.fileName,
-        size: prepared.size,
-        fileType: prepared.fileType
-      });
-      logger.info(`动态照片已按 ${target} 生成：${prepared.fileName} (${prepared.size} 字节)`);
-    } catch (error) {
-      logger.warn('动态照片目标格式生成失败，回退原文件：' + String(error));
-      preparedUris.push(uri);
-      preparedDescriptors.push({
-        fileId: descriptor !== undefined ? descriptor.fileId : '',
-        fileName: fallbackName,
-        size: descriptor !== undefined ? descriptor.size : 0,
-        fileType: fileType
-      });
-    }
+    preparedDescriptors.push({
+      fileId: descriptor !== undefined ? descriptor.fileId : '',
+      fileName: fallbackName,
+      size: descriptor !== undefined ? descriptor.size : 0,
+      fileType: fileType,
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined
+    });
   }
+  await forEachConcurrentlyWithLimit(count, LIVE_PHOTO_PREPARE_CONCURRENCY,
+    async (i: number): Promise<void> => {
+      let descriptor: TransferFileDescriptor = preparedDescriptors[i];
+      let uri: string = request.fileUris[i];
+      let fallbackName: string = descriptor.fileName;
+      let fileType: string = descriptor.fileType;
+      // 只有图片可能是动态照片；文本/视频直接跳过，避免无谓的整文件检测。
+      if (!fileType.startsWith('image/') && !isLivePhotoImageFile(fallbackName)) {
+        return;
+      }
+      // 图库来源已标记普通图片：跳过媒体库 subtype 查询。
+      // undefined 表示文件选择器/文件夹等来源，仍需按内容探测。
+      if (descriptor.isLivePhoto === false) {
+        return;
+      }
+      let unique: string = Date.now().toString() + '_' + i;
+      try {
+        let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context, uri,
+          target, cacheDir, unique, fallbackName);
+        if (prepared === undefined) {
+          return;
+        }
+        preparedUris[i] = fileUri.getUriFromPath(prepared.filePath);
+        preparedDescriptors[i] = {
+          fileId: descriptor.fileId,
+          fileName: prepared.fileName,
+          size: prepared.size,
+          fileType: prepared.fileType,
+          isLivePhoto: true
+        };
+        logger.info(`动态照片已按 ${target} 生成：${prepared.fileName} (${prepared.size} 字节)`);
+      } catch (error) {
+        logger.warn('动态照片目标格式生成失败，回退原文件：' + String(error));
+      }
+    });
   request.fileUris = preparedUris;
   request.fileDescriptors = preparedDescriptors;
 }
