@@ -84,7 +84,8 @@ import {
 } from '../service/transfer/adapters/MtaSendAdapter';
 import { collectManualTextUris, isAllManualText } from '../model/SendTextPreparation';
 import { DragDropParseResult } from '../model/DragDropParser';
-import { prepareLocalSendItems, clearLivePhotoPrepareCache } from '../service/livephoto/LivePhotoPreparer';
+import { prepareLocalSendItems, clearLivePhotoPrepareCache,
+  cleanLivePhotoSendCache } from '../service/livephoto/LivePhotoPreparer';
 import {
   addFavoriteFromDiscovered,
   removeFavorite,
@@ -1432,7 +1433,13 @@ export class SendViewModel {
     }
     this.videoPreviewRequestedUris.clear();
     invalidatePrePreparedItems();
-    clearLivePhotoPrepareCache();
+    // 仅在无在途发送/网页分享时删除生成文件；否则保留给仍在读取的发送使用
+    let canDeleteLiveCache: boolean = this.inFlightSendIps.size === 0 &&
+      !isMtaSendSessionActive() && !hasSharedFiles();
+    clearLivePhotoPrepareCache(canDeleteLiveCache);
+    if (canDeleteLiveCache && this.context !== undefined) {
+      cleanLivePhotoSendCache(this.context);
+    }
     clearAllSendSessions();
     this.cachedTotalSizeText = '';
   }
@@ -2025,6 +2032,8 @@ export class SendViewModel {
       itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
     }
     let changed: boolean = false;
+    let liveCount: number = 0;
+    let heicCount: number = 0;
     await forEachConcurrentlyWithLimit(uris.length, MEDIA_QUERY_CONCURRENCY,
       async (i: number): Promise<void> => {
         let uri: string = uris[i];
@@ -2058,11 +2067,9 @@ export class SendViewModel {
           let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
           let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
           if (isLivePhoto) {
-            // 仅记录动态照片；普通图片数量多，逐条记录会造成日志洪水
-            logger.debug('图库动态照片 uri=' + uri + ' suffix=' + suffix + ' size=' + size);
-          } else if (applyOriginalMeta && suffix.toLowerCase() === 'heic') {
-            // HEIC 普通照片保留一条，便于排查格式被转换为 JPEG 的问题
-            logger.debug('图库 HEIC 元数据 uri=' + uri + ' name=' + finalName + ' size=' + size);
+            liveCount++;
+          } else if (suffix.toLowerCase() === 'heic') {
+            heicCount++;
           }
           let item: StagedFile | undefined = itemByUri.get(uri);
           if (item === undefined) {
@@ -2084,6 +2091,11 @@ export class SendViewModel {
           logger.warn('图库原图元数据读取失败 uri=' + uri + '：' + String(error));
         }
       });
+    if (liveCount > 0 || heicCount > 0) {
+      // 汇总一行，避免图片多时逐张记录
+      logger.debug('图库元数据查询完成 文件数=' + uris.length + ' 动态照片=' + liveCount +
+        ' HEIC=' + heicCount);
+    }
     if (changed) {
       // 整表替换触发暂存列表刷新（displayName/displaySize 参与列表键）。
       this.stagedFiles = this.stagedFiles.slice();

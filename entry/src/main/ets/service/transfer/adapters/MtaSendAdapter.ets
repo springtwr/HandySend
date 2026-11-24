@@ -424,7 +424,6 @@ function dropDualFileLivePhotoVideos(request: MtaSendRequest): void {
   let descriptors: Array<TransferFileDescriptor> = [];
   for (let i = 0; i < request.fileUris.length; i++) {
     if (dropped.indexOf(i) >= 0) {
-      logger.info('双文件动态照片仅发送静态主图，跳过配套视频 ' + entries[i].fileName);
       continue;
     }
     let descriptor: TransferFileDescriptor | undefined =
@@ -435,9 +434,11 @@ function dropDualFileLivePhotoVideos(request: MtaSendRequest): void {
       fileName: entries[i].fileName,
       size: descriptor !== undefined ? descriptor.size : 0,
       fileType: descriptor !== undefined && descriptor.fileType.length > 0 ?
-        descriptor.fileType : getMimeForFileName(entries[i].fileName)
+        descriptor.fileType : getMimeForFileName(entries[i].fileName),
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined
     });
   }
+  logger.info('双文件动态照片仅发送静态主图 数量=' + dropped.length);
   request.fileUris = uris;
   request.fileDescriptors = descriptors;
 }
@@ -470,6 +471,9 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
       isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined
     });
   }
+  let generated: number = 0;
+  let reused: number = 0;
+  let failed: number = 0;
   await forEachConcurrentlyWithLimit(count, LIVE_PHOTO_PREPARE_CONCURRENCY,
     async (i: number): Promise<void> => {
       let descriptor: TransferFileDescriptor = preparedDescriptors[i];
@@ -492,6 +496,11 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
         if (prepared === undefined) {
           return;
         }
+        if (prepared.fromCache) {
+          reused++;
+        } else {
+          generated++;
+        }
         preparedUris[i] = fileUri.getUriFromPath(prepared.filePath);
         preparedDescriptors[i] = {
           fileId: descriptor.fileId,
@@ -500,12 +509,16 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
           fileType: prepared.fileType,
           isLivePhoto: true
         };
-        logger.info('动态照片' + (prepared.fromCache ? '复用缓存' : '已按 ' + target + ' 生成') +
-          '：' + prepared.fileName + ' (' + prepared.size + ' 字节)');
       } catch (error) {
+        failed++;
         logger.warn('动态照片目标格式生成失败，回退原文件：' + String(error));
       }
     });
+  let liveTotal: number = generated + reused;
+  if (liveTotal > 0 || failed > 0) {
+    logger.info('动态照片预处理完成 target=' + target + ' 文件数=' + count +
+      ' 动态照片=' + liveTotal + ' 生成=' + generated + ' 复用=' + reused + ' 失败=' + failed);
+  }
   request.fileUris = preparedUris;
   request.fileDescriptors = preparedDescriptors;
 }

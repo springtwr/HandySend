@@ -317,7 +317,6 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
       // 普通图片占多数，未命中不记录，避免发送清单刷屏
       return undefined;
     }
-    logger.debug('动态照片导出开始 uri=' + uri + ' subtype=' + subtype);
     // 封面时间单位为微秒；写入目标格式时换算为毫秒。
     let rawCover: Object = asset.get(photoAccessHelper.PhotoKeys.COVER_POSITION);
     let coverUs: number = typeof rawCover === 'number' ? rawCover : 0;
@@ -351,8 +350,6 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
           continue;
         }
         let size: LivePhotoSize = await readImageSize(imagePath);
-        logger.info('动态照片导出成功 图片=' + imageSize + ' 视频=' + videoSize +
-          ' 模式=' + modes[i]);
         return {
           imagePath: imagePath,
           videoPath: videoPath,

@@ -89,8 +89,32 @@ function rememberPrepared(key: string, prepared: PreparedLivePhoto): void {
   preparedCache.set(key, prepared);
 }
 
-/** 暂存内容清空时丢弃生成结果缓存；已生成文件保留给在途发送使用。 */
-export function clearLivePhotoPrepareCache(): void {
+function removeFileQuietly(path: string): void {
+  try {
+    fs.unlinkSync(path);
+  } catch (_e) {
+  }
+}
+
+/** 应用启动时清理上次进程留下的发送缓存，避免跨会话累积。 */
+export function cleanLivePhotoSendCache(context: common.Context): void {
+  // 同进程内缓存非空时可能仍有发送在使用目标文件，跳过；由暂存清空流程处理
+  if (preparedCache.size > 0) {
+    return;
+  }
+  try {
+    fs.rmdirSync(context.cacheDir + '/live_photo_send');
+  } catch (_e) {
+  }
+}
+
+/** 暂存内容清空时丢弃生成结果缓存；deleteFiles 仅在确认无在途发送时使用。 */
+export function clearLivePhotoPrepareCache(deleteFiles: boolean = false): void {
+  if (deleteFiles) {
+    preparedCache.forEach((prepared: PreparedLivePhoto): void => {
+      removeFileQuietly(prepared.filePath);
+    });
+  }
   preparedCache.clear();
 }
 
@@ -118,11 +142,11 @@ function dropDualFileLivePhotoVideos(items: Array<SendFileItem>): Array<SendFile
   let result: Array<SendFileItem> = [];
   for (let i = 0; i < items.length; i++) {
     if (dropped.indexOf(i) >= 0) {
-      logger.info('双文件动态照片仅发送静态主图，跳过配套视频 ' + items[i].fileName);
       continue;
     }
     result.push(items[i]);
   }
+  logger.info('双文件动态照片仅发送静态主图 数量=' + dropped.length);
   return result;
 }
 
@@ -146,14 +170,23 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
   if (localPath.length > 0) {
     let info: NativeLivePhotoInfo | undefined = inspectLivePhoto(localPath);
     if (info !== undefined) {
-      let split: NativeLivePhotoSplitResult | undefined =
-        await splitLivePhoto(localPath, cacheDir + '/split_' + workUnique);
-      if (split !== undefined) {
-        let path: string = await writeLivePhoto(split.imagePath, split.videoPath, cacheDir,
-          workUnique, target, 0, 0, info.stillTimeMs, sourceName);
-        let prepared: PreparedLivePhoto = buildPrepared(path);
-        rememberPrepared(cacheKey, prepared);
-        return prepared;
+      let splitDir: string = cacheDir + '/split_' + workUnique;
+      try {
+        let split: NativeLivePhotoSplitResult | undefined =
+          await splitLivePhoto(localPath, splitDir);
+        if (split !== undefined) {
+          let path: string = await writeLivePhoto(split.imagePath, split.videoPath, cacheDir,
+            workUnique, target, 0, 0, info.stillTimeMs, sourceName);
+          let prepared: PreparedLivePhoto = buildPrepared(path);
+          rememberPrepared(cacheKey, prepared);
+          return prepared;
+        }
+      } finally {
+        // 拆分出的图片/视频仅用于中间转换，目标文件写入后即可删除
+        try {
+          fs.rmdirSync(splitDir);
+        } catch (_e) {
+        }
       }
     }
     // 本机路径不是图库媒体标识，未命中动态照片时无需再查询媒体库。
@@ -163,11 +196,17 @@ export async function prepareLivePhotoFile(context: common.Context, uri: string,
   if (exported === undefined) {
     return undefined;
   }
-  let path: string = await writeLivePhoto(exported.imagePath, exported.videoPath, cacheDir,
-    workUnique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
-  let prepared: PreparedLivePhoto = buildPrepared(path);
-  rememberPrepared(cacheKey, prepared);
-  return prepared;
+  try {
+    let path: string = await writeLivePhoto(exported.imagePath, exported.videoPath, cacheDir,
+      workUnique, target, exported.width, exported.height, exported.stillTimeMs, sourceName);
+    let prepared: PreparedLivePhoto = buildPrepared(path);
+    rememberPrepared(cacheKey, prepared);
+    return prepared;
+  } finally {
+    // 导出的图片/视频只是中间产物，目标单文件生成后释放缓存空间
+    removeFileQuietly(exported.imagePath);
+    removeFileQuietly(exported.videoPath);
+  }
 }
 
 /**
@@ -183,6 +222,9 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
   let cacheDir: string = context.cacheDir + '/live_photo_send';
   // 预填原条目：未命中的图片、失败项保持原样
   let result: Array<SendFileItem> = candidates.slice();
+  let generated: number = 0;
+  let reused: number = 0;
+  let failed: number = 0;
   await forEachConcurrentlyWithLimit(candidates.length, LIVE_PHOTO_PREPARE_CONCURRENCY,
     async (i: number): Promise<void> => {
       let item: SendFileItem = candidates[i];
@@ -199,10 +241,11 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
           // 普通图片未命中动态照片时不记录，避免每张图片产生日志
           return;
         }
-        logger.info('动态照片目标' + (prepared.fromCache ? '复用缓存' : '已生成') +
-          ' target=' + LIVE_PHOTO_TARGET_GOOGLE +
-          ' name=' + prepared.fileName + ' size=' + prepared.size +
-          ' sourceSize=' + (item.size ?? 0));
+        if (prepared.fromCache) {
+          reused++;
+        } else {
+          generated++;
+        }
         result[i] = {
           fileId: item.fileId,
           filePath: prepared.filePath,
@@ -213,8 +256,15 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
           isLivePhoto: true
         };
       } catch (error) {
+        failed++;
         logger.warn('动态照片目标生成失败，保留原文件：' + String(error));
       }
     });
+  let liveTotal: number = generated + reused;
+  if (liveTotal > 0 || failed > 0) {
+    logger.info('动态照片预处理完成 target=' + LIVE_PHOTO_TARGET_GOOGLE +
+      ' 文件数=' + candidates.length + ' 动态照片=' + liveTotal +
+      ' 生成=' + generated + ' 复用=' + reused + ' 失败=' + failed);
+  }
   return result;
 }
