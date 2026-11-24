@@ -2,6 +2,7 @@
 import { describe, it, expect } from '@ohos/hypium'
 import {
   BatchNoticeKind,
+  MtaSendPrepareStatus,
   SendViewModel,
   countNewStagedUris
 } from '../../../../main/ets/viewmodel/SendViewModel'
@@ -61,9 +62,23 @@ export default function SendFolderStagingTest() {
         alias: 'peer', ip: '10.0.0.2', port: 53317, fingerprint: 'fp', version: '2.2',
         deviceModel: 'Phone', deviceType: 'mobile', protocol: 'https', lastSeen: 0, channels: []
       };
-      let request = await vm.buildMtaSendParams(device);
-      expect(request === undefined).assertTrue();
-      expect(vm.batchNotice).assertEqual(BatchNoticeKind.mtaFolderUnsupported);
+      let prepared = await vm.buildMtaSendParams(device);
+      expect(prepared.status).assertEqual(MtaSendPrepareStatus.folderUnsupported);
+      expect(prepared.request === undefined).assertTrue();
+      // 文件夹阻止不再经通用批量提示通道，由调用方按状态给出唯一提示
+      expect(vm.batchNotice).assertEqual(BatchNoticeKind.none);
+      done()
+    })
+
+    it('mta_no_content_status', 0, async (done: Function) => {
+      let vm: SendViewModel = new SendViewModel();
+      let device: DiscoveredDevice = {
+        alias: 'peer', ip: '10.0.0.2', port: 53317, fingerprint: 'fp', version: '2.2',
+        deviceModel: 'Phone', deviceType: 'mobile', protocol: 'https', lastSeen: 0, channels: []
+      };
+      let prepared = await vm.buildMtaSendParams(device);
+      expect(prepared.status).assertEqual(MtaSendPrepareStatus.noContent);
+      expect(prepared.request === undefined).assertTrue();
       done()
     })
 

@@ -58,7 +58,7 @@
     },
     {
       "name": "send_mta_folder_unsupported",
-      "value": "MTA does not support folders; send to a LocalSend device"
+      "value": "MTA does not support sending folders; use LocalSend"
     },
     {
       "name": "send_media",

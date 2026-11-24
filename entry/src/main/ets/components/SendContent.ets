@@ -26,6 +26,7 @@ import {
   SendViewModel,
   SendInitiateResult,
   BatchNoticeKind,
+  MtaSendPrepareStatus,
   SendFailureNotice,
   MtaSendOutcome,
   FavoriteSendResult,
@@ -171,8 +172,6 @@ export struct SendContent {
       res = $r('app.string.send_batch_over_limit');
     } else if (kind === BatchNoticeKind.softHint) {
       res = $r('app.string.send_batch_soft_hint');
-    } else if (kind === BatchNoticeKind.mtaFolderUnsupported) {
-      res = $r('app.string.send_mta_folder_unsupported');
     }
     if (res === undefined) {
       return;
@@ -922,14 +921,17 @@ export struct SendContent {
         .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
       return;
     }
-    let params = await this.viewModel.buildMtaSendParams(device);
-    if (params === undefined) {
+    let prepared = await this.viewModel.buildMtaSendParams(device);
+    let request: MtaSendRequest | undefined = prepared.request;
+    if (prepared.status !== MtaSendPrepareStatus.ok || request === undefined) {
+      let message: Resource = prepared.status === MtaSendPrepareStatus.folderUnsupported ?
+        $r('app.string.send_mta_folder_unsupported') : $r('app.string.mta_transfer_no_content');
       this.getUIContext()
         .getPromptAction()
-        .showToast({ message: $r('app.string.mta_transfer_no_content'), duration: 2000, alignment: Alignment.Center });
+        .showToast({ message: message, duration: 2000, alignment: Alignment.Center });
       return;
     }
-    this.beginMtaSend(device, params);
+    this.beginMtaSend(device, request);
   }
 
   /**

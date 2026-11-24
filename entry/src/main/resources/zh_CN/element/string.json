@@ -58,7 +58,7 @@
     },
     {
       "name": "send_mta_folder_unsupported",
-      "value": "互传暂不支持文件夹，请发送到局域网设备"
+      "value": "互传暂不支持发送文件夹，请使用 LocalSend"
     },
     {
       "name": "send_media",

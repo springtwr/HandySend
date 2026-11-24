@@ -150,8 +150,7 @@ export enum BatchNoticeKind {
   folderTooMany = 'folderTooMany',
   scanFailed = 'scanFailed',
   overLimit = 'overLimit',
-  softHint = 'softHint',
-  mtaFolderUnsupported = 'mtaFolderUnsupported'
+  softHint = 'softHint'
 }
 
 /** 「点击设备即发送」的发起结果。 */
@@ -162,6 +161,24 @@ export enum SendInitiateResult {
   blocked = 'blocked',
   /** 无暂存内容可发送 */
   noContent = 'no_content'
+}
+
+// ── MTA 发送准备结果 ──
+
+/** MTA 发送准备结果的状态：调用方据此给出唯一提示。 */
+export enum MtaSendPrepareStatus {
+  /** 可发起发送 */
+  ok = 'ok',
+  /** 暂存含文件夹，MTA 无文件夹语义，阻止发送 */
+  folderUnsupported = 'folder_unsupported',
+  /** 无暂存内容或文本内容为空 */
+  noContent = 'no_content'
+}
+
+/** MTA 发送准备结果：状态 + 成功时的请求参数。 */
+export class MtaSendPrepareResult {
+  status: MtaSendPrepareStatus = MtaSendPrepareStatus.noContent
+  request: MtaSendRequest | undefined = undefined
 }
 
 // ── 发送失败浮卡的数据源 ──
@@ -1548,15 +1565,16 @@ export class SendViewModel {
     rescanDevices();
   }
 
-  // 构建 MTA 发送页面参数（复用暂存文件；无可发送内容时返回 undefined）
-  async buildMtaSendParams(device: DiscoveredDevice): Promise<MtaSendRequest | undefined> {
+  // 构建 MTA 发送参数（复用暂存文件）：返回结构化准备结果，由调用方按状态给出唯一提示。
+  async buildMtaSendParams(device: DiscoveredDevice): Promise<MtaSendPrepareResult> {
+    let prepared = new MtaSendPrepareResult();
     if (this.stagedFiles.length === 0) {
-      return undefined;
+      return prepared;
     }
     if (this.hasFolderBatch()) {
       // MTA 没有文件夹语义，且接收端会把 zip 条目压成末段名；首版直接阻止。
-      this.setBatchNotice(BatchNoticeKind.mtaFolderUnsupported);
-      return undefined;
+      prepared.status = MtaSendPrepareStatus.folderUnsupported;
+      return prepared;
     }
     // 图库原图的实际文件名与大小由媒体库异步补全，发送前等待其完成
     await this.ensureStagedMeta();
@@ -1572,7 +1590,7 @@ export class SendViewModel {
       }
       let textContent = combineTextContents(contents);
       if (textContent.length === 0) {
-        return undefined;
+        return prepared;
       }
       let request = buildMtaSendRequest(device, [], [], true, textContent);
       // 单一手输文本：携带其持久文件路径，供详情页按路径读取内容预览
@@ -1580,7 +1598,9 @@ export class SendViewModel {
       if (this.stagedFiles.length === 1) {
         request.textFilePath = this.stagedFiles[0].uri;
       }
-      return request;
+      prepared.status = MtaSendPrepareStatus.ok;
+      prepared.request = request;
+      return prepared;
     }
     let uris: Array<string> = [];
     let descriptors: Array<TransferFileDescriptor> = [];
@@ -1599,7 +1619,9 @@ export class SendViewModel {
         isLivePhoto: staged.isLivePhoto
       });
     }
-    return buildMtaSendRequest(device, uris, descriptors, false, '');
+    prepared.status = MtaSendPrepareStatus.ok;
+    prepared.request = buildMtaSendRequest(device, uris, descriptors, false, '');
+    return prepared;
   }
 
   /** 是否存在进行中的 MTA 发送（发送页「设备忙」反馈，判定取自注册表与收发互斥计数）。 */

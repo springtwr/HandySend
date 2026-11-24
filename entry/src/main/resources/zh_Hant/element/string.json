@@ -58,7 +58,7 @@
     },
     {
       "name": "send_mta_folder_unsupported",
-      "value": "互傳暫不支援資料夾，請傳送到區域網路裝置"
+      "value": "互傳暫不支援傳送資料夾，請使用 LocalSend"
     },
     {
       "name": "send_media",
