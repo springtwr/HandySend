@@ -5,6 +5,8 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { MediaFileInfo, GallerySaveResult } from '../model/Types';
+import { NativeLivePhotoInfo, NativeLivePhotoSplitResult } from '../model/NativeTypes';
+import { inspectLivePhoto, splitLivePhoto } from './livephoto/LivePhotoService';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 
@@ -50,6 +52,19 @@ export function gallerySanitizedTitle(title: string): string {
   return result.length > 0 ? result : 'media_' + Date.now();
 }
 
+/** MIME → 媒体库扩展名（动态照片主图使用）。 */
+function mimeExtension(fileType: string): string {
+  let slash: number = fileType.indexOf('/');
+  let sub: string = slash >= 0 ? fileType.substring(slash + 1) : '';
+  if (sub === 'jpeg') {
+    return 'jpg';
+  }
+  if (sub === 'quicktime') {
+    return 'mov';
+  }
+  return sub;
+}
+
 /** 取扩展名（不含点）；无扩展名时按声明类型兜底。 */
 function extensionOf(file: MediaFileInfo): string {
   let name: string = fileNameOf(file.filePath);
@@ -68,6 +83,48 @@ function extensionOf(file: MediaFileInfo): string {
   return sub;
 }
 
+/**
+ * 为单文件「保存到相册」准备媒体项：图片若是单文件实况照片，先拆出图片与视频，
+ * 并携带 liveVideoPath / liveStillTimeMs，随后由 saveMediaToGallery 按 MOVING_PHOTO 写入。
+ * 拆分失败或非实况图时保留原媒体项，不阻断普通保存。
+ */
+export async function prepareMediaFileForGallery(context: common.Context, path: string,
+  fileName: string, fileType: string, imageFile: boolean): Promise<MediaFileInfo> {
+  let original: MediaFileInfo = {
+    filePath: path,
+    fileName: fileName,
+    fileType: fileType,
+    isImage: imageFile
+  };
+  if (!imageFile || path.length === 0) {
+    return original;
+  }
+  try {
+    let info: NativeLivePhotoInfo | undefined = inspectLivePhoto(path);
+    if (info === undefined) {
+      return original;
+    }
+    let split: NativeLivePhotoSplitResult | undefined =
+      await splitLivePhoto(path, context.cacheDir + '/live_photo_save/' + Date.now());
+    if (split === undefined) {
+      return original;
+    }
+    let imageName: string = fileNameOf(split.imagePath);
+    let imageType: string = split.imagePath.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg';
+    let live: MediaFileInfo = {
+      filePath: split.imagePath,
+      fileName: imageName,
+      fileType: imageType,
+      isImage: true,
+      liveVideoPath: split.videoPath,
+      liveStillTimeMs: info.stillTimeMs
+    };
+    return live;
+  } catch (_error) {
+    return original;
+  }
+}
+
 export async function saveMediaToGallery(
   context: common.UIAbilityContext,
   mediaFiles: Array<MediaFileInfo>
@@ -78,14 +135,43 @@ export async function saveMediaToGallery(
 
   let phAccessHelper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
 
+  // 保存前统一兜底：未拆分的单文件动态照片在这里拆成图片 + 视频，
+  // 保证 MTA、LocalSend、网页上传与历史单条保存都按鸿蒙 MOVING_PHOTO 写入。
+  let preparedFiles: Array<MediaFileInfo> = [];
   for (let i = 0; i < mediaFiles.length; i++) {
-    let file: MediaFileInfo = mediaFiles[i];
+    let source: MediaFileInfo = mediaFiles[i];
+    let needDetect: boolean = source.isImage &&
+      (source.liveVideoPath === undefined || source.liveVideoPath.length === 0);
+    if (!needDetect) {
+      preparedFiles.push(source);
+      continue;
+    }
+    preparedFiles.push(await prepareMediaFileForGallery(context, source.filePath,
+      source.fileName, source.fileType, source.isImage));
+  }
+
+  for (let i = 0; i < preparedFiles.length; i++) {
+    let file: MediaFileInfo = preparedFiles[i];
     try {
       // 将沙箱路径转为 file URI 格式
       let fileUriStr: string = fileUri.getUriFromPath(file.filePath);
       let request: photoAccessHelper.MediaAssetChangeRequest;
       let displayName: string = fileNameOf(file.filePath);
-      if (galleryDisplayNameNeedsSanitize(displayName)) {
+      // 动态照片：主图 + 视频作为同一 MOVING_PHOTO 资产写入（参考 Petrelgram livePhotoSave）
+      if (file.liveVideoPath !== undefined && file.liveVideoPath.length > 0) {
+        let extension: string = mimeExtension(file.fileType);
+        let dot: number = displayName.lastIndexOf('.');
+        let baseName: string = dot > 0 ? displayName.substring(0, dot) : displayName;
+        let title: string = gallerySanitizedTitle(baseName.length > 0 ? baseName : 'live_photo');
+        request = photoAccessHelper.MediaAssetChangeRequest.createAssetRequest(context,
+          photoAccessHelper.PhotoType.IMAGE, extension.length > 0 ? extension : 'jpg', {
+            title: title,
+            subtype: photoAccessHelper.PhotoSubtype.MOVING_PHOTO
+          });
+        request.addResource(photoAccessHelper.ResourceType.IMAGE_RESOURCE, fileUriStr);
+        request.addResource(photoAccessHelper.ResourceType.VIDEO_RESOURCE,
+          fileUri.getUriFromPath(file.liveVideoPath));
+      } else if (galleryDisplayNameNeedsSanitize(displayName)) {
         // 标题含媒体库不接受的字符：改为「按扩展名建资产 + 直接引用原文件」，
         // 资产名用替换后的标题，文件内容不复制。
         let title: string = gallerySanitizedTitle(displayName.substring(0, displayName.lastIndexOf('.')));

@@ -195,6 +195,9 @@ export interface StagedFile {
   lastModified?: number
   // 文件字节数（异步补全，缺省表示尚未读取）
   size?: number
+  // 图库原图元数据：选择器 URI 末段可能是兼容 JPEG 名，列表展示以媒体库为准
+  displayName?: string
+  displaySize?: number
   // 视频缩略图（异步懒加载生成）；未生成/失败时为 undefined（显示类型图标）
   previewPixelMap?: image.PixelMap
 }
@@ -206,6 +209,10 @@ export interface MediaFileInfo {
   fileName: string
   fileType: string
   isImage: boolean
+  // 动态照片的视频部分（存在时按 MOVING_PHOTO 双资源保存）
+  liveVideoPath?: string
+  // 动态照片封面时间（毫秒）
+  liveStillTimeMs?: number
 }
 
 export interface GallerySaveResult {

@@ -136,6 +136,39 @@ export interface NativeMtaServerConfig {
   senderBrand?: string
 }
 
+// ── 动态照片格式 ──
+
+/** 单文件动态照片布局 */
+export interface NativeLivePhotoInfo {
+  /** `openharmony` 或 `motionphoto` */
+  kind: string
+  imageSize: number
+  videoOffset: number
+  videoSize: number
+  totalSize: number
+  stillTimeMs: number
+}
+
+/** 动态照片检测结果 */
+export interface NativeLivePhotoInspectResult {
+  live: boolean
+  info?: NativeLivePhotoInfo
+}
+
+/** 动态照片拆分结果 */
+export interface NativeLivePhotoSplitResult {
+  imagePath: string
+  videoPath: string
+  info: NativeLivePhotoInfo
+}
+
+/** 动态照片写入结果 */
+export interface NativeLivePhotoWriteResult {
+  outputPath: string
+  size: number
+  kind: string
+}
+
 // ── 安全上下文（TLS 证书身份） ──
 
 export interface NativeSecurityContext {

@@ -15,7 +15,7 @@
 | `SendFileItem` | 待发送文件（fileId, filePath, fileName, size） |
 | `FavoriteDevice` | 收藏设备（id, fingerprint, ip, port, alias, customAlias, lastProtocol, protocol, mta*；快照与覆盖规则见注 2） |
 | `ReceiveHistoryEntry` | 接收历史条目：**只承载路径与元数据**（fileName / fileType / path / savedToGallery / isMessage / fileSize / senderAlias / timestamp；其余语义见注 3） |
-| `MediaFileInfo` | 媒体文件信息（filePath, fileName, fileType, isImage），供相册保存弹窗使用 |
+| `MediaFileInfo` | 媒体文件信息（filePath, fileName, fileType, isImage）；动态照片额外携带 liveVideoPath/liveStillTimeMs，供相册以 MOVING_PHOTO 双资源保存 |
 | `GallerySaveResult` | 相册保存结果（successCount, failCount, errors） |
 | `AutoConfirmMode` | 枚举：off / paired / on |
 | `SendSessionStatus` | 发送会话状态枚举 |
@@ -64,6 +64,8 @@
 
 与 Rust `#[napi(object)]` 结构体一一对应：`NativeServerConfig`, `NativeServerHandle`, `NativeServerStatus`, `NativeTargetDevice`, `NativeTransferRequest`,
 `NativeTransferFileInfo`, `NativeFileToSend`, `NativeSendResult`, `NativeSecurityContext`, `NativeCancellationToken` 等。
+动态照片格式类型：`NativeLivePhotoInfo`、`NativeLivePhotoInspectResult`、`NativeLivePhotoSplitResult`、
+`NativeLivePhotoWriteResult`，对应 `bridge/livephoto` 的检测/拆分/写入能力。
 
 discovery 相关类型：`NativeDiscoveryConfig`, `NativeDiscoveredDevice`, `NativeDeviceChannel`。
 

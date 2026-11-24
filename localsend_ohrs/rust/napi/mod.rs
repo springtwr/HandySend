@@ -16,6 +16,7 @@ pub mod discovery;
 pub mod env;
 pub mod event_forwarder;
 pub mod identity;
+pub mod livephoto;
 pub mod mta;
 pub mod server;
 pub mod web;

@@ -51,6 +51,13 @@ import {
   nativeGetInterfaceMac as nativeGetInterfaceMacFn,
   nativeMtaReceiveDownload as nativeMtaReceiveDownloadFn,
   nativeMtaFetchThumbnail as nativeMtaFetchThumbnailFn,
+  nativeLivePhotoInspect as nativeLivePhotoInspectFn,
+  nativeLivePhotoSplit as nativeLivePhotoSplitFn,
+  nativeLivePhotoSplitSync as nativeLivePhotoSplitSyncFn,
+  nativeLivePhotoWriteGoogle as nativeLivePhotoWriteGoogleFn,
+  nativeLivePhotoWriteOpenharmony as nativeLivePhotoWriteOpenHarmonyFn,
+  nativeLivePhotoWriteOppo as nativeLivePhotoWriteOppoFn,
+  nativeLivePhotoWriteVivo as nativeLivePhotoWriteVivoFn,
   TransferRequest,
   ServerHandle,
   ServerStatus,
@@ -80,6 +87,9 @@ import {
   NativeCancellationToken,
   NativeSecurityContext,
   NativeEvent,
+  NativeLivePhotoInspectResult,
+  NativeLivePhotoSplitResult,
+  NativeLivePhotoWriteResult,
   parseNativeEvent,
   parseDiscoveredDevice
 } from '../model/NativeTypes';
@@ -701,4 +711,47 @@ export async function nativeMtaReceiveDownload(goIp: string, port: number, taskI
   stallTimeoutMs?: number, headerTimeoutMs?: number): Promise<string> {
   return await nativeMtaReceiveDownloadFn(goIp, port, taskId, targetDir, totalBytes, maxEntries,
     maxTotalBytes, maxEntryBytes, cancelTokenId, connectTimeoutMs, stallTimeoutMs, headerTimeoutMs);
+}
+
+// ── 动态照片格式 NAPI 包装 ──
+
+/** 检测单文件是否为动态照片。 */
+export function nativeLivePhotoInspect(path: string): NativeLivePhotoInspectResult {
+  return nativeLivePhotoInspectFn(path);
+}
+
+/** 拆分动态照片为图片与视频。 */
+export async function nativeLivePhotoSplit(path: string,
+  outDir: string): Promise<NativeLivePhotoSplitResult> {
+  return await nativeLivePhotoSplitFn(path, outDir);
+}
+
+/** 写入 Google Motion Photo。 */
+export async function nativeLivePhotoWriteGoogle(imagePath: string, videoPath: string,
+  outputPath: string, stillTimeMs: number, microVideo: boolean): Promise<NativeLivePhotoWriteResult> {
+  return await nativeLivePhotoWriteGoogleFn(imagePath, videoPath, outputPath, stillTimeMs, microVideo);
+}
+
+/** 写入 OpenHarmony 动态照片。 */
+export async function nativeLivePhotoWriteOpenHarmony(imagePath: string, videoPath: string,
+  outputPath: string, stillTimeMs: number): Promise<NativeLivePhotoWriteResult> {
+  return await nativeLivePhotoWriteOpenHarmonyFn(imagePath, videoPath, outputPath, stillTimeMs);
+}
+
+/** 写入 OPPO O-Live Photo。 */
+export async function nativeLivePhotoWriteOppo(imagePath: string, videoPath: string,
+  outputPath: string, stillTimeMs: number): Promise<NativeLivePhotoWriteResult> {
+  return await nativeLivePhotoWriteOppoFn(imagePath, videoPath, outputPath, stillTimeMs);
+}
+
+/** 写入 vivo 新单文件 Live Photo。 */
+export async function nativeLivePhotoWriteVivo(imagePath: string, videoPath: string,
+  outputPath: string, stillTimeMs: number, width: number,
+  height: number): Promise<NativeLivePhotoWriteResult> {
+  return await nativeLivePhotoWriteVivoFn(imagePath, videoPath, outputPath, stillTimeMs, width, height);
+}
+
+/** 同步拆分动态照片（供同步接收链路使用）。 */
+export function nativeLivePhotoSplitSync(path: string, outDir: string): NativeLivePhotoSplitResult {
+  return nativeLivePhotoSplitSyncFn(path, outDir);
 }
