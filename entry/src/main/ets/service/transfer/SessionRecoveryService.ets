@@ -23,7 +23,7 @@ import {
   TransferSession,
   isTerminalStage
 } from '../../model/transfer/TransferSession';
-import { summarizeFolderNames, folderRootPathOf } from '../../model/transfer/FolderSummary';
+import { summarizeFolder } from '../../model/transfer/FolderSummary';
 import { ReceiveHistoryEntry } from '../../model/Types';
 import {
   baseNameOf,
@@ -105,22 +105,15 @@ export function recoverSessionDrafts(): SessionRecoveryResult {
 function applyRecoveredSummary(session: TransferSession): void {
   let names: Array<string> = [];
   let sizes: Array<number> = [];
+  let paths: Array<string> = [];
   for (let i = 0; i < session.files.length; i++) {
     names.push(session.files[i].fileName);
     sizes.push(session.files[i].totalBytes);
+    paths.push(session.files[i].path);
   }
-  let folder = summarizeFolderNames(names, sizes);
+  let folder = summarizeFolder(names, sizes, paths);
   if (folder !== undefined) {
     session.contentKind = SessionContentKind.folder;
-    if (folder.rootCount === 1 && folder.path.length === 0) {
-      for (let i = 0; i < session.files.length; i++) {
-        let file: SessionFile = session.files[i];
-        if (file.path.length > 0 && file.fileName.indexOf('/') > 0) {
-          folder.path = folderRootPathOf(file.path, file.fileName);
-          break;
-        }
-      }
-    }
     session.folder = folder;
   }
   if (session.timeline.length > 0) {

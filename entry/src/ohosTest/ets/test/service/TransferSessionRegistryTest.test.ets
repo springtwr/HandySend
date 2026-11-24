@@ -25,6 +25,7 @@ import {
   checkNoProgress,
   updateProtocolSessionId,
   updateSessionPeerPreview,
+  updateSessionFileTargets,
   subscribeSessions,
   unsubscribeSessions,
   PeerIdentity,
@@ -195,6 +196,45 @@ export default function TransferSessionRegistryTest() {
         expect(s.folder.name).assertEqual('Photos')
         expect(s.folder.fileCount).assertEqual(12)
         expect(s.folder.totalBytes).assertEqual(3456)
+      }
+      resetRegistry()
+    })
+
+    it('update_file_targets_multiRoot_fillsRootPaths', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 2,
+        totalBytes: 30
+      }
+      let input: SessionCreateInput = makeInput()
+      input.files = [{
+        fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+      }, {
+        fileId: 'f2', fileName: 'B/b.txt', fileType: 'text/plain', totalBytes: 20
+      }]
+      input.contentKind = SessionContentKind.folder
+      input.folder = folder
+      let s = createSession(input)
+      let targetPaths: Record<string, string> = {};
+      targetPaths['f1'] = '/storage/Users/currentUser/Download/A/a.txt';
+      targetPaths['f2'] = '/storage/Users/currentUser/Download/B/b.txt';
+      let targetNames: Record<string, string> = {};
+      targetNames['f1'] = 'A/a.txt';
+      targetNames['f2'] = 'B/b.txt';
+      let changed: boolean = updateSessionFileTargets(s.id, targetPaths, targetNames)
+      expect(changed).assertTrue()
+      let current = getSession(s.id)
+      if (current !== undefined && current.folder !== undefined && current.folder.roots !== undefined) {
+        expect(current.folder.roots.length).assertEqual(2)
+        expect(current.folder.roots[0].name).assertEqual('A')
+        expect(current.folder.roots[0].path)
+          .assertEqual('/storage/Users/currentUser/Download/A')
+        expect(current.folder.roots[1].name).assertEqual('B')
+        expect(current.folder.roots[1].path)
+          .assertEqual('/storage/Users/currentUser/Download/B')
       }
       resetRegistry()
     })

@@ -32,6 +32,20 @@ export enum SessionContentKind {
   folder = 'folder'
 }
 
+/** 单根文件夹摘要：每个根文件夹独立一条记录。 */
+export interface SessionFolderRoot {
+  // 根目录名（相对路径第一段）
+  name: string
+  // 根目录路径；接收确认前可能为空
+  path: string
+  // 该根内的文件数与总字节（不含同批次的独立文件）
+  fileCount: number
+  totalBytes: number
+  // 归档摘要使用：该根已完成/失败文件数；实时态由逐文件状态汇总，可为缺省
+  completedCount?: number
+  failedCount?: number
+}
+
 /** 文件夹批次的摘要信息（发送源目录或接收落盘根目录）。 */
 export interface SessionFolderInfo {
   // 单根时为根目录名；多根时为空
@@ -46,6 +60,8 @@ export interface SessionFolderInfo {
   // 同批次中不属于任何文件夹的独立文件数与总字节（旧条目缺省为 0）
   looseFileCount?: number
   looseBytes?: number
+  // 每个根文件夹的独立摘要；旧条目缺省
+  roots?: Array<SessionFolderRoot>
 }
 
 /** 发起方：本机发起（local）或对端发起（remote）。 */

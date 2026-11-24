@@ -1,24 +1,16 @@
-// 入站文件夹摘要：协议没有目录对象，任一条 fileName 含 '/' 即视为文件夹批次。
+// 文件夹摘要：每个根文件夹独立一条记录（任务详情、接收历史共用）。
 import { ReceiveHistoryEntry, SendFileItem } from '../Types';
-import { SessionFileDescriptor, SessionFolderInfo } from './TransferSession';
+import { SessionFileDescriptor, SessionFolderInfo, SessionFolderRoot } from './TransferSession';
 
 /**
- * 由入站文件描述汇总文件夹信息；没有相对路径时返回 undefined（普通文件批次）。
- * 根目录名取第一段；多根时 name/path 留空，仅保留 rootCount。
+ * 按根汇总文件夹信息：根顺序按首次出现，同名根合并（现有聚合口径）。
+ * paths 与 names 平行；路径为空时对应根路径留空（接收确认前）。
+ * 没有相对路径时返回 undefined（普通文件批次）。
  */
-export function summarizeInboundFolder(files: Array<SessionFileDescriptor>): SessionFolderInfo | undefined {
-  let names: Array<string> = [];
-  let sizes: Array<number> = [];
-  for (let i = 0; i < files.length; i++) {
-    names.push(files[i].fileName);
-    sizes.push(files[i].totalBytes);
-  }
-  return summarizeFolderNames(names, sizes);
-}
-
-/** 由文件名与大小汇总文件夹信息；供接收历史（已完成条目）复用。 */
-export function summarizeFolderNames(names: Array<string>, sizes: Array<number>): SessionFolderInfo | undefined {
-  let roots: Set<string> = new Set();
+export function summarizeFolder(names: Array<string>, sizes: Array<number>,
+  paths: Array<string> = []): SessionFolderInfo | undefined {
+  let rootIndexes: Map<string, number> = new Map<string, number>();
+  let roots: Array<SessionFolderRoot> = [];
   let folderBytes: number = 0;
   let folderCount: number = 0;
   let looseBytes: number = 0;
@@ -30,9 +22,25 @@ export function summarizeFolderNames(names: Array<string>, sizes: Array<number>)
     let slash: number = fileName.indexOf('/');
     if (slash > 0) {
       hasRelative = true;
-      roots.add(fileName.substring(0, slash));
+      let rootName: string = fileName.substring(0, slash);
+      let index: number | undefined = rootIndexes.get(rootName);
+      if (index === undefined) {
+        index = roots.length;
+        rootIndexes.set(rootName, index);
+        roots.push({ name: rootName, path: '', fileCount: 0, totalBytes: 0 });
+      }
+      let root: SessionFolderRoot = roots[index];
+      root.fileCount += 1;
+      root.totalBytes += size;
       folderCount++;
       folderBytes += size;
+      // 首个可得路径用于反推根目录；后续文件只在仍为空时补
+      if (root.path.length === 0 && i < paths.length && paths[i].length > 0) {
+        let rootPath: string = folderRootPathOf(paths[i], fileName);
+        if (rootPath.length > 0) {
+          root.path = rootPath;
+        }
+      }
     } else if (slash === 0) {
       // 绝对路径/空首段由接收目标解析拒绝；摘要只标记为相对批次
       hasRelative = true;
@@ -46,71 +54,77 @@ export function summarizeFolderNames(names: Array<string>, sizes: Array<number>)
   if (!hasRelative) {
     return undefined;
   }
-  let firstName: string = '';
-  roots.forEach((value: string): void => {
-    if (firstName.length === 0) {
-      firstName = value;
-    }
-  });
+  let single: SessionFolderRoot | undefined = roots.length === 1 ? roots[0] : undefined;
   let info: SessionFolderInfo = {
-    name: roots.size === 1 ? firstName : '',
-    path: '',
-    rootCount: roots.size,
+    name: single !== undefined ? single.name : '',
+    path: single !== undefined ? single.path : '',
+    rootCount: roots.length,
     fileCount: folderCount,
     totalBytes: folderBytes,
     looseFileCount: looseCount,
-    looseBytes: looseBytes
+    looseBytes: looseBytes,
+    roots: roots
   };
   return info;
+}
+
+/** 由入站文件描述汇总文件夹信息；没有相对路径时返回 undefined（普通文件批次）。 */
+export function summarizeInboundFolder(files: Array<SessionFileDescriptor>): SessionFolderInfo | undefined {
+  let names: Array<string> = [];
+  let sizes: Array<number> = [];
+  for (let i = 0; i < files.length; i++) {
+    names.push(files[i].fileName);
+    sizes.push(files[i].totalBytes);
+  }
+  return summarizeFolder(names, sizes);
 }
 
 /** 由出站发送条目汇总文件夹信息；文件名为相对路径即视为文件夹批次。 */
 export function summarizeOutboundFolder(files: Array<SendFileItem>): SessionFolderInfo | undefined {
   let names: Array<string> = [];
   let sizes: Array<number> = [];
+  let paths: Array<string> = [];
   for (let i = 0; i < files.length; i++) {
     names.push(files[i].fileName);
     sizes.push(files[i].size);
+    paths.push(files[i].filePath);
   }
-  let folder: SessionFolderInfo | undefined = summarizeFolderNames(names, sizes);
-  if (folder === undefined) {
-    return undefined;
-  }
-  if (folder.rootCount === 1) {
-    for (let i = 0; i < files.length; i++) {
-      if (files[i].fileName.indexOf('/') > 0) {
-        folder.path = folderRootPathOf(files[i].filePath, files[i].fileName);
-        break;
-      }
-    }
-  }
-  return folder;
+  return summarizeFolder(names, sizes, paths);
 }
 
-/** 构造文件夹接收历史摘要条目；普通文件批次返回 undefined。 */
-export function buildFolderReceiveHistoryEntry(sessionId: string, names: Array<string>,
-  sizes: Array<number>, firstPath: string, firstRelativeName: string,
-  senderAlias: string, timestamp: number = Date.now()): ReceiveHistoryEntry | undefined {
-  let folder: SessionFolderInfo | undefined = summarizeFolderNames(names, sizes);
-  if (folder === undefined) {
-    return undefined;
+/**
+ * 构造文件夹接收历史摘要条目：每个根一条，路径为该根目录。
+ * 根路径缺失（如尚无落盘路径）的根不生成不可操作的记录。
+ */
+export function buildFolderReceiveHistoryEntries(sessionId: string, names: Array<string>,
+  sizes: Array<number>, paths: Array<string>, senderAlias: string,
+  timestamp: number = Date.now()): Array<ReceiveHistoryEntry> {
+  let folder: SessionFolderInfo | undefined = summarizeFolder(names, sizes, paths);
+  if (folder === undefined || folder.roots === undefined) {
+    return [];
   }
-  let rootPath: string = folder.rootCount === 1 ?
-    folderRootPathOf(firstPath, firstRelativeName) : '';
-  return {
-    id: sessionId,
-    fileName: folder.name,
-    fileType: 'folder',
-    path: rootPath,
-    savedToGallery: false,
-    isMessage: false,
-    fileSize: folder.totalBytes,
-    senderAlias: senderAlias,
-    timestamp: timestamp,
-    isFolder: true,
-    fileCount: folder.fileCount,
-    failedCount: 0
-  };
+  let entries: Array<ReceiveHistoryEntry> = [];
+  for (let i = 0; i < folder.roots.length; i++) {
+    let root: SessionFolderRoot = folder.roots[i];
+    if (root.path.length === 0) {
+      continue;
+    }
+    entries.push({
+      id: sessionId + '_folder_' + root.name,
+      fileName: root.name,
+      fileType: 'folder',
+      path: root.path,
+      savedToGallery: false,
+      isMessage: false,
+      fileSize: root.totalBytes,
+      senderAlias: senderAlias,
+      timestamp: timestamp,
+      isFolder: true,
+      fileCount: root.fileCount,
+      failedCount: 0
+    });
+  }
+  return entries;
 }
 
 /**

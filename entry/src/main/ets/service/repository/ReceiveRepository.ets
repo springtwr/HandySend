@@ -8,7 +8,7 @@ import {
   ReceiveHistoryEntry,
   MediaFileInfo
 } from '../../model/Types';
-import { buildFolderReceiveHistoryEntry } from '../../model/transfer/FolderSummary';
+import { buildFolderReceiveHistoryEntries } from '../../model/transfer/FolderSummary';
 import {
   NativePrepareUploadEvent,
   NativeProgressEvent,
@@ -1445,25 +1445,20 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
     sizes.push(declaredSize !== undefined ? declaredSize : files[i].filePath.length > 0 ?
       fileSizeOf(files[i].filePath) : 0);
   }
-  // 混合批次的第一个条目可能是独立文件：取首个真正的文件夹条目推算根路径
-  let firstFolderPath: string = '';
-  let firstFolderName: string = '';
-  for (let i = 0; i < files.length; i++) {
-    if (files[i].fileName.indexOf('/') > 0) {
-      firstFolderPath = realPathOf(files[i], pathMap);
-      firstFolderName = files[i].fileName;
-      break;
-    }
-  }
-  let folderEntry: ReceiveHistoryEntry | undefined = buildFolderReceiveHistoryEntry(sessionId,
-    names, sizes, firstFolderPath, firstFolderName, senderAlias);
   // 先构建全部条目再一次性落盘：逐条写入会让每次追加都全量序列化整个历史。
-  // 混合批次：文件夹一条摘要，其余独立文件仍逐条记录。
+  // 文件夹批次按根一条摘要；混合批次的独立文件仍逐条记录。
+  let paths: Array<string> = [];
+  for (let i = 0; i < files.length; i++) {
+    paths.push(realPathOf(files[i], pathMap));
+  }
+  let folderEntries: Array<ReceiveHistoryEntry> = buildFolderReceiveHistoryEntries(sessionId,
+    names, sizes, paths, senderAlias);
   let entries: Array<ReceiveHistoryEntry> = [];
-  if (folderEntry !== undefined) {
-    entries.push(folderEntry);
-    logger.debug('已添加文件夹接收历史 count=' + folderEntry.fileCount +
-      ' root=' + folderEntry.fileName);
+  for (let i = 0; i < folderEntries.length; i++) {
+    entries.push(folderEntries[i]);
+  }
+  if (folderEntries.length > 0) {
+    logger.debug('已添加文件夹接收历史 roots=' + folderEntries.length);
   }
   // 文本消息判定按整批（调用方可传入原始批次判定，覆盖部分成功的子集）；
   // 未传入时按本次传入条目判定。
@@ -1471,7 +1466,7 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
     isLocalTextMessage(files);
   for (let i = 0; i < files.length; i++) {
     let f = files[i];
-    if (folderEntry !== undefined && f.fileName.indexOf('/') >= 0) {
+    if (folderEntries.length > 0 && f.fileName.indexOf('/') >= 0) {
       continue;
     }
     // 优先使用导出后的真实路径（pathMap），导出失败或未导出的条目回退沙箱路径
