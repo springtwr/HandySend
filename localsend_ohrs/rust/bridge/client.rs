@@ -763,14 +763,18 @@ async fn upload_file_with_cancel(
         }
         Err(e) => {
             let msg = format!("{e}");
-            send_event(
-                &event_tx,
-                BridgeEvent::Error {
-                    context: format!("upload:{session_id}:{file_id}"),
-                    message: msg.clone(),
-                },
-            )
-            .await;
+            // 用户主动取消时上传 future 以 Cancelled 结束，属预期路径：
+            // 不发 Error 事件，避免取消操作被记录为原生错误。
+            if !session_cancel.is_cancelled() {
+                send_event(
+                    &event_tx,
+                    BridgeEvent::Error {
+                        context: format!("upload:{session_id}:{file_id}"),
+                        message: msg.clone(),
+                    },
+                )
+                .await;
+            }
             Err(UploadFailure {
                 error: BridgeError::Upstream(anyhow::anyhow!("{msg}")),
                 source_read_failed,

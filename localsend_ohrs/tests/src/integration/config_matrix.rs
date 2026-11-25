@@ -1246,7 +1246,7 @@ async fn test_bridge_send_cancel_by_receiver_session_alias() {
         .await
         .unwrap();
 
-    let sender = new_state_with_event_tx().0;
+    let (sender, mut sender_events) = new_state_with_event_tx();
     init_identity(&sender, "alias-sender");
 
     // 稀疏大文件：保证取消发生在传输中，避免与“已完成”竞态
@@ -1327,6 +1327,14 @@ async fn test_bridge_send_cancel_by_receiver_session_alias() {
         "接收方会话别名应清理"
     );
     drop(s);
+
+    // 取消属预期路径：上传中止不应上报为 Error 事件
+    while let Ok(event) = sender_events.try_recv() {
+        assert!(
+            !matches!(event, BridgeEvent::Error { .. }),
+            "取消不应产生 Error 事件: {event:?}"
+        );
+    }
 
     server::stop_server(&recv);
     let _ = std::fs::remove_dir_all(&recv_dir);
