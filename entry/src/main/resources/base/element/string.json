@@ -2109,6 +2109,18 @@
       "value": "Delete (%d)"
     },
     {
+      "name": "multi_select_none",
+      "value": "No selection"
+    },
+    {
+      "name": "multi_select_count",
+      "value": "%d selected"
+    },
+    {
+      "name": "multi_select_delete",
+      "value": "Delete"
+    },
+    {
       "name": "web_settings",
       "value": "Web Transfer"
     },

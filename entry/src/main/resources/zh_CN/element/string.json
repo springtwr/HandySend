@@ -2109,6 +2109,18 @@
       "value": "删除（%d）"
     },
     {
+      "name": "multi_select_none",
+      "value": "未选择"
+    },
+    {
+      "name": "multi_select_count",
+      "value": "已选择 %d 项"
+    },
+    {
+      "name": "multi_select_delete",
+      "value": "删除"
+    },
+    {
       "name": "web_settings",
       "value": "网页传输"
     },

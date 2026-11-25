@@ -11,6 +11,7 @@ import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import {
   HdsAnimationMode,
   HdsNavigation,
+  HdsNavigationIconOptions,
   HdsNavigationMenuContentOptions,
   HdsNavigationMenuItemOptions,
   HdsNavigationTitleBarOptions,
@@ -27,6 +28,7 @@ import { WidescreenSideBar } from '../views/WidescreenSideBar';
 import {
   buildLocalDeviceSheetOptions,
   buildTransferCenterMenuContent,
+  buildTransferCenterSelectionMenu,
   TransferCenterTitleActions
 } from '../views/transfer/TransferCenterTitleActions';
 import {
@@ -809,6 +811,18 @@ struct MainTabFloating {
     this.tryOpenPendingSessionDetail();
   }
 
+  /**
+   * 系统返回：任务页多选时作为「取消」退出多选，不离开应用；
+   * 其余情况（非任务页 / 非多选 / 已推入子页面）交回默认处理。
+   */
+  onBackPress(): boolean {
+    if (this.pathStack.size() === 0 && this.transferSelectionActive()) {
+      this.transferViewModel.exitSelection();
+      return true;
+    }
+    return false;
+  }
+
   /** 从服务运行快照刷新壳层待生效状态；会话变化也走这里更新“传输中”。 */
   private refreshSettingsPendingState(): void {
     this.pendingReasonCount = getPendingReasonCount();
@@ -1273,6 +1287,17 @@ struct MainTabFloating {
       return { value: items, maxCount: 1 };
     }
     if (this.currentTabIndex === 1) {
+      // 多选时标题栏菜单换成全选 / 删除，取消由系统返回承担
+      if (this.transferViewModel.selectionMode) {
+        return buildTransferCenterSelectionMenu(this.getUIContext(), this.transferViewModel.selectedCount, {
+          onSelectAll: () => {
+            this.transferViewModel.toggleSelectAll();
+          },
+          onDeleteSelected: () => {
+            this.openDeleteSelectedConfirmDialog();
+          }
+        });
+      }
       return buildTransferCenterMenuContent(this.transferViewModel.clearableCount,
         this.transferCenterTitleActions());
     }
@@ -1286,19 +1311,51 @@ struct MainTabFloating {
    * 否则平板由竖屏（有页签名）转为横屏时，页签名会被带进宽屏形态并压在侧边栏区域上方；
    * 其余（底部页签栏）形态下发当前页签名。
    */
+  /** 任务页是否处于多选状态（决定标题、菜单与返回按钮的形态）。 */
+  private transferSelectionActive(): boolean {
+    return this.currentTabIndex === 1 && this.transferViewModel.selectionMode;
+  }
+
   private mainTitleBarOptions(): HdsNavigationTitleBarOptions {
+    // 任务页多选时标题换成选择状态（未选择 / 已选择 n 项），返回按钮与系统返回作为「取消」
+    let selectionActive: boolean = this.transferSelectionActive();
+    let title: ResourceStr = selectionActive ? this.transferSelectionTitle() :
+      (this.useWidescreenSideBar() ? '' : this.currentTabTitle());
+    let menu: HdsNavigationMenuContentOptions = this.currentTabMenu();
+    let backIcon: HdsNavigationIconOptions | undefined = undefined;
+    if (selectionActive) {
+      backIcon = {
+        icon: $r('sys.symbol.chevron_backward'),
+        label: $r('app.string.multi_select_cancel'),
+        action: () => {
+          this.transferViewModel.exitSelection();
+        }
+      };
+    }
     if (this.useWidescreenSideBar()) {
       return buildImmersiveTitleBar({
-        title: '',
-        menu: this.currentTabMenu(),
+        title: title,
+        menu: menu,
+        backIcon: backIcon,
         enableComponentSafeArea: false,
         scrollBlurRadius: 0.0
       });
     }
     return buildImmersiveTitleBar({
-      title: this.currentTabTitle(),
-      menu: this.currentTabMenu()
+      title: title,
+      menu: menu,
+      backIcon: backIcon
     });
+  }
+
+  /** 任务页多选标题文案：未选择 / 已选择 n 项。 */
+  private transferSelectionTitle(): string {
+    let count: number = this.transferViewModel.selectedCount;
+    if (count <= 0) {
+      return getStringSync(this.getUIContext(), $r('app.string.multi_select_none'));
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.multi_select_count'))
+      .replace('%d', String(count));
   }
 
   /** 本机信息精简弹窗内容（设备身份 / LocalSend / 网页 / 互传）。 */
@@ -1455,9 +1512,6 @@ struct MainTabFloating {
             },
             onNavigateTo: (name: string, param: Object | undefined) => {
               this.pathStack.pushPathByName(name, param);
-            },
-            onDeleteSelected: () => {
-              this.openDeleteSelectedConfirmDialog();
             },
             onFirstVisibleIndexChange: (index: number) => {
               this.taskFirstVisibleIndex = index;
@@ -1704,10 +1758,10 @@ struct MainTabFloating {
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       // 导航根容器设置与页面一致的背景色：冷启动首帧窗口内容未覆盖顶部区域时不透出壁纸
       .backgroundColor($r('app.color.page_background'))
-      // 主页面为根页面无返回语义：隐藏返回入口；工具栏不使用
+      // 主页面为根页面无返回语义：非多选时隐藏返回入口；多选时显示返回按钮，作为「取消」退出多选
       .titleMode(HdsNavigationTitleMode.MINI)
       .titleBar(this.mainTitleBarOptions())
-      .hideBackButton(true)
+      .hideBackButton(!this.transferSelectionActive())
       .hideToolBar(true)
       // 只绑定当前页签的滚动控制器：嵌套底部页签时逐页签绑定才能保留标题栏滚动模糊
       .bindToScrollable([this.currentTabScroller()])

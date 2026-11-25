@@ -40,9 +40,6 @@ export struct TransferCenterList {
   // 滚动增量上抛（供主页页签栏滚动感知隐藏动画）
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
-  // 多选批量删除：上抛壳层弹二次确认弹窗（与「清空任务历史」同口径，由壳层承载弹窗本体）
-  @Event onDeleteSelected: () => void = () => {
-  }
   // 首个可见行下标上抛：壳层据此判断最新任务行是否仍在视口内（失败浮卡的抑制条件）
   @Event onFirstVisibleIndexChange: (index: number) => void = (_index: number) => {
   }
@@ -102,55 +99,8 @@ export struct TransferCenterList {
     }
   }
 
-  // ── 多选操作条（多选模式下出现于列表顶部） ──
-
-  @Builder
-  selectionBar() {
-    Row({ space: DesignTokens.space.md }) {
-      Text($r('app.string.multi_select_cancel'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_primary'))
-        .onClick(() => {
-          this.viewModel.exitSelection();
-        })
-        .id('transfer_center_selection_cancel')
-
-      Blank()
-
-      Text($r('app.string.multi_select_all'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.accent_blue'))
-        .onClick(() => {
-          this.viewModel.toggleSelectAll();
-        })
-        .id('transfer_center_selection_all')
-
-      Text($r('app.string.multi_select_delete_count', this.viewModel.selectedCount))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor(this.viewModel.selectedCount > 0 ? $r('app.color.danger_red') :
-          $r('app.color.text_tertiary'))
-        .enabled(this.viewModel.selectedCount > 0)
-        .onClick(() => {
-          this.onDeleteSelected();
-        })
-        .id('transfer_center_selection_delete')
-    }
-    .width('100%')
-    .padding({
-      left: DesignTokens.space.md,
-      right: DesignTokens.space.md,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .alignItems(VerticalAlign.Center)
-  }
-
   build() {
     Column() {
-      if (this.viewModel.selectionMode) {
-        this.selectionBar()
-      }
-
       List({ space: DesignTokens.space.tiny, scroller: this.scroller }) {
       // 筛选 / 条目 / 空态同处一个顶层 Repeat 的直接子级 ListItem 序列，
       // 不使用 ListItemGroup，避免嵌套分组在虚拟滚动下的卡死。
@@ -406,12 +356,11 @@ export struct TransferCenterList {
       // 悬浮观感：不用底部 padding（避免压缩内容区导致页签背后空白），改用 contentEndOffset
       // 精确控制滚动到底时末条与显示区底边的距离，保证末条不被页签遮挡
       // 列表内容与标题栏的顶部间距：原先由页内顶部操作行的行内边距提供，
-      // 该操作行移除后需在此补回，保证与发送页、设置页的首元素间距一致；
-      // 多选模式下顶部已有操作条，此处收紧间距，避免操作条与首条之间留白过大
+      // 该操作行移除后需在此补回，保证与发送页、设置页的首元素间距一致
       .padding({
         left: DesignTokens.space.md,
         right: DesignTokens.space.md,
-        top: this.viewModel.selectionMode ? DesignTokens.space.sm : DesignTokens.space.md
+        top: DesignTokens.space.md
       })
       .contentEndOffset(DesignTokens.size.tabBarClearance)
       // List 走通用滚动接口，onDidScroll 回调为 (本帧滚动增量, 滚动状态)；

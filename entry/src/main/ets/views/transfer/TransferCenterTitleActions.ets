@@ -6,10 +6,12 @@
  */
 
 import { getSheetWidth, isWideWidth } from '../../common/Breakpoints';
+import { getStringSync } from '../../utils/ResourceUtil';
 import {
   HdsNavigationIconOptions,
   HdsNavigationMenuContentOptions,
-  HdsNavigationMenuItemOptions
+  HdsNavigationMenuItemOptions,
+  TextStyleMode
 } from '@kit.UIDesignKit';
 
 /** 标题栏菜单动作注入（由壳层提供，模块本身不持有任何状态）。 */
@@ -52,6 +54,49 @@ export function buildTransferCenterMenuContent(clearableCount: number,
   let clearHistory: HdsNavigationMenuItemOptions = { content: clearHistoryContent };
   let items: Array<HdsNavigationMenuItemOptions> = [fileHistory, clearHistory];
   return { value: items, maxCount: DIRECT_MENU_ITEM_COUNT };
+}
+
+/** 多选模式标题栏动作注入。 */
+export interface TransferCenterSelectionActions {
+  onSelectAll: () => void
+  onDeleteSelected: () => void
+}
+
+/**
+ * 构造任务多选模式的标题栏菜单：文字型「全选」「删除」。
+ * 删除不带数量（数量由标题栏标题展示），两项均为两字，避免文字过长触发组件缩小字号；
+ * 文字颜色由标题栏 menuStyle.textColor 统一提供。取消由标题栏返回按钮与系统返回承担。
+ * 「删除」在未勾选任何条目时置灰。
+ * 文字型菜单项的 label 需传字符串：组件不解析 Resource。
+ * @param uiContext 用于解析本地化文案
+ * @param selectedCount 当前勾选条数
+ */
+export function buildTransferCenterSelectionMenu(uiContext: UIContext, selectedCount: number,
+  actions: TransferCenterSelectionActions): HdsNavigationMenuContentOptions {
+  let selectAllLabel: string = getStringSync(uiContext, $r('app.string.multi_select_all'));
+  let deleteLabel: string = getStringSync(uiContext, $r('app.string.multi_select_delete'));
+  let selectAll: HdsNavigationMenuItemOptions = {
+    content: {
+      label: selectAllLabel,
+      type: TextStyleMode.NORMAL,
+      action: () => {
+        actions.onSelectAll();
+      }
+    }
+  };
+  let deleteSelected: HdsNavigationMenuItemOptions = {
+    content: {
+      label: deleteLabel,
+      type: TextStyleMode.NORMAL,
+      isEnabled: selectedCount > 0,
+      action: () => {
+        actions.onDeleteSelected();
+      }
+    }
+  };
+  let items: Array<HdsNavigationMenuItemOptions> = [selectAll, deleteSelected];
+  let maxCount: number = items.length;
+  return { value: items, maxCount: maxCount };
 }
 
 /**

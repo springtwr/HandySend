@@ -16,6 +16,7 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import {
   BlurStrategy,
+  HdsNavigationIconOptions,
   HdsNavigationMenuContentOptions,
   HdsNavigationTitleBarOptions,
   HdsNavigationTitleBarStyle,
@@ -52,6 +53,8 @@ export interface ImmersiveTitleBarParams {
   /** 可选的副标题（如浏览页的只读域名），不传时不设置。 */
   subTitle?: ResourceStr
   menu?: HdsNavigationMenuContentOptions
+  /** 可选的返回按钮内容；不传时保持组件默认返回按钮（是否显示由 hideBackButton 控制）。 */
+  backIcon?: HdsNavigationIconOptions
   /** 标题栏是否作为组件级安全区（内容区据此自动避让标题栏）；不传时为 true。 */
   enableComponentSafeArea?: boolean
   /** 滚动终点背板形态标记：0 = 不显背板（宽屏形态，显式下发透明背板并把模糊半径置 0）；非 0 = 用回 HDS
@@ -136,10 +139,12 @@ function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions 
       mainTitleColor: $r('app.color.text_primary'),
       subTitleColor: $r('app.color.text_secondary')
     },
-    // 按钮背板与图标色两态同值：保证浅色 / 深色主题下图标与背板、材质的对比度足够
+    // 按钮背板与图标/文字色两态同值：保证浅色 / 深色主题下内容与背板、材质的对比度足够；
+    // 文字型菜单项（多选的全选 / 删除）用 textColor，未滚动态默认取反差色（浅色主题下为白），须显式下发主文字色
     menuStyle: {
       backgroundColor: $r('app.color.card_background'),
-      iconColor: $r('app.color.text_primary')
+      iconColor: $r('app.color.text_primary'),
+      textColor: $r('app.color.text_primary')
     },
     backIconStyle: {
       backgroundColor: $r('app.color.card_background'),
@@ -198,6 +203,10 @@ export function buildImmersiveTitleBar(params: ImmersiveTitleBarParams): HdsNavi
     menuContent = params.menu;
   }
   content.menu = menuContent;
+  // 返回按钮内容按需下发：多选时以自定义动作（退出多选）替代默认返回
+  if (params.backIcon !== undefined) {
+    content.backIcon = params.backIcon;
+  }
   // 标题栏底部自定义区域按需下发：仅在调用方提供内容时设置，未提供时保持组件默认（不设置该字段）
   if (params.bottomBuilder !== undefined) {
     content.bottomBuilder = { builder: params.bottomBuilder };

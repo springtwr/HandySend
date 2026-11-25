@@ -2109,6 +2109,18 @@
       "value": "刪除（%d）"
     },
     {
+      "name": "multi_select_none",
+      "value": "未選擇"
+    },
+    {
+      "name": "multi_select_count",
+      "value": "已選擇 %d 項"
+    },
+    {
+      "name": "multi_select_delete",
+      "value": "刪除"
+    },
+    {
       "name": "web_settings",
       "value": "網頁傳輸"
     },
