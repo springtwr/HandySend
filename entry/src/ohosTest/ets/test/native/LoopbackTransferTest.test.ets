@@ -436,7 +436,8 @@ export default function LoopbackTransferTest() {
           sourceFd: source.fd,
           pathSource: true
         }]
-        let result = await sendToDevice(device, files, 'loopback_fallback_key', '')
+        // 本用例已关闭本机加密，无需明文确认
+        let result = await sendToDevice(device, files, 'loopback_fallback_key', '', false)
         if (!result.success) {
           throw new Error('[E2E] 句柄回退失败: ' + JSON.stringify(result.error) +
             ' [Rust 日志] ' + dumpRustLogs())
@@ -481,7 +482,7 @@ export default function LoopbackTransferTest() {
         }
       }
       onBridgeEvent('prepareUpload', prepareHandler)
-      // 测试服务器固定 HTTP；临时关闭本地加密，确保进入探活分支而不是协议不匹配
+      // 测试服务器固定 HTTP；临时关闭本地加密，确保无需明文确认即可进入探活分支
       let originalHttps: boolean = getHttpsEnabled()
       setHttpsEnabled(false)
       try {
@@ -506,7 +507,8 @@ export default function LoopbackTransferTest() {
           size: content.length,
           hash: hash
         }]
-        let result = await sendToDevice(device, files, 'loopback_mismatch_key', '')
+        // 本用例已关闭本机加密，无需明文确认
+        let result = await sendToDevice(device, files, 'loopback_mismatch_key', '', false)
         expect(result.success).assertFalse()
         expect(prepareHandled).assertFalse()
         expect(result.error !== undefined).assertTrue()

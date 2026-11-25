@@ -294,7 +294,7 @@
     },
     {
       "name": "protocol_mismatch_error",
-      "value": "接收端不支援加密傳輸。裝置 \"%s\" 使用的是 HTTP 協定。請在設定中關閉加密傳輸，或讓對方啟用加密"
+      "value": "接收端未啟用加密傳輸。裝置 \"%s\" 使用的是 HTTP 協定。請在設定中關閉加密傳輸，或讓對方啟用加密"
     },
     {
       "name": "pin_dialog_title",
@@ -1025,8 +1025,28 @@
       "value": "正在重新整理裝置列表…"
     },
     {
-      "name": "send_protocol_block_title",
-      "value": "無法加密傳送至「%s」"
+      "name": "send_plaintext_confirm_title",
+      "value": "對方未啟用加密傳輸"
+    },
+    {
+      "name": "send_plaintext_confirm_target",
+      "value": "傳送到「%s」"
+    },
+    {
+      "name": "send_plaintext_confirm_point_plaintext",
+      "value": "檔案將以明文傳輸，同一區域網路內的其他使用者可能檢視或竄改"
+    },
+    {
+      "name": "send_plaintext_confirm_point_trusted",
+      "value": "建議僅在可信網路（如家用 Wi-Fi、個人熱點）中繼續"
+    },
+    {
+      "name": "send_plaintext_confirm_point_avoid",
+      "value": "如不希望再出現此提示，可請對方啟用加密傳輸，或在本機設定中關閉加密傳輸（不建議）"
+    },
+    {
+      "name": "send_plaintext_confirm_send_anyway",
+      "value": "仍要傳送"
     },
     {
       "name": "debug_log_label",
@@ -1070,7 +1090,7 @@
     },
     {
       "name": "encrypted_transfer_desc",
-      "value": "使用 HTTPS 加密傳輸檔案"
+      "value": "優先使用 HTTPS 加密傳輸，對端未啟用時需確認後以明文傳送"
     },
     {
       "name": "web_share_https_hint",

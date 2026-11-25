@@ -555,7 +555,7 @@ function buildDeviceFromInfo(data: Record<string, Object>, targetIp: string, tar
 export async function connectByIp(targetIp: string, targetPort: number): Promise<DiscoveredDevice | undefined> {
   let localProtocol = getHttpsEnabled() ? 'https' : 'http';
   // 协议尝试顺序与 sendToDevice 的协商策略一致：
-  // - 己方 HTTPS：优先 HTTPS，回退 HTTP（连接成功后 sendToDevice 会做加密不可降级拦截）
+  // - 己方 HTTPS：优先 HTTPS，回退 HTTP（回退到 HTTP 时由发送前的明文确认把关）
   // - 己方 HTTP：优先 HTTP，回退 HTTPS（己方 HTTP + 对方 HTTPS 时需升级才能连接）
   let protocols: Array<string> = [localProtocol];
   let fallback: string = localProtocol === 'https' ? 'http' : 'https';

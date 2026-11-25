@@ -294,7 +294,7 @@
     },
     {
       "name": "protocol_mismatch_error",
-      "value": "The receiver does not support encrypted transfer. Device \"%s\" uses HTTP protocol. Please disable encrypted transfer in settings, or ask the receiver to enable it"
+      "value": "The receiver has encryption disabled. Device \"%s\" uses HTTP. Disable encrypted transfer in settings, or ask the receiver to enable it"
     },
     {
       "name": "pin_dialog_title",
@@ -1025,8 +1025,28 @@
       "value": "Refreshing device list…"
     },
     {
-      "name": "send_protocol_block_title",
-      "value": "Cannot send to \"%s\" with encryption"
+      "name": "send_plaintext_confirm_title",
+      "value": "Encryption is off on the receiver"
+    },
+    {
+      "name": "send_plaintext_confirm_target",
+      "value": "Sending to \"%s\""
+    },
+    {
+      "name": "send_plaintext_confirm_point_plaintext",
+      "value": "Files will be sent in plain text. Others on the same local network may view or tamper with them."
+    },
+    {
+      "name": "send_plaintext_confirm_point_trusted",
+      "value": "Continue only on a trusted network, such as home Wi-Fi or a personal hotspot."
+    },
+    {
+      "name": "send_plaintext_confirm_point_avoid",
+      "value": "To avoid this prompt, ask the receiver to enable encrypted transfer, or disable it in your settings (not recommended)."
+    },
+    {
+      "name": "send_plaintext_confirm_send_anyway",
+      "value": "Send anyway"
     },
     {
       "name": "debug_log_label",
@@ -1070,7 +1090,7 @@
     },
     {
       "name": "encrypted_transfer_desc",
-      "value": "Use HTTPS to encrypt file transfers"
+      "value": "Prefer HTTPS, and confirm before sending in plain text if the receiver has encryption disabled"
     },
     {
       "name": "web_share_https_hint",

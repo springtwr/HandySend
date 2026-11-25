@@ -40,7 +40,8 @@ VM/View 统一从门面导入，门面通过 re-export 暴露 Repository 函数�
 > 文件清理与冷启动接收临时目录清扫。
 >
 > **注 2**：`SendRepository` 为发送链路的**协议 I/O**：sendToDevice/Multi、文件 staging、
-> `resolveSendProtocol`（加密不可降级策略，可独立测试）、send/recv 共享的 `activeProgress`
+> `resolveSendProtocol` / `needsPlaintextConfirmation`（优先加密与明文确认判定，可独立测试）、
+> send/recv 共享的 `activeProgress`
 > （进度事件补齐字节用）+ 共享 URIs inbox；会话创建/进度/终态经 `LocalSendSendAdapter`
 > 登记到统一注册表（仓库自身的会话表只作发送内部簿记，UI/后台/聚合不读取）；每次发送的
 > 逻辑会话标识唯一（时间戳 + 单调计数），并为其派生会话内唯一的文件标识，
@@ -276,17 +277,24 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
 - 失效时机限定为「确有新增条目」：`stageUris` 跳过已暂存条目后按实际新增数判定，`stageTextFile` 在写入暂存列表之后失效；未发生新增时不失效，以保持连续多设备发送的准备结果复用（避免重复计算校验和）。
 - 仅替换条目缩略图（视频首帧，`loadVideoPreview`）不改变发送内容，不失效缓存。
 
-## 协议协商（加密不可降级策略）
+## 协议协商（优先加密 + 明文确认）
 
-纯逻辑提取为 `SendRepository.resolveSendProtocol(localHttps, remoteHttps)`，可独立测试；`sendToDevice` 调用该函数获取协商结果：
+纯逻辑提取为 `SendRepository.resolveSendProtocol(localHttps, remoteHttps)` 与
+`needsPlaintextConfirmation(localHttps, remoteHttps)`，均可独立测试；`sendToDevice` 据此获取协议与确认要求：
 
-1. 发送端启用 HTTPS + 接收端支持 HTTPS → 使用 HTTPS
-2. 发送端启用 HTTPS + 接收端不支持 HTTPS → 错误，拒绝降级（返回 null）
-3. 发送端禁用 HTTPS + 接收端支持 HTTPS → 升级使用 HTTPS（接收端服务器只监听 HTTPS，明文连接无法建立）
-4. 发送端禁用 HTTPS + 接收端不支持 HTTPS → 使用 HTTP
+1. 发送端启用 HTTPS + 接收端启用 HTTPS → 使用 HTTPS，无需确认
+2. 发送端启用 HTTPS + 接收端未启用 HTTPS → 使用 HTTP，发送前需用户确认明文降级
+3. 发送端禁用 HTTPS + 接收端启用 HTTPS → 升级使用 HTTPS（接收端服务器只监听 HTTPS，明文连接无法建立）
+4. 双方都未启用 HTTPS → 使用 HTTP
 
-- 点击设备时前置拦截：发送页在建立会话前用同一函数判定（`SendContent.isProtocolBlocked`），命中第 2 条时不建任务、
-  改为弹说明对话框（关闭本机加密或让对方启用加密），不在本页改动全局开关；发送链路内的拒绝判定保留为防御纵深
+- 点击设备时前置确认：发送页在建立会话前用同一判定（`SendContent.needsPlaintextConfirm`），命中第 2 条时
+  不建任务，改为弹风险确认（标题、要点、取消 / 仍要发送）。附近列表、手动 IP 与收藏设备三个入口一致
+- 发送链路保留兜底：`sendToDevice(..., allowPlaintext)` 在未获确认时仍拒绝，错误文案复用
+  `protocol_mismatch_error`，防止未来新增入口绕过确认
+- 重试沿用上次确认：本次运行内按设备指纹（缺失时按 IP）记录已确认的明文发送，详情页重试不再重复弹窗；
+  记录不持久化，应用重启即失效
+- 确认弹窗不修改全局加密设置；设置项描述同步为「优先使用 HTTPS 加密传输」，
+  关闭加密仍由用户在设置页自行决定
 
 `senderProtocol`：接收端通过 `cert_fingerprint` 是否存在判断发送端协议（有证书→HTTPS，无证书→HTTP），存入 `PendingRequest.senderProtocol`，用于接收对话框验证按钮状态。
 

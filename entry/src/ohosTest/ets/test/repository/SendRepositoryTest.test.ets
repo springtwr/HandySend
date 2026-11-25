@@ -188,7 +188,8 @@ export default function SendRepositoryTest() {
       }]
       let unifiedId: string = createSendSession('abort_case', device.ip, device.alias, files, device)
       cancel(unifiedId)
-      let result = await sendToDevice(device, files, 'send_abort_case', unifiedId)
+      // 取消分支先于协议校验，传 false 不影响本用例聚焦的取消路径
+      let result = await sendToDevice(device, files, 'send_abort_case', unifiedId, false)
       expect(result.success).assertFalse()
       if (result.error !== undefined) {
         expect(result.error.kind).assertEqual('cancelled')

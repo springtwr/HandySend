@@ -1,8 +1,9 @@
 // SendLogic.test：发送协议协商纯逻辑测试
-// 覆盖 resolveSendProtocol 的 4 种本地/远程 HTTPS 组合
+// 覆盖 resolveSendProtocol 的 4 种本地/远程 HTTPS 组合，以及明文降级确认判定
 import { describe, it, expect } from '@ohos/hypium'
 import {
   buildPathFallbackItems,
+  needsPlaintextConfirmation,
   resolveSendProtocol
 } from '../../../../main/ets/service/repository/SendRepository'
 import { SendFileItem } from '../../../../main/ets/model/Types'
@@ -10,34 +11,37 @@ import { SendFileItem } from '../../../../main/ets/model/Types'
 export default function SendLogicTest() {
   describe('SendLogicTest', () => {
 
-    // ── 加密不可降级 ──
+    // ── 本机 HTTPS + 远程 HTTP：明文发送，需用户确认 ──
 
-    it('local_https_remote_http_returns_null', 0, () => {
-      // 本地要求加密但远程不支持——必须拒绝
-      let result: string | null = resolveSendProtocol(true, false)
-      expect(result === null).assertTrue()
+    it('local_https_remote_http_returns_http', 0, () => {
+      let result: string = resolveSendProtocol(true, false)
+      expect(result === 'http').assertTrue()
+      expect(needsPlaintextConfirmation(true, false)).assertTrue()
     })
 
     // ── 双方 HTTPS ──
 
     it('local_https_remote_https_returns_https', 0, () => {
-      let result: string | null = resolveSendProtocol(true, true)
+      let result: string = resolveSendProtocol(true, true)
       expect(result === 'https').assertTrue()
+      expect(needsPlaintextConfirmation(true, true)).assertFalse()
     })
 
     // ── 本地 HTTP 远程 HTTPS（升级） ──
 
     it('local_http_remote_https_returns_https', 0, () => {
       // 远程只监听 HTTPS，必须升级才能连上
-      let result: string | null = resolveSendProtocol(false, true)
+      let result: string = resolveSendProtocol(false, true)
       expect(result === 'https').assertTrue()
+      expect(needsPlaintextConfirmation(false, true)).assertFalse()
     })
 
     // ── 双方 HTTP ──
 
     it('local_http_remote_http_returns_http', 0, () => {
-      let result: string | null = resolveSendProtocol(false, false)
+      let result: string = resolveSendProtocol(false, false)
       expect(result === 'http').assertTrue()
+      expect(needsPlaintextConfirmation(false, false)).assertFalse()
     })
 
     // ── 路径模式失败 → 句柄模式回退选择 ──

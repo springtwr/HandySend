@@ -41,6 +41,7 @@ import {
   consumePendingSharedTexts,
   consumePendingSharedTruncatedCount,
   sendToDeviceMulti,
+  deviceNeedsPlaintextConfirmation,
   startServer,
   restartServer,
   clearAllSendSessions,
@@ -267,6 +268,8 @@ export enum FavoriteSendResult {
   noContent = 'no_content',
   /** 该目标已有进行中的发送，本次被拒绝执行 */
   busy = 'busy',
+  /** 目标未启用加密、需要用户确认明文发送 */
+  plaintextRequired = 'plaintext_required',
   /** LocalSend 协议总开关关闭（防御分支） */
   disabled = 'disabled'
 }
@@ -1762,7 +1765,8 @@ export class SendViewModel {
   // 返回明确发起结果：被拦截不再静默返回，由视图层据结果给出可见提示。
   // `onSessionCreated` 在会话登记后立即回调（发送仍在继续），供「自动进入任务详情」使用。
   async sendToMultipleDeviceInline(device: DiscoveredDevice,
-    onSessionCreated?: (sessionId: string) => void): Promise<SendInitiateResult> {
+    onSessionCreated?: (sessionId: string) => void,
+    allowPlaintext: boolean = false): Promise<SendInitiateResult> {
     // 已有缓存的预准备文件（已含校验和）即视为有内容；否则以暂存内容为准
     let cached: Array<SendFileItem> | undefined = peekPrePreparedItems();
     let hasContent: boolean = (cached !== undefined && cached.length > 0) || this.stagedFiles.length > 0;
@@ -1794,7 +1798,7 @@ export class SendViewModel {
         if (onSessionCreated !== undefined && unifiedIds.length > 0) {
           onSessionCreated(unifiedIds[0]);
         }
-      });
+      }, allowPlaintext);
       // 暂存内容默认保留以支持连续发送；仅在「发送成功后自动清空暂存」开启且本次成功时清空
       if (isAutoClearStagedAfterSend() && this.hasNewSucceededSendTo(device.ip, beforeIds)) {
         this.clearStagedFiles();
@@ -1830,7 +1834,8 @@ export class SendViewModel {
    * 互传收藏由发送页按当前 BLE 发现结果分流（见 SendContent.mtaFavoriteSend），不经本方法。
    */
   async sendToFavorite(favorite: FavoriteDevice,
-    onSessionCreated?: (sessionId: string) => void): Promise<FavoriteSendResult> {
+    onSessionCreated?: (sessionId: string) => void,
+    allowPlaintext: boolean = false): Promise<FavoriteSendResult> {
     // LocalSend 总开关关闭时不允许发送（入口已置灰，此处为防御纵深）
     if (!this.localSendEnabled) {
       return FavoriteSendResult.disabled;
@@ -1859,7 +1864,12 @@ export class SendViewModel {
       }
       device = probed;
     }
-    let result: SendInitiateResult = await this.sendToMultipleDeviceInline(device, onSessionCreated);
+    // 本机启用加密而目标未启用：先让视图弹风险确认，确认后带 allowPlaintext 重发
+    if (deviceNeedsPlaintextConfirmation(device) && !allowPlaintext) {
+      return FavoriteSendResult.plaintextRequired;
+    }
+    let result: SendInitiateResult = await this.sendToMultipleDeviceInline(device, onSessionCreated,
+      allowPlaintext);
     if (result === SendInitiateResult.blocked) {
       return FavoriteSendResult.busy;
     }

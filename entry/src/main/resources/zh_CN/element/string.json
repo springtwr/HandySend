@@ -294,7 +294,7 @@
     },
     {
       "name": "protocol_mismatch_error",
-      "value": "接收端不支持加密传输。设备 \"%s\" 使用的是 HTTP 协议。请在设置中关闭加密传输，或让对方启用加密"
+      "value": "接收端未启用加密传输。设备 \"%s\" 使用的是 HTTP 协议。请在设置中关闭加密传输，或让对方启用加密"
     },
     {
       "name": "pin_dialog_title",
@@ -1025,8 +1025,28 @@
       "value": "正在刷新设备列表…"
     },
     {
-      "name": "send_protocol_block_title",
-      "value": "无法加密发送到「%s」"
+      "name": "send_plaintext_confirm_title",
+      "value": "对方未启用加密传输"
+    },
+    {
+      "name": "send_plaintext_confirm_target",
+      "value": "发送到「%s」"
+    },
+    {
+      "name": "send_plaintext_confirm_point_plaintext",
+      "value": "文件将以明文传输，同一局域网内的其他人可能查看或篡改"
+    },
+    {
+      "name": "send_plaintext_confirm_point_trusted",
+      "value": "建议仅在可信网络（如家庭 Wi-Fi、个人热点）中继续"
+    },
+    {
+      "name": "send_plaintext_confirm_point_avoid",
+      "value": "如不希望再出现此提示，可让对方启用加密传输，或在本机设置中关闭加密传输（不推荐）"
+    },
+    {
+      "name": "send_plaintext_confirm_send_anyway",
+      "value": "仍要发送"
     },
     {
       "name": "debug_log_label",
@@ -1070,7 +1090,7 @@
     },
     {
       "name": "encrypted_transfer_desc",
-      "value": "使用 HTTPS 加密传输文件"
+      "value": "优先使用 HTTPS 加密传输，对端未启用时需确认后以明文发送"
     },
     {
       "name": "web_share_https_hint",
