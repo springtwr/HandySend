@@ -9,7 +9,7 @@
     "**/oh_modules/**/*",
     "**/build/**/*",
     "**/.preview/**/*",
-    "**/localsend_ohrs/package/**/*"
+    "**/handysend_core/package/**/*"
   ],
   "ruleSet": [
     "plugin:@performance/recommended",

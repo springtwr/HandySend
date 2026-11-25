@@ -2,7 +2,7 @@
 
 基于鸿蒙原生实现的跨设备文件传输应用，兼容 LocalSend 协议与互传联盟（MTA）。
 
-HandySend 通过 NAPI 桥接调用 Rust 编写的协议核心库，在 HarmonyOS 上实现局域网内跨设备
+HandySend 通过 NAPI 桥接调用 Rust 编写的原生传输核心库，在 HarmonyOS 上实现局域网内跨设备
 文件/剪贴板/文本/动态照片传输，并可与互传联盟设备经蓝牙发现 + Wi-Fi Direct 直连互传
 文件、文本与动态照片，无需同一 Wi-Fi。
 
@@ -65,7 +65,7 @@ HandySend 实现了互传联盟（MTA）协议，可与联盟成员的「分享�
 | 通信协议 | LocalSend v2 (HTTP/HTTPS + UDP 组播发现) |
 | 互传联盟协议 | MTA（BLE 发现 + Wi-Fi Direct + WebSocket 协商 + HTTPS/ZIP 传输） |
 | 原生桥接 | HarmonyOS NAPI |
-| 协议核心 | Rust → `liblocalsend_core.so` (HAR: `localsend_ohrs`) |
+| 原生传输核心 | Rust → `libhandysend_core.so` (HAR: `handysend_core`) |
 | 媒体能力 | Media Library Kit（图库选择、动态照片读取与保存） |
 | 构建工具 | Hvigor / DevEco Studio |
 

@@ -44,7 +44,7 @@
 - 所有注释使用中文
 - UI 使用 `DesignTokens` 常量与 `$r()` 资源引用，不硬编码数值
 
-**Rust**（`localsend_ohrs/` 下非 third_party 的代码）：
+**Rust**（`handysend_core/` 下非 third_party 的代码）：
 - 通过 `cargo fmt --check` 格式检查
 - 通过 `cargo clippy -- -D warnings` 静态检查
 

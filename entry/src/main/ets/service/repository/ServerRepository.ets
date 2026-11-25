@@ -214,7 +214,7 @@ export function getServerFingerprint(): string {
 }
 
 // Rust 服务器 save_dir（{filesDir}/HandySend/，持久目录）：
-// Rust 层用于 TLS 身份持久化（identity.pem，见 localsend_ohrs/rust/bridge/identity.rs），
+// Rust 层用于 TLS 身份持久化（identity.pem，见 handysend_core/rust/bridge/identity.rs），
 // 接收文件不落此处（普通文件经 fd-direct 落用户设置的接收目录，文本消息落 filesDir/text_recv/）。
 // 带 context 的纯路径函数与运行期读取共用同一口径，供冷启动（AppCore 尚未保存 context）复用。
 function receiveSaveDirOf(context: common.Context): string {
@@ -250,7 +250,7 @@ export function getReceiveCacheDir(): string {
 // 1. {cacheDir}/receive/：接收临时/回退目录，冷启动无进行中会话，全量删除安全；
 // 2. {filesDir}/HandySend/：当前用于 TLS 身份持久化（identity.pem/identity.key），
 //    同时清理旧版本遗留的接收临时残留；身份文件必须保留，两者缺一即失效，
-//    见 localsend_ohrs/rust/bridge/identity.rs。
+//    见 handysend_core/rust/bridge/identity.rs。
 export function cleanupReceiveCacheDirWithContext(context: common.UIAbilityContext): void {
   let cacheDir: string = receiveCacheDirOf(context);
   try {

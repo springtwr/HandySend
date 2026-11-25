@@ -7,7 +7,7 @@
 ## 当前状态
 
 - 基线标签：`v1.18.1`
-- 原生库版本：`1.18.2`（`localsend_ohrs/Cargo.toml`；core 已合入 v1.18.2 及之后的上游修补，跳过项见后文表格）
+- 原生库版本：`1.18.2`（`handysend_core/Cargo.toml`；core 已合入 v1.18.2 及之后的上游修补，跳过项见后文表格）
 - 上次评估上游提交：`92e133aa`（2026-10-30）
 - 上次同步日期：2026-11-03
 - 游标分支：`localsend-synced`（指向 `92e133aa`，需 push 到 origin 才能团队可见）
@@ -37,7 +37,7 @@
 | `82abda32` | `9fad79b0` | PIN 特殊字符正确 URL 编码 | 所有 query 参数 |
 
 > `e10e6250` 与 `5db88c63` 只覆盖 core 的 `FileContent::Path`。鸿蒙发送主路径由
-> `localsend_ohrs/rust/bridge/client.rs` 的 `fd_pread_content` 自行实现，其预读量与
+> `handysend_core/rust/bridge/client.rs` 的 `fd_pread_content` 自行实现，其预读量与
 > 读取失败处理已由本地提交 `3e84a62` 补齐。
 
 ## 已评估并跳过
@@ -54,7 +54,7 @@
 ## 复核命令
 
 ```bash
-SUB=localsend_ohrs/third_party/localsend
+SUB=handysend_core/third_party/localsend
 
 # 游标之后、仍触及 packages/core 的上游新提交
 git -C $SUB fetch upstream --tags

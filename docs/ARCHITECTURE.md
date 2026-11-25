@@ -4,7 +4,7 @@
 
 ## 1. 项目概述
 
-HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协议的 HarmonyOS NEXT 局域网文件共享客户端，通过 NAPI 桥接 Rust 协议核心库。
+HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协议的 HarmonyOS NEXT 局域网文件共享客户端，通过 NAPI 桥接 Rust 原生传输核心库。
 
 | 属性 | 值 |
 |------|------|
@@ -20,7 +20,7 @@ HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协�
 | UI | ArkUI (ArkTS) |
 | 协议 | LocalSend v2 (HTTP/HTTPS + UDP 组播/子网扫描发现) |
 | 原生桥接 | HarmonyOS NAPI (napi-ohos 1.2) |
-| 协议核心 | Rust → `liblocalsend_core.so` (HAR: `localsend_ohrs`) |
+| 原生传输核心 | Rust → `libhandysend_core.so` (HAR: `handysend_core`) |
 | 构建 | Hvigor / DevEco Studio / ohrs |
 | 持久化 | Preferences (key-value) |
 | 高端组件 | @kit.UIDesignKit (HdsNavigation / HdsNavDestination / HdsTabs, SDK>=23) |
@@ -56,7 +56,7 @@ HandySend/
 │   │       ├── common/              # DesignTokens + Breakpoints + ImmersiveTitleBar + LanguageConstants + LogDomains + LogLevels + LogFormat
 │   │       └── utils/               # 工具函数（Logger、格式化、校验、偏好读写等）
 │   └── build-profile.json5          # 模块构建配置（不含签名，纳入版本控制）
-├── localsend_ohrs/                   # Rust 原生 HAR 模块
+├── handysend_core/                   # Rust 原生 HAR 模块
 │   ├── Cargo.toml                    # ★ 版本号唯一来源（crate-type=cdylib+lib，napi feature flag）
 │   ├── rust/                         # Rust 源码（详见 architecture/native-bridge.md）
 │   ├── tests/                        # OHRS 集成测试（独立 crate，详见 §7.2）
@@ -119,7 +119,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 `entry/src/main/ets/service/NativeBridge.ets`
 
-从 `localsend_ohrs` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。HAR 接口参数为 JSON 字符串，NativeBridge 负责
+从 `handysend_core` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。HAR 接口参数为 JSON 字符串，NativeBridge 负责
 `JSON.stringify` + 类型映射。完整函数清单及 Rust NAPI 层结构详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
 
 **事件订阅模型**：NativeBridge 提供类型化事件订阅 `onBridgeEvent(eventType, handler)` / `offBridgeEvent(eventType, handler)`，内部维护事件表；NAPI 回调收到
@@ -298,7 +298,7 @@ LocalSend 与网页发送统一使用 Google 单文件；接收保存时重建�
 
 ## 5. Rust NAPI 层
 
-`localsend_ohrs/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、上游类型隔离（`bridge/adapter/`）、
+`handysend_core/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、上游类型隔离（`bridge/adapter/`）、
 NAPI 适配层（`napi/`，`napi` feature 门控）。核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件保证送达、高频进度事件可丢弃）、
 adapter 以纯函数隔离上游类型、幂等且错误语义明确。
 
@@ -325,8 +325,8 @@ Rust 核心层采用三层测试架构，由 `napi` feature flag 控制编译范
 | 层级 | 位置 | 运行命令 | 说明 |
 |------|------|----------|------|
 | 上游核心测试 | `third_party/localsend/` | `cargo test --target x86_64-unknown-linux-gnu -p localsend --features crypto,discovery,http,multicast` | 验证协议实现正确性 |
-| OHRS 集成测试 | `localsend_ohrs/tests/` | `cargo test --target x86_64-unknown-linux-gnu`（从 `tests/` 目录运行） | 验证桥接层事件管道与配置矩阵（见注 2） |
-| 桥接层单元测试 | `localsend_ohrs/rust/bridge/` | `cargo test --target x86_64-unknown-linux-gnu --no-default-features --lib` | 验证纯函数（清单见注 3） |
+| OHRS 集成测试 | `handysend_core/tests/` | `cargo test --target x86_64-unknown-linux-gnu`（从 `tests/` 目录运行） | 验证桥接层事件管道与配置矩阵（见注 2） |
+| 桥接层单元测试 | `handysend_core/rust/bridge/` | `cargo test --target x86_64-unknown-linux-gnu --no-default-features --lib` | 验证纯函数（清单见注 3） |
 
 > **注 2**：事件管道（server_flow/client_flow/discovery_flow/mta_flow，event_tx/event_rx 直接消费）；
 > 配置矩阵（config_matrix：HTTPS/PIN/校验和开关、多接收者、多文件、进度序列、协议安全边界）；
@@ -352,15 +352,15 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 ### 7.4 NAPI 封装完整性守卫 + 跨层事件契约
 
-实现为 Rust 集成测试（`localsend_ohrs/tests/src/integration/napi_guard.rs`，跨平台，`cargo test` 直接执行），含两个校验：
+实现为 Rust 集成测试（`handysend_core/tests/src/integration/napi_guard.rs`，跨平台，`cargo test` 直接执行），含两个校验：
 
-1. **NAPI 封装完整性**：从 `index.d.ts`（NAPI 构建产物，由 Rust `#[napi]` 生成）提取所有导出函数名，与 `NativeBridge.ets` 的 `import { ... } from 'localsend_ohrs'` 块做差集。差集非空则报错。
+1. **NAPI 封装完整性**：从 `index.d.ts`（NAPI 构建产物，由 Rust `#[napi]` 生成）提取所有导出函数名，与 `NativeBridge.ets` 的 `import { ... } from 'handysend_core'` 块做差集。差集非空则报错。
 2. **跨层事件契约**：解析 `model/NativeTypes.ets::parseNativeEvent` 各 case 分支读取的 payload 字段，与 Rust `BridgeEvent` 序列化契约表（见
    `bridge/event.rs::test_all_event_variants_payload_contract`，同表双端校验）比对。任一端改动事件 tag/字段名（未同步对端）即报错。
 
 **原则**：NAPI 层只导出 ArkTS 实际使用的函数，不存在"导出了但故意不封装"的情形。若某个 NAPI 函数 ArkTS 不需要，应删除该 `#[napi]` 导出（而非豁免）。
 
-触发时机：CI `cargo test` + lefthook pre-commit 钩子（`localsend_ohrs/rust/napi/**` / `NativeBridge.ets` / `model/NativeTypes.ets` / guard 测试本身变更时）。
+触发时机：CI `cargo test` + lefthook pre-commit 钩子（`handysend_core/rust/napi/**` / `NativeBridge.ets` / `model/NativeTypes.ets` / guard 测试本身变更时）。
 
 新增 NAPI 函数时：在 `NativeBridge.ets` 添加封装；若 ArkTS 不需要，则不添加 `#[napi]` 导出。改动 `BridgeEvent` 或 `parseNativeEvent` 事件字段时：两端同步修改（契约测试会拦截单向改动）。
 

@@ -7,7 +7,7 @@ import { getLogger } from '../../utils/Logger';
 import { appendDiagnosticLog, clearDiagnosticLogs } from '../log/DiagnosticLogService';
 import { LogDomains } from '../../common/LogDomains';
 import { nativeGetNetworkInterfaces } from '../NativeBridge';
-import { NetworkInterfaceInfo } from 'localsend_ohrs';
+import { NetworkInterfaceInfo } from 'handysend_core';
 import { EventBus } from '../../utils/EventBus';
 import { networkTypeFromName } from '../../utils/NetworkInterfaceRules';
 

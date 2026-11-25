@@ -9,6 +9,6 @@
   "author": "",
   "license": "",
   "dependencies": {
-    "localsend_ohrs": "file:../localsend_ohrs/package"
+    "handysend_core": "file:../handysend_core/package"
   }
 }

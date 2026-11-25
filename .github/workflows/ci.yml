@@ -81,7 +81,7 @@ jobs:
         run: |
           ohpm install --all
           cd entry && ohpm install && cd ..
-          cd localsend_ohrs/package && ohpm install && cd ../..
+          cd handysend_core/package && ohpm install && cd ../..
 
       - name: 生成 CI 构建配置
         run: cp build-profile.example.json5 build-profile.json5
@@ -134,21 +134,21 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('localsend_ohrs/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('handysend_core/Cargo.lock') }}
           restore-keys: |
             cargo-registry-${{ runner.os }}-
 
       - name: Rustfmt 检查
-        working-directory: localsend_ohrs
+        working-directory: handysend_core
         # tests 为独立 crate，需分别指定 manifest
         run: |
           cargo fmt -- --check
           cargo fmt --manifest-path tests/Cargo.toml -- --check
 
       - name: Clippy 检查
-        working-directory: localsend_ohrs
+        working-directory: handysend_core
         # 标准 Runner 无 OHOS NDK，需指定 native target 并关闭 napi feature；
-        # tests 为独立 crate（依赖 localsend_core 时已 default-features = false），需分别指定 manifest
+        # tests 为独立 crate（依赖 handysend_core 时已 default-features = false），需分别指定 manifest
         run: |
           cargo clippy --target x86_64-unknown-linux-gnu --no-default-features -- -D warnings
           cargo clippy --manifest-path tests/Cargo.toml --target x86_64-unknown-linux-gnu -- -D warnings
@@ -175,13 +175,13 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            localsend_ohrs/target
-          key: rust-unit-${{ runner.os }}-${{ hashFiles('localsend_ohrs/Cargo.lock') }}
+            handysend_core/target
+          key: rust-unit-${{ runner.os }}-${{ hashFiles('handysend_core/Cargo.lock') }}
           restore-keys: |
             rust-unit-${{ runner.os }}-
 
       - name: 运行单元测试
-        working-directory: localsend_ohrs
+        working-directory: handysend_core
         run: cargo test --target x86_64-unknown-linux-gnu --no-default-features --lib
 
   # ── Rust 桥接层集成测试 ──
@@ -206,12 +206,12 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            localsend_ohrs/tests/target
-            localsend_ohrs/target
-          key: rust-integration-${{ runner.os }}-${{ hashFiles('localsend_ohrs/Cargo.lock', 'localsend_ohrs/tests/Cargo.lock') }}
+            handysend_core/tests/target
+            handysend_core/target
+          key: rust-integration-${{ runner.os }}-${{ hashFiles('handysend_core/Cargo.lock', 'handysend_core/tests/Cargo.lock') }}
           restore-keys: |
             rust-integration-${{ runner.os }}-
 
       - name: 运行集成测试
-        working-directory: localsend_ohrs/tests
+        working-directory: handysend_core/tests
         run: cargo test --target x86_64-unknown-linux-gnu

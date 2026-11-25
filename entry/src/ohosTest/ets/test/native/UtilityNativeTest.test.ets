@@ -17,7 +17,7 @@ import {
   nativeHashFileStream
 } from '../../../../main/ets/service/NativeBridge'
 import { NativeCancellationToken } from '../../../../main/ets/model/NativeTypes'
-import { NetworkInterfaceInfo } from 'localsend_ohrs'
+import { NetworkInterfaceInfo } from 'handysend_core'
 
 export default function UtilityNativeTest() {
   describe('UtilityNativeTest', () => {

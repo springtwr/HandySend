@@ -4,7 +4,7 @@
 
 HandySend（便捷快传）— 基于 LocalSend 协议的 HarmonyOS 局域网文件共享应用。
 - 前端：ArkTS/ArkUI（entry 模块）
-- 原生层：Rust HAR（localsend_ohrs 模块），通过 NativeBridge 桥接
+- 原生层：Rust HAR（handysend_core 模块），通过 NativeBridge 桥接
 - 目标 SDK：26.0.0(API 26)，最低 6.1.0(23)
 
 - 详细架构见 `docs/ARCHITECTURE.md`（项目结构、核心模块、API 接口变更时必须同步更新该文件）
@@ -42,7 +42,7 @@ HandySend（便捷快传）— 基于 LocalSend 协议的 HarmonyOS 局域网文
 - 所有代码注释必须使用中文（适用于 ArkTS、Rust、构建脚本等全部项目自有代码）
 - 注释中的英文专有名词（API 名、协议名、类型名、文件名等）可保留原文
 - Apache License 文件头等许可证原文保持英文，不汉化
-- 不修改第三方/vendored 代码（如 `localsend_ohrs/third_party/`）中的注释
+- 不修改第三方/vendored 代码（如 `handysend_core/third_party/`）中的注释
 - 注释中不得带有 `FR-xxx`、`SC-xxx` 或 `USxx` 之类的任务编号
 
 ### 禁止

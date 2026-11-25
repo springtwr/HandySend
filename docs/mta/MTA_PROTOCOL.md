@@ -1013,7 +1013,7 @@ CatShare/EasyShare 等第三方实现）；厂商真机（小米/中兴等固定
 
 | 层 | 位置 | 内容 |
 |---|---|---|
-| Rust 原生 | `localsend_ohrs` 的 `mta` 模块 | WS/HTTPS 服务器、流式 ZIP 写出/解压、接收端下载落盘 |
+| Rust 原生 | `handysend_core` 的 `mta` 模块 | WS/HTTPS 服务器、流式 ZIP 写出/解压、接收端下载落盘 |
 | ArkTS 服务 | `entry/src/main/ets/service/mta` | BLE 广播/扫描/GATT、加密、WS 协商、建组/入组、收发编排 |
 | 主流程接入 | `MtaRepository` / 会话注册表 | 发现扫描、接收服务前台启停、收发互斥、会话展示 |
 

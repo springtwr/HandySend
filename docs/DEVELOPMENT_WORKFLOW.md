@@ -8,7 +8,7 @@
 
 ```
 HandySend（主仓库，gitcode: springtwr/HandySend）
- └── localsend_ohrs/third_party/localsend（submodule = LocalSend 协议核心）
+ └── handysend_core/third_party/localsend（submodule = LocalSend 协议核心）
       └── 定制仓库: GitCode springtwr/localsend-ohos
            └── main 分支 = HandySend 定制（基于特定tag + 鸿蒙化）
 ```
@@ -22,14 +22,14 @@ HandySend（主仓库，gitcode: springtwr/HandySend）
 
 主仓库只记录 submodule 的 commit hash（gitlink），submodule 目录本身是一个独立的 Git 仓库——有自己的对象库、分支和 remote。这意味着：
 
-- 主仓库的提交**不会**自动包含 submodule 内部的改动，必须显式 `git add localsend_ohrs/third_party/localsend` 更新 gitlink
+- 主仓库的提交**不会**自动包含 submodule 内部的改动，必须显式 `git add handysend_core/third_party/localsend` 更新 gitlink
 - ⚠️ **如果使用 git worktree**：每个 worktree 的 submodule 对象库完全独立，一个 worktree 里提交的 submodule 改动，其他 worktree 看不到，必须显式同步（见 §4）
 
 ### 0.3 协议分层
 
 ```
 浏览器 ←HTTP→ Rust core（localsend submodule，网页经 include_str! 编入 .so）
-              ↑ NAPI 桥接（localsend_ohrs/rust，主仓库自有代码）
+              ↑ NAPI 桥接（handysend_core/rust，主仓库自有代码）
               ↑ ArkTS 壳（entry/，纯 UI）
 ```
 
@@ -57,7 +57,7 @@ hvigorw assembleHar                      # 仅 Rust 原生库
 
 **⚠️ 增量构建两大坑**：
 
-1. **网页资产随 Rust 重建**：单页 `localsend_ohrs/rust/bridge/web/assets/single.html` 在增量检查范围内（`localsend_ohrs/rust/`），改页面后正常增量构建即可
+1. **网页资产随 Rust 重建**：单页 `handysend_core/rust/bridge/web/assets/single.html` 在增量检查范围内（`handysend_core/rust/`），改页面后正常增量构建即可
 2. **cargo test 需指定 host target**：`cargo test --target x86_64-unknown-linux-gnu`（不指定会按 OHOS target 编译报 E0463）
 
 ## 3. 日常开发
@@ -69,7 +69,7 @@ hvigorw assembleHar                      # 仅 Rust 原生库
 ### 场景 B：改 submodule（localsend 定制，核心流程）
 
 ```bash
-cd localsend_ohrs/third_party/localsend
+cd handysend_core/third_party/localsend
 git checkout main              # ① 切到定制分支
 # ② 修改代码
 git add <改动文件> && git commit -m "feat(web): ..."
@@ -78,14 +78,14 @@ git push origin main
 
 # ④ 回主仓库：更新 gitlink 并提交
 cd <项目根目录>
-git add localsend_ohrs/third_party/localsend
+git add handysend_core/third_party/localsend
 git commit -m "chore: 更新 submodule 至 <说明>"
 ```
 
 ### 场景 C：页面/网页改动后的验证
 
 ```bash
-rm -rf localsend_ohrs/package/libs/      # 强制重编（见 §2 坑 1）
+rm -rf handysend_core/package/libs/      # 强制重编（见 §2 坑 1）
 hvigorw assembleHap --mode module && devecocli run --skip-build
 # 浏览器打开应用内分享链接，验证下载/上传/PIN/文本预览等
 ```
@@ -129,8 +129,8 @@ git push origin main
 git merge <本地分支>                     # ① 合并主仓库（本地 refs 共享，无需 push）
 git submodule sync                       # ② 修复 remote
 # ③ 从本地 worktree 的 submodule 对象库拉取新提交（关键：对象库独立，需本地路径 fetch）
-git -C localsend_ohrs/third_party/localsend fetch \
-    <本地worktree绝对路径>/localsend_ohrs/third_party/localsend main
+git -C handysend_core/third_party/localsend fetch \
+    <本地worktree绝对路径>/handysend_core/third_party/localsend main
 git submodule update                     # ④ 检出新 gitlink 对应 commit
 ```
 
@@ -140,8 +140,8 @@ git submodule update                     # ④ 检出新 gitlink 对应 commit
 
 ```bash
 # 每个 worktree 的 submodule 需单独 fetch（对象库独立）
-git -C localsend_ohrs/third_party/localsend fetch origin main
-git -C localsend_ohrs/third_party/localsend checkout -b main origin/main
+git -C handysend_core/third_party/localsend fetch origin main
+git -C handysend_core/third_party/localsend checkout -b main origin/main
 # 分支 HEAD 与 gitlink 一致时 submodule status 保持干净
 ```
 
@@ -175,7 +175,7 @@ core 改动影响桥接层接口或行为时在同一批提交里完成适配。
 CI 与平台打包改动不进入 HandySend 构建，通常无需挑拣。
 
 ```bash
-SUB=localsend_ohrs/third_party/localsend
+SUB=handysend_core/third_party/localsend
 
 git -C $SUB fetch upstream --tags                                      # ① 拉上游
 git -C $SUB log --oneline --reverse localsend-synced..upstream/main -- packages/core   # ② 待评估提交
@@ -184,7 +184,7 @@ git -C $SUB cherry-pick -x <hash>                                      # ③ 需
 # ⑤ 更新 docs/UPSTREAM_SYNC.md 的已挑拣/跳过表、评估游标与同步日期
 git -C $SUB branch -f localsend-synced upstream/main                   # ⑥ 移动游标
 git -C $SUB push origin localsend-synced
-# ⑦ 主仓库更新 gitlink；core 对齐的上游版本变化时改 localsend_ohrs/Cargo.toml 的 version
+# ⑦ 主仓库更新 gitlink；core 对齐的上游版本变化时改 handysend_core/Cargo.toml 的 version
 ```
 
 > 评估标准、已挑拣/跳过清单与复核命令见 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)；
@@ -196,7 +196,7 @@ git -C $SUB push origin localsend-synced
 |---|---|---|
 | worktree submodule 独立 | 一个 worktree 提交了 submodule，另一个看不到/不更新 | 目标 worktree 跑 `git submodule sync` + `git submodule update`（未 push 时用 §4.3 本地路径 fetch） |
 | submodule 未 push 定制仓库 | 新 clone/CI 的 `git submodule update` 失败 | 改完 submodule **必须** `git push origin main` |
-| 页面改动不生效 | 改了 html，构建后浏览器仍旧页面 | `rm -rf localsend_ohrs/package/libs/` 强制重编 |
+| 页面改动不生效 | 改了 html，构建后浏览器仍旧页面 | `rm -rf handysend_core/package/libs/` 强制重编 |
 | pre-commit hook 拦截 | 检查全过但 commit 失败 | `git commit --no-verify` 兜底（正常应排查 hook） |
 | cargo test E0463 | 按 OHOS target 编译 | 加 `--target x86_64-unknown-linux-gnu` 参数 |
 | 凭据缺失 | push 报 "could not read Username" | gitcode 用个人凭据；GitHub 用 `gh auth token` 方式 |
@@ -211,17 +211,17 @@ git submodule sync                       # 修复 remote 与 .gitmodules 一致
 git submodule update --init # 按 gitlink 检出（不递归初始化 flutter 嵌套子模块）
 
 # 上游（在 submodule 内）
-SUB=localsend_ohrs/third_party/localsend
+SUB=handysend_core/third_party/localsend
 git -C $SUB fetch upstream --tags        # 拉上游 tags（同步用）
 
 # 构建 / 测试
 hvigorw assembleHap --mode module      # 全量构建
-rm -rf localsend_ohrs/package/libs       # 强制重编 Rust
-cargo test --manifest-path localsend_ohrs/Cargo.toml --target x86_64-unknown-linux-gnu \
+rm -rf handysend_core/package/libs       # 强制重编 Rust
+cargo test --manifest-path handysend_core/Cargo.toml --target x86_64-unknown-linux-gnu \
   --no-default-features --lib                                          # 桥接层单测
-cargo test --manifest-path localsend_ohrs/tests/Cargo.toml \
+cargo test --manifest-path handysend_core/tests/Cargo.toml \
   --target x86_64-unknown-linux-gnu                                    # 桥接层集成测试
-cargo test --manifest-path localsend_ohrs/third_party/localsend/Cargo.toml \
+cargo test --manifest-path handysend_core/third_party/localsend/Cargo.toml \
   --target x86_64-unknown-linux-gnu -p localsend \
   --features crypto,discovery,http,multicast                           # 上游 core 测试
 ```

@@ -17,7 +17,7 @@ Tools 的 Docker 镜像（镜像源按平台区分，见「Docker 镜像」）�
 | arkts-lint | 容器 | small（2核8G） | ArkTS codelinter 检查 |
 | rust-lint | 标准Runner | small（2核8G） | cargo fmt --check + cargo clippy（--no-default-features，标准 Runner 无 OHOS NDK） |
 | rust-unit-test | 标准Runner | small（2核8G） | 桥接层单元测试（--no-default-features --lib） |
-| rust-integration-test | 标准Runner | small（2核8G） | 桥接层集成测试（localsend_ohrs/tests/） |
+| rust-integration-test | 标准Runner | small（2核8G） | 桥接层集成测试（handysend_core/tests/） |
 
 执行顺序：arkts-lint 和 rust-lint 并行执行，rust-lint 通过后 rust-unit-test / rust-integration-test 并行执行。
 

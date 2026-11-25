@@ -12,7 +12,7 @@ Live Photo、vivo X200 及更早机型）不合并，发送时只保留静态主
 
 ## 格式核心
 
-Rust `localsend_ohrs/rust/bridge/livephoto/` 提供与 UI、协议无关的字节级能力：
+Rust `handysend_core/rust/bridge/livephoto/` 提供与 UI、协议无关的字节级能力：
 
 - `inspect`：识别单文件动态照片并返回图片/视频偏移与封面时间。
 - `split`：按偏移拆出图片与视频，不重编码。

@@ -53,7 +53,7 @@
 | `web` | Web 分享页面 |
 | `discovery` | 设备发现与组播 |
 | `settings` | 设置页面与偏好存储 |
-| `native` | Rust HAR 层（localsend_ohrs） |
+| `native` | Rust HAR 层（handysend_core） |
 | `bridge` | NativeBridge 桥接层 |
 | `ui` | UI 布局/组件/样式 |
 | `log` | 日志模块 |

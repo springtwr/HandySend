@@ -4,7 +4,7 @@
     "arkOptions": {
       "runtimeOnly": {
         "packages": [
-          "localsend_ohrs"
+          "handysend_core"
         ]
       }
     },

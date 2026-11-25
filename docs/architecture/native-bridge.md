@@ -8,7 +8,7 @@
 
 `entry/src/main/ets/service/NativeBridge.ets`
 
-从 `localsend_ohrs` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。关键设计：HAR 接口参数为 JSON 字符串，NativeBridge 负责 `JSON.stringify` + 类型映射。
+从 `handysend_core` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。关键设计：HAR 接口参数为 JSON 字符串，NativeBridge 负责 `JSON.stringify` + 类型映射。
 
 ### NAPI 函数清单
 
@@ -115,7 +115,7 @@ announce 由 `nativeDiscoveryDiscoverStaged` 内含触发；ArkTS 刷新时向�
 
 ## Rust NAPI 层
 
-`localsend_ohrs/rust/`
+`handysend_core/rust/`
 
 ```
 lib.rs                   # crate 入口：pub mod bridge + #[cfg(napi)] pub mod napi

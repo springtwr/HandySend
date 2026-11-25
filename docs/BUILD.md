@@ -302,22 +302,22 @@ hvigorw assembleHap --mode module
 hvigorw assembleHar --mode module
 ```
 
-首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/liblocalsend_core.so`）实测为秒级，
+首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/libhandysend_core.so`）实测为秒级，
 后续自动增量跳过；只有在 cargo 缓存缺失（首次拉取依赖或清理 `target/`）时才需完整编译全部依赖。
 
 ## 7. 增量构建机制
 
 BuildRustNapi 任务会检查以下条件，全部满足时跳过 Rust 编译：
 
-1. `OHRS_BUILD_ARCHS` 指定的每个架构对应的 `libs/<arch>/liblocalsend_core.so` 均存在
+1. `OHRS_BUILD_ARCHS` 指定的每个架构对应的 `libs/<arch>/libhandysend_core.so` 均存在
 2. 上述 `.so` 文件修改时间均晚于 Rust 源码
-3. `package/src/main/cpp/types/liblocalsend_core/index.d.ts` 存在且排序后内容哈希与 `dist/.d.ts.hash` 一致
+3. `package/src/main/cpp/types/libhandysend_core/index.d.ts` 存在且排序后内容哈希与 `dist/.d.ts.hash` 一致
 
 哈希计算方式：将 `index.d.ts` 按行拆分，过滤空行和 `//` 注释行，按字典序排序后计算 SHA-256。排序可消除 ohrs 生成时导出顺序不确定（HashMap 无序）的影响，避免误报。
 
 跳过时输出：
 ```
-[localsend_ohrs] Rust NAPI is up-to-date, skipping build.
+[handysend_core] Rust NAPI is up-to-date, skipping build.
 ```
 
 `index.d.ts` 不一致时输出：
@@ -325,18 +325,18 @@ BuildRustNapi 任务会检查以下条件，全部满足时跳过 Rust 编译：
 [DtsGuard] index.d.ts missing or hash mismatch, forcing rebuild
 ```
 
-> **注意（网页资产在增量检查范围）**：`isRustBuildUpToDate()` 比对 `third_party/localsend/packages/core/src/`、`localsend_ohrs/rust/`、
-> `Cargo.toml` 的修改时间；单页 `localsend_ohrs/rust/bridge/web/assets/single.html` 位于 `localsend_ohrs/rust/` 下（经 `include_str!` 编译进 `.so`），
+> **注意（网页资产在增量检查范围）**：`isRustBuildUpToDate()` 比对 `third_party/localsend/packages/core/src/`、`handysend_core/rust/`、
+> `Cargo.toml` 的修改时间；单页 `handysend_core/rust/bridge/web/assets/single.html` 位于 `handysend_core/rust/` 下（经 `include_str!` 编译进 `.so`），
 > 修改后正常增量构建即可。
 
 ### 强制重编 Rust
 
 ```bash
 # Windows
-Remove-Item -Recurse -Force localsend_ohrs\package\libs
+Remove-Item -Recurse -Force handysend_core\package\libs
 
 # Linux
-rm -rf localsend_ohrs/package/libs
+rm -rf handysend_core/package/libs
 ```
 
 然后重新构建：`hvigorw assembleHap --mode module`
@@ -346,9 +346,9 @@ rm -rf localsend_ohrs/package/libs
 | 测试层 | 运行环境 | 运行方式 |
 |--------|----------|----------|
 | Instrument Test（ArkTS 全部单元测试） | 真机/模拟器 | `hvigorw onDeviceTest -p module=entry -p coverage=false` |
-| Rust 桥接层单元测试 | Linux 开发机 | `hvigorw RustTestUnit -p module=localsend_ohrs` 或 cargo test |
-| Rust 桥接层集成测试 | Linux 开发机 | `hvigorw RustTestIntegration -p module=localsend_ohrs` 或 cargo test |
-| Rust 上游 localsend crate 测试 | Linux 开发机 | `hvigorw RustTestUpstream -p module=localsend_ohrs` 或 cargo test |
+| Rust 桥接层单元测试 | Linux 开发机 | `hvigorw RustTestUnit -p module=handysend_core` 或 cargo test |
+| Rust 桥接层集成测试 | Linux 开发机 | `hvigorw RustTestIntegration -p module=handysend_core` 或 cargo test |
+| Rust 上游 localsend crate 测试 | Linux 开发机 | `hvigorw RustTestUpstream -p module=handysend_core` 或 cargo test |
 
 - Instrument Test 运行命令、hdc 直连方式与编写规范见 [testing/instrument-test-guide.md](testing/instrument-test-guide.md)
 - 无可用真机/模拟器时，ArkTS 侧以 `devecocli check arkts` 静态检查 + 构建作为替代验证
@@ -368,15 +368,15 @@ rm -rf localsend_ohrs/package/libs
 
 项目内存在两套相互独立的版本号体系。
 
-### 10.1 原生库版本（localsend_ohrs）
+### 10.1 原生库版本（handysend_core）
 
-原生库版本号唯一来源是 `localsend_ohrs/Cargo.toml` 中的 `version`（取 core 已对齐的上游版本，如 1.18.2），构建时自动同步到：
+原生库版本号唯一来源是 `handysend_core/Cargo.toml` 中的 `version`（取 core 已对齐的上游版本，如 1.18.2），构建时自动同步到：
 
 | 文件 | 说明 |
 |------|------|
-| `localsend_ohrs/Cargo.toml` | 唯一来源，手动修改 |
-| `localsend_ohrs/package/oh-package.json5` | 构建时自动同步 |
-| `localsend_ohrs/package/src/main/cpp/types/liblocalsend_core/oh-package.json5` | 构建时自动同步 |
+| `handysend_core/Cargo.toml` | 唯一来源，手动修改 |
+| `handysend_core/package/oh-package.json5` | 构建时自动同步 |
+| `handysend_core/package/src/main/cpp/types/libhandysend_core/oh-package.json5` | 构建时自动同步 |
 | `entry/src/main/ets/service/NativeBridge.ets` | 构建时自动同步 |
 | `entry/src/ohosTest/ets/test/native/VersionNativeTest.test.ets` | 构建时自动同步（用例期望值） |
 
@@ -474,10 +474,10 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 ```bash
 # Windows
-Remove-Item -Recurse -Force localsend_ohrs\package\libs
+Remove-Item -Recurse -Force handysend_core\package\libs
 
 # Linux
-rm -rf localsend_ohrs/package/libs
+rm -rf handysend_core/package/libs
 ```
 
 或全量清理后重建：

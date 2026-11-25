@@ -67,7 +67,7 @@ import {
   resetSecurityContext,
   getNetworkInterfaces,
   NetworkInterfaceInfo
-} from 'localsend_ohrs';
+} from 'handysend_core';
 
 import {
   NativeMtaServerConfig,
