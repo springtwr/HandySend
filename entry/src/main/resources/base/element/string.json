@@ -977,6 +977,10 @@
       "value": "Connection failed"
     },
     {
+      "name": "send_target_identity_changed",
+      "value": "The target device has changed and this address now belongs to another device. Refresh the device list and try again."
+    },
+    {
       "name": "send_error_timeout",
       "value": "Receiver did not respond. Make sure the other device is open; if its network changed, refresh the device list and retry"
     },

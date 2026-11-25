@@ -32,6 +32,7 @@ import SendOriginalSettingsTest from './repository/SendOriginalSettingsTest.test
 
 // ── model/ 迁移测试（原 Local Test）──
 import BreakpointsTest from './model/BreakpointsTest.test'
+import DeviceIdentityTest from './model/DeviceIdentityTest.test'
 import SendDeviceGroupingTest from './model/SendDeviceGroupingTest.test'
 import SendTextPreparationTest from './model/SendTextPreparationTest.test'
 import MtaProtocolModelsTest from './model/MtaProtocolModelsTest.test'
@@ -156,6 +157,7 @@ export default function testsuite() {
 
   // ── model/ 迁移测试套件 ──
   BreakpointsTest()
+  DeviceIdentityTest()
   SendDeviceGroupingTest()
   SendTextPreparationTest()
   MtaProtocolModelsTest()

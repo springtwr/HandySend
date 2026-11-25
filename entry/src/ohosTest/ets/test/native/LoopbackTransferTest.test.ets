@@ -21,6 +21,7 @@ import {
 import {
   NativeEvent,
   NativePrepareUploadEvent,
+  NativeServerHandle,
   NativeSessionEndEvent,
   NativeSendResult,
   NativeTargetDevice,
@@ -183,6 +184,8 @@ async function sendLoopbackAndVerify(
 export default function LoopbackTransferTest() {
   describe('LoopbackTransferTest', () => {
     let suitePort: number = allocateTestPort()
+    // 测试服务器身份：sendToDevice 的发送前探活会校验目标指纹
+    let suiteFingerprint: string = ''
     // 唯一文件名避免重复运行残留冲突
     const SEND_FILE_NAME: string = 'e2e_send_' + Date.now().toString() + '.txt'
     const SEND_CONTENT: string = 'HandySend-E2E-' + Date.now().toString() + '-0123456789abcdef'
@@ -193,7 +196,7 @@ export default function LoopbackTransferTest() {
       // 初始化桥接层 logger（Rust 日志写入缓冲，供失败诊断 pollDebugLog 读取）
       nativeInit('HandySendTest', 'mobile')
       ensureDir(getRecvDir())
-      await startServer({
+      let handle: NativeServerHandle = await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
         deviceType: 'mobile',
@@ -201,6 +204,7 @@ export default function LoopbackTransferTest() {
         saveDir: getRecvDir(),
         useHttps: false
       })
+      suiteFingerprint = handle.fingerprint
       done()
     })
 
@@ -399,7 +403,8 @@ export default function LoopbackTransferTest() {
           alias: 'HandySendTest',
           ip: '127.0.0.1',
           port: suitePort,
-          fingerprint: 'test_fp',
+          // 与测试服务器实际身份一致：sendToDevice 探活会校验目标指纹
+          fingerprint: suiteFingerprint,
           version: '2.2',
           deviceModel: 'TestModel',
           deviceType: 'desktop',
@@ -442,6 +447,66 @@ export default function LoopbackTransferTest() {
         setHttpsEnabled(originalHttps)
         try {
           fs.closeSync(source)
+        } catch (_e) {
+        }
+      }
+      done()
+    })
+
+    it('send_probe_rejects_identity_mismatch', 0, async (done: Function) => {
+      // 发送前探活必须按指纹确认目标身份：地址指向其他设备时不得进入 prepare-upload。
+      let fileName: string = 'e2e_mismatch_' + Date.now().toString() + '.txt'
+      let content: string = 'MISMATCH'
+      let sendPath: string = writeTestFileToSandbox(fileName, content)
+      let hash: string = await nativeHashFileStream(sendPath, undefined)
+      let prepareHandled: boolean = false
+      let prepareHandler = (e: NativeEvent): void => {
+        if (e.type === 'prepareUpload') {
+          prepareHandled = true
+          acceptWithRecvTargets(e, getRecvDir())
+        }
+      }
+      onBridgeEvent('prepareUpload', prepareHandler)
+      // 测试服务器固定 HTTP；临时关闭本地加密，确保进入探活分支而不是协议不匹配
+      let originalHttps: boolean = getHttpsEnabled()
+      setHttpsEnabled(false)
+      try {
+        let device: DiscoveredDevice = {
+          alias: 'HandySendTest',
+          ip: '127.0.0.1',
+          port: suitePort,
+          // 故意使用与测试服务器不一致的指纹，模拟 IP 被其他设备占用
+          fingerprint: 'not_the_server_identity',
+          version: '2.2',
+          deviceModel: 'TestModel',
+          deviceType: 'desktop',
+          protocol: 'http',
+          lastSeen: Date.now(),
+          channels: []
+        }
+        let files: Array<SendFileItem> = [{
+          fileId: 'e2e_mismatch_1',
+          filePath: sendPath,
+          fileName: fileName,
+          fileType: 'text/plain',
+          size: content.length,
+          hash: hash
+        }]
+        let result = await sendToDevice(device, files, 'loopback_mismatch_key', '')
+        expect(result.success).assertFalse()
+        expect(prepareHandled).assertFalse()
+        expect(result.error !== undefined).assertTrue()
+        if (result.error !== undefined) {
+          let errorMessage: string = result.error.message !== undefined ? result.error.message : ''
+          expect(errorMessage.indexOf('目标设备已更换') >= 0 ||
+            errorMessage.indexOf('目標裝置已更換') >= 0 ||
+            errorMessage.indexOf('The target device has changed') >= 0).assertTrue()
+        }
+      } finally {
+        offBridgeEvent('prepareUpload', prepareHandler)
+        setHttpsEnabled(originalHttps)
+        try {
+          fs.unlinkSync(sendPath)
         } catch (_e) {
         }
       }

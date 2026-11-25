@@ -16,12 +16,19 @@ import {
   nativeFlushRustLogs
 } from '../NativeBridge';
 import { getFavorites, syncFavoriteFromDiscovery } from './FavoritesService';
-import { isMtaFavorite } from '../../model/DeviceIdentity';
-import { notifyChange, getServerFingerprint } from './AppCore';
+import { isMtaFavorite, isSameDeviceFingerprint } from '../../model/DeviceIdentity';
+import { notifyChange, getServerFingerprint, getLocalInterfaces } from './AppCore';
 import { getHttpsEnabled, getPort, getDiscoveryTimeout } from './SettingsRepository';
 import { getLocalDeviceInfo } from './DeviceRepository';
+import { isLocalInterfaceAddress } from '../../utils/NetworkInterfaceRules';
 
 const logger = getLogger(LogDomains.DISCOVERY, 'HandySend:DiscoveryRepository', '发现');
+
+// 事件中的指纹是否指向本机自身：发现/注册事件进入列表前统一按指纹过滤。
+// 本机指纹来自服务器运行时状态；服务未运行时为空串，此时不判定为自身。
+function isSelfFingerprint(fingerprint: string): boolean {
+  return isSameDeviceFingerprint(fingerprint, getServerFingerprint());
+}
 
 // ── 已发现设备状态 ──
 
@@ -166,6 +173,13 @@ export function handleDeviceFound(event: NativeDeviceFoundEvent): void {
   let devPort: number = d.port > 0 ? d.port : 53317;
   let devProtocol: string = d.protocol.length > 0 ? d.protocol : 'http';
 
+  // 自身过滤：即使底层发现路径漏判，也不允许本机进入附近设备列表
+  if (isSelfFingerprint(fingerprint)) {
+    logger.debug('忽略本机自身的发现事件: alias=' + alias + ' fp=' + fingerprint +
+      ' host=' + host + ':' + devPort);
+    return;
+  }
+
   // 解析通道
   let channels: Array<DeviceChannel> = [];
   if (d.channels !== undefined) {
@@ -219,6 +233,14 @@ export function handleRegisterEventTyped(event: NativeRegisterEvent): void {
   let deviceType: string = info.deviceType !== undefined ? info.deviceType : 'mobile';
   let fingerprint: string = info.fingerprint;
   let port: number = info.port;
+
+  // 自身过滤：探测本机地址时，register 请求体携带的是本机信息。必须在合并列表与
+  // 写回 Rust store 之前拦截，否则自身会被当作已确认设备，干扰扫描兜底判定。
+  if (isSelfFingerprint(fingerprint)) {
+    logger.debug('忽略本机自身的注册事件: alias=' + info.alias + ' fp=' + fingerprint +
+      ' host=' + ip + ':' + port);
+    return;
+  }
 
   let nativeDevice: NativeDiscoveredDevice = {
     alias: info.alias,
@@ -296,6 +318,9 @@ function runStagedDiscover(force: boolean): void {
   let startedAt: number = Date.now();
   scanStartTime = startedAt;
   let favDevices = getFavorites();
+  // 本机全部接口地址（含被白/黑名单排除的接口）：LocalSend 服务监听通配地址，
+  // 收藏或已知设备地址一旦指向本机，探测只会注册到自己。
+  let localInterfaces = getLocalInterfaces();
   // 互传收藏没有局域网 IP/端口，不参与 LocalSend 探测；仅统计局域网收藏
   let localFavoriteCount: number = 0;
   for (let i = 0; i < favDevices.length; i++) {
@@ -314,6 +339,12 @@ function runStagedDiscover(force: boolean): void {
   for (let i = 0; i < favDevices.length; i++) {
     // 互传收藏没有 IP/端口，跳过（不生成空 host 探测通道）
     if (isMtaFavorite(favDevices[i])) {
+      continue;
+    }
+    // 收藏按最近 IP 保存，DHCP 复用后可能已指向本机：跳过，避免向自己发 register
+    if (isLocalInterfaceAddress(favDevices[i].ip, localInterfaces)) {
+      logger.debug('跳过指向本机接口地址的收藏探测：alias=' + favDevices[i].alias +
+        ' ip=' + favDevices[i].ip);
       continue;
     }
     // 收藏设备探测：若 lastProtocol 存在则仅推送该协议 channel，否则双协议
@@ -354,6 +385,12 @@ function runStagedDiscover(force: boolean): void {
   // 双协议探测避免"probe 失败 → 确认窗口误判离线移除"。
   for (let i = 0; i < discoveredDevices.length; i++) {
     let dev = discoveredDevices[i];
+    // 防御存量条目：本机地址不参与探测（正常路径下自身已在事件入口被过滤）
+    if (isLocalInterfaceAddress(dev.ip, localInterfaces)) {
+      logger.debug('跳过指向本机接口地址的已知设备探测：alias=' + dev.alias +
+        ' ip=' + dev.ip);
+      continue;
+    }
     let key = dev.ip + ':' + dev.port + ':' + dev.protocol;
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
@@ -531,6 +568,12 @@ export async function connectByIp(targetIp: string, targetPort: number): Promise
       let resultStr = await nativeClientInfo(protocol, targetIp, targetPort);
       let data: Record<string, Object> = JSON.parse(resultStr) as Record<string, Object>;
       let dev: DiscoveredDevice = buildDeviceFromInfo(data, targetIp, targetPort, protocol);
+      // 手动 IP / 收藏离线探测都可能指向本机（DHCP 复用或误输入）：拒绝且不写入
+      // 发现列表，避免出现自身条目或把内容发给自己。
+      if (isSelfFingerprint(dev.fingerprint)) {
+        logger.warn('拒绝连接到本机：' + targetIp + ':' + targetPort + '（指纹与本机一致）');
+        return undefined;
+      }
       let nativeDev: NativeDiscoveredDevice = {
         alias: dev.alias,
         fingerprint: dev.fingerprint,

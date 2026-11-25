@@ -1,4 +1,4 @@
-import { NetworkType } from '../model/Types';
+import { NetworkInterface, NetworkType } from '../model/Types';
 
 // 网络接口分类与启用判定规则：类型推断、白/黑名单默认策略的唯一来源。
 // AppCore（枚举）、DeviceRepository / ServerRepository（过滤）、NetworkSettingsViewModel（展示）共用。
@@ -95,4 +95,29 @@ export function isInterfaceEnabled(name: string, type: NetworkType,
     }
   }
   return isEnabledByDefault(type);
+}
+
+/**
+ * 地址是否属于本机任一网络接口（纯函数）。
+ *
+ * 用于排除「探测自己」：收藏记录按最近 IP 保存，DHCP 复用后该地址可能已经
+ * 属于本机。调用方应传入全部本机接口（含被白/黑名单排除的接口），因为
+ * LocalSend 服务监听通配地址，通过任一接口地址访问都会命中本机。
+ */
+export function isLocalInterfaceAddress(address: string,
+  interfaces: Array<NetworkInterface>): boolean {
+  // 收藏记录来自持久化 JSON，异常数据可能缺字段；缺地址不参与本机判定
+  if (address === undefined || address === null) {
+    return false;
+  }
+  let target: string = address.trim();
+  if (target.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < interfaces.length; i++) {
+    if (interfaces[i].ip === target) {
+      return true;
+    }
+  }
+  return false;
 }

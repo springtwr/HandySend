@@ -18,6 +18,25 @@ export function normalizeSenderId(senderId: string): string {
 }
 
 /**
+ * 两个设备指纹是否指向同一设备（纯函数）。
+ *
+ * 指纹为 SHA-256 十六进制文本；HTTPS 证书路径固定大写，HTTP register 响应体
+ * 可能来自大小写不敏感的实现，比较时统一转为大写。任一为空或缺失（数据异常）
+ * 不判定为同一设备，避免把异常空值当成同一设备。
+ */
+export function isSameDeviceFingerprint(first: string, second: string): boolean {
+  if (first === undefined || first === null || second === undefined || second === null) {
+    return false;
+  }
+  let a: string = first.trim();
+  let b: string = second.trim();
+  if (a.length === 0 || b.length === 0) {
+    return false;
+  }
+  return a.toUpperCase() === b.toUpperCase();
+}
+
+/**
  * 两个 MTA 发送者 ID 是否指向同一设备（纯函数）。
  *
  * 广播发现提供完整 16 字节设备 ID，而部分对端在 sendRequest 中只上报短设备 ID

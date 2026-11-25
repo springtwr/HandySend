@@ -95,7 +95,12 @@ import {
   unsubscribeFavorites
 } from '../service/repository/FavoritesService';
 import { buildMtaSendRequest, combineTextContents, MtaSendRequest } from '../model/mta/MtaMainModels';
-import { canFavoriteDevice, favoriteKeyOf, isMtaFavorite } from '../model/DeviceIdentity';
+import {
+  canFavoriteDevice,
+  favoriteKeyOf,
+  isMtaFavorite,
+  isSameDeviceFingerprint
+} from '../model/DeviceIdentity';
 import { MtaBluetoothStatus } from '../model/mta/MtaDiscoveryModels';
 import { partitionDevicesByType, DeviceTypePartition } from '../model/SendDeviceGrouping';
 import {
@@ -1842,6 +1847,14 @@ export class SendViewModel {
       let port: number = favorite.port > 0 ? favorite.port : getPort();
       let probed: DiscoveredDevice | undefined = await connectByIp(favorite.ip, port);
       if (probed === undefined) {
+        return FavoriteSendResult.probeFailed;
+      }
+      // 收藏按 IP 定向探测，DHCP 复用后该地址可能已属于其他设备：必须按指纹确认
+      // 身份，避免把文件发给错误目标。
+      if (!isSameDeviceFingerprint(probed.fingerprint, favorite.fingerprint)) {
+        logger.warn('收藏设备地址已指向其他设备：alias=' + favorite.alias +
+          ' 收藏指纹=' + favorite.fingerprint + ' 实际指纹=' + probed.fingerprint +
+          ' ip=' + favorite.ip);
         return FavoriteSendResult.probeFailed;
       }
       device = probed;

@@ -977,6 +977,10 @@
       "value": "连接失败"
     },
     {
+      "name": "send_target_identity_changed",
+      "value": "目标设备已更换，当前地址属于其他设备，请刷新设备列表后重试"
+    },
+    {
       "name": "send_error_timeout",
       "value": "接收方未响应，请确认对方已打开应用；若对方更换过网络，请刷新设备列表后重试"
     },

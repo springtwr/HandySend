@@ -10,6 +10,7 @@ import {
   SendSessionState
 } from '../../model/Types';
 import { isSingleTextMessageSend } from '../../model/SendTextPreparation';
+import { isSameDeviceFingerprint } from '../../model/DeviceIdentity';
 import {
   NativeTargetDevice,
   NativeFileToSend,
@@ -72,6 +73,14 @@ export interface SendResult {
 
   // 接收方返回的会话 id（UUID），供多目标会话记录 receiverSessionId 以清除残留进度。
   sessionId?: string;
+}
+
+/** 发送前 /info 探活结果：区分网络不可达与目标身份不一致。 */
+interface LocalSendProbeResult {
+  /** 错误文本；undefined 表示探活成功。 */
+  error?: string;
+  /** 身份不一致：错误文本是可直接展示的操作提示，不再包装为“连接失败”。 */
+  identityMismatch: boolean;
 }
 
 // ── 发送状态 ──
@@ -351,14 +360,34 @@ function sendAbortedResult(unifiedSessionId: string): SendResult {
  * 发送前轻量探活：/info 使用 5 秒超时。
  * prepare-upload 的总超时为 30 秒（包含接收方确认），对端换网/IP 后旧地址不可达时，
  * 用户会长时间看不到失败原因；先探活可把不可达场景收敛到 5 秒内。
- * 返回错误文本，探活成功返回 undefined。
+ * 同时校验返回指纹与发现记录一致；返回结果区分网络不可达与目标身份不一致。
  */
-async function probeDeviceReachable(device: DiscoveredDevice, protocol: string): Promise<string | undefined> {
+async function probeDeviceReachable(device: DiscoveredDevice,
+  protocol: string): Promise<LocalSendProbeResult> {
   try {
-    await nativeClientInfo(protocol, device.ip, device.port);
-    return undefined;
+    let infoStr: string = await nativeClientInfo(protocol, device.ip, device.port);
+    // 探活同时校验身份：发现条目按 IP 缓存，DHCP 复用或两台设备互换 IP 后，该地址
+    // 可能已属于其他设备。HTTP 模式没有 TLS 证书固定，必须在这里拦住，
+    // 避免 prepare-upload 把内容发给错误目标。
+    if (device.fingerprint.length > 0) {
+      let data: Record<string, Object> = JSON.parse(infoStr) as Record<string, Object>;
+      let actualFingerprint: string = '';
+      if (data['fingerprint'] !== undefined && data['fingerprint'] !== null) {
+        actualFingerprint = data['fingerprint'] as string;
+      }
+      if (!isSameDeviceFingerprint(actualFingerprint, device.fingerprint)) {
+        logger.warn('发送前探活发现设备身份不一致：期望 fp=' + device.fingerprint +
+          ' 实际 fp=' + actualFingerprint + ' host=' + device.ip + ':' + device.port);
+        return {
+          error: localizedText($r('app.string.send_target_identity_changed'),
+            'The target device has changed; refresh the device list and try again'),
+          identityMismatch: true
+        };
+      }
+    }
+    return { identityMismatch: false };
   } catch (e) {
-    return String(e);
+    return { error: String(e), identityMismatch: false };
   }
 }
 
@@ -444,18 +473,22 @@ export async function sendToDevice(
   logger.debug('协议协商结果：' + actualProtocol, sendCtx);
 
   // 发送前先做一次 /info 探活：对端换网后旧 IP 不可达时，prepare-upload 会等满
-  // 30 秒总超时才报错；探活 5 秒超时可让失败浮卡尽快出现。
-  let probeError: string | undefined = await probeDeviceReachable(device, actualProtocol);
+  // 30 秒总超时才报错；探活 5 秒超时可让失败浮卡尽快出现。探活同时校验目标指纹。
+  let probe: LocalSendProbeResult = await probeDeviceReachable(device, actualProtocol);
   // 探活期间用户可能已取消：优先按取消收口，不再打开文件、不进入发送
   if (unifiedSessionId.length > 0 && isUnifiedSessionTerminal(unifiedSessionId)) {
     logger.debug('探活期间会话已终态，跳过发送', sendCtx);
     return sendAbortedResult(unifiedSessionId);
   }
-  if (probeError !== undefined) {
-    logger.warn('发送前探活失败，按连接失败处理：' + probeError, sendCtx);
+  if (probe.error !== undefined) {
+    if (!probe.identityMismatch) {
+      logger.warn('发送前探活失败，按连接失败处理：' + probe.error, sendCtx);
+    }
     return {
       success: false,
-      error: { kind: 'reqwest', message: 'connection failed: ' + probeError }
+      error: probe.identityMismatch ?
+        { kind: 'other', message: probe.error } :
+        { kind: 'reqwest', message: 'connection failed: ' + probe.error }
     };
   }
 
