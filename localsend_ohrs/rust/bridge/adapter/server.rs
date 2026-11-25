@@ -42,7 +42,8 @@ pub fn adapt_server_event(event: ServerEventV2) -> (Option<BridgeEvent>, Vec<Sta
             files,
             decision_tx,
         } => {
-            // 协议推断：HTTPS 注册时上游提供证书指纹；否则为 HTTP。
+            // 连接协议推断：HTTPS 注册时上游提供证书指纹；否则为 HTTP。
+            // 仅表示对端作为客户端连入本机时的加密状态，不能用于回连对端。
             let protocol = if cert_fingerprint
                 .as_ref()
                 .map(|s| !s.is_empty())
@@ -52,6 +53,10 @@ pub fn adapt_server_event(event: ServerEventV2) -> (Option<BridgeEvent>, Vec<Sta
             } else {
                 ProtocolType::Http
             };
+            // 回连对端（接收方取消时向发送方发 /cancel）必须使用对端设备信息
+            // 声明的服务协议：证书指纹只反映本机服务器的 TLS 状态，与对端监听
+            // 的协议无关，按它推断会导致取消请求打到错误协议而无法送达。
+            let peer_service_protocol = info.protocol;
 
             let file_list: Vec<_> = files.values().map(file_dto_from_upstream).collect();
 
@@ -101,7 +106,7 @@ pub fn adapt_server_event(event: ServerEventV2) -> (Option<BridgeEvent>, Vec<Sta
                     session_id: session_id.clone(),
                     ip: ip.to_string(),
                     port: info.port,
-                    protocol,
+                    protocol: peer_service_protocol,
                 },
             ];
             (Some(event), actions)
@@ -283,7 +288,9 @@ mod tests {
     }
 
     #[test]
-    fn adapt_prepare_upload_https_protocol_inferred() {
+    fn adapt_prepare_upload_peer_protocol_from_info() {
+        // 本机以 HTTPS 服务（cert_fingerprint 非空）不代表对端服务也是 HTTPS：
+        // 回连协议必须取对端设备信息里的 protocol（此处为 http）。
         let (tx, _rx) = oneshot::channel();
         let ip = peer_ipv4(10, 0, 0, 1);
         let (_, actions) = adapt_server_event(ServerEventV2::PrepareUpload {
@@ -291,6 +298,26 @@ mod tests {
             ip,
             info: register_info(),
             cert_fingerprint: Some("CERTFP123".to_string()),
+            files: sample_files(),
+            decision_tx: tx,
+        });
+        assert!(
+            matches!(&actions[2], StateAction::StorePeer { protocol, .. } if *protocol == ProtocolType::Http)
+        );
+    }
+
+    #[test]
+    fn adapt_prepare_upload_peer_protocol_https() {
+        // 对端声明 https 时按声明记录回连协议。
+        let (tx, _rx) = oneshot::channel();
+        let ip = peer_ipv4(10, 0, 0, 1);
+        let mut info = register_info();
+        info.protocol = ProtocolType::Https;
+        let (_, actions) = adapt_server_event(ServerEventV2::PrepareUpload {
+            session_id: "sess-2-https".to_string(),
+            ip,
+            info,
+            cert_fingerprint: None,
             files: sample_files(),
             decision_tx: tx,
         });
