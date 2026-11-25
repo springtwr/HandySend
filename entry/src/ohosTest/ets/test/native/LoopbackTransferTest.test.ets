@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@ohos/hypium'
 import { fileIo as fs } from '@kit.CoreFileKit'
 import {
   nativeSendFiles,
+  nativeCancelTransfer,
   nativeRespondTransfer,
   nativeRegisterRecvFileFd,
   nativeHashFileStream,
@@ -19,6 +20,7 @@ import {
   offBridgeEvent
 } from '../../../../main/ets/service/NativeBridge'
 import {
+  NativeCancelTarget,
   NativeEvent,
   NativePrepareUploadEvent,
   NativeServerHandle,
@@ -360,6 +362,17 @@ export default function LoopbackTransferTest() {
         }]
         let result: NativeSendResult = await nativeSendFiles(target, 'HandySendTest', files,
           'loopback_transfer_path_failure')
+        // 直接调用底层 API 不经过 sendToDevice 的失败清理；partialFailure 后主动取消，
+        // 释放接收端会话槽位（未上传文件会保持 Pending，导致后续用例 409）
+        if (!result.success && result.sessionId.length > 0) {
+          let cancelTarget: NativeCancelTarget = {
+            ip: '127.0.0.1',
+            port: suitePort,
+            fingerprint: 'test_fp',
+            protocol: 'http'
+          }
+          await nativeCancelTransfer(cancelTarget, result.sessionId)
+        }
         expect(result.success).assertFalse()
         if (result.error !== undefined) {
           expect(result.error.kind).assertEqual('partialFailure')
