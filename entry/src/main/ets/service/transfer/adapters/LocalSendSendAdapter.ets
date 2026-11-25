@@ -3,7 +3,7 @@
  *
  * 把 LocalSend 发送流程的状态变化翻译为注册表操作：
  * 发送开始创建会话、进度事件驱动字节进度、发送结果决定终态。
- * 取消经会话专属原生发送键中止本会话，握手后再向对端下发 /cancel；重试经注入的发送入口。
+ * 取消先向对端下发 /cancel，再经会话专属原生发送键中止本会话；重试经注入的发送入口。
  */
 
 import {
@@ -226,6 +226,22 @@ function releaseContext(unifiedId: string): void {
   contexts.delete(unifiedId);
 }
 
+// 远端取消请求的等待上限（毫秒）：先让接收方收到 /cancel 进入取消终态，
+// 再中断本地上传；反向顺序会让对端先按“字节数不匹配”判失败。
+// 实测一次取消请求约需 0.4 秒（含连接与 TLS 握手），上限需覆盖该耗时；
+// 对端不可达时最多延后这么久再停止本机上传。
+const REMOTE_CANCEL_GRACE_MS: number = 1000;
+
+/** 中断本会话的本机上传（同步；失败只留痕，不影响已完成的会话终态）。 */
+function cancelLocalUpload(nativeSendKey: string): void {
+  try {
+    nativeCancelTransferLocal(nativeSendKey);
+    logger.debug('本地取消下发完成 发送键=' + nativeSendKey);
+  } catch (e) {
+    logger.warn('本地取消下发失败 发送键=' + nativeSendKey + ' 原因=' + String(e));
+  }
+}
+
 const adapter: SessionAdapter = {
   key: LOCAL_SEND_KEY,
   initialize: (): void => {
@@ -280,19 +296,14 @@ const adapter: SessionAdapter = {
       logger.debug('取消下发跳过：会话未持有原生发送键 统一会话=' + sessionId);
       return;
     }
-    logger.debug('本地取消下发目标 发送键=' + target + ' 统一会话=' + sessionId);
-    try {
-      nativeCancelTransferLocal(target);
-      logger.debug('本地取消下发完成 发送键=' + target);
-    } catch (e) {
-      logger.warn('本地取消下发失败 发送键=' + target + ' 原因=' + String(e));
-    }
+    logger.debug('取消下发目标 发送键=' + target + ' 统一会话=' + sessionId);
     // 远端 /cancel 必须携带接收方会话标识：prepare 阶段该标识尚不可知，
     // 中止请求本身会关闭连接并让对端收到 PrepareUploadAborted，无需再发远端取消
     let session = getSession(sessionId);
     let remoteSessionId: string = session !== undefined ? session.protocolSessionId : '';
     if (remoteSessionId.length === 0) {
       logger.debug('对端取消跳过：接收方会话标识尚未就绪（连接中断会通知对端） 统一会话=' + sessionId);
+      cancelLocalUpload(target);
       return;
     }
     let cancelTarget: NativeCancelTarget = {
@@ -301,10 +312,21 @@ const adapter: SessionAdapter = {
       fingerprint: ctx.device.fingerprint,
       protocol: ctx.device.protocol
     };
-    nativeCancelTransfer(cancelTarget, remoteSessionId).then((): void => {
+    // 先通知接收方，再中断本机上传：反序会先断开上传连接，接收方按
+    // “已传字节数与声明大小不一致”把会话判为失败，迟到的 /cancel 无法再改写终态。
+    // 最多等待 REMOTE_CANCEL_GRACE_MS，超时后无条件停止本机上传。
+    let notifyGrace: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      setTimeout((): void => {
+        resolve();
+      }, REMOTE_CANCEL_GRACE_MS);
+    });
+    let remoteNotified: Promise<void> = nativeCancelTransfer(cancelTarget, remoteSessionId).then((): void => {
       logger.debug('对端取消下发完成 协议标识=' + remoteSessionId);
     }).catch((e: Object): void => {
       logger.warn('对端取消下发失败 协议标识=' + remoteSessionId + ' 原因=' + String(e));
+    });
+    Promise.race([remoteNotified, notifyGrace]).then((): void => {
+      cancelLocalUpload(target);
     });
   },
   retry: (sessionId: string): void => {
