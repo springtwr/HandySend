@@ -64,6 +64,20 @@ function getRecvDirPin(): string {
   return getTestCacheDir() + '/handysend_e2e_pin/'
 }
 
+/**
+ * 重建接收目录：上一轮的缺失文件用例会留下未被上传消费的临时目标，
+ * 重复执行 aa test 时会让本轮“临时目录已清理”的断言误判，因此每个
+ * 套件启动前先清空再重建。fs.rmdirSync 会递归删除目录内容。
+ */
+function resetRecvDir(dir: string): void {
+  let path: string = dir.endsWith('/') ? dir.substring(0, dir.length - 1) : dir
+  try {
+    fs.rmdirSync(path)
+  } catch (_e) {
+  }
+  ensureDir(dir)
+}
+
 // 失败诊断：排空 Rust 日志缓冲（Rust 侧 log 输出仅在进程内缓冲，
 // 测试进程无人消费，失败时取出嵌入错误消息供定位）
 function dumpRustLogs(): string {
@@ -195,7 +209,7 @@ export default function LoopbackTransferTest() {
     beforeAll(async (done: Function) => {
       // 初始化桥接层 logger（Rust 日志写入缓冲，供失败诊断 pollDebugLog 读取）
       nativeInit('HandySendTest', 'mobile')
-      ensureDir(getRecvDir())
+      resetRecvDir(getRecvDir())
       let handle: NativeServerHandle = await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
@@ -638,7 +652,7 @@ export default function LoopbackTransferTest() {
     let serverFp: string = ''
 
     beforeAll(async (done: Function) => {
-      ensureDir(getRecvDirHttps())
+      resetRecvDir(getRecvDirHttps())
       let handle = await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
@@ -677,7 +691,7 @@ export default function LoopbackTransferTest() {
     let suitePort: number = allocateTestPort()
 
     beforeAll(async (done: Function) => {
-      ensureDir(getRecvDirPin())
+      resetRecvDir(getRecvDirPin())
       await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
