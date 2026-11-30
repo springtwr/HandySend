@@ -148,13 +148,15 @@ export struct ReceiveHistoryPage {
   }
 
   /**
-   * 多选标题栏菜单：文字型「全选」「删除」。
-   * 删除不带数量（数量由标题展示），两项均为两字，字号一致；颜色由标题栏样式统一提供。
+   * 多选标题栏菜单：文字型首项与「删除」。
+   * 首项文案随勾选状态在「全选」「取消全选」间切换（全部勾选后为后者）；
+   * 删除不带数量（数量由标题展示），颜色由标题栏样式统一提供。
    * 「删除」在未勾选任何条目时置灰。
    */
   private buildSelectionMenu(): HdsNavigationMenuContentOptions {
     // 文字型菜单项的 label 需传字符串：组件不解析 Resource
-    let selectAllLabel: string = getStringSync(this.getUIContext(), $r('app.string.multi_select_all'));
+    let selectAllLabel: string = getStringSync(this.getUIContext(), this.viewModel.allSelected ?
+      $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'));
     let deleteLabel: string = getStringSync(this.getUIContext(), $r('app.string.multi_select_delete'));
     let selectAll: HdsNavigationMenuItemOptions = {
       content: {

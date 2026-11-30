@@ -2129,6 +2129,10 @@
       "value": "Select all"
     },
     {
+      "name": "multi_select_deselect_all",
+      "value": "Deselect all"
+    },
+    {
       "name": "multi_select_delete_count",
       "value": "Delete (%d)"
     },

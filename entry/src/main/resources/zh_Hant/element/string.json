@@ -2129,6 +2129,10 @@
       "value": "全選"
     },
     {
+      "name": "multi_select_deselect_all",
+      "value": "取消全選"
+    },
+    {
       "name": "multi_select_delete_count",
       "value": "刪除（%d）"
     },

@@ -63,17 +63,19 @@ export interface TransferCenterSelectionActions {
 }
 
 /**
- * 构造任务多选模式的标题栏菜单：文字型「全选」「删除」。
- * 删除不带数量（数量由标题栏标题展示），两项均为两字，避免文字过长触发组件缩小字号；
- * 文字颜色由标题栏 menuStyle.textColor 统一提供。取消由标题栏返回按钮与系统返回承担。
- * 「删除」在未勾选任何条目时置灰。
+ * 构造任务多选模式的标题栏菜单：文字型首项与「删除」。
+ * 首项文案随勾选状态在「全选」「取消全选」间切换（可勾选行全部勾选后为后者）。
+ * 删除不带数量（数量由标题栏标题展示）；文字颜色由标题栏 menuStyle.textColor 统一提供。
+ * 取消由标题栏返回按钮与系统返回承担。「删除」在未勾选任何条目时置灰。
  * 文字型菜单项的 label 需传字符串：组件不解析 Resource。
  * @param uiContext 用于解析本地化文案
  * @param selectedCount 当前勾选条数
+ * @param allSelected 可勾选行是否已全部勾选，是则首项文案改为「取消全选」
  */
 export function buildTransferCenterSelectionMenu(uiContext: UIContext, selectedCount: number,
-  actions: TransferCenterSelectionActions): HdsNavigationMenuContentOptions {
-  let selectAllLabel: string = getStringSync(uiContext, $r('app.string.multi_select_all'));
+  allSelected: boolean, actions: TransferCenterSelectionActions): HdsNavigationMenuContentOptions {
+  let selectAllLabel: string = getStringSync(uiContext, allSelected ?
+    $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'));
   let deleteLabel: string = getStringSync(uiContext, $r('app.string.multi_select_delete'));
   let selectAll: HdsNavigationMenuItemOptions = {
     content: {

@@ -140,7 +140,7 @@ function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions 
       subTitleColor: $r('app.color.text_secondary')
     },
     // 按钮背板与图标/文字色两态同值：保证浅色 / 深色主题下内容与背板、材质的对比度足够；
-    // 文字型菜单项（多选的全选 / 删除）用 textColor，未滚动态默认取反差色（浅色主题下为白），须显式下发主文字色
+    // 文字型菜单项（多选的全选、取消全选与删除）用 textColor，未滚动态默认取反差色（浅色主题下为白），须显式下发主文字色
     menuStyle: {
       backgroundColor: $r('app.color.card_background'),
       iconColor: $r('app.color.text_primary'),

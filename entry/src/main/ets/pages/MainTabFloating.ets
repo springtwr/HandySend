@@ -1287,9 +1287,10 @@ struct MainTabFloating {
       return { value: items, maxCount: 1 };
     }
     if (this.currentTabIndex === 1) {
-      // 多选时标题栏菜单换成全选 / 删除，取消由系统返回承担
+      // 多选时标题栏菜单换成「全选」（全部勾选后为「取消全选」）与「删除」，取消由系统返回承担
       if (this.transferViewModel.selectionMode) {
-        return buildTransferCenterSelectionMenu(this.getUIContext(), this.transferViewModel.selectedCount, {
+        return buildTransferCenterSelectionMenu(this.getUIContext(), this.transferViewModel.selectedCount,
+          this.transferViewModel.allSelected, {
           onSelectAll: () => {
             this.transferViewModel.toggleSelectAll();
           },
