@@ -48,9 +48,10 @@ GitHub 版 job 结构与上表一致，差异：
 | ci.yml | workflow_dispatch | 手动触发（不限路径） |
 | build.yml | push tag v* | 版本标签推送 |
 
-排除项：`docs/**`、`**/*.md`、`LICENSE`、`.gitignore`、`.gitleaks.toml`、`commitlint.config.js`、`lefthook.yml`、`.env.example`、
-`.gitcode/ISSUE_TEMPLATE/**`、`.gitcode/PULL_REQUEST_TEMPLATE/**`（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、
-`.github/PULL_REQUEST_TEMPLATE.md`、`.github/dependabot.yml`）。其余变更（含构建配置 json5、ets 源码、Rust 源码等）均触发 CI。
+排除项：`docs/**`、`**/*.md`、`**/string.json`（纯文案改动，不触发代码检查）、`LICENSE`、`.gitignore`、`.gitleaks.toml`、
+`commitlint.config.js`、`lefthook.yml`、`.env.example`、`.gitcode/ISSUE_TEMPLATE/**`、`.gitcode/PULL_REQUEST_TEMPLATE/**`
+（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`、`.github/dependabot.yml`）。其余变更（含构建配置
+json5、ets 源码、Rust 源码等）均触发 CI。
 
 ## Docker 镜像
 
