@@ -386,7 +386,7 @@
     },
     {
       "name": "send_original_help_body",
-      "value": "On: keep the original format and resolution when picking from Gallery.\nOff: images may be converted to compatible formats (JPEG); Live Photos may be sent as still images.\nNotes:\n1. To send the original HEIC, switch Format to “Current” in the Gallery picker.\n2. Live Photos in the staged list show the still-image size without video; the final size is shown in the task details.\n3. High-resolution originals require HarmonyOS 6.1.0 (API 24) or later; preserving the original HEIC format requires HarmonyOS 7.0.0 (API 26) or later.\n4. Applies only to files picked afterwards; already staged files are unchanged."
+      "value": "On: keep the original format and resolution when picking from Gallery.\nOff: images may be converted to compatible formats (JPEG); Live Photos may be sent as still images.\nNotes:\n1. To send the original HEIC, switch Format to “Current” in the Gallery picker.\n2. Live Photos in the staged list show the still-image size without video; the final size is shown in the task details.\n3. High-resolution originals require HarmonyOS 6.1.1 (API 24) or later; preserving the original HEIC format requires HarmonyOS 7.0.0 (API 26) or later.\n4. Applies only to files picked afterwards; already staged files are unchanged."
     },
     {
       "name": "live_photo_tag_short",

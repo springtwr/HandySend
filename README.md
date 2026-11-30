@@ -54,7 +54,7 @@ HandySend 实现了互传联盟（MTA）协议，可与联盟成员的「分享�
 - **动态照片范围** — 双文件 Live Photo（如 Apple Live Photo、vivo X200 及更早机型）不合并，只发送静态主图；不生成 Apple Live Photo
 - **对端识别** — 动态照片按品牌转换后，是否被对端相册识别为动态照片取决于机型与系统版本；LocalSend/网页使用 Google Motion Photo，部分桌面客户端只显示静态封面
 - **MTA 验证范围** — 目前仅在荣耀、小米/Redmi、中兴设备上完成双向互传验证，其余品牌待验证
-- **HEIC 与高分辨率** — API 24/25 没有 `preferredCompatibleMode`，HEIC 仍可能被系统转成 JPEG；API 23 及以下只能控制原图按钮；图库选择器默认可能返回兼容格式，需要手动切换「当前格式」
+- **HEIC 与高分辨率** — API 24 没有 `preferredCompatibleMode`，HEIC 仍可能被系统转成 JPEG；API 23 及以下只能控制原图按钮；图库选择器默认可能返回兼容格式，需要手动切换「当前格式」
 - **相册保存状态** — 只记录曾经保存成功，无法检测用户之后是否从系统图库删除副本；同一路径重新接收后会按最新记录更新
 
 ## 技术栈

@@ -68,7 +68,7 @@ NAPI 导出 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` /
 - 关闭时：`isOriginalSupported = false` 隐藏「原图」按钮；
   `supportedHighResolution = false` 只接受标准分辨率；不设置
   `preferredCompatibleMode`，由系统按兼容格式处理。动态照片可能因此降级为静态图片。
-- 低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24/25 没有
+- 低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24 没有
   `preferredCompatibleMode` 与 `supportedMimeType`，即使开启原图，HEIC 仍可能被系统转成
   JPEG，这是系统能力限制；API 23 及以下只能控制原图按钮显示。
 - 设置只影响之后从图库选择的文件，已暂存项保持选择时的数据。
@@ -141,7 +141,7 @@ MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在
   `.live`；部分厂商图库若依赖文件名约定辅助识别，需要真机回归。
 - 文件选择器只能拿到磁盘文件：若选中的是从图库导出的 HEIC 静图（无内嵌视频），无法生成
   实况照片；需要视频时请从图库选择 MOVING_PHOTO 资产。
-- API 24/25 没有 `preferredCompatibleMode` / `supportedMimeType`，原图 HEIC 仍可能被系统转成
+- API 24 没有 `preferredCompatibleMode` / `supportedMimeType`，原图 HEIC 仍可能被系统转成
   JPEG；普通非动图 HEIC 走 URI fd 也可能只拿到兼容 JPEG，取原始字节需另走
   `MediaAssetManager.requestImageData` 高质量链路。
 - OPPO EXIF 当前使用最小 UserComment 结构，不保留源图原有 EXIF/GPS。
