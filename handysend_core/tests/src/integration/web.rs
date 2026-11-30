@@ -570,13 +570,14 @@ async fn test_single_page_and_unknown_path() {
 async fn test_download_fd_source_repeatable() {
     use std::os::fd::AsRawFd;
     let ctx = TestContext::fresh();
-    let path = ctx.write_file("fd.bin", b"fd-content-12345");
+    let content: &[u8] = b"fd-content-12345";
+    let path = ctx.write_file("fd.bin", content);
     let held = std::fs::File::open(&path).expect("打开源文件");
     let mut table: HashMap<String, SharedFile> = HashMap::new();
     table.insert(
         "f".to_string(),
         SharedFile {
-            file: test_file_dto("f", "fd.bin", 17),
+            file: test_file_dto("f", "fd.bin", content.len() as u64),
             source: FileSource::Fd(held.as_raw_fd()),
             last_modified_ms: None,
         },
@@ -596,7 +597,7 @@ async fn test_download_fd_source_repeatable() {
         let (status, _, body) =
             http_get(addr, &format!("/web/download?token={token}&fileId=f")).await;
         assert_eq!(status, 200);
-        assert_eq!(body.as_bytes(), b"fd-content-12345");
+        assert_eq!(body.as_bytes(), content);
     }
     drop(held);
     handle.abort();
