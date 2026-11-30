@@ -3313,6 +3313,18 @@ async fn stream_upload_body(
                 .await;
         }
     }
+    // `tokio::fs::File` 的写入先落内部缓冲、由后台阻塞任务真正写盘，`write_all`
+    // 返回时数据可能还没进文件；必须 flush 等这次写入完成，否则随后 `rename`
+    // 会把还没写完的临时文件改名，交付文件可能为空或偏短。
+    if let Err(e) = file.flush().await {
+        log::error!(
+            "上传写入落盘失败 token={} file={} path={}: {e}",
+            redact_token(token),
+            file_id,
+            tmp_path.display()
+        );
+        return UploadOutcome::BodyError;
+    }
     if received == total {
         UploadOutcome::Complete { received }
     } else {
