@@ -36,7 +36,7 @@ GitHub 版 job 结构与上表一致，差异：
 |-----|----------|-------------|------|
 | build | 容器 | medium（4核16G） | 安装 Rust 交叉编译工具链 + ohpm 依赖 + assembleHap |
 
-编译检查已在 CI 流水线（ci.yml）中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release
+ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release
 （自动生成变更说明）并附上未签名 HAP；GitCode 版仅上传构建产物，Release 附件需手动归档。
 
 ## 触发条件
