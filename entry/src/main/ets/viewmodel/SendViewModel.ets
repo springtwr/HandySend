@@ -1624,7 +1624,10 @@ export class SendViewModel {
         fileName: sendName,
         size: staged.size !== undefined ? staged.size : 0,
         fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType,
-        isLivePhoto: staged.isLivePhoto
+        isLivePhoto: staged.isLivePhoto,
+        // 会话详情绑定原始定位：动态照片预处理会把 fileUris 换成缓存生成文件，
+        // 这里先留下暂存项的源 URI，避免详情与历史记录指向会失效的临时文件
+        originalPath: staged.uri
       });
     }
     prepared.status = MtaSendPrepareStatus.ok;

@@ -362,8 +362,9 @@ export function buildMtaSendDescriptors(request: MtaSendRequest | undefined): Ar
       fileName: descriptor.fileName,
       fileType: descriptor.fileType,
       totalBytes: descriptor.size,
-      // 发送条目路径（picker/沙箱定位）：供详情页按路径读取文本内容预览
-      path: i < request.fileUris.length ? request.fileUris[i] : ''
+      // 会话详情绑定预处理前的原始定位（图库 URI / 磁盘路径）：既不会随缓存清理失效，
+      // 图库来源也据此置灰「打开所在位置」；文本内容预览同样按该路径读取
+      path: descriptor.originalPath ?? (i < request.fileUris.length ? request.fileUris[i] : '')
     });
   }
   return files;
@@ -435,7 +436,8 @@ function dropDualFileLivePhotoVideos(request: MtaSendRequest): void {
       size: descriptor !== undefined ? descriptor.size : 0,
       fileType: descriptor !== undefined && descriptor.fileType.length > 0 ?
         descriptor.fileType : getMimeForFileName(entries[i].fileName),
-      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined,
+      originalPath: descriptor !== undefined ? descriptor.originalPath : undefined
     });
   }
   logger.info('双文件动态照片仅发送静态主图 数量=' + dropped.length);
@@ -468,7 +470,8 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
       fileName: fallbackName,
       size: descriptor !== undefined ? descriptor.size : 0,
       fileType: fileType,
-      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined,
+      originalPath: descriptor !== undefined ? descriptor.originalPath : undefined
     });
   }
   let generated: number = 0;
@@ -507,7 +510,9 @@ async function prepareLivePhotos(request: MtaSendRequest, context: common.Contex
           fileName: prepared.fileName,
           size: prepared.size,
           fileType: prepared.fileType,
-          isLivePhoto: true
+          isLivePhoto: true,
+          // 生成文件只用于本次发送；详情展示与原图库来源判定继续用原始定位
+          originalPath: descriptor.originalPath
         };
       } catch (error) {
         failed++;

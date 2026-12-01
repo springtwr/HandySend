@@ -1318,7 +1318,9 @@ function filesForSession(files: Array<SendFileItem>): Array<SendFileItem> {
       // 透传暂存阶段保留的源句柄：发送时 dup 复用，由 Rust 以 pread 从文件头读取
       sourceFd: f.sourceFd,
       // 透传路径模式：文件夹/文档条目发送时由 Rust 按 filePath 打开
-      pathSource: f.pathSource
+      pathSource: f.pathSource,
+      // 透传原始定位：动态照片会话详情绑定源位置，不随缓存生成文件变化
+      originalPath: f.originalPath
     });
   }
   return result;
@@ -1778,7 +1780,8 @@ function backfillSessionHashes(items: Array<SendFileItem>, unifiedIds: Array<str
         fileType: sessionFiles[j].fileType,
         totalBytes: sessionFiles[j].size,
         checksum: sessionFiles[j].hash ?? '',
-        path: sessionFiles[j].filePath
+        // 与会话创建同一口径：动态照片绑定预处理前的原始定位，不用缓存生成文件
+        path: sessionFiles[j].originalPath ?? sessionFiles[j].filePath
       });
     }
     setSessionFiles(unifiedIds[i], descriptors);

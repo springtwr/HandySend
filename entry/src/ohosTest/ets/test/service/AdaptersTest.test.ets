@@ -706,6 +706,42 @@ export default function AdaptersTest() {
       resetRegistry()
     })
 
+    it('mtaSend_originalPathBindsSessionDetailToGalleryUri', 0, () => {
+      resetRegistry()
+      // 动态照片预处理把 fileUris 换成缓存生成文件；会话详情须绑定 originalPath，
+      // 图库来源才会置灰「打开所在位置」，缓存清理后路径也不失效
+      let request: MtaSendRequest = {
+        targetAlias: 'MtaPeer',
+        deviceType: 'mobile',
+        deviceModel: 'Model',
+        badgeText: 'Brand',
+        bleAddress: 'AA:BB:CC:DD:EE:FF',
+        senderIdHex: '1a2b',
+        brandId: -1,
+        is5Ghz: false,
+        rssi: 0,
+        fileUris: ['file:///data/storage/el2/base/cache/live_photo_send/live_1/out.jpg'],
+        fileDescriptors: [{
+          fileId: 'live-1',
+          fileName: 'out.jpg',
+          size: 100,
+          fileType: 'image/jpeg',
+          originalPath: 'file://media/Photo/111/IMG_0001/IMG_0001.jpg'
+        }],
+        isTextSend: false,
+        textContent: ''
+      }
+      let descriptors = buildMtaSendDescriptors(request)
+      expect(descriptors[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
+      let id = beginMtaSendSession('task-original', 'MtaPeer', 'mobile', 'Model', 'Brand', descriptors)
+      let session = getSession(id)
+      expect(session !== undefined).assertTrue()
+      if (session !== undefined) {
+        expect(session.files[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
+      }
+      resetRegistry()
+    })
+
     it('mtaSend_sessionPerRequest_sameDeviceIndependent', 0, () => {
       resetRegistry()
       // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并（FR-003）
@@ -1690,6 +1726,25 @@ export default function AdaptersTest() {
       try {
         fs.unlinkSync(p)
       } catch (_e) {
+      }
+      resetRegistry()
+    })
+
+    it('localSend_originalPathBindsSessionDetailToGalleryUri', 0, () => {
+      resetRegistry()
+      // 动态照片的 filePath 为缓存生成文件：会话详情优先绑定预处理前的原始定位
+      let id = beginLocalSendSession('single_original', device(), [{
+        fileId: 'live-1',
+        filePath: '/data/storage/el2/base/cache/live_photo_send/live_1/out.jpg',
+        fileName: 'out.jpg',
+        fileType: 'image/jpeg',
+        size: 100,
+        originalPath: 'file://media/Photo/111/IMG_0001/IMG_0001.jpg'
+      }])
+      let session = getSession(id)
+      expect(session !== undefined).assertTrue()
+      if (session !== undefined) {
+        expect(session.files[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
       }
       resetRegistry()
     })

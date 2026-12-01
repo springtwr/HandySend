@@ -12,7 +12,7 @@
 | `DeviceChannel` | 设备通道（host, port, protocol） |
 | `PendingRequest` | 待处理请求（sessionId, senderAlias, senderFingerprint, senderProtocol, senderIp, senderDeviceType, senderDeviceModel, files[]；来源见注 1） |
 | `TransferProgress` | 传输进度（sessionId, fileId, bytesSent, totalBytes） |
-| `SendFileItem` | 待发送文件（fileId, filePath, fileName, size, isLivePhoto?） |
+| `SendFileItem` | 待发送文件（fileId, filePath, fileName, size, isLivePhoto?, originalPath?；见注 5） |
 | `FavoriteDevice` | 收藏设备（id, fingerprint, ip, port, alias, customAlias, lastProtocol, protocol, mta*；快照与覆盖规则见注 2） |
 | `ReceiveHistoryEntry` | 接收历史条目：**只承载路径与元数据**（fileName / fileType / path / savedToGallery / isMessage / fileSize / senderAlias / timestamp；其余语义见注 3） |
 | `MediaFileInfo` | 媒体文件信息（filePath, fileName, fileType, isImage）；动态照片额外携带 liveVideoPath/liveStillTimeMs，供相册以 MOVING_PHOTO 双资源保存 |
@@ -20,7 +20,7 @@
 | `AutoConfirmMode` | 枚举：off / paired / on |
 | `SendSessionStatus` | 发送会话状态枚举 |
 | `SendSessionState` | 发送会话状态（sessionId, unifiedSessionId, targetIp, targetAlias, status, files[], hashedFileCount, totalFiles；用途与归属见注 4） |
-| `TransferFileDescriptor` | 传输文件元数据（fileId, fileName, size, fileType, isLivePhoto?），构建 MTA 发送请求（`MtaSendRequest.fileDescriptors`）时使用 |
+| `TransferFileDescriptor` | 传输文件元数据（fileId, fileName, size, fileType, isLivePhoto?, originalPath?），构建 MTA 发送请求（`MtaSendRequest.fileDescriptors`）时使用；见注 5 |
 
 > **注 1**：`PendingRequest` 的 `sender*` 设备信息来自 `prepareUpload` 事件，轮询兜底
 > 路径为空，由 `MainTabViewModel` 回退到发现反查。
@@ -40,6 +40,10 @@
 >
 > **注 4**：`SendSessionState` 供发送内部簿记与原生错误归属使用；`unifiedSessionId` 为注册表
 > 统一会话标识，该会话的进度与终态一律经它归属。
+>
+> **注 5**：`originalPath` 是发送预处理前的原始定位（图库 URI / 磁盘路径）。动态照片
+> 预处理把 `filePath` / `fileUris` 换成缓存生成文件用于实际发送，会话详情与历史记录
+> 则取 `originalPath`，避免缓存清理后路径失效；该字段不参与协议发送。
 
 ### 接收历史条目展示要素 (viewmodel/ReceiveHistoryItemViewModel.ets)
 

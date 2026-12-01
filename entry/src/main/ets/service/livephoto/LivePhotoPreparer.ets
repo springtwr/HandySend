@@ -268,7 +268,9 @@ export async function prepareLocalSendItems(context: common.Context | undefined,
           fileType: prepared.fileType,
           size: prepared.size,
           lastModified: Date.now(),
-          isLivePhoto: true
+          isLivePhoto: true,
+          // 保留预处理前的定位：缓存文件被清理后，会话详情仍可按原始图库 URI / 磁盘路径定位
+          originalPath: item.originalPath ?? item.filePath
         };
       } catch (error) {
         failed++;

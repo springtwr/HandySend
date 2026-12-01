@@ -131,6 +131,9 @@ export interface TransferFileDescriptor {
   // 图库来源的动态照片标记：false 表示普通图片，发送前可跳过媒体库 subtype 查询；
   // undefined 表示来源未提供标记（文件选择器、文件夹等），仍需按内容探测。
   isLivePhoto?: boolean
+  // 发送预处理前的原始定位（图库 URI 或原磁盘路径）：动态照片生成临时文件后，
+  // 会话详情据此绑定原始位置，实际发送仍使用 fileUris 中的生成文件。
+  originalPath?: string
 }
 
 export interface SendFileItem {
@@ -152,6 +155,9 @@ export interface SendFileItem {
   // 图库来源的动态照片标记：false 表示普通图片，发送前可跳过媒体库 subtype 查询；
   // undefined 表示来源未提供标记（文件选择器、文件夹等），仍需按内容探测。
   isLivePhoto?: boolean
+  // 发送预处理前的原始定位：动态照片 filePath 被替换为缓存生成文件后，
+  // 会话详情与历史记录仍绑定原始位置；实际发送继续使用 filePath。
+  originalPath?: string
 }
 
 /**

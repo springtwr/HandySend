@@ -111,6 +111,11 @@ Google 单文件，浏览器/PC 可直接下载。
 图库来源仍走系统 MovingPhoto 导出。生成结果只替换本次发送清单，不修改预准备缓存，
 避免同一批文件发给不同设备时串格式。
 
+生成的缓存文件只用于实际发送；MTA、LocalSend 与网页下载三条链路在构建会话文件描述符
+时都优先取预处理前的原始定位（`SendFileItem.originalPath` / `TransferFileDescriptor.originalPath`
+/ `ShareFileProfile.originalPath`）。因此任务详情与历史记录绑定原始图库 URI 或磁盘路径：
+图库来源的「打开所在位置」按既有规则置灰，缓存清理后也不会留下失效路径。
+
 ## 接收与保存
 
 MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在

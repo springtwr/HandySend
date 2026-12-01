@@ -219,6 +219,9 @@ let shareFileHandles: Array<ShareHandleRef> = [];
 // 待确认会话创建时据此登记完整文件清单；停止分享时清空。
 interface ShareFileProfile {
   path: string
+  // 挂载前的原始定位：动态照片 path 为缓存生成文件，档案另存原图库 URI / 磁盘路径
+  // 供下载任务详情绑定，避免缓存清理后路径失效
+  originalPath?: string
   fileName: string
   fileType: string
   size: number
@@ -253,6 +256,7 @@ function registerShareFileProfiles(files: Array<SendFileItem>, handles: Array<Sh
     let f = files[i];
     next[f.fileId] = {
       path: f.filePath,
+      originalPath: f.originalPath,
       fileName: f.fileName,
       fileType: f.fileType,
       size: f.size,
@@ -571,6 +575,7 @@ export async function restartWebService(): Promise<void> {
       files.push({
         fileId: ids[i],
         filePath: profile.path,
+        originalPath: profile.originalPath,
         fileName: profile.fileName,
         fileType: profile.fileType,
         size: profile.size,
@@ -1002,7 +1007,8 @@ function descriptorsFromDownloadEvent(files: Array<NativeTransferFileInfo>): Arr
     };
     let profile: ShareFileProfile | undefined = shareFileProfiles[f.fileId];
     if (profile !== undefined && profile.path.length > 0) {
-      descriptor.path = profile.path;
+      // 下载任务详情绑定原始定位：动态照片的 path 是缓存生成文件，缓存清理后不可定位
+      descriptor.path = profile.originalPath ?? profile.path;
     }
     result.push(descriptor);
   }

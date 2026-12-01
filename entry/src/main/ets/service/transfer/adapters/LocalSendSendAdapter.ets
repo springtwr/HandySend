@@ -144,8 +144,9 @@ export function beginLocalSendSession(businessSessionId: string, device: Discove
       totalBytes: files[i].size,
       // 逐文件校验和：启用校验和后由发送链路计算并携带，未启用时为空
       checksum: files[i].hash ?? '',
-      // 发送条目路径：供详情页按路径读取文本内容预览（手输文本为持久目录、picker 为选择器 URI）
-      path: files[i].filePath
+      // 会话详情绑定原始定位：动态照片的 filePath 已被替换为缓存生成文件，
+      // 用 originalPath 保留图库 URI / 原磁盘路径，避免缓存清理后路径失效
+      path: files[i].originalPath ?? files[i].filePath
     });
   }
   let folder: SessionFolderInfo | undefined = summarizeOutboundFolder(files);
