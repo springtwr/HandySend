@@ -8,6 +8,7 @@ import {
   SessionDisplayDescriptor,
   SessionEventKind,
   SessionFile,
+  SessionFileDescriptor,
   SessionFileStage,
   SessionInitiator,
   SessionStage,
@@ -22,7 +23,8 @@ import {
   setSessionFiles,
   updateFileProgress,
   updateProtocolSessionId,
-  updateSessionFilePath
+  updateSessionFilePath,
+  updateSessionFileTargets
 } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
 import {
   SessionAdapter, registerAdapter
@@ -38,6 +40,7 @@ import { initAllPreferences } from '../../../../main/ets/utils/PreferencesUtil'
 import { getTestAppContext } from '../helper/TestContext'
 import { waitUntil, writeTestFileToSandbox } from '../helper/TestHelper'
 import { TEXT_READ_MAX_BYTES } from '../../../../main/ets/utils/FileTextUtil'
+import { SUMMARY_DETAIL_THRESHOLD } from '../../../../main/ets/model/TransferLimits'
 
 const DETAIL_KEY: string = 'test-detail'
 const TEXT_DETAIL_KEY: string = 'test-text-detail'
@@ -277,6 +280,278 @@ export default function SessionDetailTest() {
       }
       vm.unload();
       resetRegistry()
+    })
+
+    it('folderSession_partialFailed_rowShowsPartial', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 历史摘要中的文件夹聚合行借用会话整体结果：部分失败不得降级为整批失败
+      let folder: SessionFolderInfo = {
+        name: 'Photos',
+        path: '/storage/Users/currentUser/Download/Photos',
+        rootCount: 1,
+        fileCount: 2,
+        totalBytes: 30
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-partial',
+        protocolSessionId: 'folder-partial',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'Photos/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'Photos/b.txt', fileType: 'text/plain', totalBytes: 20
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      finish(s.id, SessionStage.partiallyFailed, '部分文件失败')
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      expect(vm.isReadOnly()).assertTrue();
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(1);
+      if (rows.length === 1) {
+        expect(rows[0].fileType).assertEqual('folder');
+        expect(rows[0].stage).assertEqual(SessionFileStage.partiallyFailed);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_multiRoot_partialRowsPerRoot', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-multi',
+        protocolSessionId: 'folder-multi',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 10, 10)
+      finish(s.id, SessionStage.partiallyFailed, 'B 根失败')
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].fileName).assertEqual('A');
+        expect(rows[0].path).assertEqual('/storage/Users/currentUser/Download/A');
+        expect(rows[0].folderFileCount).assertEqual(2);
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[1].fileName).assertEqual('B');
+        expect(rows[1].path).assertEqual('/storage/Users/currentUser/Download/B');
+        expect(rows[1].stage).assertEqual(SessionFileStage.failed);
+        expect(vm.failedCountForFolder(rows[0])).assertEqual(0);
+        expect(vm.failedCountForFolder(rows[1])).assertEqual(1);
+        expect(vm.failedFilesForFolder(rows[1]).length).assertEqual(1);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_multiRoot_mixedLooseFiles', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        looseFileCount: 1,
+        looseBytes: 6,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-mixed-multi',
+        protocolSessionId: 'folder-mixed-multi',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }, {
+          fileId: 'f4', fileName: 'loose.txt', fileType: 'text/plain', totalBytes: 6
+        }],
+        capabilities: { canCancel: false, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      finish(s.id, SessionStage.succeeded)
+      resetRegistry()
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(3);
+      if (rows.length === 3) {
+        expect(rows[0].fileName).assertEqual('A');
+        expect(rows[1].fileName).assertEqual('B');
+        expect(rows[2].fileName).assertEqual('loose.txt');
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_multiRoot_realtimeRows', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-live',
+        protocolSessionId: 'folder-live',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }],
+        capabilities: { canCancel: true, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 10, 10)
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[0].bytesSent).assertEqual(20);
+        expect(rows[1].stage).assertEqual(SessionFileStage.waiting);
+        expect(rows[1].bytesSent).assertEqual(0);
+      }
+      // 进度推进后复用同一行对象，@Trace 字段更新驱动状态刷新
+      let firstRow: SessionFile = rows[0];
+      updateFileProgress(s.id, 'f3', 40, 40);
+      vm.refresh();
+      let updatedRows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(updatedRows[0] === firstRow).assertTrue();
+      if (updatedRows.length === 2) {
+        expect(updatedRows[1].stage).assertEqual(SessionFileStage.completed);
+        expect(updatedRows[1].bytesSent).assertEqual(40);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('folderSession_receiveTargetsRename_refreshesRootsAndProgress', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 2,
+        totalBytes: 30,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 1, totalBytes: 10 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 20 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test-folder-receive',
+        protocolSessionId: 'folder-receive',
+        dataFlow: SessionDataFlow.inbound,
+        initiatedBy: SessionInitiator.remote,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'B/b.txt', fileType: 'text/plain', totalBytes: 20
+        }],
+        capabilities: { canCancel: true, canRetry: false, needsConfirm: false, hasByteProgress: true,
+          canSaveToGallery: false, hasVerify: false },
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      let targetPaths: Record<string, string> = {};
+      targetPaths['f1'] = '/storage/Users/currentUser/Download/A (1)/a.txt';
+      targetPaths['f2'] = '/storage/Users/currentUser/Download/B (1)/b.txt';
+      let targetNames: Record<string, string> = {};
+      targetNames['f1'] = 'A (1)/a.txt';
+      targetNames['f2'] = 'B (1)/b.txt';
+      updateSessionFileTargets(s.id, targetPaths, targetNames)
+      updateFileProgress(s.id, 'f1', 10, 10)
+      updateFileProgress(s.id, 'f2', 20, 20)
+      let vm: SessionDetailViewModel = new SessionDetailViewModel();
+      vm.load(s.id);
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay();
+      expect(rows.length).assertEqual(2);
+      if (rows.length === 2) {
+        expect(rows[0].fileName).assertEqual('A (1)');
+        expect(rows[0].path).assertEqual('/storage/Users/currentUser/Download/A (1)');
+        expect(rows[0].stage).assertEqual(SessionFileStage.completed);
+        expect(rows[1].fileName).assertEqual('B (1)');
+        expect(rows[1].stage).assertEqual(SessionFileStage.completed);
+      }
+      vm.unload();
+      resetRegistry()
+      resetSessionHistoryCache()
     })
 
     it('mixedFolder_displaysFolderRowAndLooseFiles', 0, () => {
@@ -834,7 +1109,7 @@ export default function SessionDetailTest() {
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
       let metaRef = vm.meta
-      // 进行中：传输耗时 = 当前时刻 − 开始传输时刻，平均速度 = 已传字节 ÷ 传输耗时，峰值取会话实时峰值
+      // 进行中：传输耗时 = 当前时刻 − 开始传输时刻，平均速度 = 已传字节 ÷ 传输耗时，峰值取会话实时维护的窗口峰值
       expect(vm.meta.transferDurationMs >= 3000).assertTrue()
       expect(vm.meta.transferDurationMs <= 6000).assertTrue()
       expect(vm.meta.averageSpeedBps > 0).assertTrue()
@@ -995,6 +1270,88 @@ export default function SessionDetailTest() {
       expect(vm.meta.taskDurationMs >= 2000).assertTrue()
       expect(vm.meta.transferDurationMs).assertEqual(0)
       expect(vm.meta.averageSpeedBps).assertEqual(0)
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historySummary_omittedFiles_marksFileDetailOmitted', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 超过摘要阈值的普通批次：历史只保留文件计数，不保留逐文件明细
+      let createInput = input()
+      let files: Array<SessionFileDescriptor> = []
+      for (let i = 0; i < SUMMARY_DETAIL_THRESHOLD + 1; i++) {
+        files.push({
+          fileId: 'f' + i,
+          fileName: 'f' + i + '.bin',
+          fileType: 'application/octet-stream',
+          totalBytes: 1
+        })
+      }
+      createInput.files = files
+      let s = createSession(createInput)
+      finish(s.id, SessionStage.succeeded)
+      // 模拟会话回收：注册表清空后仅历史台账可读
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.isReadOnly()).assertTrue()
+      expect(vm.fileCount()).assertEqual(SUMMARY_DETAIL_THRESHOLD + 1)
+      // 明细被省略：清单无行可展示，文件区块据此给出说明
+      expect(vm.detailFilesForDisplay().length).assertEqual(0)
+      expect(vm.isFileDetailOmitted()).assertTrue()
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historyDetail_keptFiles_notMarkedOmitted', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 未超过摘要阈值的普通批次：保留逐文件明细，不出现省略说明
+      let s = createSession(input())
+      finish(s.id, SessionStage.succeeded)
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.detailFilesForDisplay().length).assertEqual(1)
+      expect(vm.isFileDetailOmitted()).assertFalse()
+      vm.unload()
+      resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('historySummary_failedFiles_keepCountAndCappedNames', 0, () => {
+      registerAdapter(testAdapter)
+      resetRegistry()
+      resetSessionHistoryCache()
+      // 超过摘要阈值且全部失败的普通批次：归档保留失败总数，名单按上限截断
+      let createInput = input()
+      let files: Array<SessionFileDescriptor> = []
+      for (let i = 0; i < SUMMARY_DETAIL_THRESHOLD + 1; i++) {
+        files.push({
+          fileId: 'f' + i,
+          fileName: 'f' + i + '.bin',
+          fileType: 'application/octet-stream',
+          totalBytes: 1
+        })
+      }
+      createInput.files = files
+      let s = createSession(createInput)
+      finish(s.id, SessionStage.failed)
+      resetRegistry()
+      let vm = new SessionDetailViewModel()
+      vm.load(s.id)
+      expect(vm.isReadOnly()).assertTrue()
+      expect(vm.isFileDetailOmitted()).assertTrue()
+      // 摘要说明行的「查看失败文件」入口依赖失败总数 > 0
+      expect(vm.failedCount()).assertEqual(SUMMARY_DETAIL_THRESHOLD + 1)
+      // 名单非空但少于失败总数：弹窗可提示名单截断后的剩余数量
+      expect(vm.failedFiles().length > 0).assertTrue()
+      expect(vm.failedFiles().length < vm.failedCount()).assertTrue()
       vm.unload()
       resetRegistry()
       resetSessionHistoryCache()

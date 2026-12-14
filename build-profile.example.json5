@@ -38,8 +38,8 @@
       ]
     },
     {
-      "name": "localsend_ohrs",
-      "srcPath": "./localsend_ohrs/package"
+      "name": "handysend_core",
+      "srcPath": "./handysend_core/package"
     }
   ]
 }

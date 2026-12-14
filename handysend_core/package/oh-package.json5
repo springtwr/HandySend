@@ -1,0 +1,11 @@
+{
+  "name": "handysend_core",
+  "version": "1.18.2",
+  "description": "HarmonyOS native transfer core for HandySend (Rust NAPI)",
+  "main": "Index.ets",
+  "author": "HandySend",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "libhandysend_core.so": "file:./src/main/cpp/types/libhandysend_core"
+  }
+}

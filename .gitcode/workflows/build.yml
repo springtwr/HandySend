@@ -53,7 +53,7 @@ jobs:
         run: |
           ohpm install --all
           cd entry && ohpm install && cd ..
-          cd localsend_ohrs/package && ohpm install && cd ../..
+          cd handysend_core/package && ohpm install && cd ../..
 
       # ── 构建 ──
       - name: 构建应用

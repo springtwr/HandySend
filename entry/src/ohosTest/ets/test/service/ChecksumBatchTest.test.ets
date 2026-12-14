@@ -55,7 +55,9 @@ function sessionFilesOf(shared: Array<SendFileItem>): Array<SendFileItem> {
       filePath: shared[i].filePath,
       fileName: shared[i].fileName,
       fileType: shared[i].fileType,
-      size: shared[i].size
+      size: shared[i].size,
+      // 与生产链路 filesForSession 一致：透传预处理前的原始定位
+      originalPath: shared[i].originalPath
     })
   }
   return result
@@ -207,6 +209,44 @@ export default function ChecksumBatchTest() {
           expect(done2.files.length).assertEqual(1)
           expect(done1.files[0].checksum).assertEqual(shared[0].hash)
           expect(done2.files[0].checksum).assertEqual(shared[0].hash)
+        }
+      } finally {
+        setCreateChecksums(previous)
+        resetRegistry()
+      }
+      done()
+    })
+
+    it('backfill_originalPathBindsSessionDetailToGalleryUri', 0, async (done: Function) => {
+      // 动态照片预处理把 filePath 换成缓存生成文件；校验和回填须继续绑定 originalPath，
+      // 否则准备期结束后详情路径会回退到会被清理的临时文件
+      resetRegistry()
+      let previous: boolean = isCreateChecksums()
+      setCreateChecksums(true)
+      try {
+        let content: string = 'live photo cache'
+        let cachePath: string = writeTestFileToSandbox('checksum_live_photo.jpg', content)
+        let galleryUri: string = 'file://media/Photo/111/IMG_0001/IMG_0001.jpg'
+        let shared: Array<SendFileItem> = [{
+          fileId: 'shared_live',
+          filePath: cachePath,
+          fileName: 'IMG_0001.jpg',
+          fileType: 'image/jpeg',
+          size: content.length,
+          // 实际发送用 filePath，详情与历史绑定预处理前的图库 URI
+          originalPath: galleryUri
+        }]
+        let s = createSession(batchSessionInput())
+        let participant: ChecksumBatchParticipant = {
+          unifiedSessionId: s.id,
+          sessionFiles: sessionFilesOf(shared)
+        }
+        await joinChecksumBatch(shared, participant)
+        let finished = getSession(s.id)
+        expect(finished !== undefined).assertTrue()
+        if (finished !== undefined) {
+          expect(finished.files.length).assertEqual(1)
+          expect(finished.files[0].path).assertEqual(galleryUri)
         }
       } finally {
         setCreateChecksums(previous)

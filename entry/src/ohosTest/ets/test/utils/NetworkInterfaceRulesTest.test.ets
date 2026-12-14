@@ -1,11 +1,12 @@
 // NetworkInterfaceRules 纯函数测试：
-// 接口名类型推断、白/黑名单默认启用策略
+// 接口名类型推断、白/黑名单默认启用策略、本机接口地址判定
 import { describe, it, expect } from '@ohos/hypium'
-import { NetworkType } from '../../../../main/ets/model/Types'
+import { NetworkInterface, NetworkType } from '../../../../main/ets/model/Types'
 import {
   networkTypeFromName,
   isEnabledByDefault,
-  isInterfaceEnabled
+  isInterfaceEnabled,
+  isLocalInterfaceAddress
 } from '../../../../main/ets/utils/NetworkInterfaceRules'
 
 export default function NetworkInterfaceRulesTest() {
@@ -95,6 +96,35 @@ export default function NetworkInterfaceRulesTest() {
       // 默认关闭的类型经用户显式放行后可启用
       expect(isInterfaceEnabled('rmnet0', NetworkType.cellular, ['rmnet0'], [])).assertTrue()
       expect(isInterfaceEnabled('ancowlan0', NetworkType.bridge, ['ancowlan0'], [])).assertTrue()
+    })
+
+    // ── isLocalInterfaceAddress ──
+
+    it('isLocalInterfaceAddress_matchesAllInterfaces', 0, () => {
+      let interfaces: Array<NetworkInterface> = [
+        {
+          ip: '192.168.1.6',
+          prefixLength: 24,
+          type: NetworkType.wifi,
+          isDefault: true,
+          isHotspot: false,
+          name: 'wlan0'
+        },
+        {
+          ip: '172.17.1.1',
+          prefixLength: 24,
+          type: NetworkType.bridge,
+          isDefault: false,
+          isHotspot: false,
+          name: 'ancowlan0'
+        }
+      ]
+      // 含被网络接口开关排除的桥接地址：HTTP 服务监听通配地址，该地址仍属于本机
+      expect(isLocalInterfaceAddress('192.168.1.6', interfaces)).assertTrue()
+      expect(isLocalInterfaceAddress(' 172.17.1.1 ', interfaces)).assertTrue()
+      expect(isLocalInterfaceAddress('192.168.1.60', interfaces)).assertFalse()
+      expect(isLocalInterfaceAddress('', interfaces)).assertFalse()
+      expect(isLocalInterfaceAddress('192.168.1.6', [])).assertFalse()
     })
   })
 }

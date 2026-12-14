@@ -673,6 +673,14 @@ export default function SessionRecoveryServiceTest() {
         if (entry.folder !== undefined) {
           expect(entry.folder.name).assertEqual('Folder')
           expect(entry.folder.fileCount).assertEqual(2)
+          expect(entry.folder.roots !== undefined).assertTrue()
+          if (entry.folder.roots !== undefined) {
+            expect(entry.folder.roots.length).assertEqual(1)
+            expect(entry.folder.roots[0].name).assertEqual('Folder')
+            expect(entry.folder.roots[0].path)
+              .assertEqual('/storage/Users/currentUser/Download/Folder')
+            expect(entry.folder.roots[0].completedCount).assertEqual(2)
+          }
         }
         expect(entry.timeline.length > 0).assertTrue()
         expect(entry.completedCount).assertEqual(2)

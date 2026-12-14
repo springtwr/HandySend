@@ -21,6 +21,9 @@ export function sessionFileStageLabel(stage: SessionFileStage): ResourceStr {
   if (stage === SessionFileStage.failed) {
     return $r('app.string.file_status_failed');
   }
+  if (stage === SessionFileStage.partiallyFailed) {
+    return $r('app.string.session_stage_partial');
+  }
   if (stage === SessionFileStage.cancelled) {
     return $r('app.string.file_status_cancelled');
   }
@@ -37,6 +40,9 @@ export function sessionFileStageColor(stage: SessionFileStage): ResourceColor {
   }
   if (stage === SessionFileStage.failed) {
     return $r('app.color.danger_red');
+  }
+  if (stage === SessionFileStage.partiallyFailed) {
+    return $r('app.color.warning_orange');
   }
   // 已取消沿用非进行中的次级色（与「等待中」同口径）
   if (stage === SessionFileStage.cancelled) {
@@ -55,6 +61,9 @@ export function sessionFileStageBgColor(stage: SessionFileStage): ResourceColor 
   }
   if (stage === SessionFileStage.failed) {
     return $r('app.color.danger_bg');
+  }
+  if (stage === SessionFileStage.partiallyFailed) {
+    return $r('app.color.warning_bg');
   }
   // 已取消沿用非进行中的次级背景（与「等待中」同口径）
   if (stage === SessionFileStage.cancelled) {

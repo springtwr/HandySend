@@ -23,6 +23,7 @@ import {
 } from '../../utils/NetworkInterfaceSelection';
 import { getLogger } from '../../utils/Logger';
 import { LogDomains } from '../../common/LogDomains';
+import { SpeedEstimator } from '../../utils/SpeedEstimator';
 import {
   OverallSnapshot,
   SessionCapabilities,
@@ -34,6 +35,8 @@ import {
   SessionFileDescriptor,
   SessionFileStage,
   SessionFilter,
+  SessionFolderInfo,
+  SessionFolderRoot,
   SessionPeer,
   SessionStage,
   SessionTimelineEvent,
@@ -46,7 +49,7 @@ import {
   SessionHistoryEntry, SessionHistoryQuery
 } from '../../model/transfer/SessionHistory';
 import { hasPreviewableTextPath } from '../../model/transfer/SessionArchiveRules';
-import { folderRootPathOf } from '../../model/transfer/FolderSummary';
+import { summarizeFolder } from '../../model/transfer/FolderSummary';
 import {
   archiveSession,
   getSessionHistory as loadSessionHistory,
@@ -84,22 +87,19 @@ const sessions: Map<string, TransferSession> = new Map();
 const fileIndexes: Map<string, Map<string, number>> = new Map();
 // 会话回收定时器（会话标识 → timer id）；代次守卫见 scheduleReclaim
 const reclaimTimers: Map<string, number> = new Map();
-// 峰值速度采样点（会话标识 → 上次采样时间与已传字节）
-const speedSamples: Map<string, SpeedSample> = new Map();
+// 峰值速度估算器（会话标识 → 2 秒滑动窗口速率估算；含起点保护与中位数离群剔除）
+const speedEstimators: Map<string, SpeedEstimator> = new Map();
+// 峰值速度上次取窗口速率的时刻（会话标识 → 毫秒）
+const peakUpdateTimes: Map<string, number> = new Map();
 // 发送会话最近活动时刻（会话标识 → 毫秒）：仅发送方向会话参与无进展看门狗
 const activityTimes: Map<string, number> = new Map();
 // 无进展看门狗定时器（-1 表示未运行）
 let watchdogTimer: number = -1;
 let idSeq: number = 0;
 
-// 速度采样的最小间隔（毫秒）：过密采样受调度抖动影响大
-const SPEED_SAMPLE_MIN_MS: number = 200;
-
-/** 峰值速度采样点。 */
-interface SpeedSample {
-  lastMs: number
-  lastBytes: number
-}
+// 峰值速度更新最小间隔（毫秒）：窗口估算每个进度事件都更新，但窗口速率按此间隔取一次，
+// 避免同一批多文件进度反复排序；2 秒窗口本身已平滑在途缓冲与调度抖动
+const PEAK_UPDATE_MIN_MS: number = 200;
 
 // 进度事件合并通知间隔（毫秒）：上千文件逐条通知会让主线程反复重建界面
 const PROGRESS_NOTIFY_INTERVAL_MS: number = 120;
@@ -204,39 +204,42 @@ function localInterfaceForPeer(peerIp: string, dataFlow: SessionDataFlow): Netwo
   return defaultLocalInterface();
 }
 
-/** 采样瞬时速度并维护会话峰值速度（不可得时保持既有值）。 */
+/**
+ * 采样并维护会话峰值速度：按 2 秒滑动窗口速率估算（含起点保护与中位数离群剔除），
+ * 窗口速度高于历史峰值时更新。窗口历史不足时不出速度，避免管线灌充尖峰计入峰值。
+ */
 function sampleSpeed(session: TransferSession): void {
   let now: number = Date.now();
-  let sample = speedSamples.get(session.id);
-  if (sample === undefined) {
-    speedSamples.set(session.id, { lastMs: now, lastBytes: session.bytesSent });
+  let estimator: SpeedEstimator | undefined = speedEstimators.get(session.id);
+  if (estimator === undefined) {
+    estimator = new SpeedEstimator();
+    speedEstimators.set(session.id, estimator);
+  }
+  // 每次进度事件都进入窗口：窗口差分依赖两端点样本，稀疏采样会让窗口覆盖不足
+  estimator.update(session.bytesSent, now);
+  let lastUpdateMs: number | undefined = peakUpdateTimes.get(session.id);
+  if (lastUpdateMs !== undefined && now - lastUpdateMs < PEAK_UPDATE_MIN_MS) {
     return;
   }
-  let elapsed: number = now - sample.lastMs;
-  if (elapsed < SPEED_SAMPLE_MIN_MS) {
-    return;
+  peakUpdateTimes.set(session.id, now);
+  let bps: number = estimator.getSpeed();
+  if (bps > session.peakSpeedBps) {
+    session.peakSpeedBps = bps;
   }
-  let delta: number = session.bytesSent - sample.lastBytes;
-  if (delta > 0) {
-    let bps: number = (delta * 1000) / elapsed;
-    if (bps > session.peakSpeedBps) {
-      session.peakSpeedBps = bps;
-    }
-  }
-  sample.lastMs = now;
-  sample.lastBytes = session.bytesSent;
 }
 
 /**
  * 会话终结时按总字节/传输耗时推导平均速度：仅当真正传输过字节时可得，
  * 窗口为「首个字节进度 → 终结」，不含等待确认、校验和计算与建链时间（不可得时保持 0）。
+ * 同时释放该会话的峰值估算器与更新时刻。
  */
 function finalizeSpeed(session: TransferSession): void {
   let durationMs: number = session.finishedAt - session.transferStartedAt;
   if (session.transferStartedAt > 0 && durationMs > 0 && session.bytesSent > 0) {
     session.averageSpeedBps = (session.bytesSent * 1000) / durationMs;
   }
-  speedSamples.delete(session.id);
+  speedEstimators.delete(session.id);
+  peakUpdateTimes.delete(session.id);
 }
 
 // ── 纯逻辑辅助（可独立测试） ──
@@ -554,6 +557,29 @@ export function updateSessionFileName(sessionId: string, fileId: string, fileNam
 }
 
 /**
+ * 两个根列表的路径顺序是否一致（文件夹摘要重建的变更判定）。
+ * 任一侧没有 roots 且另一侧也为空视为一致，避免旧对象反复触发通知。
+ */
+function sameFolderRootPaths(a: SessionFolderInfo, b: SessionFolderInfo): boolean {
+  let aRoots: Array<SessionFolderRoot> | undefined = a.roots;
+  let bRoots: Array<SessionFolderRoot> | undefined = b.roots;
+  let aLen: number = aRoots !== undefined ? aRoots.length : 0;
+  let bLen: number = bRoots !== undefined ? bRoots.length : 0;
+  if (aLen !== bLen) {
+    return false;
+  }
+  if (aRoots === undefined || bRoots === undefined) {
+    return true;
+  }
+  for (let i = 0; i < aLen; i++) {
+    if (aRoots[i].path !== bRoots[i].path) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * 批量回写接收目标的最终路径与显示名（一次数组替换 + 一次变更通知）。
  * 大文件夹逐文件调用单条更新会产生 N 次全数组复制与 N 次 UI 通知，故 accept 阶段使用本入口。
  */
@@ -580,38 +606,24 @@ export function updateSessionFileTargets(sessionId: string, paths: Record<string
       changed = true;
     }
   }
-  // 接收侧摘要创建时还不知道最终落盘根路径：accept 回填文件目标后补出根路径，
-  // 使详情页文件夹卡可直接打开系统文件管理器；根目录因同名冲突整体改名时，
-  // 摘要名称同步改为磁盘上的实际目录名。
-  if (session.folder !== undefined && session.folder.rootCount === 1) {
+  // 接收侧摘要创建时还不知道最终落盘根路径：accept 回填文件目标后按根重建摘要，
+  // 使每个根的路径/名称与磁盘一致（多根同样处理）。
+  if (session.folder !== undefined) {
+    let names: Array<string> = [];
+    let sizes: Array<number> = [];
+    let paths: Array<string> = [];
     for (let i = 0; i < session.files.length; i++) {
-      let file: SessionFile = session.files[i];
-      if (file.fileName.indexOf('/') > 0) {
-        let slash: number = file.fileName.indexOf('/');
-        let rootName: string = file.fileName.substring(0, slash);
-        let root: string = session.folder.path;
-        if (file.path.length > 0) {
-          let derivedRoot: string = folderRootPathOf(file.path, file.fileName);
-          if (derivedRoot.length > 0) {
-            root = derivedRoot;
-          }
-        }
-        let nameChanged: boolean = rootName.length > 0 && session.folder.name !== rootName;
-        let pathChanged: boolean = root.length > 0 && session.folder.path !== root;
-        if (nameChanged || pathChanged) {
-          session.folder = {
-            name: nameChanged ? rootName : session.folder.name,
-            path: root,
-            rootCount: session.folder.rootCount,
-            fileCount: session.folder.fileCount,
-            totalBytes: session.folder.totalBytes,
-            looseFileCount: session.folder.looseFileCount,
-            looseBytes: session.folder.looseBytes
-          };
-          changed = true;
-        }
-        break;
-      }
+      names.push(session.files[i].fileName);
+      sizes.push(session.files[i].totalBytes);
+      paths.push(session.files[i].path);
+    }
+    let nextFolder: SessionFolderInfo | undefined = summarizeFolder(names, sizes, paths);
+    if (nextFolder !== undefined &&
+      (session.folder.name !== nextFolder.name || session.folder.path !== nextFolder.path ||
+        session.folder.rootCount !== nextFolder.rootCount ||
+        !sameFolderRootPaths(session.folder, nextFolder))) {
+      session.folder = nextFolder;
+      changed = true;
     }
   }
   if (changed) {
@@ -998,7 +1010,7 @@ export function finish(sessionId: string, outcome: SessionStage, errorMessage?: 
       }
     }
   }
-  // 终结时定格性能指标：平均速度按总字节/耗时推导；峰值速度由会话期间采样维护
+  // 终结时定格性能指标：平均速度按总字节/耗时推导；峰值速度由会话期间的 2 秒窗口估算维护
   finalizeSpeed(session);
   let kind: SessionEventKind = SessionEventKind.completed;
   if (outcome === SessionStage.failed || outcome === SessionStage.partiallyFailed) {
@@ -1117,7 +1129,8 @@ function removeSession(session: TransferSession): void {
   }
   sessions.delete(session.id);
   fileIndexes.delete(session.id);
-  speedSamples.delete(session.id);
+  speedEstimators.delete(session.id);
+  peakUpdateTimes.delete(session.id);
   activityTimes.delete(session.id);
 }
 
@@ -1478,7 +1491,8 @@ export function resetRegistry(): void {
   stopWatchdog();
   sessions.clear();
   fileIndexes.clear();
-  speedSamples.clear();
+  speedEstimators.clear();
+  peakUpdateTimes.clear();
   activityTimes.clear();
   if (progressNotifyTimer !== -1) {
     clearTimeout(progressNotifyTimer);

@@ -8,7 +8,7 @@
 
 `entry/src/main/ets/service/NativeBridge.ets`
 
-从 `localsend_ohrs` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。关键设计：HAR 接口参数为 JSON 字符串，NativeBridge 负责 `JSON.stringify` + 类型映射。
+从 `handysend_core` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。关键设计：HAR 接口参数为 JSON 字符串，NativeBridge 负责 `JSON.stringify` + 类型映射。
 
 ### NAPI 函数清单
 
@@ -94,7 +94,8 @@
 > 已提交条目作为部分交付，只清理未提交临时文件。`maxTotalBytes` 为解压总量上限（由
 > ArkTS 按对端声明值与容差计算）、`maxEntryBytes` 为单条目解压上限（0 表示不限制）；
 > `connectTimeoutMs`/`stallTimeoutMs`/`headerTimeoutMs` 分别覆盖连接、下载停滞与等待
-> 响应头超时（缺省用 Rust 侧默认值）。
+> 响应头超时（缺省用 Rust 侧默认值）。接收下载的取消令牌登记在 `mta_receive_transfers`，
+> 与 LocalSend 的 `active_transfers` 分表存放，停止/重启 LocalSend 服务器不会中断 MTA 接收。
 >
 > **注 5**：`nativeSendFiles` 的 `sendKey` 为调用方生成的本会话原生发送键：Rust 以它为键登记
 > 取消令牌，并在 prepare 与上传阶段全程复用；`nativeCancelTransferLocal(sendKey)` 因而只中止
@@ -108,10 +109,13 @@
 announce 由 `nativeDiscoveryDiscoverStaged` 内含触发；ArkTS 刷新时向已知设备（收藏 + 已发现快照）
 逐个发送确认探测 + 组播广播，并在用户刷新、启动首扫与网络变化后按 http/https 双协议强制扫描子网；
 扫描结束后移除本轮未回应的离线设备；扫描中再次点击刷新合并排队（最多补扫一次）。
+已知通道中属于本机接口地址的条目不参与探测（收藏按最近 IP 保存，DHCP 复用后可能指向本机）；
+`register` / `device_found` 事件进入发现列表前按本机指纹过滤自身；收藏离线定向探测要求响应指纹与
+收藏一致，避免地址复用后把内容发往其他设备。
 
 ## Rust NAPI 层
 
-`localsend_ohrs/rust/`
+`handysend_core/rust/`
 
 ```
 lib.rs                   # crate 入口：pub mod bridge + #[cfg(napi)] pub mod napi
@@ -274,6 +278,8 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
   `Download/<包名>/`，重名自动加后缀；
   文本条目进接收文本目录（首次使用时创建）；仅单条文本消息记为文本消息）；
   服务端按声明大小流式落盘（超量 413），完成改名并经 `WebUploadProgress`/`WebUploadDone` 上报
+- 页面单文件上传仅在网络中断或请求体不完整时原地重试一次；接收端已明确返回错误
+  （如落盘失败）时不重试，避免接收端重复收到同一文件的上传请求
 - 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；
   临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，
   再创建占位文件，强杀窗口内恢复仍可按草稿清理；会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录；
@@ -284,7 +290,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
   同一分享才按 token 恢复上传状态：待确认期间保持发送入口禁用，应用已接受但刷新后无法续传时
   结束会话并提示重新发送；分享已更换则丢弃旧 token。
 - 终结/过期只清理未完成的临时文件，不删除已改名为最终交付物的文件
-- 上传建会话的文件 DTO 携带 `preview`（仅手动文本），接收端据此识别单条文本消息；
+- 上传建会话的文件 DTO 携带 `preview`（仅整批单条手动文本），接收端据此识别文本消息；
   文件与文本混合时文本按普通文本文件处理
 - ArkTS 侧按 token 归属统一会话（`WebUploadAdapter`），终态后写接收历史；开启免确认时建会话后直接预置落盘目标并放行；任务声明 `canCancel`，
   结束任务时移除服务端上传会话，正在写入的请求体在下个读块停止并清理临时区
@@ -303,7 +309,15 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 发送与接收均以文件描述符直读/直写，避免全量拷贝进沙箱再上传/导出的两段式 IO：
 
 - **发送**：`prepareSendFiles` 不拷贝文件，`SendFileItem.filePath` 承载源定位（picker URI 或沙箱路径）；`sendToDevice` 每次 `nativeSendFiles` 前优先 `dup` 暂存句柄，句柄失效时按路径打开，并携带 `fd`。
-  fd 所有权契约：调用返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭），ArkTS 侧重试前重新打开
+  fd 所有权契约：调用正常返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，
+  prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭）；调用抛错时 fd 仍由
+  ArkTS 发送循环的 catch 关闭，Rust 不可重复关闭
+- **失败回退**：`send_files` 的结果除 `failedFiles` 外另有 `sourceFailedFiles`，只列出因本地
+  源文件打不开/读取失败而失败的条目；`sendToDevice` 仅对同时命中两者的路径模式条目改用句柄
+  重发一次。接收端 HTTP 错误（如保存目录无权限/不存在的 500）不在其中，避免对端重复收到请求
+- **无会话收口**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，
+  `send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；
+  否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
 - **接收**：确认接收时（`respondToRequest`/auto-accept 内部 `acceptWithTargets`）先经
   `ReceiveDirectory.ensureReceiveDirectory` 获取接收目录（默认经 `DocumentViewPicker.save`
   DOWNLOAD 模式取 Download/`<包名>/`；自定义目录经 FOLDER Picker 选择并持久化读写授权）→

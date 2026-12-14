@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import {
   ComponentContent,
-  TipsDialogV2,
   CustomContentDialogV2,
   AdvancedDialogV2Button,
   promptAction,
@@ -12,7 +11,8 @@ import {
   HdsNavDestination,
   HdsNavDestinationTitleMode,
   HdsNavigationMenuContentOptions,
-  HdsNavigationMenuItemOptions
+  HdsNavigationMenuItemOptions,
+  TextStyleMode
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
@@ -49,7 +49,7 @@ export struct ReceiveHistoryPage {
   // NavDestination 返回栈（onReady 注入）
   // 列表滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
-  // 历史删除/清空确认弹窗（A 类 TipsDialogV2 带 checkTips）状态
+  // 历史删除/清空确认弹窗（A 类 CustomContentDialogV2，正文强制左对齐）状态
   @Local deleteDialogTitle: string = ''
   @Local deleteDialogMessage: string = ''
   @Local deleteDialogCheck: boolean = false
@@ -137,7 +137,51 @@ export struct ReceiveHistoryPage {
     return { value: items };
   }
 
-  // ── DialogV2 弹窗：历史删除/清空确认（A 类 TipsDialogV2 带 checkTips） ──
+  /** 多选标题文案：未选择 / 已选择 n 项。 */
+  private selectionTitleText(): string {
+    let count: number = this.viewModel.selectedCount;
+    if (count <= 0) {
+      return getStringSync(this.getUIContext(), $r('app.string.multi_select_none'));
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.multi_select_count'))
+      .replace('%d', String(count));
+  }
+
+  /**
+   * 多选标题栏菜单：文字型首项与「删除」。
+   * 首项文案随勾选状态在「全选」「取消全选」间切换（全部勾选后为后者）；
+   * 删除不带数量（数量由标题展示），颜色由标题栏样式统一提供。
+   * 「删除」在未勾选任何条目时置灰。
+   */
+  private buildSelectionMenu(): HdsNavigationMenuContentOptions {
+    // 文字型菜单项的 label 需传字符串：组件不解析 Resource
+    let selectAllLabel: string = getStringSync(this.getUIContext(), this.viewModel.allSelected ?
+      $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'));
+    let deleteLabel: string = getStringSync(this.getUIContext(), $r('app.string.multi_select_delete'));
+    let selectAll: HdsNavigationMenuItemOptions = {
+      content: {
+        label: selectAllLabel,
+        type: TextStyleMode.NORMAL,
+        action: () => {
+          this.viewModel.toggleSelectAll();
+        }
+      }
+    };
+    let deleteSelected: HdsNavigationMenuItemOptions = {
+      content: {
+        label: deleteLabel,
+        type: TextStyleMode.NORMAL,
+        isEnabled: this.viewModel.selectedCount > 0,
+        action: () => {
+          this.openBatchDeleteConfirm();
+        }
+      }
+    };
+    let items: Array<HdsNavigationMenuItemOptions> = [selectAll, deleteSelected];
+    return { value: items, maxCount: items.length };
+  }
+
+  // ── DialogV2 弹窗：历史删除/清空确认（A 类 CustomContentDialogV2，正文强制左对齐） ──
 
   private showHistoryDeleteConfirmDialog(title: ResourceStr, message: string,
     onConfirm: (deleteFiles: boolean) => void, checkLabel?: ResourceStr): void {
@@ -175,35 +219,61 @@ export struct ReceiveHistoryPage {
 
   @Builder
   historyDeleteConfirmDialog() {
-    TipsDialogV2({
-      imageRes: $r('sys.symbol.trash'),
-      title: this.deleteDialogTitle,
-      content: this.deleteDialogMessage,
-      checkTips: this.deleteDialogCheckLabel,
-      checked: this.deleteDialogCheck,
-      onCheckedChange: (checked: boolean) => {
-        this.deleteDialogCheck = checked;
+    CustomContentDialogV2({
+      primaryTitle: this.deleteDialogTitle,
+      contentBuilder: () => {
+        this.historyDeleteConfirmContent();
       },
-      primaryButton: new AdvancedDialogV2Button({
-        content: $r('app.string.dialog_cancel'),
-        action: () => {
-          this.closeActiveDialog();
-        }
-      }),
-      secondaryButton: new AdvancedDialogV2Button({
-        content: $r('app.string.dialog_confirm'),
-        action: () => {
-          this.deleteConfirmCallback(this.deleteDialogCheck);
-          this.closeActiveDialog();
-        }
-      })
+      buttons: [
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_cancel'),
+          action: () => {
+            this.closeActiveDialog();
+          }
+        }),
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_confirm'),
+          action: () => {
+            this.deleteConfirmCallback(this.deleteDialogCheck);
+            this.closeActiveDialog();
+          }
+        })
+      ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({ maxWidth: 480 })
       .id('receive_history_delete_dialog')
   }
 
-  // ── 多选操作条（多选模式下出现于列表顶部） ──
+  // 弹窗内容区：系统确认弹窗的正文短文本会居中且无法配置对齐，这里用单段 Text 强制左对齐
+  @Builder
+  historyDeleteConfirmContent() {
+    Column({ space: DesignTokens.space.md }) {
+      Text(this.deleteDialogMessage)
+        .width('100%')
+        .fontSize(DesignTokens.font.subtitleM)
+        .fontColor($r('app.color.text_primary'))
+        .textAlign(TextAlign.Start)
+
+      Row({ space: DesignTokens.space.tiny }) {
+        Checkbox()
+          .select(this.deleteDialogCheck)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
+        Text(this.deleteDialogCheckLabel)
+          .fontSize(DesignTokens.font.subtitleM)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .onClick(() => {
+        this.deleteDialogCheck = !this.deleteDialogCheck;
+      })
+    }
+    .width('100%')
+  }
+
+  // ── 多选批量删除 ──
 
   /** 批量删除确认弹窗：确认后按勾选范围删除，取消不产生任何效果。 */
   private openBatchDeleteConfirm(): void {
@@ -220,47 +290,6 @@ export struct ReceiveHistoryPage {
           this.viewModel.deleteSelected(deleteFiles);
         });
       });
-  }
-
-  @Builder
-  selectionBar() {
-    Row({ space: DesignTokens.space.md }) {
-      Text($r('app.string.multi_select_cancel'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_primary'))
-        .onClick(() => {
-          this.viewModel.exitSelection();
-        })
-        .id('receive_history_selection_cancel')
-
-      Blank()
-
-      Text($r('app.string.multi_select_all'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.accent_blue'))
-        .onClick(() => {
-          this.viewModel.toggleSelectAll();
-        })
-        .id('receive_history_selection_all')
-
-      Text($r('app.string.multi_select_delete_count', this.viewModel.selectedCount))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor(this.viewModel.selectedCount > 0 ? $r('app.color.danger_red') :
-          $r('app.color.text_tertiary'))
-        .enabled(this.viewModel.selectedCount > 0)
-        .onClick(() => {
-          this.openBatchDeleteConfirm();
-        })
-        .id('receive_history_selection_delete')
-    }
-    .width('100%')
-    .padding({
-      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
-      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .alignItems(VerticalAlign.Center)
   }
 
   // 解析带占位符（%s/%d）的字符串资源，用于确认弹窗的消息文本
@@ -701,11 +730,6 @@ export struct ReceiveHistoryPage {
               })
           } else {
             Column() {
-              // 多选模式下的顶部操作条：取消 / 全选 / 删除(N)，随模式显隐
-              if (this.viewModel.selectionMode) {
-                this.selectionBar()
-              }
-
               List({ scroller: this.scroller }) {
                 Repeat(this.viewModel.historyItems).each((ri: RepeatItem<ReceiveHistoryItemViewModel>) => {
                   ListItem() {
@@ -715,7 +739,6 @@ export struct ReceiveHistoryPage {
                         Checkbox()
                           .select(ri.item.selected)
                           .shape(CheckBoxShape.ROUNDED_SQUARE)
-                          .selectedColor($r('app.color.accent_blue'))
                           .margin(0)
                           .hitTestBehavior(HitTestMode.None)
                       }
@@ -923,12 +946,21 @@ export struct ReceiveHistoryPage {
     // 子页面容器背景覆盖至标题栏区域：无内容经过时标题栏底色与页面背景一致，不露出系统默认底色
     .backgroundColor($r('app.color.page_background'))
     .titleBar(buildImmersiveTitleBar({
-      title: $r('app.string.receive_history_title'),
-      menu: this.buildTitleMenu()
+      title: this.viewModel.selectionMode ? this.selectionTitleText() :
+        $r('app.string.receive_history_title'),
+      menu: this.viewModel.selectionMode ? this.buildSelectionMenu() : this.buildTitleMenu()
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    // 多选时返回作为「取消」退出多选，不离开本页
+    .onBackPressed((): boolean => {
+      if (this.viewModel.selectionMode) {
+        this.viewModel.exitSelection();
+        return true;
+      }
+      return false;
+    })
   }
 }
 

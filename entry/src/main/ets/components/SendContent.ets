@@ -12,9 +12,10 @@ import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import {
   subscribe, unsubscribe, connectByIp, getPort,
-  getHttpsEnabled, resolveSendProtocol, isAutoOpenSessionDetailAfterSend
+  deviceNeedsPlaintextConfirmation, isAutoOpenSessionDetailAfterSend
 } from '../service/AppService';
 import { DiscoveredDevice, StagedFile, FavoriteDevice } from '../model/Types';
+import { isMtaFavorite } from '../model/DeviceIdentity';
 import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
@@ -25,6 +26,7 @@ import {
   SendViewModel,
   SendInitiateResult,
   BatchNoticeKind,
+  MtaSendPrepareStatus,
   SendFailureNotice,
   MtaSendOutcome,
   FavoriteSendResult,
@@ -42,6 +44,7 @@ import { isDemoDevice } from '../service/demo/DemoDevices';
 import { DemoScenarioType } from '../service/demo/DemoData';
 import { triggerScenario } from '../service/demo/DemoScenarioService';
 import { DemoScenarioSheet } from './demo/DemoScenarioSheet';
+import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送内容');
 
@@ -54,7 +57,6 @@ export struct SendContent {
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
   @Local refreshAngle: number = 0
-  @Local isRestarting: boolean = false
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
   // 页面导航回调（NavBar 首页组件经 UIContext 上抛，由 MainTabFloating 持有 pathStack 执行）
@@ -106,7 +108,7 @@ export struct SendContent {
   private overlayCloseCallback: () => void = (): void => {
     this.isShowFavoritesSheet = false;
     this.settleLargeFileConfirm(false);
-    this.closeProtocolBlockedDialog();
+    this.closePlaintextConfirmDialog();
     this.closeActiveDialog();
     this.closeSendFailureCard();
   }
@@ -127,13 +129,13 @@ export struct SendContent {
   // 浮卡实例打开的窗口断点签名与代次：跨形态后旧实例不可信，代次用于作废其迟到回调
   private sendFailureCardBreakpoint: string = ''
   private sendFailureCardGeneration: number = 0
-  // 协议不兼容拦截：展示文案（只说明不提供动作，改不改设置由用户自行决定）
-  @Local private protocolBlockedAlias: string = ''
-  @Local private protocolBlockedMessage: string = ''
-  private protocolBlockDialogId: number = -1
-  // 协议弹窗打开的窗口断点签名与代次：跨形态后旧实例不可信
-  private protocolBlockBreakpoint: string = ''
-  private protocolBlockGeneration: number = 0
+  // 明文发送风险确认：辅助标题（含设备名）与确认后要执行的动作
+  @Local private plaintextConfirmTarget: string = ''
+  private pendingPlaintextAction: (() => void) | undefined = undefined
+  private plaintextConfirmDialogId: number = -1
+  // 明文确认弹窗打开的窗口断点签名与代次：跨形态后旧实例不可信
+  private plaintextConfirmBreakpoint: string = ''
+  private plaintextConfirmGeneration: number = 0
   // 页面已销毁标记：在途发送的回调不再触碰 UI，避免在已销毁的组件上取 UIContext
   private isDetached: boolean = false
   // MTA 发起前会话快照：建链完成即返回，不能靠发起返回判定结果，
@@ -145,6 +147,12 @@ export struct SendContent {
   // 发现快照刷新时更新面板在线状态（面板打开期间设备上线/离线实时反映）
   @Monitor('viewModel.discoveredDevices')
   onDiscoveredDevicesChange(): void {
+    this.favoritesPanelViewModel.refreshOnlineStatus();
+  }
+
+  // 互传发现快照刷新时同样更新面板在线状态（MTA 设备独立于 LocalSend 发现列表）
+  @Monitor('viewModel.mtaDiscoveredDevices')
+  onMtaDiscoveredDevicesChange(): void {
     this.favoritesPanelViewModel.refreshOnlineStatus();
   }
 
@@ -170,8 +178,6 @@ export struct SendContent {
       res = $r('app.string.send_batch_over_limit');
     } else if (kind === BatchNoticeKind.softHint) {
       res = $r('app.string.send_batch_soft_hint');
-    } else if (kind === BatchNoticeKind.mtaFolderUnsupported) {
-      res = $r('app.string.send_mta_folder_unsupported');
     }
     if (res === undefined) {
       return;
@@ -231,7 +237,13 @@ export struct SendContent {
       'version': device.version,
       'deviceModel': device.deviceModel,
       'deviceType': device.deviceType,
-      'protocol': device.protocol
+      'protocol': device.protocol,
+      // 来源与 MTA 字段：详情页据此切换展示字段与可用操作
+      'source': isMtaDevice(device) ? 'mta' : 'localsend',
+      'mtaSenderIdHex': device.mtaSenderIdHex !== undefined ? device.mtaSenderIdHex : '',
+      'mtaBleAddress': device.mtaBleAddress !== undefined ? device.mtaBleAddress : '',
+      'mtaBrandId': device.mtaBrandId !== undefined ? device.mtaBrandId : -1,
+      'mtaBrandName': device.mtaBrandName !== undefined ? device.mtaBrandName : ''
     };
   }
 
@@ -483,12 +495,18 @@ export struct SendContent {
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
       return;
     }
-    // 可预知的加密不兼容在点击时拦截：不建任务、不产生「点击即失败」，改为可操作说明
-    if (this.isProtocolBlocked(device)) {
-      this.openProtocolBlockedDialog(device);
+    // 本机启用加密而对方未启用：发送前逐次确认，取消则不建任务
+    if (this.needsPlaintextConfirm(device)) {
+      this.openPlaintextConfirmDialog(device.alias, () => {
+        this.confirmLargeFileAndSend(device, true);
+      });
       return;
     }
-    // 大文件先二次确认（取消/发送两键），确认后按设备类型分发
+    this.confirmLargeFileAndSend(device, false);
+  }
+
+  /** 大文件二次确认后按设备类型分发；allowPlaintext 表示用户已确认本次明文发送。 */
+  private confirmLargeFileAndSend(device: DiscoveredDevice, allowPlaintext: boolean): void {
     this.runAfterLargeFileConfirm(() => {
       // MTA（互传联盟）设备：走 MTA 发送编排（会话仍统一登记到注册表）
       if (isMtaDevice(device)) {
@@ -496,16 +514,16 @@ export struct SendContent {
         return;
       }
       // 点击设备即发送：统一走内联发送（无单/多目标模式差异，停留发送页）
-      this.beginInlineSend(device);
+      this.beginInlineSend(device, allowPlaintext);
     });
   }
 
-  /** 该目标是否因加密不兼容无法发送（判定与发送链路共用 resolveSendProtocol）。 */
-  private isProtocolBlocked(device: DiscoveredDevice): boolean {
+  /** 该目标是否需要用户确认明文降级（判定与发送链路共用同一纯函数）。 */
+  private needsPlaintextConfirm(device: DiscoveredDevice): boolean {
     if (isMtaDevice(device)) {
       return false;
     }
-    return resolveSendProtocol(getHttpsEnabled(), device.protocol === 'https') === null;
+    return deviceNeedsPlaintextConfirmation(device);
   }
 
   /**
@@ -514,7 +532,7 @@ export struct SendContent {
    * （「自动进入任务详情」开启时改为跳转详情页，失败由详情页承载、不再弹卡）。
    * 预判不可发起（忙/无内容）时不弹开始确认，避免两条提示互相打架。
    */
-  private beginInlineSend(device: DiscoveredDevice): void {
+  private beginInlineSend(device: DiscoveredDevice, allowPlaintext: boolean): void {
     let pre: SendInitiateResult = this.viewModel.precheckSend(device);
     if (pre !== SendInitiateResult.initiated) {
       this.showSendInitiateFeedback(pre);
@@ -535,7 +553,7 @@ export struct SendContent {
         this.closeSendFailureCard();
         this.onOpenSessionDetail(sessionId);
       }
-    }).then((result: SendInitiateResult) => {
+    }, allowPlaintext).then((result: SendInitiateResult) => {
       if (this.isDetached) {
         return;
       }
@@ -826,109 +844,166 @@ export struct SendContent {
     .id('send_failure_card')
   }
 
-  // ── 协议不兼容拦截弹窗（点击时就地说明，不建任务） ──
+  // ── 明文发送风险确认弹窗（点击时就地确认，不建任务） ──
 
-  private openProtocolBlockedDialog(device: DiscoveredDevice): void {
+  private openPlaintextConfirmDialog(alias: string, action: () => void): void {
     let breakpoint: string = this.breakpointSignature();
     // 同一形态下已有弹窗时忽略连点；形态变化后旧实例不可信，作废重开
-    if (this.protocolBlockDialogId !== -1) {
-      if (this.protocolBlockBreakpoint === breakpoint) {
+    if (this.plaintextConfirmDialogId !== -1) {
+      if (this.plaintextConfirmBreakpoint === breakpoint) {
         return;
       }
-      this.discardProtocolBlockedDialog();
+      this.discardPlaintextConfirmDialog();
     }
-    this.protocolBlockDialogId = -2;
-    this.protocolBlockBreakpoint = breakpoint;
-    this.protocolBlockGeneration = this.protocolBlockGeneration + 1;
-    let generation: number = this.protocolBlockGeneration;
-    this.protocolBlockedAlias = device.alias;
-    // 复用发送链路已有的本地化文案（含设备名与两种处理方式）
-    this.protocolBlockedMessage = getStringSync(this.getUIContext(), $r('app.string.protocol_mismatch_error'))
-      .replace('%s', device.alias);
+    this.plaintextConfirmDialogId = -2;
+    this.plaintextConfirmBreakpoint = breakpoint;
+    this.plaintextConfirmGeneration = this.plaintextConfirmGeneration + 1;
+    let generation: number = this.plaintextConfirmGeneration;
+    this.pendingPlaintextAction = action;
+    this.plaintextConfirmTarget = getStringSync(this.getUIContext(),
+      $r('app.string.send_plaintext_confirm_target')).replace('%s', alias);
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
-        this.protocolBlockedDialog();
+        this.plaintextConfirmDialog();
       },
       onDidDisappear: () => {
-        if (generation !== this.protocolBlockGeneration) {
+        if (generation !== this.plaintextConfirmGeneration) {
           return;
         }
-        this.protocolBlockDialogId = -1;
-        this.protocolBlockBreakpoint = '';
+        this.plaintextConfirmDialogId = -1;
+        this.plaintextConfirmBreakpoint = '';
+        this.pendingPlaintextAction = undefined;
       }
     };
     this.getUIContext()
       .getPromptAction()
       .openCustomDialog(dialogOptions)
       .then((id: number) => {
-        if (generation !== this.protocolBlockGeneration) {
+        if (generation !== this.plaintextConfirmGeneration) {
           this.closeDialogById(id);
           return;
         }
-        this.protocolBlockDialogId = id;
+        this.plaintextConfirmDialogId = id;
       })
       .catch(() => {
-        if (generation !== this.protocolBlockGeneration) {
+        if (generation !== this.plaintextConfirmGeneration) {
           return;
         }
-        this.protocolBlockDialogId = -1;
-        this.protocolBlockBreakpoint = '';
+        this.plaintextConfirmDialogId = -1;
+        this.plaintextConfirmBreakpoint = '';
+        this.pendingPlaintextAction = undefined;
       });
   }
 
-  /** 作废旧协议弹窗实例（随后按新形态重开）。 */
-  private discardProtocolBlockedDialog(): void {
-    this.protocolBlockGeneration = this.protocolBlockGeneration + 1;
-    this.closeDialogById(this.protocolBlockDialogId);
-    this.protocolBlockDialogId = -1;
+  /** 作废旧明文确认弹窗实例（随后按新形态重开）。 */
+  private discardPlaintextConfirmDialog(): void {
+    this.plaintextConfirmGeneration = this.plaintextConfirmGeneration + 1;
+    this.closeDialogById(this.plaintextConfirmDialogId);
+    this.plaintextConfirmDialogId = -1;
   }
 
-  private closeProtocolBlockedDialog(): void {
-    this.protocolBlockGeneration = this.protocolBlockGeneration + 1;
-    this.closeDialogById(this.protocolBlockDialogId);
-    this.protocolBlockDialogId = -1;
-    this.protocolBlockBreakpoint = '';
+  private closePlaintextConfirmDialog(): void {
+    this.plaintextConfirmGeneration = this.plaintextConfirmGeneration + 1;
+    this.closeDialogById(this.plaintextConfirmDialogId);
+    this.plaintextConfirmDialogId = -1;
+    this.plaintextConfirmBreakpoint = '';
+    this.pendingPlaintextAction = undefined;
+  }
+
+  /** 用户确认明文发送：关闭弹窗后执行打开时登记的后续动作。 */
+  private confirmPlaintextSend(): void {
+    let action: (() => void) | undefined = this.pendingPlaintextAction;
+    this.closePlaintextConfirmDialog();
+    if (action === undefined || this.isDetached) {
+      return;
+    }
+    action();
   }
 
   /**
-   * 协议不兼容说明弹窗：只告知原因与两条可行路径，不在本页改动全局加密设置。
-   * 关闭加密会重启 LocalSend 服务（中断接收、取消在途校验和），应由用户在设置页自行决定。
+   * 明文发送风险确认弹窗：分条说明后果与可选处理方式。
+   * 不修改全局加密设置；关闭加密会影响本机接收端，且需重启 LocalSend 服务后生效，
+   * 应由用户在设置页自行决定。
    */
   @Builder
-  protocolBlockedDialog() {
-    AlertDialogV2({
-      primaryTitle: getStringSync(this.getUIContext(), $r('app.string.send_protocol_block_title'))
-        .replace('%s', this.protocolBlockedAlias),
-      content: this.protocolBlockedMessage,
-      primaryButton: new AdvancedDialogV2Button({
-        content: $r('app.string.dialog_confirm'),
-        action: () => {
-          this.closeProtocolBlockedDialog();
-        }
-      })
+  plaintextConfirmDialog() {
+    CustomContentDialogV2({
+      primaryTitle: $r('app.string.send_plaintext_confirm_title'),
+      secondaryTitle: this.plaintextConfirmTarget,
+      contentBuilder: () => {
+        this.plaintextConfirmContent();
+      },
+      buttons: [
+        new AdvancedDialogV2Button({
+          content: $r('app.string.dialog_cancel'),
+          defaultFocus: true,
+          action: () => {
+            this.closePlaintextConfirmDialog();
+          }
+        }),
+        new AdvancedDialogV2Button({
+          content: $r('app.string.send_plaintext_confirm_send_anyway'),
+          role: ButtonRole.ERROR,
+          action: () => {
+            this.confirmPlaintextSend();
+          }
+        })
+      ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({ maxWidth: 480 })
-      .id('send_protocol_blocked_dialog')
+      .id('send_plaintext_confirm_dialog')
+  }
+
+  @Builder
+  plaintextConfirmContent() {
+    Column({ space: DesignTokens.space.md }) {
+      this.plaintextConfirmPoint($r('app.string.send_plaintext_confirm_point_plaintext'))
+      this.plaintextConfirmPoint($r('app.string.send_plaintext_confirm_point_trusted'))
+      this.plaintextConfirmPoint($r('app.string.send_plaintext_confirm_point_avoid'))
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  // 正文与项目现有弹窗内容区一致：16fp、主文本色、左对齐
+  @Builder
+  plaintextConfirmPoint(text: Resource) {
+    Row({ space: DesignTokens.space.sm }) {
+      SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+        .fontSize(DesignTokens.font.iconInline)
+        .fontColor([$r('app.color.warning_orange')])
+
+      Text(text)
+        .fontSize(DesignTokens.font.subtitleM)
+        .fontColor($r('app.color.text_primary'))
+        .layoutWeight(1)
+        .textAlign(TextAlign.Start)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
   }
 
   // MTA 单目标发送：编排（服务生命周期/收发互斥/注册表登记）由 MTA 发送适配器承接，
   // 会话统一经任务与通用详情页呈现，不再跳转 MTA 专用传输页。
-  private sendToMtaDevice(device: DiscoveredDevice): void {
+  private async sendToMtaDevice(device: DiscoveredDevice): Promise<void> {
     if (this.viewModel.isMtaSendBusy()) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
       return;
     }
-    let params = this.viewModel.buildMtaSendParams(device);
-    if (params === undefined) {
+    let prepared = await this.viewModel.buildMtaSendParams(device);
+    let request: MtaSendRequest | undefined = prepared.request;
+    if (prepared.status !== MtaSendPrepareStatus.ok || request === undefined) {
+      let message: Resource = prepared.status === MtaSendPrepareStatus.folderUnsupported ?
+        $r('app.string.send_mta_folder_unsupported') : $r('app.string.mta_transfer_no_content');
       this.getUIContext()
         .getPromptAction()
-        .showToast({ message: $r('app.string.mta_transfer_no_content'), duration: 2000, alignment: Alignment.Center });
+        .showToast({ message: message, duration: 2000, alignment: Alignment.Center });
       return;
     }
-    this.beginMtaSend(device, params);
+    this.beginMtaSend(device, request);
   }
 
   /**
@@ -1237,13 +1312,16 @@ export struct SendContent {
       return;
     }
     let device: DiscoveredDevice = result;
-    // 与点击设备同一套前置判定：加密不兼容时先说明，不产生秒失败任务
-    if (this.isProtocolBlocked(device)) {
-      this.openProtocolBlockedDialog(device);
+    // 与点击设备同一套前置判定：本机加密而对方未启用时先确认，不产生秒失败任务。
+    // 大文件确认已在方法开头完成，确认明文后直接发送。
+    if (this.needsPlaintextConfirm(device)) {
+      this.openPlaintextConfirmDialog(device.alias, () => {
+        this.beginInlineSend(device, true);
+      });
       return;
     }
     // 复用「点击设备即发送」的内联反馈（开始确认 + 失败浮卡）
-    this.beginInlineSend(device);
+    this.beginInlineSend(device, false);
   }
 
   // ── 收藏设备面板 ──
@@ -1251,9 +1329,9 @@ export struct SendContent {
   // 点击「收藏列表」菜单项：刷新面板条目后直接打开半模态面板，不以是否已暂存内容为门禁；
   // 未选择内容时不阻止打开，仅在实际点击设备发起发送阶段拦截并提示。
   onOpenFavorites(): void {
-    // LocalSend 总开关关闭时不允许打开收藏面板（入口已置灰，此处为防御纵深）
-    if (!this.viewModel.localSendEnabled) {
-      logger.debug('LocalSend 已禁用，忽略收藏入口');
+    // LocalSend 与互传均关闭时没有可展示的收藏来源，入口已置灰，此处为防御纵深
+    if (!this.viewModel.localSendEnabled && !this.viewModel.mtaEnabled) {
+      logger.debug('LocalSend 与 MTA 均已禁用，忽略收藏入口');
       return;
     }
     this.favoritesPanelViewModel.refresh();
@@ -1267,9 +1345,37 @@ export struct SendContent {
     this.onNavigateTo('DeviceDetailsPage', this.favoritesPanelViewModel.buildDetailsParams(favorite));
   }
 
-  // 点击收藏条目请求发送：在线直发；离线先按保存地址定向探测（探测中给出行级反馈）。
-  // 发送编排下沉到 SendViewModel，返回结果枚举由本视图给出提示。
+  /**
+   * MTA 收藏发送（返回 true 表示已由本分支处理）：
+   * 仅当该收藏设备当前出现在 BLE 发现快照中时可发送；离线无法定向探测，给出明确提示。
+   * 确认发送后关闭收藏面板，复用附近列表的 MTA 发送反馈（开始提示与失败浮卡）。
+   */
+  private mtaFavoriteSend(favorite: FavoriteDevice): boolean {
+    if (!isMtaFavorite(favorite)) {
+      return false;
+    }
+    let device: DiscoveredDevice | undefined = this.viewModel.findOnlineMtaDeviceForFavorite(favorite);
+    if (device === undefined) {
+      this.getUIContext()
+        .getPromptAction()
+        .showToast({ message: $r('app.string.favorites_mta_offline'), duration: 3000, alignment: Alignment.Center });
+      return true;
+    }
+    let target: DiscoveredDevice = device;
+    this.runAfterLargeFileConfirm(() => {
+      this.isShowFavoritesSheet = false;
+      this.sendToMtaDevice(target);
+    });
+    return true;
+  }
+
+  // 点击收藏条目请求发送：MTA 收藏依赖当前 BLE 发现（无法按地址定向探测）；
+  // LocalSend 在线直发、离线先按保存地址定向探测（探测中给出行级反馈）。
+  // 发送编排下沉到 ViewModel，返回结果枚举由本视图给出提示。
   private onFavoriteSendRequest(favorite: FavoriteDevice): void {
+    if (this.mtaFavoriteSend(favorite)) {
+      return;
+    }
     // 已有定向探测进行中：忽略重复点击，避免重复发起
     if (this.favoritesPanelViewModel.probingFingerprint.length > 0) {
       return;
@@ -1288,18 +1394,37 @@ export struct SendContent {
     }
     // 收藏发送同样经大文件二次确认门禁（总量达阈值时先弹确认）
     this.runAfterLargeFileConfirm(() => {
-      let autoEnterDetail: boolean = isAutoOpenSessionDetailAfterSend();
-      this.viewModel.sendToFavorite(favorite, (sessionId: string) => {
-        if (autoEnterDetail && !this.isDetached) {
-          // 面板是模态：先收起面板再跳转，避免详情页被半模态遮挡；旧失败浮卡同样在离开前收起
-          this.isShowFavoritesSheet = false;
-          this.closeSendFailureCard();
-          this.onOpenSessionDetail(sessionId);
-        }
-      }).then((result: FavoriteSendResult) => {
-        this.favoritesPanelViewModel.clearProbing();
-        this.showFavoriteSendFeedback(result);
-      });
+      this.startFavoriteSend(favorite, false);
+    });
+  }
+
+  /** 发起收藏发送；返回需明文确认时弹窗，确认后以 allowPlaintext=true 重发。 */
+  private startFavoriteSend(favorite: FavoriteDevice, allowPlaintext: boolean): void {
+    // 确认后重发时补一次行级探测反馈（首次调用由入口按在线状态设置）
+    if (allowPlaintext) {
+      this.favoritesPanelViewModel.setProbing(favorite.fingerprint);
+    }
+    let autoEnterDetail: boolean = isAutoOpenSessionDetailAfterSend();
+    this.viewModel.sendToFavorite(favorite, (sessionId: string) => {
+      if (autoEnterDetail && !this.isDetached) {
+        // 面板是模态：先收起面板再跳转，避免详情页被半模态遮挡；旧失败浮卡同样在离开前收起
+        this.isShowFavoritesSheet = false;
+        this.closeSendFailureCard();
+        this.onOpenSessionDetail(sessionId);
+      }
+    }, allowPlaintext).then((result: FavoriteSendResult) => {
+      this.favoritesPanelViewModel.clearProbing();
+      if (result === FavoriteSendResult.plaintextRequired) {
+        this.openPlaintextConfirmDialog(favorite.alias, () => {
+          this.startFavoriteSend(favorite, true);
+        });
+        return;
+      }
+      this.showFavoriteSendFeedback(result);
+    }).catch((e: Error) => {
+      // 发送链路异常时复位探测反馈，避免面板行一直停在「探测中」
+      this.favoritesPanelViewModel.clearProbing();
+      logger.warn('收藏发送失败：' + e.message);
     });
   }
 
@@ -1340,7 +1465,8 @@ export struct SendContent {
     Stack({ alignContent: Alignment.TopStart }) {
       Scroll(this.scroller) {
         Column() {
-          if (this.viewModel.localSendEnabled && !this.viewModel.serverReady) {
+          if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
+            !this.viewModel.serverRestarting) {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
                 .fontSize(DesignTokens.font.iconInline)
@@ -1371,6 +1497,50 @@ export struct SendContent {
             .borderRadius(DesignTokens.radius.lg)
             .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
             .margin({ top: DesignTokens.space.md })
+          }
+
+          // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
+          if (this.viewModel.shareTruncatedCount > 0) {
+            Row({ space: DesignTokens.space.sm }) {
+              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+                .fontSize(DesignTokens.font.iconInline)
+                .fontColor([$r('app.color.warning_orange')])
+
+              Column({ space: DesignTokens.space.mini }) {
+                Text($r('app.string.share_truncated_title'))
+                  .fontSize(DesignTokens.font.bodyM)
+                  .fontColor($r('app.color.warning_orange'))
+                  .width('100%')
+                Text($r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
+                  this.viewModel.shareTruncatedCount))
+                  .fontSize(DesignTokens.font.bodyS)
+                  .fontColor($r('app.color.text_secondary'))
+                  .width('100%')
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(DesignTokens.font.iconInline)
+                .fontColor([$r('app.color.text_secondary')])
+                .responseRegion({
+                  x: -14,
+                  y: -14,
+                  width: 48,
+                  height: 48
+                })
+                .onClick(() => {
+                  this.viewModel.clearShareTruncatedCount();
+                })
+                .id('send_share_truncated_dismiss')
+            }
+            .width('100%')
+            .padding(DesignTokens.space.md)
+            .backgroundColor($r('app.color.warning_bg'))
+            .borderRadius(DesignTokens.radius.lg)
+            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
+            .margin({ top: DesignTokens.space.md })
+            .alignItems(VerticalAlign.Center)
           }
 
           // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
@@ -1469,49 +1639,6 @@ export struct SendContent {
             .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
             .margin({ top: DesignTokens.space.md })
             .alignItems(VerticalAlign.Center)
-          }
-
-          // 服务器重启警告横幅（LocalSend 总开关关闭时不显示：服务器已停，重启提示无意义）
-          if (this.viewModel.localSendEnabled && this.viewModel.serverNeedsRestart) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
-
-              Text($r('app.string.server_needs_restart'))
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.warning_orange'))
-                .layoutWeight(1)
-
-              if (this.isRestarting) {
-                LoadingProgress()
-                  .width(DesignTokens.font.iconInline)
-                  .height(DesignTokens.font.iconInline)
-                  .color($r('app.color.accent_blue'))
-              }
-              Button($r('app.string.restart_server'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
-                .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.isRestarting)
-                .onClick(() => {
-                  this.isRestarting = true;
-                  this.viewModel.restartServer().then(() => {
-                    this.isRestarting = false;
-                  }).catch(() => {
-                    this.isRestarting = false;
-                  });
-                })
-                .id('send_server_restart_btn')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .borderRadius(DesignTokens.radius.lg)
-            .backgroundColor($r('app.color.warning_bg'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-            .margin({ top: DesignTokens.space.md })
           }
 
           // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠

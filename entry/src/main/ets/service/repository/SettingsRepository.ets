@@ -16,6 +16,7 @@ import {
   KEY_CREATE_CHECKSUMS,
   KEY_VERIFY_CHECKSUMS,
   KEY_AUTO_CLEAR_STAGED,
+  KEY_SEND_ORIGINAL,
   KEY_AUTO_OPEN_SESSION_DETAIL,
   KEY_ADVANCED_SETTINGS,
   KEY_PORT,
@@ -33,6 +34,7 @@ import {
   KEY_WEB_INTERFACE_BLACKLIST,
   KEY_WEB_DISPLAY_ADDRESS,
   KEY_MTA_RECEIVE_ENABLED,
+  KEY_MTA_AUTO_CONFIRM_MODE,
   KEY_MTA_SIMULATED_BRAND,
   KEY_MTA_CONNECTION_WARNINGS,
   KEY_PROTOCOL_HINT_SIGNATURE,
@@ -46,6 +48,7 @@ import {
   DEFAULT_AUTO_CONFIRM_MODE,
   DEFAULT_RECEIVE_PIN,
   DEFAULT_SAVE_TO_GALLERY,
+  DEFAULT_SEND_ORIGINAL,
   DEFAULT_DESTINATION,
   DEFAULT_RECEIVE_DIRECTORY_URI,
   DEFAULT_THEME,
@@ -74,6 +77,7 @@ import {
   WEB_PORT_MIN,
   WEB_PORT_MAX,
   DEFAULT_MTA_RECEIVE_ENABLED,
+  DEFAULT_MTA_AUTO_CONFIRM_MODE,
   DEFAULT_MTA_SIMULATED_BRAND,
   DEFAULT_MTA_CONNECTION_WARNINGS,
   DEFAULT_BACKGROUND_RECEIVE
@@ -89,6 +93,7 @@ let httpsEnabled: boolean = DEFAULT_ENCRYPTED_TRANSFER;
 let autoConfirmMode: AutoConfirmMode = DEFAULT_AUTO_CONFIRM_MODE;
 let receivePin: string = DEFAULT_RECEIVE_PIN;
 let saveToGallery: boolean = DEFAULT_SAVE_TO_GALLERY;
+let sendOriginal: boolean = DEFAULT_SEND_ORIGINAL;
 let destination: string = DEFAULT_DESTINATION;
 let receiveDirectoryUri: string = DEFAULT_RECEIVE_DIRECTORY_URI;
 let theme: string = DEFAULT_THEME;
@@ -100,7 +105,6 @@ let advancedSettings: boolean = DEFAULT_ADVANCED_SETTINGS;
 let port: number = DEFAULT_PORT;
 let multicastGroup: string = DEFAULT_MULTICAST_GROUP;
 let discoveryTimeout: number = DEFAULT_DISCOVERY_TIMEOUT;
-let serverNeedsRestart: boolean = false;
 let localSendEnabled: boolean = DEFAULT_LOCALSEND_ENABLED;
 let mtaEnabled: boolean = DEFAULT_MTA_ENABLED;
 let webSendAllowed: boolean = DEFAULT_WEB_SEND_ENABLED;
@@ -112,25 +116,23 @@ let webInterfaces: string = DEFAULT_WEB_INTERFACES;
 let webInterfaceBlacklist: string = DEFAULT_WEB_INTERFACE_BLACKLIST;
 let webDisplayAddress: string = DEFAULT_WEB_DISPLAY_ADDRESS;
 let mtaReceiveEnabled: boolean = DEFAULT_MTA_RECEIVE_ENABLED;
+let mtaAutoConfirmMode: AutoConfirmMode = DEFAULT_MTA_AUTO_CONFIRM_MODE;
 let mtaSimulatedBrand: number = DEFAULT_MTA_SIMULATED_BRAND;
 let mtaConnectionWarnings: boolean = DEFAULT_MTA_CONNECTION_WARNINGS;
 let backgroundReceiveEnabled: boolean = DEFAULT_BACKGROUND_RECEIVE;
 
-// ── 服务器重启标志（与 ServerRepository 共享） ──
-
-export function markServerNeedsRestart(): void {
-  serverNeedsRestart = true;
-}
-
-export function clearServerNeedsRestart(): void {
-  serverNeedsRestart = false;
-}
-
-export function doesServerNeedRestart(): boolean {
-  return serverNeedsRestart;
-}
-
 // ── 从 Preferences 加载全部设置（应用启动时调用一次） ──
+
+/** 解析持久化的 MTA 自动确认模式：仅接受三个合法值，其余回退默认（纯本地辅助） */
+function parseMtaAutoConfirmMode(value: string): AutoConfirmMode {
+  if (value === 'paired') {
+    return AutoConfirmMode.paired;
+  }
+  if (value === 'on') {
+    return AutoConfirmMode.on;
+  }
+  return AutoConfirmMode.off;
+}
 
 export function loadFromPreferences(): void {
   httpsEnabled = preferencesRepo.getBoolean(KEY_ENCRYPTED_TRANSFER, DEFAULT_ENCRYPTED_TRANSFER);
@@ -141,6 +143,7 @@ export function loadFromPreferences(): void {
 
   receivePin = preferencesRepo.getString(KEY_RECEIVE_PIN, DEFAULT_RECEIVE_PIN);
   saveToGallery = preferencesRepo.getBoolean(KEY_SAVE_TO_GALLERY, DEFAULT_SAVE_TO_GALLERY);
+  sendOriginal = preferencesRepo.getBoolean(KEY_SEND_ORIGINAL, DEFAULT_SEND_ORIGINAL);
   backgroundReceiveEnabled = preferencesRepo.getBoolean(KEY_BACKGROUND_RECEIVE, DEFAULT_BACKGROUND_RECEIVE);
   destination = preferencesRepo.getString(KEY_DESTINATION, DEFAULT_DESTINATION);
   receiveDirectoryUri = preferencesRepo.getString(KEY_RECEIVE_DIRECTORY_URI, DEFAULT_RECEIVE_DIRECTORY_URI);
@@ -170,6 +173,8 @@ export function loadFromPreferences(): void {
     DEFAULT_WEB_INTERFACE_BLACKLIST);
   webDisplayAddress = preferencesRepo.getString(KEY_WEB_DISPLAY_ADDRESS, DEFAULT_WEB_DISPLAY_ADDRESS);
   mtaReceiveEnabled = preferencesRepo.getBoolean(KEY_MTA_RECEIVE_ENABLED, DEFAULT_MTA_RECEIVE_ENABLED);
+  mtaAutoConfirmMode = parseMtaAutoConfirmMode(
+    preferencesRepo.getString(KEY_MTA_AUTO_CONFIRM_MODE, DEFAULT_MTA_AUTO_CONFIRM_MODE.toString()));
   // 未注册/越界的持久化值按第三方处理（不写回，避免读取产生副作用）
   mtaSimulatedBrand = normalizeMtaBrandId(
     preferencesRepo.getNumber(KEY_MTA_SIMULATED_BRAND, DEFAULT_MTA_SIMULATED_BRAND));
@@ -186,7 +191,6 @@ export function setHttpsEnabled(enabled: boolean): void {
   preferencesRepo.flushNow();
   logger.debug(
     '已持久化 key=' + KEY_ENCRYPTED_TRANSFER + ' value=' + enabled.toString() + ' 已刷盘');
-  markServerNeedsRestart();
   notifyChange();
 }
 
@@ -218,7 +222,6 @@ export function setReceivePin(pin: string): void {
   receivePin = pin;
   preferencesRepo.setString(KEY_RECEIVE_PIN, pin);
   // PIN 变更需要重启服务器
-  markServerNeedsRestart();
   notifyChange();
 }
 
@@ -230,6 +233,17 @@ export function setSaveToGallery(enabled: boolean): void {
 
 export function isSaveToGallery(): boolean {
   return saveToGallery;
+}
+
+/** 图库选择是否保留原始格式与分辨率。 */
+export function setSendOriginal(enabled: boolean): void {
+  sendOriginal = enabled;
+  preferencesRepo.setBoolean(KEY_SEND_ORIGINAL, enabled);
+  notifyChange();
+}
+
+export function isSendOriginal(): boolean {
+  return sendOriginal;
 }
 
 /** 接收文件保存目录 URI：空串表示默认 Download/<包名>/。 */
@@ -401,6 +415,20 @@ export function setMtaReceiveEnabled(enabled: boolean): void {
 
 export function getMtaReceiveEnabled(): boolean {
   return mtaReceiveEnabled;
+}
+
+// ── 互传联盟（MTA）接收自动确认 ──
+
+/** 写入 MTA 自动确认模式（off/paired/on）；持久化并通知订阅者，无协议副作用 */
+export function setMtaAutoConfirmMode(mode: AutoConfirmMode): void {
+  mtaAutoConfirmMode = mode;
+  preferencesRepo.setString(KEY_MTA_AUTO_CONFIRM_MODE, mode.toString());
+  notifyChange();
+}
+
+/** 当前 MTA 自动确认模式（默认关闭） */
+export function getMtaAutoConfirmMode(): AutoConfirmMode {
+  return mtaAutoConfirmMode;
 }
 
 // ── 互传联盟（MTA）模拟品牌 ──
@@ -659,7 +687,6 @@ export function isAdvancedSettings(): boolean {
 export function setPort(p: number): void {
   port = p;
   preferencesRepo.setNumber(KEY_PORT, p);
-  markServerNeedsRestart();
   notifyChange();
 }
 
@@ -670,7 +697,6 @@ export function getPort(): number {
 export function setMulticastGroup(group: string): void {
   multicastGroup = group;
   preferencesRepo.setString(KEY_MULTICAST_GROUP, group);
-  markServerNeedsRestart();
   notifyChange();
 }
 
@@ -681,7 +707,6 @@ export function getMulticastGroup(): string {
 export function setDiscoveryTimeout(timeout: number): void {
   discoveryTimeout = timeout;
   preferencesRepo.setNumber(KEY_DISCOVERY_TIMEOUT, timeout);
-  markServerNeedsRestart();
   notifyChange();
 }
 

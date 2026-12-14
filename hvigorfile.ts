@@ -9,7 +9,7 @@ import * as path from 'path';
  * 首次 clone 后需要 ohpm install 创建符号链接，否则编译失败。
  */
 function isDepsInstalled(projectRoot: string): boolean {
-  const entryDep = path.join(projectRoot, 'entry', 'oh_modules', 'localsend_ohrs');
+  const entryDep = path.join(projectRoot, 'entry', 'oh_modules', 'handysend_core');
   return fs.existsSync(entryDep);
 }
 

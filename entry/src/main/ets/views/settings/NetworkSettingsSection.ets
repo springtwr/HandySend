@@ -31,6 +31,8 @@ export struct NetworkSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
   @Require @Param viewModel: SettingsViewModel
+  // 壳层待生效卡片触发的重启：与本地服务器操作共用加载态，避免状态行短暂闪成离线
+  @Param externalRestarting: boolean = false
   @Local isRestarting: boolean = false
   @Local isShowNetworkInterfaceSheet: boolean = false
   @Local isShowCertificateSheet: boolean = false
@@ -286,6 +288,11 @@ export struct NetworkSettingsSection {
     });
   }
 
+  /** 服务器操作进行中（含壳层卡片触发的重启）：状态行显示加载动画并禁用操作按钮。 */
+  private serverActionBusy(): boolean {
+    return this.isRestarting || this.externalRestarting;
+  }
+
   // 解析逗号分隔文本为字符串数组
   private parseList(text: string): Array<string> {
     return networkSettingsViewModel.parseList(text);
@@ -492,44 +499,6 @@ export struct NetworkSettingsSection {
 
   build() {
     Column() {
-      // LocalSend 总开关关闭时不显示重启横幅（服务器已停，重启提示无意义）
-      if (this.viewModel.localSendEnabled && this.viewModel.serverNeedsRestart) {
-        Row({ space: DesignTokens.space.sm }) {
-          SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-            .fontSize(DesignTokens.font.iconInline)
-            .fontColor([$r('app.color.warning_orange')])
-
-          Text($r('app.string.server_needs_restart'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.warning_orange'))
-            .layoutWeight(1)
-
-          if (this.isRestarting) {
-            LoadingProgress()
-              .width(DesignTokens.font.iconInline)
-              .height(DesignTokens.font.iconInline)
-              .color($r('app.color.accent_blue'))
-          }
-          Button($r('app.string.restart_server'))
-            .fontSize(DesignTokens.font.bodyS)
-            .height(DesignTokens.size.inlineButton)
-            .fontColor($r('app.color.text_on_color'))
-            .backgroundColor($r('app.color.accent_blue'))
-            .borderRadius(DesignTokens.radius.max)
-            .enabled(!this.isRestarting)
-            .onClick(() => {
-              this.runServerAction(() => this.viewModel.restartServer());
-            })
-            .id('settings_server_restart_banner_btn')
-        }
-        .width('100%')
-        .padding(DesignTokens.space.md)
-        .borderRadius(DesignTokens.radius.lg)
-        .backgroundColor($r('app.color.warning_bg'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-        .margin({ top: DesignTokens.space.md })
-      }
-
       // 网络警告横幅（LocalSend 总开关开启、服务器运行中时显示）
       // 没有网络连接优先级高于接口关闭；LocalSend 总开关显式联动，与发送页同口径
       if (this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady) {
@@ -595,7 +564,7 @@ export struct NetworkSettingsSection {
 
         // 服务器状态（顶层第一项）
         Row() {
-          if (this.isRestarting) {
+          if (this.serverActionBusy()) {
             LoadingProgress()
               .width(DesignTokens.size.iconXs)
               .height(DesignTokens.size.iconXs)
@@ -620,7 +589,7 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.accent_blue'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.isRestarting && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.startServer());
                 })
@@ -632,7 +601,7 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.accent_blue'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.isRestarting && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.restartServer());
                 })
@@ -643,7 +612,7 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_red'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.isRestarting && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.stopServer());
                 })

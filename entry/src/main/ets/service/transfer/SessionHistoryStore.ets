@@ -33,11 +33,14 @@ import {
 import {
   SessionContentKind,
   SessionFileStage,
+  SessionFolderInfo,
+  SessionFolderRoot,
   SessionHistoryOutcome,
   TransferSession,
   displayDurationMs,
   outcomeForStage
 } from '../../model/transfer/TransferSession';
+import { summarizeFolder } from '../../model/transfer/FolderSummary';
 import { SUMMARY_DETAIL_THRESHOLD } from '../../model/TransferLimits';
 import {
   SESSION_HISTORY_CAPACITY,
@@ -95,6 +98,86 @@ export function isSameEntries(a: Array<SessionHistoryEntry>,
     }
   }
   return true;
+}
+
+/**
+ * 归档用的文件夹摘要：按根复制并写入每根完成/失败计数。
+ * 新摘要自带 roots；缺少 roots 的旧/测试对象按当前文件相对名重建。
+ */
+function folderSnapshotWithRootCounts(session: TransferSession): SessionFolderInfo | undefined {
+  let info: SessionFolderInfo | undefined = session.folder;
+  if (info === undefined) {
+    return undefined;
+  }
+  let roots: Array<SessionFolderRoot> = [];
+  let sourceRoots: Array<SessionFolderRoot> | undefined = info.roots;
+  if (sourceRoots !== undefined && sourceRoots.length > 0) {
+    for (let i = 0; i < sourceRoots.length; i++) {
+      roots.push({
+        name: sourceRoots[i].name,
+        path: sourceRoots[i].path,
+        fileCount: sourceRoots[i].fileCount,
+        totalBytes: sourceRoots[i].totalBytes,
+        completedCount: 0,
+        failedCount: 0
+      });
+    }
+  } else {
+    let names: Array<string> = [];
+    let sizes: Array<number> = [];
+    let paths: Array<string> = [];
+    for (let i = 0; i < session.files.length; i++) {
+      names.push(session.files[i].fileName);
+      sizes.push(session.files[i].totalBytes);
+      paths.push(session.files[i].path);
+    }
+    let rebuilt: SessionFolderInfo | undefined = summarizeFolder(names, sizes, paths);
+    if (rebuilt !== undefined && rebuilt.roots !== undefined) {
+      for (let i = 0; i < rebuilt.roots.length; i++) {
+        roots.push({
+          name: rebuilt.roots[i].name,
+          path: rebuilt.roots[i].path,
+          fileCount: rebuilt.roots[i].fileCount,
+          totalBytes: rebuilt.roots[i].totalBytes,
+          completedCount: 0,
+          failedCount: 0
+        });
+      }
+      // 旧单根摘要只保存了聚合 path：按原值补回根路径
+      if (roots.length === 1 && roots[0].path.length === 0 && info.path.length > 0) {
+        roots[0].path = info.path;
+      }
+    }
+  }
+  for (let i = 0; i < session.files.length; i++) {
+    let file = session.files[i];
+    let slash: number = file.fileName.indexOf('/');
+    if (slash <= 0) {
+      continue;
+    }
+    let rootName: string = file.fileName.substring(0, slash);
+    for (let k = 0; k < roots.length; k++) {
+      if (roots[k].name !== rootName) {
+        continue;
+      }
+      if (file.stage === SessionFileStage.completed) {
+        roots[k].completedCount = (roots[k].completedCount ?? 0) + 1;
+      } else if (file.stage === SessionFileStage.failed) {
+        roots[k].failedCount = (roots[k].failedCount ?? 0) + 1;
+      }
+      break;
+    }
+  }
+  return {
+    name: info.name,
+    path: info.path,
+    rootCount: roots.length,
+    fileCount: info.fileCount,
+    totalBytes: info.totalBytes,
+    looseFileCount: info.looseFileCount,
+    looseBytes: info.looseBytes,
+    roots: roots
+  };
 }
 
 /**
@@ -165,7 +248,7 @@ export function buildHistoryEntry(session: TransferSession): SessionHistoryEntry
     fileCount: session.files.length,
     totalBytes: session.totalBytes,
     contentKind: session.contentKind,
-    folder: session.folder,
+    folder: folderSnapshotWithRootCounts(session),
     completedCount: completedCount,
     failedCount: failedCount,
     failedFiles: failedFiles,

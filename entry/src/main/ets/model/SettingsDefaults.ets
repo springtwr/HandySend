@@ -40,6 +40,9 @@ export const DEFAULT_CREATE_CHECKSUMS: boolean = false;
 export const DEFAULT_VERIFY_CHECKSUMS: boolean = false;
 
 // ── 发送设置 ──
+// 从图库选择图片/视频时默认保留原始格式与分辨率，避免系统转码或降采样
+export const DEFAULT_SEND_ORIGINAL: boolean = true;
+
 export const DEFAULT_AUTO_CLEAR_STAGED: boolean = false;
 
 // 点击设备发送后自动进入任务详情（默认关闭：保持停留发送页的既有行为）
@@ -98,6 +101,9 @@ export const WEB_PORT_MAX: number = 65535;
 
 
 export const DEFAULT_MTA_RECEIVE_ENABLED: boolean = true;
+
+// MTA 接收自动确认：默认关闭（与 LocalSend 默认一致）；paired 仅收藏的互传设备
+export const DEFAULT_MTA_AUTO_CONFIRM_MODE: AutoConfirmMode = AutoConfirmMode.off;
 
 // 默认第三方：品牌标识语义归属品牌注册表，此处仅引用
 export const DEFAULT_MTA_SIMULATED_BRAND: number = MTA_BRAND_ID_THIRD_PARTY;

@@ -9,7 +9,8 @@
 应用主页根容器整体作为跨应用拖放目标接收统一拖拽数据（统一数据管理框架 UDMF）：根容器声明
 `allowDrop`（`general.file`/`general.folder`/`general.directory`/`general.image`/`general.video`/`general.audio`/`general.plain-text`/`general.hyperlink`）。
 拖放在全应用生效：任意页签与经 Navigation 推入的子页面均可拖入；放下后自动回到主页根并切到发送页签，
-新加入的暂存内容位于页首，便于立即查看与发送。
+新加入的暂存内容位于页首，便于立即查看与发送。系统分享接收后也复用同一页面落点
+（见 [`docs/ARCHITECTURE.md` §4.1](../ARCHITECTURE.md)）。
 
 拖入记录经 `model/DragDropParser.ets` 纯函数按 UTD 分流后，由 `SendViewModel.applyDroppedContent` 复用既有暂存链路加入发送暂存列表，与系统分享链路行为一致。
 

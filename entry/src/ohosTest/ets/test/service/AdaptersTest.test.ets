@@ -4,6 +4,7 @@ import { DiscoveredDevice, MediaFileInfo, SendFileItem } from '../../../../main/
 import {
   SessionContentKind,
   SessionDataFlow,
+  SessionFileStage,
   SessionInitiator,
   SessionStage,
   displayFileCount
@@ -208,6 +209,94 @@ export default function AdaptersTest() {
       let failed = getSession(failedId)
       if (failed !== undefined) {
         expect(failed.stage).assertEqual(SessionStage.failed)
+      }
+      resetRegistry()
+    })
+
+    it('localsendSend_partialCompletion_finishedWithErrors_isPartiallyFailed', 0, () => {
+      resetRegistry()
+      // 部分文件已完成、仍有文件未完成（如源文件被删除后打开失败）：按部分失败收口
+      let partialId = beginLocalSendSession('partial_1', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f3',
+          filePath: '/c',
+          fileName: 'c',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      updateLocalSendProgress(partialId, 'f1', 100, 100)
+      updateLocalSendProgress(partialId, 'f2', 100, 100)
+      finishLocalSend(partialId, false, '源文件句柄打开失败', 'finishedWithErrors')
+      let partial = getSession(partialId)
+      if (partial !== undefined) {
+        expect(partial.stage).assertEqual(SessionStage.partiallyFailed)
+        // 终态补齐：已完成保持完成，未完成置失败
+        expect(partial.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(partial.files[1].stage).assertEqual(SessionFileStage.completed)
+        expect(partial.files[2].stage).assertEqual(SessionFileStage.failed)
+      }
+      // 全部未完成：仍为整批失败
+      resetRegistry()
+      let failedId = beginLocalSendSession('partial_2', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      finishLocalSend(failedId, false, '打开失败', 'finishedWithErrors')
+      let failed = getSession(failedId)
+      if (failed !== undefined) {
+        expect(failed.stage).assertEqual(SessionStage.failed)
+      }
+      // 全部完成但会话级错误：不把成功批次改判为部分失败
+      resetRegistry()
+      let allDoneId = beginLocalSendSession('partial_3', device(), [
+        {
+          fileId: 'f1',
+          filePath: '/a',
+          fileName: 'a',
+          fileType: 'text/plain',
+          size: 100
+        },
+        {
+          fileId: 'f2',
+          filePath: '/b',
+          fileName: 'b',
+          fileType: 'text/plain',
+          size: 100
+        }
+      ])
+      updateLocalSendProgress(allDoneId, 'f1', 100, 100)
+      updateLocalSendProgress(allDoneId, 'f2', 100, 100)
+      finishLocalSend(allDoneId, false, '响应异常', 'finishedWithErrors')
+      let allDone = getSession(allDoneId)
+      if (allDone !== undefined) {
+        expect(allDone.stage).assertEqual(SessionStage.failed)
       }
       resetRegistry()
     })
@@ -617,6 +706,42 @@ export default function AdaptersTest() {
       resetRegistry()
     })
 
+    it('mtaSend_originalPathBindsSessionDetailToGalleryUri', 0, () => {
+      resetRegistry()
+      // 动态照片预处理把 fileUris 换成缓存生成文件；会话详情须绑定 originalPath，
+      // 图库来源才会置灰「打开所在位置」，缓存清理后路径也不失效
+      let request: MtaSendRequest = {
+        targetAlias: 'MtaPeer',
+        deviceType: 'mobile',
+        deviceModel: 'Model',
+        badgeText: 'Brand',
+        bleAddress: 'AA:BB:CC:DD:EE:FF',
+        senderIdHex: '1a2b',
+        brandId: -1,
+        is5Ghz: false,
+        rssi: 0,
+        fileUris: ['file:///data/storage/el2/base/cache/live_photo_send/live_1/out.jpg'],
+        fileDescriptors: [{
+          fileId: 'live-1',
+          fileName: 'out.jpg',
+          size: 100,
+          fileType: 'image/jpeg',
+          originalPath: 'file://media/Photo/111/IMG_0001/IMG_0001.jpg'
+        }],
+        isTextSend: false,
+        textContent: ''
+      }
+      let descriptors = buildMtaSendDescriptors(request)
+      expect(descriptors[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
+      let id = beginMtaSendSession('task-original', 'MtaPeer', 'mobile', 'Model', 'Brand', descriptors)
+      let session = getSession(id)
+      expect(session !== undefined).assertTrue()
+      if (session !== undefined) {
+        expect(session.files[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
+      }
+      resetRegistry()
+    })
+
     it('mtaSend_sessionPerRequest_sameDeviceIndependent', 0, () => {
       resetRegistry()
       // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并（FR-003）
@@ -692,7 +817,7 @@ export default function AdaptersTest() {
       resetRegistry()
 
       // MTA 接收：对端身份优先接收请求携带的发送端 ID（跨会话稳定，与发送侧同一口径）；
-      // 品牌恒为未知（-1）
+      // 未注入品牌补齐时品牌保持未知（-1）
       let state = new ReceiverState()
       state.stage = ReceiverStage.REQUEST_RECEIVED
       state.connectedPeerId = '11:22:33:44:55:66'
@@ -712,6 +837,30 @@ export default function AdaptersTest() {
       let recvAdapter = getAdapter(MTA_RECEIVE_KEY)
       if (recvAdapter !== undefined && recv !== undefined) {
         expect(recvAdapter.getDisplayDescriptor(recv.id).mtaBrandId).assertEqual(-1)
+      }
+      resetRegistry()
+
+      // MTA 接收：仓储补齐品牌后驱动设备卡品牌图标与徽标，并随会话保存
+      let brandState = new ReceiverState()
+      brandState.stage = ReceiverStage.REQUEST_RECEIVED
+      brandState.peerBrandId = 30
+      brandState.peerBrandName = 'Xiaomi'
+      let brandRequest = new ReceiveRequest()
+      brandRequest.senderName = 'MtaBranded'
+      brandRequest.senderId = 'sender-brand'
+      brandRequest.fileName = 'd.bin'
+      brandRequest.totalSize = 10
+      brandState.receiveRequest = brandRequest
+      handleMtaReceiveState(brandState)
+      let brandSession = findByProtocol(MTA_RECEIVE_KEY, 'mta-receive-session')
+      expect(brandSession !== undefined).assertTrue()
+      if (brandSession !== undefined) {
+        expect(brandSession.peer.mtaBrandId).assertEqual(30)
+        expect(brandSession.peer.badges.length).assertEqual(1)
+      }
+      let brandAdapter = getAdapter(MTA_RECEIVE_KEY)
+      if (brandAdapter !== undefined && brandSession !== undefined) {
+        expect(brandAdapter.getDisplayDescriptor(brandSession.id).mtaBrandId).assertEqual(30)
       }
       resetRegistry()
 
@@ -1577,6 +1726,25 @@ export default function AdaptersTest() {
       try {
         fs.unlinkSync(p)
       } catch (_e) {
+      }
+      resetRegistry()
+    })
+
+    it('localSend_originalPathBindsSessionDetailToGalleryUri', 0, () => {
+      resetRegistry()
+      // 动态照片的 filePath 为缓存生成文件：会话详情优先绑定预处理前的原始定位
+      let id = beginLocalSendSession('single_original', device(), [{
+        fileId: 'live-1',
+        filePath: '/data/storage/el2/base/cache/live_photo_send/live_1/out.jpg',
+        fileName: 'out.jpg',
+        fileType: 'image/jpeg',
+        size: 100,
+        originalPath: 'file://media/Photo/111/IMG_0001/IMG_0001.jpg'
+      }])
+      let session = getSession(id)
+      expect(session !== undefined).assertTrue()
+      if (session !== undefined) {
+        expect(session.files[0].path).assertEqual('file://media/Photo/111/IMG_0001/IMG_0001.jpg')
       }
       resetRegistry()
     })

@@ -3,7 +3,7 @@
  *
  * 把 LocalSend 发送流程的状态变化翻译为注册表操作：
  * 发送开始创建会话、进度事件驱动字节进度、发送结果决定终态。
- * 取消经会话专属原生发送键中止本会话，握手后再向对端下发 /cancel；重试经注入的发送入口。
+ * 取消先向对端下发 /cancel，再经会话专属原生发送键中止本会话；重试经注入的发送入口。
  */
 
 import {
@@ -11,7 +11,9 @@ import {
   SessionContentKind,
   SessionDataFlow,
   SessionDisplayDescriptor,
+  SessionFile,
   SessionFileDescriptor,
+  SessionFileStage,
   SessionFolderInfo,
   SessionInitiator,
   SessionPeer,
@@ -142,8 +144,9 @@ export function beginLocalSendSession(businessSessionId: string, device: Discove
       totalBytes: files[i].size,
       // 逐文件校验和：启用校验和后由发送链路计算并携带，未启用时为空
       checksum: files[i].hash ?? '',
-      // 发送条目路径：供详情页按路径读取文本内容预览（手输文本为持久目录、picker 为选择器 URI）
-      path: files[i].filePath
+      // 会话详情绑定原始定位：动态照片的 filePath 已被替换为缓存生成文件，
+      // 用 originalPath 保留图库 URI / 原磁盘路径，避免缓存清理后路径失效
+      path: files[i].originalPath ?? files[i].filePath
     });
   }
   let folder: SessionFolderInfo | undefined = summarizeOutboundFolder(files);
@@ -183,6 +186,20 @@ export function updateLocalSendProgress(unifiedSessionId: string, fileId: string
   updateFileProgress(unifiedSessionId, fileId, bytesSent, totalBytes);
 }
 
+/**
+ * 非成功终态是否属于「部分完成」：已有文件完成且并非全部完成。
+ * 发送「完成但有错误」的终态据此区分部分失败与整批失败。
+ */
+export function hasPartialCompletedFiles(files: Array<SessionFile>): boolean {
+  let completed: number = 0;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].stage === SessionFileStage.completed) {
+      completed++;
+    }
+  }
+  return completed > 0 && completed < files.length;
+}
+
 /** 按统一会话标识终结发送会话（成功/失败/取消各路径的统一终态入口）。 */
 export function finishLocalSend(unifiedSessionId: string, success: boolean, errorMessage?: string,
   errorCode?: string): void {
@@ -191,18 +208,39 @@ export function finishLocalSend(unifiedSessionId: string, success: boolean, erro
     return;
   }
   // 拒收/取消是独立终态：调用方以 errorCode 透传发送状态（见 SendRepository 的终态错误码约定），
-  // 此处还原为 declined/cancelled 展示为拒收/已取消，其余非成功终态仍为失败
+  // 此处还原为 declined/cancelled 展示为拒收/已取消；完成但有错误且已有文件完成时按部分失败收口，
+  // 其余非成功终态仍为失败
   let stage: SessionStage = success ? SessionStage.succeeded : SessionStage.failed;
   if (!success && errorCode === SendSessionStatus.declined) {
     stage = SessionStage.declined;
   } else if (!success && errorCode === SendSessionStatus.cancelled) {
     stage = SessionStage.cancelled;
+  } else if (!success && errorCode === SendSessionStatus.finishedWithErrors &&
+    hasPartialCompletedFiles(session.files)) {
+    // 已有文件完成、仍有文件未完成：按部分失败收口，避免局部失败把整批显示为失败
+    stage = SessionStage.partiallyFailed;
   }
   finish(unifiedSessionId, stage, errorMessage, errorCode);
 }
 
 function releaseContext(unifiedId: string): void {
   contexts.delete(unifiedId);
+}
+
+// 远端取消请求的等待上限（毫秒）：先让接收方收到 /cancel 进入取消终态，
+// 再中断本地上传；反向顺序会让对端先按“字节数不匹配”判失败。
+// 实测一次取消请求约需 0.4 秒（含连接与 TLS 握手），上限需覆盖该耗时；
+// 对端不可达时最多延后这么久再停止本机上传。
+const REMOTE_CANCEL_GRACE_MS: number = 1000;
+
+/** 中断本会话的本机上传（同步；失败只留痕，不影响已完成的会话终态）。 */
+function cancelLocalUpload(nativeSendKey: string): void {
+  try {
+    nativeCancelTransferLocal(nativeSendKey);
+    logger.debug('本地取消下发完成 发送键=' + nativeSendKey);
+  } catch (e) {
+    logger.warn('本地取消下发失败 发送键=' + nativeSendKey + ' 原因=' + String(e));
+  }
 }
 
 const adapter: SessionAdapter = {
@@ -215,7 +253,7 @@ const adapter: SessionAdapter = {
     if (session === undefined) {
       return emptyDisplayDescriptor();
     }
-    // 手输文本消息在发送期也携带内容预览；文件选择器选取的 .txt 不带 preview。
+    // 仅整批单条手输文本消息在发送期携带内容预览；文件选择器选取的 .txt 不带 preview。
     let ctx: SendContext | undefined = contexts.get(sessionId);
     let text: string = '';
     if (ctx !== undefined && isSingleTextMessageSend(ctx.files)) {
@@ -259,19 +297,14 @@ const adapter: SessionAdapter = {
       logger.debug('取消下发跳过：会话未持有原生发送键 统一会话=' + sessionId);
       return;
     }
-    logger.debug('本地取消下发目标 发送键=' + target + ' 统一会话=' + sessionId);
-    try {
-      nativeCancelTransferLocal(target);
-      logger.debug('本地取消下发完成 发送键=' + target);
-    } catch (e) {
-      logger.warn('本地取消下发失败 发送键=' + target + ' 原因=' + String(e));
-    }
+    logger.debug('取消下发目标 发送键=' + target + ' 统一会话=' + sessionId);
     // 远端 /cancel 必须携带接收方会话标识：prepare 阶段该标识尚不可知，
     // 中止请求本身会关闭连接并让对端收到 PrepareUploadAborted，无需再发远端取消
     let session = getSession(sessionId);
     let remoteSessionId: string = session !== undefined ? session.protocolSessionId : '';
     if (remoteSessionId.length === 0) {
       logger.debug('对端取消跳过：接收方会话标识尚未就绪（连接中断会通知对端） 统一会话=' + sessionId);
+      cancelLocalUpload(target);
       return;
     }
     let cancelTarget: NativeCancelTarget = {
@@ -280,10 +313,21 @@ const adapter: SessionAdapter = {
       fingerprint: ctx.device.fingerprint,
       protocol: ctx.device.protocol
     };
-    nativeCancelTransfer(cancelTarget, remoteSessionId).then((): void => {
+    // 先通知接收方，再中断本机上传：反序会先断开上传连接，接收方按
+    // “已传字节数与声明大小不一致”把会话判为失败，迟到的 /cancel 无法再改写终态。
+    // 最多等待 REMOTE_CANCEL_GRACE_MS，超时后无条件停止本机上传。
+    let notifyGrace: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      setTimeout((): void => {
+        resolve();
+      }, REMOTE_CANCEL_GRACE_MS);
+    });
+    let remoteNotified: Promise<void> = nativeCancelTransfer(cancelTarget, remoteSessionId).then((): void => {
       logger.debug('对端取消下发完成 协议标识=' + remoteSessionId);
     }).catch((e: Object): void => {
       logger.warn('对端取消下发失败 协议标识=' + remoteSessionId + ' 原因=' + String(e));
+    });
+    Promise.race([remoteNotified, notifyGrace]).then((): void => {
+      cancelLocalUpload(target);
     });
   },
   retry: (sessionId: string): void => {

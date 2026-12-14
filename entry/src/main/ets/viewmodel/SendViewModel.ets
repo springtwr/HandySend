@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { dataSharePredicates } from '@kit.ArkData';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { USER_DOWNLOAD_URI } from '../utils/UserStoragePaths';
@@ -30,14 +31,17 @@ import {
   updateShareFiles,
   processSharedUris,
   isAutoClearStagedAfterSend,
+  isSendOriginal,
   isServerRunning,
-  doesServerNeedRestart,
+  isServerRestarting,
   getNoWifiWarning,
   getAllInterfacesDisabled,
   consumePendingSharedUris,
   consumePendingSharedFolders,
   consumePendingSharedTexts,
+  consumePendingSharedTruncatedCount,
   sendToDeviceMulti,
+  deviceNeedsPlaintextConfirmation,
   startServer,
   restartServer,
   clearAllSendSessions,
@@ -81,6 +85,8 @@ import {
 } from '../service/transfer/adapters/MtaSendAdapter';
 import { collectManualTextUris, isAllManualText } from '../model/SendTextPreparation';
 import { DragDropParseResult } from '../model/DragDropParser';
+import { prepareLocalSendItems, clearLivePhotoPrepareCache,
+  cleanLivePhotoSendCache } from '../service/livephoto/LivePhotoPreparer';
 import {
   addFavoriteFromDiscovered,
   removeFavorite,
@@ -90,18 +96,37 @@ import {
   unsubscribeFavorites
 } from '../service/repository/FavoritesService';
 import { buildMtaSendRequest, combineTextContents, MtaSendRequest } from '../model/mta/MtaMainModels';
+import {
+  canFavoriteDevice,
+  favoriteKeyOf,
+  isMtaFavorite,
+  isSameDeviceFingerprint
+} from '../model/DeviceIdentity';
 import { MtaBluetoothStatus } from '../model/mta/MtaDiscoveryModels';
 import { partitionDevicesByType, DeviceTypePartition } from '../model/SendDeviceGrouping';
 import { getDemoDevices } from '../service/demo/DemoDevices';
-import { getMimeForExt as mimeGetMimeForExt, isImageExtension } from '../utils/MimeUtils';
+import {
+  getMimeForExt as mimeGetMimeForExt,
+  getMimeForFileName as mimeGetMimeForFileName,
+  isImageExtension
+} from '../utils/MimeUtils';
 import { generateVideoThumbnail, cancelVideoThumbnail } from '../utils/VideoThumbnailUtil';
 import { readJsonString } from '../utils/JsonGuard';
 import { getLogger } from '../utils/Logger';
-import { forEachConcurrently } from '../utils/AsyncBatch';
+import { forEachConcurrently, forEachConcurrentlyWithLimit } from '../utils/AsyncBatch';
 import { persistPickedUris } from '../utils/UriPermission';
 import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendViewModel', '发送页');
+
+/** 高分辨率资产声明的起始 API：低版本不访问该字段，避免运行时异常。 */
+const ASSET_COMPATIBLE_CAPABILITY_MIN_API: number = 24;
+/** preferredCompatibleMode 与 supportedMimeType 的起始 API。 */
+const PREFERRED_COMPATIBLE_MODE_MIN_API: number = 26;
+/** 动态照片徽标状态（isMovingPhotoBadgeShown）的起始 API。 */
+const MOVING_PHOTO_BADGE_MIN_API: number = 22;
+/** 图库元数据查询并发上限：媒体库查询不宜过高，避免挤占文件服务。 */
+const MEDIA_QUERY_CONCURRENCY: number = 4;
 
 // 设备来源键（与 DeviceSourceRegistry 中注册的来源描述符 key 一一对应）
 const SOURCE_KEY_LOCAL_SEND: string = 'localsend';
@@ -132,8 +157,7 @@ export enum BatchNoticeKind {
   folderTooMany = 'folderTooMany',
   scanFailed = 'scanFailed',
   overLimit = 'overLimit',
-  softHint = 'softHint',
-  mtaFolderUnsupported = 'mtaFolderUnsupported'
+  softHint = 'softHint'
 }
 
 /** 「点击设备即发送」的发起结果。 */
@@ -144,6 +168,24 @@ export enum SendInitiateResult {
   blocked = 'blocked',
   /** 无暂存内容可发送 */
   noContent = 'no_content'
+}
+
+// ── MTA 发送准备结果 ──
+
+/** MTA 发送准备结果的状态：调用方据此给出唯一提示。 */
+export enum MtaSendPrepareStatus {
+  /** 可发起发送 */
+  ok = 'ok',
+  /** 暂存含文件夹，MTA 无文件夹语义，阻止发送 */
+  folderUnsupported = 'folder_unsupported',
+  /** 无暂存内容或文本内容为空 */
+  noContent = 'no_content'
+}
+
+/** MTA 发送准备结果：状态 + 成功时的请求参数。 */
+export class MtaSendPrepareResult {
+  status: MtaSendPrepareStatus = MtaSendPrepareStatus.noContent
+  request: MtaSendRequest | undefined = undefined
 }
 
 // ── 发送失败浮卡的数据源 ──
@@ -227,6 +269,8 @@ export enum FavoriteSendResult {
   noContent = 'no_content',
   /** 该目标已有进行中的发送，本次被拒绝执行 */
   busy = 'busy',
+  /** 目标未启用加密、需要用户确认明文发送 */
+  plaintextRequired = 'plaintext_required',
   /** LocalSend 协议总开关关闭（防御分支） */
   disabled = 'disabled'
 }
@@ -307,11 +351,19 @@ export function filterDevicesByProtocolToggles(partition: DeviceTypePartition,
 
 /**
  * 协议总开关收藏过滤（纯函数，可独立测试）：
- * LocalSend 总开关关闭时全部收藏隐藏（收藏均为局域网来源设备，MTA 设备不可收藏）。
+ * 按收藏来源与对应协议总开关过滤，关闭某个协议时其收藏隐藏。
  */
 export function filterFavoritesByProtocolToggles(favorites: Array<FavoriteDevice>,
-  localSendEnabled: boolean): Array<FavoriteDevice> {
-  return localSendEnabled ? favorites : [];
+  localSendEnabled: boolean, mtaEnabled: boolean): Array<FavoriteDevice> {
+  let result: Array<FavoriteDevice> = [];
+  for (let i = 0; i < favorites.length; i++) {
+    let favorite: FavoriteDevice = favorites[i];
+    let mtaSource: boolean = isMtaFavorite(favorite);
+    if (mtaSource ? mtaEnabled : localSendEnabled) {
+      result.push(favorite);
+    }
+  }
+  return result;
 }
 
 /**
@@ -361,12 +413,17 @@ export class SendViewModel {
   // 提示文案中 %d 的取值（仅 overLimit/softHint/folderTooMany 使用）：
   // 超上限类提示传上限值，softHint 传当前文件总数
   @Trace public batchNoticeCount: number = 0
+  // 外部分享被代码上限截断的数量：发送页显示一次防御性提示
+  @Trace public shareTruncatedCount: number = 0
   // 文件夹扫描结果缓存：StagedFile.folderScanId → 扫描结果
   private folderScans: Map<string, FolderScanResult> = new Map()
   private folderScanSeq: number = 0
   // 暂存区变化后同步已挂载网页分享的防抖定时器（-1 表示无待处理同步）
   private shareSyncTimer: number = -1
   @Trace public discoveredDevices: Array<DiscoveredDevice> = []
+  // 互传发现快照（由 MtaRepository 独立持有，discoveredDevices 不含）：
+  // 供收藏面板在线判定与从收藏面板发起互传发送使用
+  @Trace public mtaDiscoveredDevices: Array<DiscoveredDevice> = []
   // 按设备类型拆分的展示数据源：局域网（LocalSend）与互传联盟（MTA）各占一组，供设备类型标签分别渲染。
   @Trace public localDeviceItemViewModels: Array<DeviceItemViewModel> = []
   @Trace public mtaDeviceItemViewModels: Array<DeviceItemViewModel> = []
@@ -382,7 +439,7 @@ export class SendViewModel {
   @Trace public mtaWifiOn: boolean = true
   // 显示互传提醒开关：关闭时不显示互传相关的连接警告横幅
   @Trace public mtaConnectionWarnings: boolean = true
-  // 协议总开关镜像：关闭时隐藏对应来源设备/收藏并 gate 连接警告（LocalSend 关=收藏全部隐藏，收藏均为局域网设备）
+  // 协议总开关镜像：关闭时隐藏对应来源设备/收藏并 gate 连接警告（收藏按来源分别跟随本地开关）
   @Trace public localSendEnabled: boolean = true
   @Trace public mtaEnabled: boolean = true
   @Trace public cachedTotalSizeText: string = ''
@@ -391,7 +448,8 @@ export class SendViewModel {
   @Trace public isFillingStagedMeta: boolean = false
   // 服务器状态 + 设置镜像
   @Trace public serverReady: boolean = false
-  @Trace public serverNeedsRestart: boolean = false
+  // stop/start 重启窗口内抑制“服务未启动”横幅，避免一闪而过
+  @Trace public serverRestarting: boolean = false
   // 网页服务是否运行：驱动方式区网页图标绿点（服务启动即亮，不要求已挂载文件）
   @Trace public webServiceActive: boolean = false
   // 网页方向允许开关镜像：驱动菜单勾选（勾选表达开关意向，不表达传输中）
@@ -418,6 +476,8 @@ export class SendViewModel {
   private metaFilledUris: Set<string> = new Set()
   // 元数据补全在途链：同一时刻只保留一条，并供发送/分享准备等待其完成
   private metaPrefetchPromise: Promise<void> | undefined = undefined
+  // 图库原图元数据补全在途链：发送/分享准备前需要拿到真实展示名
+  private galleryMetaPromise: Promise<void> | undefined = undefined
   // 暂存项已打开的只读句柄：发送、网页挂载、校验和据此 dup，避免同一批文件被反复 open
   private stagedHandles: Map<string, fs.File> = new Map()
   // 网页分享仍引用、暂不能关闭的句柄（同一 uri 可能因重写内容产生多个旧句柄）：
@@ -435,9 +495,9 @@ export class SendViewModel {
   // 订阅收藏设备变化（由持有该视图模型的页面宿主在生命周期内调用）。
   subscribeFavorites(): void {
     this.favoritesCallback = () => {
-      // LocalSend 总开关关闭时收藏保持隐藏（收藏均为局域网来源设备）
+      // 按协议总开关隐藏对应来源的收藏
       this.favoriteDevices = filterFavoritesByProtocolToggles(getFavoritesService().slice(),
-        this.localSendEnabled);
+        this.localSendEnabled, this.mtaEnabled);
       // 收藏变更（新增/重命名/删除）即时回填附近列表别名，保证两处口径一致
       this.applyFavoriteAliases();
     };
@@ -472,6 +532,11 @@ export class SendViewModel {
     return result;
   }
 
+  /** 关闭发送页外部分享截断提示。 */
+  clearShareTruncatedCount(): void {
+    this.shareTruncatedCount = 0;
+  }
+
   refresh(): void {
     // 失效手动文本条目自检：清除发送文本文件后移除底层文件已消失的条目（先于消费新内容收敛）
     this.pruneMissingStagedTextFiles();
@@ -496,6 +561,10 @@ export class SendViewModel {
         this.updateTotalSizeCache();
         this.scheduleShareSync();
       }
+    }
+    let shareTruncated: number = consumePendingSharedTruncatedCount();
+    if (shareTruncated > 0) {
+      this.shareTruncatedCount += shareTruncated;
     }
     // 消费系统分享的文件夹：逐个扫描后以聚合条目暂存（扫描是异步的，失败只提示）
     let pendingFoldersJson: string = consumePendingSharedFolders();
@@ -568,6 +637,7 @@ export class SendViewModel {
     if (this.mtaBluetoothOn && this.mtaEnabled) {
       mtaDiscovered = getMtaDiscoveredDevices();
     }
+    this.mtaDiscoveredDevices = mtaDiscovered.slice();
     let allDevices: Array<DiscoveredDevice> = [];
     for (let i = 0; i < this.discoveredDevices.length; i++) {
       allDevices.push(this.discoveredDevices[i]);
@@ -622,7 +692,7 @@ export class SendViewModel {
     // 互传发现扫描的启停由页面可见性驱动（MainTabFloating），数据刷新不再拉起扫描
     this.isScanning = isScanningStatus();
     this.serverReady = isServerRunning();
-    this.serverNeedsRestart = doesServerNeedRestart();
+    this.serverRestarting = isServerRestarting();
     this.noWifiWarning = getNoWifiWarning();
     this.allInterfacesDisabled = getAllInterfacesDisabled();
     // 网页方向允许开关镜像：驱动菜单勾选（勾选表达开关意向，不表达传输中）
@@ -637,9 +707,9 @@ export class SendViewModel {
       !hasSharedFiles() && this.stagedFiles.length > 0) {
       this.scheduleShareSync();
     }
-    // LocalSend 总开关关闭时隐藏全部收藏（收藏均为局域网来源设备）
+    // 按协议总开关隐藏对应来源的收藏
     this.favoriteDevices = filterFavoritesByProtocolToggles(getFavoritesService().slice(),
-      this.localSendEnabled);
+      this.localSendEnabled, this.mtaEnabled);
     // 收藏自定义别名回填附近列表（与面板口径一致）
     this.applyFavoriteAliases();
     // 统一刷新状态：MTA 手动刷新窗口随仓储变更通知同步，两个来源都结束后恢复按钮
@@ -653,7 +723,7 @@ export class SendViewModel {
     for (let i = 0; i < devices.length; i++) {
       let d = devices[i];
       // protocol 参与签名：对端切换协议后若签名不变，条目对象不会重建，发送会继续用旧协议
-      parts.push(`${d.fingerprint}|${d.alias}|${this.favoriteAliasFor(d.fingerprint)}|${d.ip}` +
+      parts.push(`${d.fingerprint}|${d.alias}|${this.favoriteAliasFor(favoriteKeyOf(d))}|${d.ip}` +
         `|${d.port}|${d.protocol}|${d.deviceModel}|${d.deviceType}|${d.version}`);
     }
     return parts.join('\n');
@@ -669,7 +739,8 @@ export class SendViewModel {
       let brandId = d.mtaBrandId !== undefined ? d.mtaBrandId : -1;
       let brandName = d.mtaBrandName !== undefined ? d.mtaBrandName : '';
       let is5Ghz = d.mtaIs5Ghz !== undefined && d.mtaIs5Ghz;
-      parts.push(`${senderId}|${bleAddress}|${d.alias}|${brandId}|${brandName}|${is5Ghz}|${d.protocol}`);
+      parts.push(`${senderId}|${bleAddress}|${d.alias}|${brandId}|${brandName}|${is5Ghz}|${d.protocol}` +
+        `|${this.favoriteAliasFor(favoriteKeyOf(d))}`);
     }
     return parts.join('\n');
   }
@@ -681,15 +752,19 @@ export class SendViewModel {
   private applyFavoriteAliases(): void {
     for (let i = 0; i < this.localDeviceItemViewModels.length; i++) {
       let item: DeviceItemViewModel = this.localDeviceItemViewModels[i];
-      item.aliasOverride = this.favoriteAliasFor(item.fingerprint);
+      item.aliasOverride = this.favoriteAliasFor(favoriteKeyOf(item.item));
+    }
+    for (let i = 0; i < this.mtaDeviceItemViewModels.length; i++) {
+      let item: DeviceItemViewModel = this.mtaDeviceItemViewModels[i];
+      item.aliasOverride = this.favoriteAliasFor(favoriteKeyOf(item.item));
     }
   }
 
   /** 该设备收藏的自定义别名（未收藏或未设置自定义别名时返回空串）。 */
-  private favoriteAliasFor(fingerprint: string): string {
+  private favoriteAliasFor(favoriteKey: string): string {
     for (let i = 0; i < this.favoriteDevices.length; i++) {
       let favorite: FavoriteDevice = this.favoriteDevices[i];
-      if (favorite.fingerprint === fingerprint) {
+      if (favorite.fingerprint === favoriteKey) {
         // 仅自定义别名参与覆盖，避免收藏记录中的广播别名滞后于实时发现
         return favorite.customAlias ? favorite.alias : '';
       }
@@ -770,10 +845,14 @@ export class SendViewModel {
   /** 暂存项大小文案：元数据尚未补全时显示占位，避免误显示为 0 B。 */
   getStagedFileSizeText(index: number): string {
     let staged: StagedFile | undefined = this.stagedFiles[index];
-    if (staged === undefined || staged.size === undefined) {
+    if (staged === undefined) {
       return '—';
     }
-    return formatSizeDetailed(staged.size);
+    let size: number | undefined = staged.displaySize !== undefined ? staged.displaySize : staged.size;
+    if (size === undefined) {
+      return '—';
+    }
+    return formatSizeDetailed(size);
   }
 
   /**
@@ -781,11 +860,24 @@ export class SendViewModel {
    * 再处理数百个 URI 的去重/暂存；否则主线程在 Picker 退场期间继续工作，
    * 用户会感觉 Picker 停在原地没有响应。
    */
-  private enqueuePickedUris(uris: Array<string>, source: string): void {
+  private enqueuePickedUris(uris: Array<string>, source: string, galleryOriginal: boolean = false,
+    badgeStates: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined = undefined): void {
     setTimeout((): void => {
       let startMs: number = Date.now();
       if (this.acceptFileCount(countNewStagedUris(uris, this.stagedFiles))) {
         this.stageUris(uris);
+        this.markLivePhotoByBadgeStates(uris, badgeStates);
+        if (galleryOriginal) {
+          // 原图 URI 末段仍可能是选择器的兼容文件名；用媒体库元数据覆盖展示名与大小。
+          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris, true).catch((error: Error): void => {
+            logger.warn('图库原图元数据补全失败：' + String(error));
+          });
+        } else if (badgeStates === undefined || badgeStates.length < uris.length) {
+          // 徽标状态缺失时才回退媒体库 subtype 查询，避免普通图片逐张查询。
+          this.galleryMetaPromise = this.enrichGalleryOriginalMeta(uris, false).catch((error: Error): void => {
+            logger.warn('图库元数据读取失败：' + String(error));
+          });
+        }
       }
       logger.debug(source + '结果暂存耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length);
     }, 0);
@@ -843,16 +935,47 @@ export class SendViewModel {
     if (this.context === undefined) {
       return;
     }
+    let sendOriginal: boolean = isSendOriginal();
     let photoPicker = new photoAccessHelper.PhotoViewPicker();
     let options = new photoAccessHelper.PhotoSelectOptions();
     options.maxSelectNumber = MAX_PICK_SELECT_NUMBER;
+    // 让选择器返回动态照片徽标状态：即使原图未勾选、资产被转换为兼容图，
+    // 也能在暂存列表显示动态照片标签（API 22+）。
+    if (deviceInfo.sdkApiVersion >= MOVING_PHOTO_BADGE_MIN_API &&
+      deviceInfo.apiAvailable(MOVING_PHOTO_BADGE_MIN_API)) {
+      options.isMovingPhotoBadgeShown = true;
+    }
+    // 「发送原图」开关决定选择器是否提供原图选项：
+    // - 开启：显示原图按钮，并在 API 24+ 声明高分辨率、API 26+ 声明 HEIF 与 CURRENT；
+    // - 关闭：隐藏原图按钮，只声明标准分辨率，由系统按兼容格式处理。
+    // 高分辨率与当前格式分别从 API 24、26 开始提供，低版本不能访问对应字段/枚举。
+    options.isOriginalSupported = sendOriginal;
+    if (deviceInfo.sdkApiVersion >= ASSET_COMPATIBLE_CAPABILITY_MIN_API &&
+      deviceInfo.apiAvailable(ASSET_COMPATIBLE_CAPABILITY_MIN_API)) {
+      let capability: photoAccessHelper.AssetCompatibleCapability = {
+        supportedHighResolution: sendOriginal
+      };
+      if (sendOriginal && deviceInfo.sdkApiVersion >= PREFERRED_COMPATIBLE_MODE_MIN_API &&
+        deviceInfo.apiAvailable(PREFERRED_COMPATIBLE_MODE_MIN_API)) {
+        // API 26+ 同时声明 HEIF 能力，与 CURRENT 组合避免系统把 HEIC 转成 JPEG。
+        capability.supportedMimeType = ['image/heic'];
+        options.preferredCompatibleMode = photoAccessHelper.PreferredCompatibleMode.CURRENT;
+      }
+      options.assetCompatibleCapability = capability;
+    }
     try {
       let startMs: number = Date.now();
       let result = await photoPicker.select(options);
       let uris: Array<string> = result.photoUris;
-      logger.debug('图库选择器返回耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length);
-      // 不强制标记为图片：按扩展名区分图片与视频，视频条目由暂存列表懒生成缩略图
-      this.enqueuePickedUris(uris, '图库选择器');
+      let badgeStates: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined = undefined;
+      if (deviceInfo.sdkApiVersion >= MOVING_PHOTO_BADGE_MIN_API &&
+        deviceInfo.apiAvailable(MOVING_PHOTO_BADGE_MIN_API)) {
+        badgeStates = result.movingPhotoBadgeStates;
+      }
+      logger.debug('图库选择器返回耗时=' + (Date.now() - startMs) + 'ms 数量=' + uris.length +
+        ' 原图=' + result.isOriginalPhoto + ' 设置=' + sendOriginal);
+      // 开关开启时 URI 末段可能仍是选择器的兼容文件名，暂存后按媒体库元数据补全展示名与大小。
+      this.enqueuePickedUris(uris, '图库选择器', sendOriginal, badgeStates);
     } catch (e) {
       logger.warn('选择图片或视频失败：' + JSON.stringify(e));
     }
@@ -1355,6 +1478,13 @@ export class SendViewModel {
     }
     this.videoPreviewRequestedUris.clear();
     invalidatePrePreparedItems();
+    // 仅在无在途发送/网页分享时删除生成文件；否则保留给仍在读取的发送使用
+    let canDeleteLiveCache: boolean = this.inFlightSendIps.size === 0 &&
+      !isMtaSendSessionActive() && !hasSharedFiles();
+    clearLivePhotoPrepareCache(canDeleteLiveCache);
+    if (canDeleteLiveCache && this.context !== undefined) {
+      cleanLivePhotoSendCache(this.context);
+    }
     clearAllSendSessions();
     this.cachedTotalSizeText = '';
   }
@@ -1463,16 +1593,19 @@ export class SendViewModel {
     rescanDevices();
   }
 
-  // 构建 MTA 发送页面参数（复用暂存文件；无可发送内容时返回 undefined）
-  buildMtaSendParams(device: DiscoveredDevice): MtaSendRequest | undefined {
+  // 构建 MTA 发送参数（复用暂存文件）：返回结构化准备结果，由调用方按状态给出唯一提示。
+  async buildMtaSendParams(device: DiscoveredDevice): Promise<MtaSendPrepareResult> {
+    let prepared = new MtaSendPrepareResult();
     if (this.stagedFiles.length === 0) {
-      return undefined;
+      return prepared;
     }
     if (this.hasFolderBatch()) {
       // MTA 没有文件夹语义，且接收端会把 zip 条目压成末段名；首版直接阻止。
-      this.setBatchNotice(BatchNoticeKind.mtaFolderUnsupported);
-      return undefined;
+      prepared.status = MtaSendPrepareStatus.folderUnsupported;
+      return prepared;
     }
+    // 图库原图的实际文件名与大小由媒体库异步补全，发送前等待其完成
+    await this.ensureStagedMeta();
     // 文本发送：全部暂存项均为手动文本时以 MTA 原生文本方式发送
     // 判定由共享纯函数提供，不再自行遍历暂存项构建布尔数组
     if (isAllManualText(this.stagedFiles)) {
@@ -1485,7 +1618,7 @@ export class SendViewModel {
       }
       let textContent = combineTextContents(contents);
       if (textContent.length === 0) {
-        return undefined;
+        return prepared;
       }
       let request = buildMtaSendRequest(device, [], [], true, textContent);
       // 单一手输文本：携带其持久文件路径，供详情页按路径读取内容预览
@@ -1493,23 +1626,33 @@ export class SendViewModel {
       if (this.stagedFiles.length === 1) {
         request.textFilePath = this.stagedFiles[0].uri;
       }
-      return request;
+      prepared.status = MtaSendPrepareStatus.ok;
+      prepared.request = request;
+      return prepared;
     }
     let uris: Array<string> = [];
     let descriptors: Array<TransferFileDescriptor> = [];
     for (let i = 0; i < this.stagedFiles.length; i++) {
       let staged = this.stagedFiles[i];
       uris.push(staged.uri);
+      // 图库原图的选择器 URI 末段可能是兼容文件名，发送名以媒体库元数据为准
+      let sendName: string = staged.displayName !== undefined ? staged.displayName : staged.fileName;
       // 尺寸取暂存元数据（异步补全）：MtaSendService 打开直读 fd 时会以句柄属性重算实际大小，
       // 此处仅为请求声明，无需再逐项同步 stat
       descriptors.push({
         fileId: '',
-        fileName: staged.fileName,
+        fileName: sendName,
         size: staged.size !== undefined ? staged.size : 0,
-        fileType: staged.fileType
+        fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType,
+        isLivePhoto: staged.isLivePhoto,
+        // 会话详情绑定原始定位：动态照片预处理会把 fileUris 换成缓存生成文件，
+        // 这里先留下暂存项的源 URI，避免详情与历史记录指向会失效的临时文件
+        originalPath: staged.uri
       });
     }
-    return buildMtaSendRequest(device, uris, descriptors, false, '');
+    prepared.status = MtaSendPrepareStatus.ok;
+    prepared.request = buildMtaSendRequest(device, uris, descriptors, false, '');
+    return prepared;
   }
 
   /** 是否存在进行中的 MTA 发送（发送页「设备忙」反馈，判定取自注册表与收发互斥计数）。 */
@@ -1584,7 +1727,10 @@ export class SendViewModel {
       let inputs: PreparedSendInputs = this.buildPreparedInputs();
       let items: Array<SendFileItem> = await prepareSendFiles(inputs.uris, inputs.manualTextUris,
         inputs.meta, inputs.fds);
-      await updateShareFiles(items);
+      this.applyStagedLivePhotoFlags(items);
+      // 暂存内容变化后重新挂载的清单同样使用 Android 通用动态照片格式
+      let preparedItems: Array<SendFileItem> = await prepareLocalSendItems(this.context, items);
+      await updateShareFiles(preparedItems);
     } catch (_e) {
       // 同步失败：保留原有挂载，不打断进行中的下载
     } finally {
@@ -1618,6 +1764,7 @@ export class SendViewModel {
       let inputs: PreparedSendInputs = this.buildPreparedInputs();
       let items: Array<SendFileItem> = await prepareSendFiles(inputs.uris, inputs.manualTextUris,
         inputs.meta, inputs.fds);
+      this.applyStagedLivePhotoFlags(items);
       if (items.length > 0) {
         await createShareLink(items);
         let shareUrl = getShareLink();
@@ -1641,7 +1788,8 @@ export class SendViewModel {
   // 返回明确发起结果：被拦截不再静默返回，由视图层据结果给出可见提示。
   // `onSessionCreated` 在会话登记后立即回调（发送仍在继续），供「自动进入任务详情」使用。
   async sendToMultipleDeviceInline(device: DiscoveredDevice,
-    onSessionCreated?: (sessionId: string) => void): Promise<SendInitiateResult> {
+    onSessionCreated?: (sessionId: string) => void,
+    allowPlaintext: boolean = false): Promise<SendInitiateResult> {
     // 已有缓存的预准备文件（已含校验和）即视为有内容；否则以暂存内容为准
     let cached: Array<SendFileItem> | undefined = peekPrePreparedItems();
     let hasContent: boolean = (cached !== undefined && cached.length > 0) || this.stagedFiles.length > 0;
@@ -1666,12 +1814,14 @@ export class SendViewModel {
       }
       // 发送前该目标已有会话标识：用于识别本次新建的会话
       let beforeIds: Array<string> = this.sendSessionIdsForIp(device.ip);
+      // LocalSend 目标统一使用 Android 通用格式；缓存 items 不被改写，供其他设备复用
+      let preparedItems: Array<SendFileItem> = await prepareLocalSendItems(this.context, items);
       // 使用 sendToDeviceMulti 发送单设备——它会创建会话并驱动进度（点击即发送，无模式差异）
-      await sendToDeviceMulti([device], items, (unifiedIds: Array<string>) => {
+      await sendToDeviceMulti([device], preparedItems, (unifiedIds: Array<string>) => {
         if (onSessionCreated !== undefined && unifiedIds.length > 0) {
           onSessionCreated(unifiedIds[0]);
         }
-      });
+      }, allowPlaintext);
       // 暂存内容默认保留以支持连续发送；仅在「发送成功后自动清空暂存」开启且本次成功时清空
       if (isAutoClearStagedAfterSend() && this.hasNewSucceededSendTo(device.ip, beforeIds)) {
         this.clearStagedFiles();
@@ -1686,11 +1836,29 @@ export class SendViewModel {
   }
 
   /**
-   * 收藏设备发送编排：在线（发现快照命中）直接发送；离线按已保存地址与端口定向探测，
+   * 从当前统一发现快照中查找收藏的 MTA 设备（按收藏键匹配；离线返回 undefined）。
+   * MTA 收藏无法像 LocalSend 一样按保存地址定向探测，只能依赖当前 BLE 发现结果。
+   */
+  findOnlineMtaDeviceForFavorite(favorite: FavoriteDevice): DiscoveredDevice | undefined {
+    if (!isMtaFavorite(favorite)) {
+      return undefined;
+    }
+    for (let i = 0; i < this.mtaDiscoveredDevices.length; i++) {
+      if (favoriteKeyOf(this.mtaDiscoveredDevices[i]) === favorite.fingerprint) {
+        return this.mtaDiscoveredDevices[i];
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * LocalSend 收藏设备发送编排：在线（发现快照命中）直接发送；离线按已保存地址与端口定向探测，
    * 探测成功后再发送。返回结果枚举供视图层给出提示。
+   * 互传收藏由发送页按当前 BLE 发现结果分流（见 SendContent.mtaFavoriteSend），不经本方法。
    */
   async sendToFavorite(favorite: FavoriteDevice,
-    onSessionCreated?: (sessionId: string) => void): Promise<FavoriteSendResult> {
+    onSessionCreated?: (sessionId: string) => void,
+    allowPlaintext: boolean = false): Promise<FavoriteSendResult> {
     // LocalSend 总开关关闭时不允许发送（入口已置灰，此处为防御纵深）
     if (!this.localSendEnabled) {
       return FavoriteSendResult.disabled;
@@ -1709,9 +1877,22 @@ export class SendViewModel {
       if (probed === undefined) {
         return FavoriteSendResult.probeFailed;
       }
+      // 收藏按 IP 定向探测，DHCP 复用后该地址可能已属于其他设备：必须按指纹确认
+      // 身份，避免把文件发给错误目标。
+      if (!isSameDeviceFingerprint(probed.fingerprint, favorite.fingerprint)) {
+        logger.warn('收藏设备地址已指向其他设备：alias=' + favorite.alias +
+          ' 收藏指纹=' + favorite.fingerprint + ' 实际指纹=' + probed.fingerprint +
+          ' ip=' + favorite.ip);
+        return FavoriteSendResult.probeFailed;
+      }
       device = probed;
     }
-    let result: SendInitiateResult = await this.sendToMultipleDeviceInline(device, onSessionCreated);
+    // 本机启用加密而目标未启用：先让视图弹风险确认，确认后带 allowPlaintext 重发
+    if (deviceNeedsPlaintextConfirmation(device) && !allowPlaintext) {
+      return FavoriteSendResult.plaintextRequired;
+    }
+    let result: SendInitiateResult = await this.sendToMultipleDeviceInline(device, onSessionCreated,
+      allowPlaintext);
     if (result === SendInitiateResult.blocked) {
       return FavoriteSendResult.busy;
     }
@@ -1829,17 +2010,14 @@ export class SendViewModel {
     return false;
   }
 
-  toggleFavorite(fingerprint: string): void {
-    let device: DiscoveredDevice | null = null;
-    for (let i = 0; i < this.discoveredDevices.length; i++) {
-      if (this.discoveredDevices[i].fingerprint === fingerprint) {
-        device = this.discoveredDevices[i];
-        break;
-      }
+  toggleFavorite(device: DiscoveredDevice): void {
+    if (!canFavoriteDevice(device)) {
+      return;
     }
-    if (isFavorite(fingerprint)) {
-      removeFavorite(fingerprint);
-    } else if (device !== null) {
+    let key: string = favoriteKeyOf(device);
+    if (isFavorite(key)) {
+      removeFavorite(key);
+    } else {
       addFavoriteFromDiscovered(device);
     }
   }
@@ -1870,6 +2048,144 @@ export class SendViewModel {
   }
 
   // ── 私有辅助：选择/统计/prepare 收敛 ──
+
+  /**
+   * 用选择器返回的动态照片徽标状态标记暂存项。
+   *
+   * 未勾选原图时系统可能返回兼容静态图，媒体库 PHOTO_SUBTYPE 会丢失；
+   * 徽标状态来自选择器本身，可在这种情况下仍识别动态照片。
+   */
+  private markLivePhotoByBadgeStates(uris: Array<string>,
+    states: Array<photoAccessHelper.MovingPhotoBadgeStateType> | undefined): void {
+    if (states === undefined || states.length === 0) {
+      return;
+    }
+    let itemByUri: Map<string, StagedFile> = new Map<string, StagedFile>();
+    for (let k = 0; k < this.stagedFiles.length; k++) {
+      itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
+    }
+    let changed: boolean = false;
+    let liveCount: number = 0;
+    for (let i = 0; i < uris.length && i < states.length; i++) {
+      let isLive: boolean = states[i] !== photoAccessHelper.MovingPhotoBadgeStateType.NOT_MOVING_PHOTO;
+      if (isLive) {
+        liveCount++;
+      }
+      let item: StagedFile | undefined = itemByUri.get(uris[i]);
+      if (item !== undefined && item.isLivePhoto !== isLive) {
+        item.isLivePhoto = isLive;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.stagedFiles = this.stagedFiles.slice();
+    }
+    if (liveCount > 0) {
+      logger.debug('图库动态照片标记 数量=' + liveCount);
+    }
+  }
+
+  /**
+   * 图库元数据：
+   * - 原图模式覆盖展示名与大小；
+   * - 非原图模式仅在徽标状态缺失时回退，用于识别动态照片。
+   */
+  private async enrichGalleryOriginalMeta(uris: Array<string>, applyOriginalMeta: boolean): Promise<void> {
+    if (this.context === undefined || uris.length === 0) {
+      return;
+    }
+    let helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(this.context);
+    let itemByUri: Map<string, StagedFile> = new Map<string, StagedFile>();
+    for (let k = 0; k < this.stagedFiles.length; k++) {
+      itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
+    }
+    let changed: boolean = false;
+    let liveCount: number = 0;
+    let heicCount: number = 0;
+    await forEachConcurrentlyWithLimit(uris.length, MEDIA_QUERY_CONCURRENCY,
+      async (i: number): Promise<void> => {
+        let uri: string = uris[i];
+        if (!uri.startsWith('file://media/Photo/')) {
+          return;
+        }
+        try {
+          let predicates: dataSharePredicates.DataSharePredicates = new dataSharePredicates.DataSharePredicates();
+          predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
+          let options: photoAccessHelper.FetchOptions = {
+            fetchColumns: [photoAccessHelper.PhotoKeys.DISPLAY_NAME,
+              photoAccessHelper.PhotoKeys.MEDIA_SUFFIX,
+              photoAccessHelper.PhotoKeys.SIZE,
+              photoAccessHelper.PhotoKeys.TITLE,
+              photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE],
+            predicates: predicates
+          };
+          let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> =
+            await helper.getAssets(options);
+          let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+          let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
+          let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
+          let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
+          let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
+          let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
+          let displayName: string = typeof rawName === 'string' ? rawName : '';
+          let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
+          let title: string = typeof rawTitle === 'string' ? rawTitle : '';
+          let size: number = typeof rawSize === 'number' ? rawSize : 0;
+          let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
+          let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
+          let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+          if (isLivePhoto) {
+            liveCount++;
+          } else if (suffix.toLowerCase() === 'heic') {
+            heicCount++;
+          }
+          let item: StagedFile | undefined = itemByUri.get(uri);
+          if (item === undefined) {
+            return;
+          }
+          if (isLivePhoto) {
+            item.isLivePhoto = true;
+          } else if (item.isLivePhoto !== true) {
+            item.isLivePhoto = false;
+          }
+          if (applyOriginalMeta && finalName.length > 0) {
+            item.displayName = finalName;
+            if (size > 0) {
+              item.displaySize = size;
+            }
+          }
+          changed = true;
+        } catch (error) {
+          logger.warn('图库原图元数据读取失败 uri=' + uri + '：' + String(error));
+        }
+      });
+    if (liveCount > 0 || heicCount > 0) {
+      // 汇总一行，避免图片多时逐张记录
+      logger.debug('图库元数据查询完成 文件数=' + uris.length + ' 动态照片=' + liveCount +
+        ' HEIC=' + heicCount);
+    }
+    if (changed) {
+      // 整表替换触发暂存列表刷新（displayName/displaySize 参与列表键）。
+      this.stagedFiles = this.stagedFiles.slice();
+    }
+  }
+
+  /** 用媒体库扩展名修正选择器显示名：优先保留原名主干，缺失时退回 TITLE。 */
+  private normalizeAssetDisplayName(displayName: string, suffix: string, title: string): string {
+    let name: string = displayName.length > 0 ? displayName : title;
+    if (name.length === 0) {
+      return '';
+    }
+    let normalizedSuffix: string = suffix.toLowerCase();
+    if (normalizedSuffix.length === 0 || name.toLowerCase().endsWith('.' + normalizedSuffix)) {
+      return name;
+    }
+    let dot: number = name.lastIndexOf('.');
+    if (dot > 0) {
+      return name.substring(0, dot) + '.' + suffix;
+    }
+    return name + '.' + suffix;
+  }
 
   // 将选择器返回的 uri 列表去重后暂存为 StagedFile 并刷新总大小缓存；
   // 确有条目新增时使既有预准备结果失效（未新增则保持复用）。
@@ -1989,7 +2305,16 @@ export class SendViewModel {
       }
       uris.push(staged.uri);
       if (staged.size !== undefined && staged.lastModified !== undefined) {
-        meta.set(staged.uri, { size: staged.size, lastModified: staged.lastModified });
+        // 图库原图的实际文件名可能与选择器 URI 末段不同，发送清单以媒体库展示名为准
+        if (staged.displayName !== undefined) {
+          meta.set(staged.uri, {
+            size: staged.size,
+            lastModified: staged.lastModified,
+            wireName: staged.displayName
+          });
+        } else {
+          meta.set(staged.uri, { size: staged.size, lastModified: staged.lastModified });
+        }
       }
       let handle: fs.File | undefined = this.stagedHandles.get(staged.uri);
       if (handle !== undefined) {
@@ -2033,6 +2358,15 @@ export class SendViewModel {
    * 补全在途则等待其结束，仍有未补全项时再补一轮；补全失败不影响后续流程。
    */
   private async ensureStagedMeta(): Promise<void> {
+    let galleryMeta: Promise<void> | undefined = this.galleryMetaPromise;
+    if (galleryMeta !== undefined) {
+      try {
+        await galleryMeta;
+      } catch (_e) {
+        // 展示名补全失败不影响发送：发送名回退选择器 URI 末段
+      }
+      this.galleryMetaPromise = undefined;
+    }
     for (let round = 0; round < 8; round++) {
       let promise: Promise<void> | undefined = this.metaPrefetchPromise;
       if (promise === undefined) {
@@ -2238,6 +2572,33 @@ export class SendViewModel {
   // 校验和不在本层计算：改由发送仓储在会话登记（任务即时可见）后于准备态计算，供多设备复用。
   // 手动文本条目的 preview 补设随 uris 一并交由共享准备层统一完成。
   // 返回准备结果；无文件/失败时返回空数组。
+  /**
+   * 按暂存 URI 回填动态照片标记，供发送/分享预处理跳过普通图库图片。
+   * 图库来源在暂存阶段已由徽标或媒体库 subtype 标记；未提供标记的来源保持 undefined。
+   */
+  private applyStagedLivePhotoFlags(items: Array<SendFileItem>): void {
+    if (this.stagedFiles.length === 0 || items.length === 0) {
+      return;
+    }
+    let liveByUri: Map<string, boolean> = new Map<string, boolean>();
+    for (let i = 0; i < this.stagedFiles.length; i++) {
+      let staged: StagedFile = this.stagedFiles[i];
+      let live: boolean | undefined = staged.isLivePhoto;
+      if (live !== undefined) {
+        liveByUri.set(staged.uri, live);
+      }
+    }
+    if (liveByUri.size === 0) {
+      return;
+    }
+    for (let i = 0; i < items.length; i++) {
+      let live: boolean | undefined = liveByUri.get(items[i].filePath);
+      if (live !== undefined) {
+        items[i].isLivePhoto = live;
+      }
+    }
+  }
+
   private async prepareAndCacheItems(): Promise<Array<SendFileItem>> {
     // await 前的暂存指纹：准备期间用户增删暂存会使 await 前后指纹不一致
     let fingerprintBefore: string = this.stagedFingerprint();
@@ -2253,6 +2614,7 @@ export class SendViewModel {
     if (items.length === 0) {
       return items;
     }
+    this.applyStagedLivePhotoFlags(items);
     // 回填源修改时间：按源 URI 匹配（prepareSendFiles 可能跳过失败项，索引不保证对齐）
     let modifiedByUri: Record<string, number> = {};
     for (let i = 0; i < this.stagedFiles.length; i++) {

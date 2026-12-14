@@ -56,7 +56,7 @@ jobs:
         run: |
           ohpm install --all
           cd entry && ohpm install && cd ..
-          cd localsend_ohrs/package && ohpm install && cd ../..
+          cd handysend_core/package && ohpm install && cd ../..
 
       # ── 构建 ──
       # hvigor 26 起 project 模式不再暴露 HAP 模块任务，assembleHap 需模块模式调用

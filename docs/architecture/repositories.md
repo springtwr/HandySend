@@ -20,18 +20,18 @@ VM/View 统一从门面导入，门面通过 re-export 暴露 Repository 函数�
 | 文件 | 职责 |
 |------|------|
 | `AppCore.ets` | 共享运行时：appContext、事件总线（subscribe/unsubscribe/notifyChange）、日志、本地网卡枚举、服务器指纹 |
-| `SettingsRepository.ets` | 全部设置（set/get + Preferences 持久化）、serverNeedsRestart 标志、LocalSend/MTA 协议总开关（get/set + 持久化）、协议部分关闭提示的已展示签名 |
+| `SettingsRepository.ets` | 全部设置（set/get + Preferences 持久化）、LocalSend/MTA 协议总开关（get/set + 持久化）、协议部分关闭提示的已展示签名；不再持有服务器重启布尔，待生效状态由 `ServerRepository` 的运行快照比较得出 |
 | `DeviceRepository.ets` | 设备身份（alias/type/model）、refreshDeviceInfo、getLocalDeviceInfo |
-| `ServerRepository.ets` | 服务器生命周期（start/stop/restart）、serverRunning/serverError/noWifiWarning/allInterfacesDisabled、<br>Rust save_dir 与接收临时目录、孤儿文件清理（细节见注 1）；`startLocalServer` 入口受 LocalSend 总开关守卫（关闭时空操作） |
+| `ServerRepository.ets` | 服务器生命周期（start/stop/restart）、serverRunning/serverError/noWifiWarning/allInterfacesDisabled、<br>启动时捕获运行配置快照（昵称/端口/HTTPS/PIN/组播/发现超时等），提供待生效原因查询与最近启动失败原因；<br>Rust save_dir 与接收临时目录、孤儿文件清理（细节见注 1）；`startLocalServer` 入口受 LocalSend 总开关守卫（关闭时空操作） |
 | `DiscoveryRepository.ets` | 设备发现（事件处理/rescan/staged scan/手动连接） |
 | `SendRepository.ets` | 发送链路的**协议 I/O** 与零拷贝发送、文本消息准备，会话经 `LocalSendSendAdapter` 登记统一注册表（详见注 2） |
 | `ReceiveRepository.ets` | 接收链路的**协议 I/O 与事件来源**、接收目标管理、自动接收决策纯函数，经 `LocalSendReceiveAdapter` 登记注册表（详见注 3） |
 | `ReceiveDirectory.ets` | 接收目录唯一来源：默认 `Download/<包名>/`（DOWNLOAD 模式）、<br>自定义目录（FOLDER Picker + 读写持久授权）、启动激活与失效回退 |
 | `ReceiveTargets.ets` | 接收目标登记：相对路径解析、最终目录/临时文件、路径目标与新建目录登记表，<br>供取消/失败清理与相册保存读取；接收目录由 `ReceiveDirectory.ets` 统一提供 |
-| `MtaRepository.ets` | 应用级 MTA 运行时：发现扫描、接收服务启停、收发互斥、接收命令门面与对外身份刷新（细节见注 4）；接收/扫描/发送后恢复各入口受 MTA 总开关守卫（关闭时空操作） |
+| `MtaRepository.ets` | 应用级 MTA 运行时：发现扫描、接收服务启停、收发互斥、接收命令门面、自动确认判定注入与对外身份刷新（细节见注 4）；接收/扫描/发送后恢复各入口受 MTA 总开关守卫（关闭时空操作） |
 | `WebShareRepository.ets` | 分享链接、Web 上传/下载事件与会话登记；下载任务经 `WebDownloadAdapter` 建模为统一会话（见注 5）；启停与 LocalSend 解耦；按网页独立配置起服，提供地址列表与端口回退 |
 | `ChecksumRepository.ets` | 发送文件校验和计算（sha256，fd-direct 流式哈希） |
-| `FavoritesService.ets` | 收藏设备持久化与订阅（经 AppCore 事件总线同构的 EventBus 实例） |
+| `FavoritesService.ets` | 收藏设备持久化与订阅（经 AppCore 事件总线同构的 EventBus 实例）；收藏键按来源区分（LocalSend 指纹 / MTA `mta:<发送者 ID>`），互传收藏记录带来源快照 |
 | `ReceiveHistoryService.ets` | 接收历史持久化与查询（独立存储文件 `handysend_receive_history`） |
 | `PreferencesRepo.ets` | 设置域偏好读写的唯一数据访问层（基础 get/set + 类型化方法，委托设置存储 `PreferencesUtil` 实例）；各独立存储文件见注 6 |
 
@@ -40,7 +40,8 @@ VM/View 统一从门面导入，门面通过 re-export 暴露 Repository 函数�
 > 文件清理与冷启动接收临时目录清扫。
 >
 > **注 2**：`SendRepository` 为发送链路的**协议 I/O**：sendToDevice/Multi、文件 staging、
-> `resolveSendProtocol`（加密不可降级策略，可独立测试）、send/recv 共享的 `activeProgress`
+> `resolveSendProtocol` / `needsPlaintextConfirmation`（优先加密与明文确认判定，可独立测试）、
+> send/recv 共享的 `activeProgress`
 > （进度事件补齐字节用）+ 共享 URIs inbox；会话创建/进度/终态经 `LocalSendSendAdapter`
 > 登记到统一注册表（仓库自身的会话表只作发送内部簿记，UI/后台/聚合不读取）；每次发送的
 > 逻辑会话标识唯一（时间戳 + 单调计数），并为其派生会话内唯一的文件标识，
@@ -51,7 +52,8 @@ VM/View 统一从门面导入，门面通过 re-export 暴露 Repository 函数�
 > Rust 侧以 pread 从文件头读取，多个会话并发复用同一句柄也不受共享偏移影响；
 > 文本消息准备：prepareSendFiles 对命中「手动文本来源」入参的条目读取文本
 > 内容填入 preview（见「文本消息准备」）。发送前先用 `/info` 做一次 5 秒超时的探活：
-> 旧 IP 不可达时直接按连接失败收口，避免等满 prepare-upload 的 30 秒请求超时。
+> 旧 IP 不可达时直接按连接失败收口，避免等满 prepare-upload 的 30 秒请求超时；
+> 同时校验响应指纹与发现记录一致，DHCP 复用或设备互换 IP 后不会把内容发往其他设备。
 >
 > **注 3**：`ReceiveRepository` 为接收链路的**协议 I/O 与事件来源**：pending requests、
 > 自动确认、接收会话/进度事件、finishReceiveSession、请求轮询、接收直写目标管理（确认接收
@@ -107,7 +109,7 @@ URIs 通过 `setPendingSharedUris/consumePendingSharedUris` inbox 传递；接�
   `initDeviceIdentity()` 与 `loadFromPreferences()`；任何设置 getter/setter 都不得早于该初始化。
   未初始化时读取按默认值处理、写入/删除被丢弃且不抛异常；`PreferencesUtil` 对每个存储实例的
   首次此类访问打一条 warn（`HandySend:PreferencesUtil`），用于定位「设置改了不生效且无报错」。
-- **模式选择**：需要「进程内有效但不持久化」的状态（如 `webLastPort`、`serverNeedsRestart`）必须用
+- **模式选择**：需要「进程内有效但不持久化」的状态（如 `webLastPort`、当前服务器运行配置快照）必须用
   `SettingsRepository` 模块变量；纯用户偏好可让 getter 直接读 Preferences，避免多一份缓存。
 - **读写路径**：VM/View 经 AppService 门面调用 `SettingsRepository`，不直接访问 `PreferencesUtil` /
   `PreferencesRepo`。设备身份是既有例外：`DeviceRepository` 初始化与刷新时直接经 `PreferencesRepo`
@@ -188,7 +190,9 @@ ArkTS 主线程。NativeBridge 解析 JSON（`{"type":"...","payload":{...}}`）
 
 - 传输中断（网络断开/写入失败）时，核心将文件置 `Failed` 并以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
 - 由于 100% 进度事件与 `SessionEnd` 由不同 tokio 任务推送、顺序不保证，ArkTS 侧**延迟 3 秒判定**：
-  若期间会话完成导出则视为成功（不清理），否则按失败处理（显示"传输失败"、清理进度与半成品文件）——避免误删刚写完、尚未导出的文件
+  若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败
+  （已完成文件保留并补记接收历史），否则按失败处理（显示"传输失败"、清理进度与半成品文件），
+  避免误删刚写完、尚未导出的文件
 
 ## 发送 PIN 保护流程
 
@@ -200,7 +204,8 @@ ArkTS 主线程。NativeBridge 解析 JSON（`{"type":"...","payload":{...}}`）
 
 ## 文本消息准备（preview 补设）
 
-LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接收端据此把该条目识别为「文本消息」而非普通 `.txt` 文件。
+LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接收端只把整批恰好一个携带 `preview` 的文本条目识别为
+「文本消息」；混合批次按普通文本文件处理，不展示文本预览。
 
 - `SendRepository.prepareSendFiles(uris, manualTextUris?)` 是全部 LocalSend 发送入口（单目标点击设备、指定 IP 分享、多目标内联发送、网页传输）唯一的条目构造点，preview 补设也集中于此。
 - 「哪些条目属于手动文本」的筛选由 `entry/src/main/ets/model/SendTextPreparation.ets` 的纯函数 `collectManualTextUris(stagedFiles)` 唯一提供：仅收集 `isManualText === true`
@@ -209,14 +214,17 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
   未标记来源的条目（`undefined` 或显式 `false`）即为假。发送参数构建（`SendViewModel.buildMtaSendParams`）调用该函数，不自行构建布尔数组或内联累算。
 - 调用方（`SendViewModel` 的预准备缓存路径 `prepareAndCacheItems`、网页传输路径 `shareByLink`）
   均调用该纯函数取得源定位列表并作为 `manualTextUris` 传入 `prepareSendFiles`；未传入该入参时不补设任何 preview（向后兼容）。
-- 补设按条目独立进行：手动文本条目携带 preview，用户主动选择的 `.txt` 文件不带 preview（`StagedFile.isManualText` 是区分二者的唯一依据），混合内容互不影响。
+- preview 补设按整批判定：仅当选择批次恰好一条手动文本条目时保留 preview；混合批次、多个手动文本
+  或多文件批次一律不补设（即使部分条目准备失败，也按原批次语义处理），按普通文本文件发送。
+  用户主动选择的 `.txt` 文件不带 preview（`StagedFile.isManualText` 是区分手动文本与普通文本文件的唯一依据）。
 - 文本临时文件缺失/不可读时 preview 留空，条目仍按普通文件发送，不影响发送流程完成。
-- 发送路径（点击设备即发送）经 `SendViewModel.prepareAndCacheItems` 现场准备并缓存预准备结果（已含 preview），无第二处消费入口。
+- 发送路径（点击设备即发送）经 `SendViewModel.prepareAndCacheItems` 现场准备并缓存预准备结果（已含最终 preview 判定），无第二处消费入口。
 - 发送结局映射的唯一实现是 `SendRepository.finishSendFailure`：仅当本次发送为「单条文本消息」时，接收端的 403（拒绝）、204（仅预览送达）与 `partialFailure`
   才按已送达处理（`success: true`）。「单条文本消息」的判据由 `entry/src/main/ets/model/SendTextPreparation.ets` 的纯函数 `isSingleTextMessageSend(files)`
   唯一提供：整批恰好一个条目、内容类型为文本、且承载非空 preview 三者同时成立才为真，空集合与其余情形为假。用户主动选择的 `.txt` 文件虽同为文本类型但不承载
   preview，故被拒绝时按普通文件结局报告（会话状态 `declined`），不会误报完成。该纯函数不依赖系统 API / 原生桥接 / UI 上下文，由
-  `entry/src/ohosTest/ets/test/model/SendTextPreparationTest.test.ets` 的纯函数用例覆盖主要分支，发送仓库是其唯一调用方；下游会话状态映射（`sendToDeviceWithSession`）不重复该判定。
+  `entry/src/ohosTest/ets/test/model/SendTextPreparationTest.test.ets` 的纯函数用例覆盖主要分支，发送仓库是其唯一调用方，
+  同时用于 preview 保留判定与发送结局映射；下游会话状态映射（`sendToDeviceWithSession`）不重复该判定。
 
 ## 文本统一落盘与接收历史路径
 
@@ -247,9 +255,10 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
   按 `SourceFileMeta.wireName/sourcePath` 生成相对名与本机路径；文档 Picker/文件夹条目走
   `fd = -1`，Rust 逐文件打开。接收侧 `summarizeInboundFolder` 识别相对路径会话。
   `buildHistoryEntry` 对文件夹与 >100 文件批次只写摘要（`contentKind`/`folder`/
-  `completedCount`/`failedCount`/`failedFiles`）；文件夹内逐文件不写入 `files`，
-  混合批次的独立文件仍保留。接收历史由 `buildFolderReceiveHistoryEntry` 生成文件夹一条，
-  混合批次的独立文件另逐条写入；删除文件夹记录时按 `isFolder` 递归删除。
+  `completedCount`/`failedCount`/`failedFiles`）；`folder.roots` 按根保存名称/路径/文件数/大小/
+  每根完成与失败数；文件夹内逐文件不写入 `files`，混合批次的独立文件仍保留。
+  接收历史每个根生成一条文件夹记录（路径为该根目录），混合批次的独立文件另逐条写入；
+  删除文件夹记录时按该根递归删除。
 - **草稿完成日志**：`SessionDraftStore` 的会话头只在创建/快速保存时写一次，单文件完成
   `appendSessionDraftRecord` 追加 `.log`，恢复时回放；不再逐文件全量重写 JSON。
 - **文件级接收历史**：`ReceiveHistoryEntry` 只写入路径与元数据；读取旧数据时剥离其遗留的 `textContent` 字段并全量回写一次；
@@ -268,17 +277,24 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
 - 失效时机限定为「确有新增条目」：`stageUris` 跳过已暂存条目后按实际新增数判定，`stageTextFile` 在写入暂存列表之后失效；未发生新增时不失效，以保持连续多设备发送的准备结果复用（避免重复计算校验和）。
 - 仅替换条目缩略图（视频首帧，`loadVideoPreview`）不改变发送内容，不失效缓存。
 
-## 协议协商（加密不可降级策略）
+## 协议协商（优先加密 + 明文确认）
 
-纯逻辑提取为 `SendRepository.resolveSendProtocol(localHttps, remoteHttps)`，可独立测试；`sendToDevice` 调用该函数获取协商结果：
+纯逻辑提取为 `SendRepository.resolveSendProtocol(localHttps, remoteHttps)` 与
+`needsPlaintextConfirmation(localHttps, remoteHttps)`，均可独立测试；`sendToDevice` 据此获取协议与确认要求：
 
-1. 发送端启用 HTTPS + 接收端支持 HTTPS → 使用 HTTPS
-2. 发送端启用 HTTPS + 接收端不支持 HTTPS → 错误，拒绝降级（返回 null）
-3. 发送端禁用 HTTPS + 接收端支持 HTTPS → 升级使用 HTTPS（接收端服务器只监听 HTTPS，明文连接无法建立）
-4. 发送端禁用 HTTPS + 接收端不支持 HTTPS → 使用 HTTP
+1. 发送端启用 HTTPS + 接收端启用 HTTPS → 使用 HTTPS，无需确认
+2. 发送端启用 HTTPS + 接收端未启用 HTTPS → 使用 HTTP，发送前需用户确认明文降级
+3. 发送端禁用 HTTPS + 接收端启用 HTTPS → 升级使用 HTTPS（接收端服务器只监听 HTTPS，明文连接无法建立）
+4. 双方都未启用 HTTPS → 使用 HTTP
 
-- 点击设备时前置拦截：发送页在建立会话前用同一函数判定（`SendContent.isProtocolBlocked`），命中第 2 条时不建任务、
-  改为弹说明对话框（关闭本机加密或让对方启用加密），不在本页改动全局开关；发送链路内的拒绝判定保留为防御纵深
+- 点击设备时前置确认：发送页在建立会话前用同一判定（`SendContent.needsPlaintextConfirm`），命中第 2 条时
+  不建任务，改为弹风险确认（标题、要点、取消 / 仍要发送）。附近列表、手动 IP 与收藏设备三个入口一致
+- 发送链路保留兜底：`sendToDevice(..., allowPlaintext)` 在未获确认时仍拒绝，错误文案复用
+  `protocol_mismatch_error`，防止未来新增入口绕过确认
+- 重试沿用上次确认：本次运行内按设备指纹（缺失时按 IP）记录已确认的明文发送，详情页重试不再重复弹窗；
+  记录不持久化，应用重启即失效
+- 确认弹窗不修改全局加密设置；设置项描述同步为「优先使用 HTTPS 加密传输」，
+  关闭加密仍由用户在设置页自行决定
 
 `senderProtocol`：接收端通过 `cert_fingerprint` 是否存在判断发送端协议（有证书→HTTPS，无证书→HTTP），存入 `PendingRequest.senderProtocol`，用于接收对话框验证按钮状态。
 

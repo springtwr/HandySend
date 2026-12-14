@@ -30,6 +30,8 @@ export interface NativeSendResult {
   sessionId: string
   success: boolean
   failedFiles: Array<string>
+  // 因本地源文件打不开/读取失败而失败的文件；只有这些路径模式条目可用句柄回退重试
+  sourceFailedFiles: Array<string>
   error?: NativeHttpError
 }
 
@@ -132,6 +134,39 @@ export interface NativeMtaServerConfig {
   senderBrandId?: number
   /** 模拟品牌名称（可选） */
   senderBrand?: string
+}
+
+// ── 动态照片格式 ──
+
+/** 单文件动态照片布局 */
+export interface NativeLivePhotoInfo {
+  /** `openharmony` 或 `motionphoto` */
+  kind: string
+  imageSize: number
+  videoOffset: number
+  videoSize: number
+  totalSize: number
+  stillTimeMs: number
+}
+
+/** 动态照片检测结果 */
+export interface NativeLivePhotoInspectResult {
+  live: boolean
+  info?: NativeLivePhotoInfo
+}
+
+/** 动态照片拆分结果 */
+export interface NativeLivePhotoSplitResult {
+  imagePath: string
+  videoPath: string
+  info: NativeLivePhotoInfo
+}
+
+/** 动态照片写入结果 */
+export interface NativeLivePhotoWriteResult {
+  outputPath: string
+  size: number
+  kind: string
 }
 
 // ── 安全上下文（TLS 证书身份） ──

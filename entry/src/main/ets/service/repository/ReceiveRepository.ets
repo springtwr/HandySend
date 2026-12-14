@@ -8,7 +8,7 @@ import {
   ReceiveHistoryEntry,
   MediaFileInfo
 } from '../../model/Types';
-import { buildFolderReceiveHistoryEntry } from '../../model/transfer/FolderSummary';
+import { buildFolderReceiveHistoryEntries } from '../../model/transfer/FolderSummary';
 import {
   NativePrepareUploadEvent,
   NativeProgressEvent,
@@ -49,6 +49,7 @@ import {
   SendFileInfo
 } from './SendRepository';
 import { isImage, isVideo } from '../../utils/MimeUtils';
+import { inspectLivePhoto, splitLivePhotoSync } from '../livephoto/LivePhotoService';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
 import {
   RECEIVE_STORAGE_RESERVE_BYTES, StorageCheckVerdict, decideStorageCheck
@@ -248,6 +249,10 @@ export function getPendingRecvMediaPaths(): Array<string> {
         if (mediaList[i].filePath.length > 0) {
           result.push(mediaList[i].filePath);
         }
+        let livePath: string | undefined = mediaList[i].liveVideoPath;
+        if (livePath !== undefined && livePath.length > 0) {
+          result.push(livePath);
+        }
       }
     }
   } catch (_e) {
@@ -347,9 +352,11 @@ function ingestIncomingRequest(
       sessionFileSizes[sessionId + ':' + f.fileId] = f.size;
       sessionFilePaths[sessionId + ':' + f.fileId] = '';
     }
-    // 文本消息判断：仅手动输入文本带 preview，文件选择器选取的 txt 文件不带 preview
+    // 与 LocalSend 接收端一致：文本消息必须是整批恰好一个文本条目且携带 preview；
+    // 混合批次即使携带 preview 也按普通文件处理，不展示文本预览。
     let filePreview: string | undefined = f.preview;
-    if (f.fileType === 'text/plain' && filePreview !== undefined && filePreview.length > 0) {
+    if (files.length === 1 && f.fileType === 'text/plain' && filePreview !== undefined &&
+      filePreview.length > 0) {
       hasMessage = true;
       if (messageText.length === 0) {
         messageText = filePreview;
@@ -609,13 +616,14 @@ function scheduleSessionEndFinishedCheck(sessionId: string): void {
       logger.debug('会话已结束（已完成） 会话=' + sessionId);
       return;
     }
-    // 仍未完成：按失败处理（网络中断/写入失败导致传输中止），
+    // 仍未完成：按传输中断处理（已有完成文件为部分失败，否则整批失败），
     // 清理进度与半成品文件并通知 UI。
     if (receiveSessionStates[sessionId] === 'sending' || receiveSessionStates[sessionId] === 'failed') {
       receiveSessionStates[sessionId] = 'failed';
       removeProgressForSession(sessionId);
-      finishLocalReceiveSession(sessionId, SessionStage.failed, transferInterruptedMessage(),
-        'transfer_interrupted');
+      let completedFiles: number = sessionCompletedCount[sessionId] || 0;
+      finishLocalReceiveSession(sessionId, interruptedReceiveStage(completedFiles),
+        transferInterruptedMessage(), 'transfer_interrupted');
       // 清理该会话在沙箱目录中的半成品文件
       cleanupSessionReceiveFiles(sessionId);
       logger.info('传输中断（异常结束）');
@@ -974,19 +982,36 @@ function finishReceiveSession(sessionId: string): void {
     let allEntries = allEntriesForGallery;
     if (allEntries !== undefined && allEntries.length > 0) {
       let mediaFiles: Array<MediaFileInfo> = [];
+      let appContext = getAppContext();
+      let liveDir: string = appContext !== undefined ? appContext.cacheDir + '/live_photo_inbox' : '';
       for (let i = 0; i < allEntries.length; i++) {
         let e = allEntries[i];
         let isImg: boolean = isImage(e.fileType);
         let isVid: boolean = isVideo(e.fileType);
-        if ((isImg || isVid) && e.filePath.length > 0) {
-          let info: MediaFileInfo = {
-            filePath: e.filePath,
-            fileName: e.fileName,
-            fileType: e.fileType,
-            isImage: isImg
-          };
-          mediaFiles.push(info);
+        if (!((isImg || isVid) && e.filePath.length > 0)) {
+          continue;
         }
+        // 单文件动态照片：同步拆分后以 MOVING_PHOTO 双资源保存。
+        if (isImg && liveDir.length > 0 && inspectLivePhoto(e.filePath) !== undefined) {
+          let split = splitLivePhotoSync(e.filePath, liveDir + '/' + Date.now() + '_' + i);
+          if (split !== undefined) {
+            mediaFiles.push({
+              filePath: split.imagePath,
+              fileName: split.imagePath.substring(split.imagePath.lastIndexOf('/') + 1),
+              fileType: split.imagePath.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg',
+              isImage: true,
+              liveVideoPath: split.videoPath,
+              liveStillTimeMs: split.info.stillTimeMs
+            });
+            continue;
+          }
+        }
+        mediaFiles.push({
+          filePath: e.filePath,
+          fileName: e.fileName,
+          fileType: e.fileType,
+          isImage: isImg
+        });
       }
       if (mediaFiles.length > 0) {
         pendingRecvMediaFiles = JSON.stringify(mediaFiles);
@@ -1144,6 +1169,14 @@ function transferInterruptedMessage(): string {
   } catch (_e) {
   }
   return fallback;
+}
+
+/**
+ * 接收传输中断时的终态：已有文件完成则按部分失败收口，否则整批失败。
+ * 已完成文件由中断清理计划保留并补记接收历史，故部分失败与实际交付一致。
+ */
+export function interruptedReceiveStage(completedFiles: number): SessionStage {
+  return completedFiles > 0 ? SessionStage.partiallyFailed : SessionStage.failed;
 }
 
 // 目标准备失败提示文案（本地化；资源读取失败时回退中文文案）
@@ -1400,8 +1433,9 @@ function fileSizeOf(path: string): number {
   }
 }
 
+// textMessageBatch：调用方按原始批次给出的文本消息判定；缺省按 files 判定。
 function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>, senderAlias: string,
-  pathMap?: Record<string, string>): void {
+  pathMap?: Record<string, string>, textMessageBatch?: boolean): void {
   // 文件夹会话只记一条摘要：接收历史是文件级列表，2000 个文件会挤占大量条目。
   let names: Array<string> = [];
   let sizes: Array<number> = [];
@@ -1411,29 +1445,28 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
     sizes.push(declaredSize !== undefined ? declaredSize : files[i].filePath.length > 0 ?
       fileSizeOf(files[i].filePath) : 0);
   }
-  // 混合批次的第一个条目可能是独立文件：取首个真正的文件夹条目推算根路径
-  let firstFolderPath: string = '';
-  let firstFolderName: string = '';
-  for (let i = 0; i < files.length; i++) {
-    if (files[i].fileName.indexOf('/') > 0) {
-      firstFolderPath = realPathOf(files[i], pathMap);
-      firstFolderName = files[i].fileName;
-      break;
-    }
-  }
-  let folderEntry: ReceiveHistoryEntry | undefined = buildFolderReceiveHistoryEntry(sessionId,
-    names, sizes, firstFolderPath, firstFolderName, senderAlias);
   // 先构建全部条目再一次性落盘：逐条写入会让每次追加都全量序列化整个历史。
-  // 混合批次：文件夹一条摘要，其余独立文件仍逐条记录。
-  let entries: Array<ReceiveHistoryEntry> = [];
-  if (folderEntry !== undefined) {
-    entries.push(folderEntry);
-    logger.debug('已添加文件夹接收历史 count=' + folderEntry.fileCount +
-      ' root=' + folderEntry.fileName);
+  // 文件夹批次按根一条摘要；混合批次的独立文件仍逐条记录。
+  let paths: Array<string> = [];
+  for (let i = 0; i < files.length; i++) {
+    paths.push(realPathOf(files[i], pathMap));
   }
+  let folderEntries: Array<ReceiveHistoryEntry> = buildFolderReceiveHistoryEntries(sessionId,
+    names, sizes, paths, senderAlias);
+  let entries: Array<ReceiveHistoryEntry> = [];
+  for (let i = 0; i < folderEntries.length; i++) {
+    entries.push(folderEntries[i]);
+  }
+  if (folderEntries.length > 0) {
+    logger.debug('已添加文件夹接收历史 roots=' + folderEntries.length);
+  }
+  // 文本消息判定按整批（调用方可传入原始批次判定，覆盖部分成功的子集）；
+  // 未传入时按本次传入条目判定。
+  let isTextMessageBatch: boolean = textMessageBatch !== undefined ? textMessageBatch :
+    isLocalTextMessage(files);
   for (let i = 0; i < files.length; i++) {
     let f = files[i];
-    if (folderEntry !== undefined && f.fileName.indexOf('/') >= 0) {
+    if (folderEntries.length > 0 && f.fileName.indexOf('/') >= 0) {
       continue;
     }
     // 优先使用导出后的真实路径（pathMap），导出失败或未导出的条目回退沙箱路径
@@ -1468,8 +1501,9 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
         // 回退：保持 0
       }
     }
-    // isMessage 判断：text/plain + preview 有内容（LocalSend 协议中手动输入文本的 preview 包含文本内容）
-    let isMsg: boolean = f.fileType === 'text/plain' &&
+    // isMessage 判断：与文本消息口径一致，仅整批恰好一条带 preview 的文本条目；
+    // 混合批次中的文本条目按普通文本文件记录。
+    let isMsg: boolean = isTextMessageBatch && f.fileType === 'text/plain' &&
       f.preview !== undefined && f.preview.length > 0;
     let entry: ReceiveHistoryEntry = {
       id: sessionId + '_' + i,
@@ -1532,7 +1566,8 @@ function recordPartialReceiveHistory(sessionId: string,
       pathMap[entry.fileId] = entry.filePath;
     }
   }
-  recordReceiveHistory(sessionId, completedEntries, senderAlias, pathMap);
+  recordReceiveHistory(sessionId, completedEntries, senderAlias, pathMap,
+    isLocalTextMessage(sessionFileMap[sessionId]));
 }
 
 // 清理接收会话残留文件（传输被取消或失败时调用）。

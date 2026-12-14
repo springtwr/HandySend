@@ -110,6 +110,8 @@ hdc -t <序列号> shell aa test -b com.springtwr.handysend -m entry_test \
 7. 等待异步结果用 `TestHelper` 的 `waitUntil` 条件轮询或事件订阅，不用固定 `sleep` 占位
 8. 需要调用方决策的链路（`prepareUpload` 等）必须在用例内响应，否则发送侧会等满决策超时
 9. 依赖外部环境（PC 端 CLI、对端设备）的用例先做可达性探测，不可达直接跳过；需要"必定失败"的目标用本机保留端口等可立即被拒的端点，避免等待不可达地址的 TCP 连接超时
+10. 直接调用 `nativeSendFiles` 等底层发送接口时，失败后必须按返回的 `sessionId` 取消接收端会话；
+    接收端的单会话槽位只有在全部文件完成或收到取消时释放，残留会让后续发送返回 409
 
 ### 示例
 

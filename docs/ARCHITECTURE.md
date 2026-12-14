@@ -4,7 +4,7 @@
 
 ## 1. 项目概述
 
-HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协议的 HarmonyOS NEXT 局域网文件共享客户端，通过 NAPI 桥接 Rust 协议核心库。
+HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协议的 HarmonyOS NEXT 局域网文件共享客户端，通过 NAPI 桥接 Rust 原生传输核心库。
 
 | 属性 | 值 |
 |------|------|
@@ -20,7 +20,7 @@ HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协�
 | UI | ArkUI (ArkTS) |
 | 协议 | LocalSend v2 (HTTP/HTTPS + UDP 组播/子网扫描发现) |
 | 原生桥接 | HarmonyOS NAPI (napi-ohos 1.2) |
-| 协议核心 | Rust → `liblocalsend_core.so` (HAR: `localsend_ohrs`) |
+| 原生传输核心 | Rust → `libhandysend_core.so` (HAR: `handysend_core`) |
 | 构建 | Hvigor / DevEco Studio / ohrs |
 | 持久化 | Preferences (key-value) |
 | 高端组件 | @kit.UIDesignKit (HdsNavigation / HdsNavDestination / HdsTabs, SDK>=23) |
@@ -56,7 +56,7 @@ HandySend/
 │   │       ├── common/              # DesignTokens + Breakpoints + ImmersiveTitleBar + LanguageConstants + LogDomains + LogLevels + LogFormat
 │   │       └── utils/               # 工具函数（Logger、格式化、校验、偏好读写等）
 │   └── build-profile.json5          # 模块构建配置（不含签名，纳入版本控制）
-├── localsend_ohrs/                   # Rust 原生 HAR 模块
+├── handysend_core/                   # Rust 原生 HAR 模块
 │   ├── Cargo.toml                    # ★ 版本号唯一来源（crate-type=cdylib+lib，napi feature flag）
 │   ├── rust/                         # Rust 源码（详见 architecture/native-bridge.md）
 │   ├── tests/                        # OHRS 集成测试（独立 crate，详见 §7.2）
@@ -78,14 +78,19 @@ HandySend/
 
 `entry/src/main/ets/entryability/EntryAbility.ets`
 
-- 处理系统分享 Intent（`ohos.want.action.sendData/sendMultipleData`）：未消费 pending 与本次新增合并去重后截断（文件 20 条、文本 20 条 20 万字符上限）
+- 处理系统分享 Intent（`ohos.want.action.sendData/sendMultipleData`）：未消费 pending 与本次新增合并去重后截断
+  （文件/文件夹各 500 条，对齐 Share Kit 条目上限；文本 20 条、20 万字符上限。Share Kit 同时限制
+  单次分享的数据描述总量不超过 200KB，实际设备可能在少于 500 条时因体积隐藏应用图标；系统分享面板
+  的可选数量还受设备/选择器限制，模拟器上为 100。代码侧只在合并超过 500 时防御性截断并提示）
+- 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、
+  切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`
   （与页面背景 `page_background` 同值：base `#F2F3F5` / dark `#121212`）；不配置增强启动页 `startWindow` profile
 - `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色
-- 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.10）；
+- 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件
-  （`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.10）
+  （`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
 - 临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
 - 2in1 设备上约束窗口最小尺寸（480×640vp）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
@@ -109,13 +114,14 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 业务逻辑按领域拆分到 `service/repository/`，各 Repository 职责、依赖关系、事件机制详见 [architecture/repositories.md](architecture/repositories.md)。
 
 其中 `service/repository/MtaRepository.ets` 为应用级 MTA 运行时：持有仅用于发现的 `MtaBleClient` 实例与 MTA 接收服务单例，提供发现扫描、
-接收服务启停、收发互斥、接收命令门面与对外身份刷新，接收/扫描各入口受 MTA 总开关守卫（关闭时空操作）；发现/收发编排、模拟品牌与文件保真等细节详见 [architecture/mta.md](architecture/mta.md)。
+接收服务启停、收发互斥、接收命令门面、对外身份刷新与接收自动确认判定注入，接收/扫描各入口受 MTA 总开关守卫（关闭时空操作）；
+发现设备上线时同步已收藏互传设备的实时名称/品牌。发现/收发编排、自动确认与收藏、模拟品牌与文件保真等细节详见 [architecture/mta.md](architecture/mta.md)。
 
 ### 4.3 NativeBridge — NAPI 桥接
 
 `entry/src/main/ets/service/NativeBridge.ets`
 
-从 `localsend_ohrs` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。HAR 接口参数为 JSON 字符串，NativeBridge 负责
+从 `handysend_core` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。HAR 接口参数为 JSON 字符串，NativeBridge 负责
 `JSON.stringify` + 类型映射。完整函数清单及 Rust NAPI 层结构详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
 
 **事件订阅模型**：NativeBridge 提供类型化事件订阅 `onBridgeEvent(eventType, handler)` / `offBridgeEvent(eventType, handler)`，内部维护事件表；NAPI 回调收到
@@ -264,7 +270,14 @@ Web 下载以“下载批次”建模：单文件一批、多文件一个 zip �
 
 详见 [architecture/session-engine.md](architecture/session-engine.md)。
 
-### 4.10 PermissionService — 运行时权限服务
+### 4.10 动态照片传输
+
+动态照片的字节格式、发送目标与相册保存见 [architecture/live-photo.md](architecture/live-photo.md)。
+核心约束：MTA 发送按对端品牌自动生成单文件，双文件来源只发送静态主图；
+LocalSend 与网页发送统一使用 Google 单文件；接收保存时重建为鸿蒙 `MOVING_PHOTO`；
+两鸿蒙设备之间不使用 HandySend。
+
+### 4.11 PermissionService — 运行时权限服务
 
 `entry/src/main/ets/service/PermissionService.ets`
 
@@ -297,7 +310,7 @@ Web 下载以“下载批次”建模：单文件一批、多文件一个 zip �
 
 ## 5. Rust NAPI 层
 
-`localsend_ohrs/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、上游类型隔离（`bridge/adapter/`）、
+`handysend_core/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、上游类型隔离（`bridge/adapter/`）、
 NAPI 适配层（`napi/`，`napi` feature 门控）。核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件保证送达、高频进度事件可丢弃）、
 adapter 以纯函数隔离上游类型、幂等且错误语义明确。
 
@@ -324,8 +337,8 @@ Rust 核心层采用三层测试架构，由 `napi` feature flag 控制编译范
 | 层级 | 位置 | 运行命令 | 说明 |
 |------|------|----------|------|
 | 上游核心测试 | `third_party/localsend/` | `cargo test --target x86_64-unknown-linux-gnu -p localsend --features crypto,discovery,http,multicast` | 验证协议实现正确性 |
-| OHRS 集成测试 | `localsend_ohrs/tests/` | `cargo test --target x86_64-unknown-linux-gnu`（从 `tests/` 目录运行） | 验证桥接层事件管道与配置矩阵（见注 2） |
-| 桥接层单元测试 | `localsend_ohrs/rust/bridge/` | `cargo test --target x86_64-unknown-linux-gnu --no-default-features --lib` | 验证纯函数（清单见注 3） |
+| OHRS 集成测试 | `handysend_core/tests/` | `cargo test --target x86_64-unknown-linux-gnu`（从 `tests/` 目录运行） | 验证桥接层事件管道与配置矩阵（见注 2） |
+| 桥接层单元测试 | `handysend_core/rust/bridge/` | `cargo test --target x86_64-unknown-linux-gnu --no-default-features --lib` | 验证纯函数（清单见注 3） |
 
 > **注 2**：事件管道（server_flow/client_flow/discovery_flow/mta_flow，event_tx/event_rx 直接消费）；
 > 配置矩阵（config_matrix：HTTPS/PIN/校验和开关、多接收者、多文件、进度序列、协议安全边界）；
@@ -351,15 +364,15 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 ### 7.4 NAPI 封装完整性守卫 + 跨层事件契约
 
-实现为 Rust 集成测试（`localsend_ohrs/tests/src/integration/napi_guard.rs`，跨平台，`cargo test` 直接执行），含两个校验：
+实现为 Rust 集成测试（`handysend_core/tests/src/integration/napi_guard.rs`，跨平台，`cargo test` 直接执行），含两个校验：
 
-1. **NAPI 封装完整性**：从 `index.d.ts`（NAPI 构建产物，由 Rust `#[napi]` 生成）提取所有导出函数名，与 `NativeBridge.ets` 的 `import { ... } from 'localsend_ohrs'` 块做差集。差集非空则报错。
+1. **NAPI 封装完整性**：从 `index.d.ts`（NAPI 构建产物，由 Rust `#[napi]` 生成）提取所有导出函数名，与 `NativeBridge.ets` 的 `import { ... } from 'handysend_core'` 块做差集。差集非空则报错。
 2. **跨层事件契约**：解析 `model/NativeTypes.ets::parseNativeEvent` 各 case 分支读取的 payload 字段，与 Rust `BridgeEvent` 序列化契约表（见
    `bridge/event.rs::test_all_event_variants_payload_contract`，同表双端校验）比对。任一端改动事件 tag/字段名（未同步对端）即报错。
 
 **原则**：NAPI 层只导出 ArkTS 实际使用的函数，不存在"导出了但故意不封装"的情形。若某个 NAPI 函数 ArkTS 不需要，应删除该 `#[napi]` 导出（而非豁免）。
 
-触发时机：CI `cargo test` + lefthook pre-commit 钩子（`localsend_ohrs/rust/napi/**` / `NativeBridge.ets` / `model/NativeTypes.ets` / guard 测试本身变更时）。
+触发时机：CI `cargo test` + lefthook pre-commit 钩子（`handysend_core/rust/napi/**` / `NativeBridge.ets` / `model/NativeTypes.ets` / guard 测试本身变更时）。
 
 新增 NAPI 函数时：在 `NativeBridge.ets` 添加封装；若 ArkTS 不需要，则不添加 `#[napi]` 导出。改动 `BridgeEvent` 或 `parseNativeEvent` 事件字段时：两端同步修改（契约测试会拦截单向改动）。
 
@@ -438,9 +451,12 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
   + 1」，为自动生成的「更多」入口预留槽位）；「清空任务历史」常显，无可清除内容（持久化历史 + 已终态可见会话）时置灰不可用
 - 「清空任务历史」为不可逆操作，点击后先弹出共享二次确认弹窗（DialogV2 `AlertDialogV2`，取消 / 确定两键，取消不产生任何效果），确认后
   同时清空持久化历史、已终态可见会话条目与收发文本目录（`filesDir/text_send/` 与 `filesDir/text_recv/`）
-- 列表支持**长按或鼠标右键进入多选**（长按多选与收藏列表同一交互范式）：长按行进入多选，可勾选行同时选中自身，
-  PC/2in1 上鼠标右键点击与长按等价；列表顶部出现操作条（取消 / 全选 / 删除(N)，文案为 `multi_select_*`，与收藏列表共用）；
-  多选模式下行内动作按钮不渲染、点击切换勾选、长按与右键不再重复响应，条目身份不变故点击不再进入详情
+- 列表支持**长按或鼠标右键进入多选**：长按行进入多选，可勾选行同时选中自身，PC/2in1 上鼠标右键点击与长按等价；
+  多选时标题栏标题切换为「未选择 / 已选择 n 项」，左侧显示返回按钮、结束端菜单切换为「全选」
+  （可勾选行全部勾选后改为「取消全选」）与「删除」（文字型胶囊，删除不带数量，未勾选时置灰）；
+  标题栏返回按钮与系统返回均作为「取消」退出多选
+  （PC/2in1 无系统返回，经标题栏返回按钮退出）；多选模式下行内动作按钮不渲染、点击切换勾选、
+  长按与右键不再重复响应，条目身份不变故点击不再进入详情
 - **可勾选范围与「清空任务历史」同一口径**：`viewmodel/TransferCenterViewModel.rowDeletable` 判定——
   持久化历史行与已终态可见会话行可勾选，进行中与待确认会话不可勾选（这两类会话对应动作是取消 / 拒绝，
   「删除」对其无意义）
@@ -468,8 +484,8 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 - 上述文件清理由 `SessionHistoryStore.removeSelfBuiltFilesOf` 统一承担（`clearSessionHistory` 与
   `removeSessionHistoryByIds` 共用），实际删除经 `SendRepository.removeSendTextFiles`，
   完成后发布变更总线通知驱动发送暂存列表自检；路径前缀与目录来源共用 `sendTextDir` 与 `recvTextDir`，避免口径分叉
-- 任务标题栏菜单与「本机信息」半模态参数由 `views/transfer/TransferCenterTitleActions.ets` 统一提供，主入口直接使用；
-  二次确认弹窗的说明文案由 `views/transfer/ClearHistoryConfirmDialog.ets` 统一提供，
+- 任务标题栏菜单（含多选菜单）与「本机信息」半模态参数由 `views/transfer/TransferCenterTitleActions.ets` 统一提供，
+  主入口直接使用；二次确认弹窗的说明文案由 `views/transfer/ClearHistoryConfirmDialog.ets` 统一提供，
   弹窗本体以主入口组件内的 `@Builder` 方法实现（DialogV2 需绑定组件实例），避免文案漂移
 - 清空任务历史后由领域动作层发布变更总线通知，列表与入口置灰状态随通知自动重算
 
@@ -508,9 +524,10 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
   发送侧按目录递归扫描、聚合为一个暂存条目，`fileName` 携带
   `<根目录名>/<相对路径>`，文档 Picker 与文件夹条目走 `fd = -1` 路径模式；接收侧
   按相对路径落盘（逐段净化、接收根目录与目标已有文件/目录同名时整体改名、
-  目录内文件去重，收发上限 2000）。任务详情的文件夹以
-  单行聚合条目呈现，与普通文件行同构并共用展开菜单；混合批次再逐条列出独立文件。
-  文件夹与 >100 文件批次的任务历史只存摘要，接收历史文件夹一条、独立文件逐条；详见
+  目录内文件去重，收发上限 2000）。任务详情的文件夹按根
+  各一行，与普通文件行同构并共用展开菜单；混合批次再逐条列出独立文件。
+  文件夹与 >100 文件批次的任务历史只存摘要（>100 文件的普通批次在任务详情无文件行可展示时，
+  文件区块显示含文件总数的说明行，有失败文件时附「查看失败文件」入口，不留空白卡片），接收历史每个根一条、独立文件逐条；详见
   [architecture/user-file-access.md](architecture/user-file-access.md) §2.2/§2.3
 - 点击任一条目弹出**统一操作菜单**（不再按文件类型隐式绑定点击行为，菜单项与可用性判定见
   [architecture/session-engine.md](architecture/session-engine.md) §9）：「预览全文」/「复制」/「打开所在位置」/「用其他应用打开」/「保存到相册」/「校验和」/「完整文件名」
@@ -535,10 +552,11 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 **ReceiveHistoryPage 行为细节**：
 
 - 列表行展示要素（自上而下）：文件名（最多两行，超出按系统能力选择行中/行尾省略；文本消息条目不展示沙箱文件名，首行改用「文本」标签）
-  → **文本类条目内容缩略预览**（内容可读时渲染，超阈值时为前 128KB 截断内容）
+  → **文本类条目内容缩略预览**（内容可读时渲染；行内只展示两行，读取上限 4KB、参与排版的字符数上限 512）
   → 发送者与大小 → 时间；左侧为类型图标区（图片/视频缩略图就绪时优先，缺失回退类型图标）
 - 缩略预览覆盖**全部文本类条目**（文本消息与用户经文件选择器选中的 `.txt`/`.md` 等一视同仁），内容为按需读取该文件所得：列表行出现时（`onAppear`）触发懒加载，
-  不阻塞列表滚动、渲染期不读盘；读取经共用工具 `utils/FileTextUtil.readTextOfLocation`（预览场景传入预览阈值作为读取上限），文本类判定经
+  读取走异步 I/O、不阻塞列表滚动，渲染期不读盘；行内只展示两行，故仅读取文件头部（`RECEIVE_HISTORY_PREVIEW_READ_MAX_BYTES` = 4KB）并截取前
+  512 字符参与排版（`RECEIVE_HISTORY_PREVIEW_MAX_CHARS`），避免多个超大文本文件在滚动时反复付出读取与长文本排版开销；文本类判定经
   `utils/MimeUtils.isTextFile` 唯一来源；预览行最多两行、超出省略，路径为空、非文本类、文件缺失或读取失败时**不渲染该行**且不报错
 - 预览与条目操作口径与会话详情页**完全一致**，共用同一套公共能力（组件/工具清单见
   [architecture/session-engine.md](architecture/session-engine.md) §9）；调整这些公共实现即两页同步生效
@@ -549,19 +567,22 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
   点击时先确认文件未缺失，文件缺失则提示且不打开目录
 - 条目级可得性口径（`viewmodel/ReceiveHistoryItemViewModel`）：`canViewFullText` = 文本类且路径非空且未超预览阈值；`canCopyText` = 文本类且路径非空；
   `isPreviewOverLimit` = 文本类且路径非空且超预览阈值；`canOpenContainingFolder` = 路径非空；`isSandboxText` = 路径位于收发文本目录内；
-  `savedToGallery` = 接收历史中记录的相册保存标记（只表示曾经保存成功，不检测相册副本是否仍存在）；
-  `previewText` = 按路径读取到的内容（未读取/不可用/超阈值为空串）
+  `savedToGallery` = 接收历史中记录的相册保存标记（同一路径取时间最新的一条；只表示曾经保存成功，不检测相册副本是否仍存在）；
+  `previewText` = 列表行缩略预览片段（按需异步读取前 4KB 并截取前 512 字符；未读取/不可用为空串；查看全文与复制另行按需读取，不受该片段限制）
 - 文本消息完整内容弹窗（点击文本类条目或选择菜单「预览全文」打开）：内容超出可视高度时在弹窗内滚动阅读、支持长按自由选择复制，
   文本按单行居中、多行左对齐排版（与协议会话 ID 弹窗同口径）；保留弹窗内「复制」按钮与内容不可用提示；**超过预览阈值时截断预览前 128KB 并挂截断说明**
-- 列表支持**长按进入多选批量删除**（与收藏列表同一交互范式）：长按条目进入多选并选中该行，列表顶部出现操作条
-  （取消 / 全选 / 删除(N)，文案为 `multi_select_*`，与收藏列表共用）；PC/2in1 上鼠标右键条目打开行内「更多」菜单
+- 列表支持**长按进入多选批量删除**：长按条目进入多选并选中该行，标题栏标题切换为「未选择 / 已选择 n 项」，
+  结束端菜单切换为「全选」（全部勾选后改为「取消全选」）与「删除」（文字型胶囊，删除不带数量，未勾选时置灰），
+  返回操作作为「取消」退出多选；
+  PC/2in1 上鼠标右键条目打开行内「更多」菜单
   （多选模式下不响应），与条目右侧下拉入口共用同一份菜单；多选模式下
   条目右侧「更多」菜单不渲染、点击切换勾选、长按与右键不再重复响应，点击态反馈在多选模式下始终启用
 - 勾选状态挂在条目上（`viewmodel/ReceiveHistoryItemViewModel.selected`，`@Trace`）；列表重建时按 id 从旧条目回填，
   多选过程中刷新不会清空已勾选项；记录被清空后自动退出多选
 - 批量删除经 `ReceiveHistoryService.removeEntries`（按 id 集合移除，含可选的磁盘文件删除），
-  确认弹窗沿用单条删除的 `TipsDialogV2` + `checkTips`，即保留「同时删除文件」勾选项，
-  仅消息文案由「将删除：文件名」改为按勾选条数计数
+  确认弹窗沿用单条删除的 `CustomContentDialogV2` + 自绘正文与勾选项：系统确认弹窗的正文短文本
+  固定居中且无对齐参数，故正文用单段左对齐 `Text` 强制靠左；正文以「此操作不可撤销」提示开头，
+  保留「同时删除文件」勾选项，仅消息文案由「将删除：文件名」改为按勾选条数计数
 - 历史写入统一走 `ReceiveHistoryService.addEntries`（可传一条或多条）：一次传输的多个文件构建完全部条目后**一次性落盘**，
   避免逐条写入导致「全量序列化次数 = 文件数」；超出 `RECEIVE_HISTORY_CAPACITY` 时按 FIFO 丢弃最旧条目并留痕
 - 接收历史只存路径与元数据，不持久化正文；`ReceiveHistoryEntry.textContent` 是旧版本的兼容字段，
@@ -636,40 +657,46 @@ MainTabFloating（@Entry，页面根容器为 HdsNavigation，仅首页栏内容
 | 页签 | 标题栏内容 | 动作实现 |
 |------|-----------|---------|
 | 发送 | 标题「发送」+ 结束端「更多」溢出入口（收纳「本机信息 / 常见问题 / 诊断日志」三项） | 本机信息 → 半模态；常见问题与诊断日志 → 路由栈 |
-| 任务 | 标题「任务」+ 结束端「更多」菜单（文件接收历史 / 清空任务历史） | 文件接收历史 → 路由栈；清空任务历史 → 任务视图模型动作 |
+| 任务 | 标题「任务」+「更多」菜单；多选时改为「未选择 / 已选择 n 项」+「全选 / 取消全选、删除」 | 文件接收历史 → 路由栈；清空任务历史 → 视图模型；多选 → 视图模型 / 壳层确认弹窗；返回 → 退出多选 |
 | 设置 | 标题「设置」，无入口 | — |
 
 设置页顶部显示标题栏，页内保留分组标题与既有分区顺序。
 
 发送页设备展示与收藏口径：
 
-- 附近设备列表由来源注册表驱动渲染，点击设备即发送；条目上的心形图标提供一键收藏 / 取消收藏（写入方）
+- 附近设备列表由来源注册表驱动渲染，点击设备即发送；条目上的心形图标提供一键收藏 / 取消收藏（写入方），
+  LocalSend 与互传设备均适用（互传设备须具备发送者 ID，见下）
 - 发送页只反馈「点到了」与「为什么失败」：点击当帧确认发起，会话失败时弹出常驻失败浮卡
   （原因 + 查看详情/查看任务；超时/连接类失败额外提供刷新设备列表）；
-  进度与结果仍由任务页统一承担。加密不兼容在点击时前置说明，不产生秒失败任务
+  进度与结果仍由任务页统一承担。本机加密而目标未加密时在点击时前置风险确认，确认后仅本次明文发送，不产生秒失败任务
   （见 `docs/architecture/session-engine.md` §11）。可选「点击设备发送后自动进入任务详情」：
   开启时新会话登记后即跳转该会话详情页，失败时不再弹浮卡（详情页已展示原因）
 - 收藏设备的查看与使用统一经方式区「其它方式」菜单的「收藏列表」入口打开的半模态面板承载
   （`views/FavoriteDevicesSheet.ets`，宿主为发送页根 Stack 的 `bindSheet`）：面板列出全部收藏设备并标注
-  在线 / 离线，点击在线设备直接发送（与附近列表一致），点击离线设备先按已保存地址定向探测、成功后再发送、
-  失败给出明确提示；条目「更多」菜单提供设备详情、重命名（自定义别名）、恢复默认别名（还原设备广播名）
+  在线 / 离线，点击在线设备直接发送（与附近列表一致）；LocalSend 离线设备先按已保存地址定向探测、成功后再发送、
+  失败给出明确提示，互传设备离线时无法定向探测、直接提示需在附近并开启互传；条目「更多」菜单提供设备详情、重命名
+  （自定义别名）、恢复默认别名（还原设备广播名）
   与单台删除；PC/2in1 上鼠标右键条目打开同一「更多」菜单（多选模式下不响应）；长按进入多选模式后经顶部操作条批量删除，
   删除（单台 / 批量）均二次确认。入口不以是否已暂存
-  内容为门禁，未选择内容时仍可打开面板，仅在点击设备发起发送时提示先选择内容；无收藏时空态仅提示
+  内容为门禁，未选择内容时仍可打开面板，仅在点击设备发起发送时提示先选择文件；无收藏时空态仅提示
   「暂无已收藏设备」
 - 条目「更多」菜单的「设备详情」先关闭面板再经 `onNavigateTo('DeviceDetailsPage', ...)` 路由跳转到既有
   设备详情页：bindSheet 不支持路由跳转，且模态弹窗跳转新页面时不会自动消失、会遮挡新页面，故须先关闭；
-  参数由 `FavoriteDevice` 构造（可选字段补空串），离线收藏同样可查看已保存信息
-- 面板「在线 / 离线」以发送页发现快照（`SendViewModel.discoveredDevices`）为唯一事实源，经视图
-  `@Monitor('viewModel.discoveredDevices')` 驱动重算，与附近列表口径一致并实时反映设备上下线
+  参数由 `FavoriteDevice` 构造（可选字段补空串），离线收藏同样可查看已保存信息；互传收藏的详情页展示来源、品牌与
+  发送者 ID，隐藏仅适用于局域网设备的 IP/端口/协议版本与指纹验证入口
+- 面板「在线 / 离线」以发送页发现快照为唯一事实源（LocalSend 取 `discoveredDevices`、互传取
+  `mtaDiscoveredDevices`），经对应 `@Monitor` 驱动重算，与附近列表口径一致并实时反映设备上下线；
+  在线判定按收藏键进行（LocalSend 为设备指纹，互传为 `mta:<发送者 ID>`）
 - **面板关闭时退出多选**：面板视图模型是发送页的 `@Local` 字段（生命周期跟随发送页而非面板），
   `bindSheet` 关闭只隐藏面板、不销毁该实例，故由 `@Monitor('isShowFavoritesSheet')` 在关闭时显式
   `exitSelection()` 复位；否则再次打开面板会直接呈现上次遗留的多选态与勾选
 - 收藏变更（新增 / 重命名 / 删除）经 `FavoritesService` 变更总线实时同步到面板与附近列表的心形状态；
   收藏的自定义别名回填附近列表条目（`DeviceItemViewModel.aliasOverride`），使同一设备两处显示一致
-- 收藏条目与附近列表共用同一套设备图标（`DeviceIconUtil`）与徽标样式；面板仅覆盖 LocalSend 来源设备，
-  互传联盟（MTA）设备不纳入收藏——其对端身份取自对端广播的发送者 ID，是否跨会话稳定由对端实现决定，
-  不能作为收藏所需的持久身份保证
+- 收藏条目与附近列表共用同一套设备图标（`DeviceIconUtil`）与徽标样式；互传收藏改用对端品牌图标与
+  「互传 + 品牌」徽标，与 MTA 附近列表同口径；收藏面板按协议总开关过滤来源，任一来源开启即可打开
+- 互传收藏键为 `mta:<发送者 ID>`，不以会轮换的 BLE 地址作身份；发送者 ID 缺失时附近列表隐藏心形，
+  收藏面板入口与自动确认配对均只依赖稳定身份。对端发送者 ID 是否跨会话稳定由对端实现决定；
+  身份变化只导致收藏不再命中或自动确认回退手动确认，需要重新收藏，不会误判其他设备
 
 应用主页根容器作为全应用拖放目标接收统一拖拽数据（统一数据管理框架 UDMF）：根容器声明 `allowDrop`，
 任意页签与子页面拖入均可生效，放下后回到发送页并展示新加入的暂存内容；拖入文件夹经与文件夹选择、
@@ -678,7 +705,9 @@ MainTabFloating（@Entry，页面根容器为 HdsNavigation，仅首页栏内容
 容错反馈与授权可靠性提示详见 [architecture/drag-drop.md](architecture/drag-drop.md)。
 
 MTA（互传联盟）主流程接入复用上述统一列表：发现的互传联盟设备经 `DiscoveredDevice` 统一形状（`protocol = 'mta'`）合并进统一设备集，发送经 `MtaSendAdapter`、接收经 `MtaReceiveAdapter`
-登记到统一注册表，对外身份品牌取自设置项「模拟品牌」。发现扫描策略、来源标签与警告横幅、收发编排、模拟品牌与文件信息保真详见 [architecture/mta.md](architecture/mta.md)。
+登记到统一注册表，对外身份品牌取自设置项「模拟品牌」。接收支持三档自动确认（关闭 / 仅收藏设备 / 始终接收），
+配对判定按接收请求的发送者 ID 与收藏键 `mta:<发送者 ID>` 匹配；互传设备可收藏并在收藏面板管理与发送。
+发现扫描策略、来源标签与警告横幅、收发编排、自动确认与收藏、模拟品牌与文件信息保真详见 [architecture/mta.md](architecture/mta.md)。
 
 协议禁用态按「是否还有可用路径」分级呈现：
 
@@ -751,9 +780,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 | 分区组件 | 内容 | 所属分组 |
 |----------|------|----------|
 | `GeneralSettingsSection` | 设备名称（随机/系统名称）<br>+ 文件保存目录（默认 `Download/<包名>/`，默认值显示应用名；支持时可选自定义目录，否则置灰）<br>+ 允许后台接收（通知权限未开启时置灰）<br>+ 保存到相册/自动进入任务详情/自动清空选中文件<br>+ 通知与「设备发现和连接」的权限状态 | 通用（接收与发送） |
-| `NetworkSettingsSection` | LocalSend 单卡片：LocalSend 总开关（关闭即停服务器与设备发现；有活跃传输时关闭经二次确认弹窗，确认后中断相关会话）<br>+ 服务器状态（启停/重启，总开关关闭时显示「已禁用」且按钮置灰）+ 自动确认请求 + 接收 PIN<br>+ 高级设置折叠（含安全信息（证书）半屏弹窗）+ 服务器重启与网络警告横幅（「无 Wi-Fi」「接口全关」显式联动总开关，关闭时不显示；细节见注 4） | LocalSend |
+| `NetworkSettingsSection` | LocalSend 单卡片：LocalSend 总开关（关闭即停服务器与设备发现；有活跃传输时关闭经二次确认弹窗，确认后中断相关会话）<br>+ 服务器状态（启停/重启，总开关关闭时显示「已禁用」且按钮置灰）+ 自动确认请求 + 接收 PIN<br>+ 高级设置折叠（含安全信息（证书）半屏弹窗）+ 网络警告横幅（「无 Wi-Fi」「接口全关」显式联动总开关，关闭时不显示；细节见注 4） | LocalSend |
 | `ReceiveSettingsSection` | 自动确认请求（半屏弹窗）+ 接收 PIN（输入弹窗）；作为 LocalSend 卡片的内容片段（无卡片容器） | LocalSend |
-| `MtaSettingsSection` | MTA 总开关（关闭即停接收服务与发现扫描；有活跃传输时关闭经二次确认弹窗）<br>+ 允许接收开关（总开关关闭时置灰不可用）+ 显示互传提醒开关 + 模拟品牌行（品牌图标 + 本地化显示名）与 `bindSheet` 品牌选择（点选即生效并关闭） | 互传联盟（MTA） |
+| `MtaSettingsSection` | MTA 总开关（关闭即停接收服务与发现扫描；有活跃传输时关闭经二次确认弹窗）<br>+ 允许接收开关（总开关关闭时置灰不可用）+ 自动确认请求（半屏弹窗三选一：关闭 / 仅收藏设备 / 始终接收，<br>高风险档位经确认弹窗，总开关关闭时置灰）+ 显示互传提醒开关 + 模拟品牌行（品牌图标 + 本地化显示名）与 `bindSheet` 品牌选择（点选即生效并关闭） | 互传联盟（MTA） |
 | `WebSettingsSection` | 网页传输总开关 + 允许上传<br>高级设置折叠（加密、端口、网络接口）<br>与面板启停同步（访问码在面板展示） | 网页传输 |
 | `AppearanceSettingsSection` | 主题/语言半屏弹窗 + 滚动隐藏页签 | 外观 |
 | `MoreSettingsSection` | 关于/评价/反馈/赞助半屏弹窗 + 缓存（右侧显示当前大小）+ 诊断日志入口 + 恢复默认 | 更多 |
@@ -765,6 +794,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 通用分组与协议分组共用同一 `order` 序列混排（`listSettingsGroups()` 按其升序返回），新增协议仍只需注册自己的分组。
 首个分组不渲染分组标题，其卡片直接作为内容区首元素（`showTitle: false`）。
 LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动确认请求 → 接收 PIN 码 → 高级设置折叠。
+待生效设置不在设置页内单独渲染横幅：壳层在所有主页签统一显示 `SettingsPendingChip`，
+摆放与发送失败浮卡一致（侧边栏形态贴右下角，其余形态底部居中），直接提供重启入口，
+设置页根页签不再隐藏该卡片。
 
 本机信息经发送页标题栏「本机信息」入口的 `bindSheet` 呈现（`LocalDeviceSection`），不作为设置分组；
 内容按本机对外宣告的路径分四段，与「设备详情页」的对端字段口径互为镜像：
@@ -895,7 +927,7 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
 - 子组件参数：`@Param`（引用语义）
 - 子组件回调：`@Event`
 - 列表渲染：`Repeat` + `.each()/.key()`
-- 弹窗：DialogV2（ConfirmDialogV2/AlertDialogV2/TipsDialogV2/CustomContentDialogV2）经 `openCustomDialog({ builder })` 打开；C 类自定义弹窗保留 DialogService（`@Builder` + `openCustomDialog`）
+- 弹窗：DialogV2（ConfirmDialogV2/AlertDialogV2/CustomContentDialogV2）经 `openCustomDialog({ builder })` 打开；C 类自定义弹窗保留 DialogService（`@Builder` + `openCustomDialog`）
 - 业务/共享状态：ViewModel 属性（@ObservedV2 + @Trace）+ Repository 模块变量（SSOT）
 - 跨组件通知：Repository 事件总线（`subscribe`/`unsubscribe`/`notifyChange`）+ FavoritesService 回调
   （`FavoritesService` 另导出 `renameFavorite`/`restoreDefaultAlias`/`removeFavorites`/`canRestoreDefaultAlias` 等收藏管理接口，供收藏面板消费）
@@ -926,8 +958,9 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
   由变更总线回调兜底重试；从通知进入前台时，点击通知那一刻已存在的待确认请求不再补开）
 - 通知深链：通知点击意图经 Want 参数 `handysend.navigate`（`transferCenter` / `sessionDetail`）传递，
   详情意图另携带 `handysend.sessionId`；`EntryAbility`（冷启动 `onCreate` / 热启动 `onNewWant`）解析后置位
-  `AppService` 一次性深链信号（置位时触发变更总线）；`MainTabFloating` 在冷启动 `aboutToAppear` 与热启动订阅回调中消费，
+  `AppService` 一次性导航信号（置位时触发变更总线）；`MainTabFloating` 在冷启动 `aboutToAppear` 与热启动订阅回调中消费，
   消费时先 `pathStack.clear(false)` 回到根、任务页签滚动位置归零并切到任务页签，详情落点再压入 `SessionDetailPage`。
+  系统分享接收后复用同一信号，目标为 `send`，落点为发送页（见 §4.1）。
   落点口径：终态通知按本轮传输任务数、待确认通知按待确认数——仅一个任务时进详情，多个合并时进任务中心；
   实况进度与保活通知的点击目标在申请长时任务时固定，始终保持任务中心
 - 任务入口数量：`MainTabViewModel.activeTransferCount` 取 `TransferSessionRegistry.getUnfinishedCount()`（非终态 = 进行中 + 待确认），
@@ -975,7 +1008,7 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
 
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
-除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.10）查询。后台传输的实况进度通知（§4.7）
+除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.11）查询。后台传输的实况进度通知（§4.7）
 与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
 通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「通用」分组：未授权时点击先申请；
 已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，
@@ -1007,7 +1040,9 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
   文本与文件混合的请求不写剪贴板）、
   相册保存（SaveButton 安全控件 + MediaAssetChangeRequest，无需 WRITE_IMAGEVIDEO 权限）、
   接收历史（含 savedToGallery 标记）、指纹验证（Material Icons 图标体系 + SHA-256 哈希对齐 LocalSend v1.18）
-- **互传联盟（MTA）**：基础收发（发送页按设备来源标签发现并单目标发送互传联盟设备，含原生文本；应用前台按「允许接收」开关自动接收互传联盟设备传输，落盘并按真实类型写入接收历史）
+- **互传联盟（MTA）**：基础收发（发送页按设备来源标签发现并单目标发送互传联盟设备，含原生文本；应用前台按「允许接收」开关接收互传联盟设备传输，
+  自动确认三档（关闭 / 仅收藏设备 / 始终接收）决定是否跳过确认，落盘并按真实类型写入接收历史）、
+  互传设备收藏（收藏键为发送者 ID，收藏面板在线直发、离线需附近重新发现）
 - **系统集成**：深色模式、外部分享、文件中转站拖入（跨应用统一拖拽 UDMF，文件/文件夹/图片/文本/链接）、PC 关闭二次确认（2in1 有传输点 X 弹出继续/退出确认，无传输直接退出，见 §4.1）
 
 统一会话详情页向对端会话展示（接收显示发送方/来自、发送显示接收方/发送到），列出文件清单与逐文件独立进度条及状态（等待/传输中/已完成）；发送页设备条目只承担发现与选择、

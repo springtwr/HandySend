@@ -806,6 +806,66 @@ export default function SessionHistoryStoreTest() {
           expect(built.folder !== undefined).assertTrue()
           if (built.folder !== undefined) {
             expect(built.folder.name).assertEqual('Photos')
+            expect(built.folder.roots !== undefined).assertTrue()
+            if (built.folder.roots !== undefined) {
+              expect(built.folder.roots.length).assertEqual(1)
+              expect(built.folder.roots[0].name).assertEqual('Photos')
+              expect(built.folder.roots[0].path).assertEqual('/storage/Users/currentUser/Download/Photos')
+              expect(built.folder.roots[0].completedCount).assertEqual(2)
+              expect(built.folder.roots[0].failedCount).assertEqual(0)
+            }
+          }
+        }
+      }
+      resetRegistry()
+    })
+
+    it('build_entry_multiRootFolderKeepsRootSummaries', 0, () => {
+      resetRegistry()
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 2,
+        fileCount: 3,
+        totalBytes: 60,
+        roots: [
+          { name: 'A', path: '/storage/Users/currentUser/Download/A', fileCount: 2, totalBytes: 20 },
+          { name: 'B', path: '/storage/Users/currentUser/Download/B', fileCount: 1, totalBytes: 40 }
+        ]
+      }
+      let input: SessionCreateInput = {
+        protocolKey: 'test',
+        protocolSessionId: 'multi-folder',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peer: emptyPeer(),
+        files: [{
+          fileId: 'f1', fileName: 'A/a.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f2', fileName: 'A/b.txt', fileType: 'text/plain', totalBytes: 10
+        }, {
+          fileId: 'f3', fileName: 'B/c.txt', fileType: 'text/plain', totalBytes: 40
+        }],
+        capabilities: defaultCapabilities(),
+        contentKind: SessionContentKind.folder,
+        folder: folder
+      }
+      let s = createSession(input)
+      finish(s.id, SessionStage.succeeded)
+      let current = getSession(s.id)
+      if (current !== undefined) {
+        let built = buildHistoryEntry(current)
+        expect(built !== undefined).assertTrue()
+        if (built !== undefined) {
+          expect(built.folder !== undefined).assertTrue()
+          if (built.folder !== undefined && built.folder.roots !== undefined) {
+            expect(built.folder.roots.length).assertEqual(2)
+            expect(built.folder.roots[0].name).assertEqual('A')
+            expect(built.folder.roots[0].completedCount).assertEqual(2)
+            expect(built.folder.roots[0].failedCount).assertEqual(0)
+            expect(built.folder.roots[1].name).assertEqual('B')
+            expect(built.folder.roots[1].completedCount).assertEqual(1)
+            expect(built.folder.roots[1].path).assertEqual('/storage/Users/currentUser/Download/B')
           }
         }
       }

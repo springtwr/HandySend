@@ -3,6 +3,7 @@ import {
   refreshDeviceInfo,
   setReceivePin,
   setSaveToGallery,
+  setSendOriginal,
   setDestination,
   getReceiveDirectoryUri,
   setReceiveDirectoryUri,
@@ -24,12 +25,13 @@ import {
   setVerifyChecksums,
   setAutoClearStagedAfterSend,
   setAutoConfirmMode,
-  restartServer,
+  restartServer as restartLocalSendServer,
   startServer,
   stopServer,
   getAutoConfirmMode,
   getReceivePin,
   isSaveToGallery,
+  isSendOriginal,
   setBackgroundReceiveEnabled,
   isBackgroundReceiveEnabled,
   getDestination,
@@ -46,7 +48,8 @@ import {
   getDiscoveryTimeout,
   getEncryptedTransfer,
   isServerRunning,
-  doesServerNeedRestart,
+  isServerRestarting,
+  getLastServerStartError,
   getNoWifiWarning,
   getAllInterfacesDisabled,
   subscribe,
@@ -77,6 +80,8 @@ import {
   restartWebService,
   getMtaReceiveEnabled,
   setMtaReceiveEnabled,
+  getMtaAutoConfirmMode,
+  setMtaAutoConfirmMode,
   applyMtaEnabled,
   applyMtaReceiveEnabled,
   stopMtaReceive,
@@ -123,6 +128,7 @@ import {
   DEFAULT_AUTO_CONFIRM_MODE,
   DEFAULT_RECEIVE_PIN,
   DEFAULT_SAVE_TO_GALLERY,
+  DEFAULT_SEND_ORIGINAL,
   DEFAULT_BACKGROUND_RECEIVE,
   DEFAULT_DESTINATION,
   DEFAULT_RECEIVE_DIRECTORY_URI,
@@ -146,6 +152,7 @@ import {
   DEFAULT_WEB_HTTPS_ENABLED,
   DEFAULT_WEB_PORT,
   DEFAULT_MTA_RECEIVE_ENABLED,
+  DEFAULT_MTA_AUTO_CONFIRM_MODE,
   DEFAULT_MTA_SIMULATED_BRAND,
   DEFAULT_MTA_CONNECTION_WARNINGS,
   DEFAULT_CUSTOM_ALIAS
@@ -155,6 +162,7 @@ import {
   cancelSessions as cancelActiveSessions,
   confirmDisableDirection
 } from '../service/transfer/ProtocolDisableGuard';
+import { confirmLocalSendRestart } from '../service/transfer/LocalSendRestartGuard';
 import { listActiveSessionsByProtocolKeys } from '../service/transfer/TransferSessionRegistry';
 import { DialogService } from '../service/DialogService';
 import { TransferSession } from '../model/transfer/TransferSession';
@@ -194,6 +202,8 @@ export class SettingsViewModel {
   @Trace public autoConfirmMode: string = DEFAULT_AUTO_CONFIRM_MODE as string
   @Trace public receivePin: string = DEFAULT_RECEIVE_PIN
   @Trace public saveToGallery: boolean = DEFAULT_SAVE_TO_GALLERY
+  // 图库选择时是否保留原始格式与分辨率（默认开启，关闭后走系统兼容格式）
+  @Trace public sendOriginal: boolean = DEFAULT_SEND_ORIGINAL
   @Trace public backgroundReceive: boolean = DEFAULT_BACKGROUND_RECEIVE
   @Trace public localSendEnabled: boolean = DEFAULT_LOCALSEND_ENABLED
   @Trace public mtaEnabled: boolean = DEFAULT_MTA_ENABLED
@@ -206,6 +216,7 @@ export class SettingsViewModel {
   @Trace public webActualPort: number = 0
   @Trace public webPortFallback: boolean = false
   @Trace public mtaReceiveEnabled: boolean = DEFAULT_MTA_RECEIVE_ENABLED
+  @Trace public mtaAutoConfirmMode: string = DEFAULT_MTA_AUTO_CONFIRM_MODE.toString()
   @Trace public mtaSimulatedBrandId: number = DEFAULT_MTA_SIMULATED_BRAND
   @Trace public mtaConnectionWarnings: boolean = DEFAULT_MTA_CONNECTION_WARNINGS
   @Trace public destination: string = DEFAULT_DESTINATION
@@ -223,7 +234,7 @@ export class SettingsViewModel {
   @Trace public verifyChecksums: boolean = DEFAULT_VERIFY_CHECKSUMS
   @Trace public autoClearStaged: boolean = DEFAULT_AUTO_CLEAR_STAGED
   @Trace public autoOpenSessionDetail: boolean = DEFAULT_AUTO_OPEN_SESSION_DETAIL
-  @Trace public serverNeedsRestart: boolean = false
+  @Trace public serverStartError: string = ''
   @Trace public hideTabBarOnScroll: boolean = DEFAULT_HIDE_TAB_BAR_ON_SCROLL
   @Trace public theme: string = DEFAULT_THEME
   @Trace public locale: string = DEFAULT_LOCALE
@@ -258,6 +269,7 @@ export class SettingsViewModel {
     this.autoConfirmMode = getAutoConfirmMode() as string;
     this.receivePin = getReceivePin();
     this.saveToGallery = isSaveToGallery();
+    this.sendOriginal = isSendOriginal();
     this.backgroundReceive = isBackgroundReceiveEnabled();
     this.localSendEnabled = getLocalSendEnabled();
     this.mtaEnabled = getMtaEnabled();
@@ -270,6 +282,7 @@ export class SettingsViewModel {
     this.webActualPort = getWebActualPort();
     this.webPortFallback = isWebPortFallback();
     this.mtaReceiveEnabled = getMtaReceiveEnabled();
+    this.mtaAutoConfirmMode = getMtaAutoConfirmMode().toString();
     this.mtaSimulatedBrandId = getMtaSimulatedBrand();
     this.mtaConnectionWarnings = isMtaConnectionWarnings();
     this.destination = getDestination();
@@ -288,8 +301,10 @@ export class SettingsViewModel {
     this.discoveryTimeout = getDiscoveryTimeout();
     this.networkWhitelist = getNetworkWhitelist();
     this.networkBlacklist = getNetworkBlacklist();
-    this.serverReady = isServerRunning();
-    this.serverNeedsRestart = doesServerNeedRestart();
+    if (!isServerRestarting()) {
+      this.serverReady = isServerRunning();
+    }
+    this.refreshServerStartError();
     this.noWifiWarning = getNoWifiWarning();
     // 权限为系统状态（非持久化设置），随设置加载一并查询刷新
     this.notificationGranted = isNotificationPermissionGranted();
@@ -311,8 +326,10 @@ export class SettingsViewModel {
 
   subscribe(): void {
     this.refreshCallback = () => {
-      this.serverReady = isServerRunning();
-      this.serverNeedsRestart = doesServerNeedRestart();
+      if (!isServerRestarting()) {
+        this.serverReady = isServerRunning();
+      }
+      this.refreshServerStartError();
       this.noWifiWarning = getNoWifiWarning();
       this.allInterfacesDisabled = getAllInterfacesDisabled();
       // 网页方向开关可由面板内按钮改写（双向同步），此处一并重读，
@@ -338,6 +355,11 @@ export class SettingsViewModel {
 
   unsubscribe(): void {
     unsubscribe(this.refreshCallback);
+  }
+
+  /** 刷新服务器启动错误；待生效状态由壳层提示卡与重启守卫统一处理。 */
+  refreshServerStartError(): void {
+    this.serverStartError = getLastServerStartError();
   }
 
   setAlias(value: string): void {
@@ -375,6 +397,12 @@ export class SettingsViewModel {
   setGallerySaveEnabled(on: boolean): void {
     this.saveToGallery = on;
     setSaveToGallery(on);
+  }
+
+  /** 图库选择原图开关：仅影响之后从图库选择的图片/视频。 */
+  setSendOriginalValue(on: boolean): void {
+    this.sendOriginal = on;
+    setSendOriginal(on);
   }
 
   /**
@@ -644,6 +672,18 @@ export class SettingsViewModel {
     }
   }
 
+  // MTA 自动确认模式：写入持久化设置；接收链路在下一次请求到达时读取最新值
+  setMtaAutoConfirmModeValue(mode: string): void {
+    this.mtaAutoConfirmMode = mode;
+    if (mode === 'off') {
+      setMtaAutoConfirmMode(AutoConfirmMode.off);
+    } else if (mode === 'paired') {
+      setMtaAutoConfirmMode(AutoConfirmMode.paired);
+    } else {
+      setMtaAutoConfirmMode(AutoConfirmMode.on);
+    }
+  }
+
   // 模拟品牌：持久化后刷新接收广播身份（接收未运行时为空操作）
   setMtaSimulatedBrandValue(id: number): void {
     this.mtaSimulatedBrandId = id;
@@ -785,8 +825,13 @@ export class SettingsViewModel {
     setVerifyChecksums(on);
   }
 
-  restartServer(): Promise<string | void> {
-    return restartServer();
+  /** 设置页服务器状态的重启入口：有 LocalSend 传输时先确认，确认后中断并重启。 */
+  async restartServer(): Promise<string | void> {
+    let confirmed: boolean = await confirmLocalSendRestart();
+    if (!confirmed) {
+      return;
+    }
+    return restartLocalSendServer();
   }
 
   startServer(): Promise<string | void> {
@@ -810,6 +855,8 @@ export class SettingsViewModel {
     setReceivePin(DEFAULT_RECEIVE_PIN);
     this.saveToGallery = DEFAULT_SAVE_TO_GALLERY;
     setSaveToGallery(DEFAULT_SAVE_TO_GALLERY);
+    this.sendOriginal = DEFAULT_SEND_ORIGINAL;
+    setSendOriginal(DEFAULT_SEND_ORIGINAL);
     this.backgroundReceive = DEFAULT_BACKGROUND_RECEIVE;
     setBackgroundReceiveEnabled(DEFAULT_BACKGROUND_RECEIVE);
     this.destination = DEFAULT_DESTINATION;
@@ -840,6 +887,8 @@ export class SettingsViewModel {
     this.mtaReceiveEnabled = DEFAULT_MTA_RECEIVE_ENABLED;
     setMtaReceiveEnabled(DEFAULT_MTA_RECEIVE_ENABLED);
     applyMtaReceiveEnabled();
+    this.mtaAutoConfirmMode = DEFAULT_MTA_AUTO_CONFIRM_MODE.toString();
+    setMtaAutoConfirmMode(DEFAULT_MTA_AUTO_CONFIRM_MODE);
     this.mtaSimulatedBrandId = DEFAULT_MTA_SIMULATED_BRAND;
     setMtaSimulatedBrand(DEFAULT_MTA_SIMULATED_BRAND);
     applyMtaSimulatedBrand();

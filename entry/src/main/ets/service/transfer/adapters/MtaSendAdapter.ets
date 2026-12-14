@@ -7,6 +7,7 @@
  */
 
 import { common } from '@kit.AbilityKit';
+import { fileUri } from '@kit.CoreFileKit';
 import {
   SessionCapabilities,
   SessionDataFlow,
@@ -31,6 +32,7 @@ import {
   mtaSendStageLabel
 } from '../../../model/mta/MtaMainModels';
 import { MtaSendService } from '../../mta/MtaSendService';
+import { TransferFileDescriptor } from '../../../model/Types';
 import { utf8ByteLength } from '../../mta/MtaBleCommon';
 import {
   getMtaSendClickedMs,
@@ -41,6 +43,16 @@ import {
 } from '../../repository/MtaRepository';
 import { getLogger } from '../../../utils/Logger';
 import { LogDomains } from '../../../common/LogDomains';
+import { PreparedLivePhoto, prepareLivePhotoFile } from '../../livephoto/LivePhotoPreparer';
+import {
+  LivePhotoPairEntry,
+  dualFileCompanionVideoIndexes,
+  isLivePhotoImageFile,
+  isLivePhotoVideoFile,
+  resolveMtaLivePhotoTarget
+} from '../../../model/livephoto/LivePhotoTypes';
+import { getMimeForFileName } from '../../../utils/MimeUtils';
+import { forEachConcurrentlyWithLimit } from '../../../utils/AsyncBatch';
 import {
   PeerIdentity,
   createSession,
@@ -70,6 +82,9 @@ function clearPendingSendDraft(): void {
 }
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SessionAdapter', '协议适配');
+
+/** 动态照片导出/转码的内存峰值较高，发送前预处理限制为低并发。 */
+const LIVE_PHOTO_PREPARE_CONCURRENCY: number = 3;
 
 /** MTA 发送终态类别。 */
 export enum MtaSendTerminal {
@@ -347,8 +362,9 @@ export function buildMtaSendDescriptors(request: MtaSendRequest | undefined): Ar
       fileName: descriptor.fileName,
       fileType: descriptor.fileType,
       totalBytes: descriptor.size,
-      // 发送条目路径（picker/沙箱定位）：供详情页按路径读取文本内容预览
-      path: i < request.fileUris.length ? request.fileUris[i] : ''
+      // 会话详情绑定预处理前的原始定位（图库 URI / 磁盘路径）：既不会随缓存清理失效，
+      // 图库来源也据此置灰「打开所在位置」；文本内容预览同样按该路径读取
+      path: descriptor.originalPath ?? (i < request.fileUris.length ? request.fileUris[i] : '')
     });
   }
   return files;
@@ -366,6 +382,150 @@ function fileNameFromUri(uri: string, fallbackIndex: number): string {
   } catch (_e) {
   }
   return name.length > 0 ? name : `file_${fallbackIndex}`;
+}
+
+/** 请求条目名：优先使用调用方提供的展示名，缺失时回退 URI 末段。 */
+function descriptorName(request: MtaSendRequest, index: number): string {
+  if (index < request.fileDescriptors.length) {
+    let descriptor: TransferFileDescriptor = request.fileDescriptors[index];
+    if (descriptor.fileName.length > 0) {
+      return descriptor.fileName;
+    }
+  }
+  return fileNameFromUri(request.fileUris[index], index);
+}
+
+/**
+ * 双文件动态照片只发送静态主图：同目录同名图片与 MP4/MOV 同时存在时移除视频。
+ *
+ * MTA 当前只支持单文件动态照片，双文件来源无法合并成对端可识别的格式；
+ * 丢弃配套视频，避免对端收到无法关联的图片与视频。
+ */
+function dropDualFileLivePhotoVideos(request: MtaSendRequest): void {
+  if (request.fileUris.length === 0) {
+    return;
+  }
+  let entries: Array<LivePhotoPairEntry> = [];
+  for (let i = 0; i < request.fileUris.length; i++) {
+    let name: string = descriptorName(request, i);
+    let fileType: string = i < request.fileDescriptors.length ?
+      request.fileDescriptors[i].fileType : getMimeForFileName(name);
+    entries.push({
+      location: request.fileUris[i],
+      fileName: name,
+      isImage: fileType.startsWith('image/') || isLivePhotoImageFile(name),
+      isVideo: fileType.startsWith('video/') || isLivePhotoVideoFile(name)
+    });
+  }
+  let dropped: Array<number> = dualFileCompanionVideoIndexes(entries);
+  if (dropped.length === 0) {
+    return;
+  }
+  let uris: Array<string> = [];
+  let descriptors: Array<TransferFileDescriptor> = [];
+  for (let i = 0; i < request.fileUris.length; i++) {
+    if (dropped.indexOf(i) >= 0) {
+      continue;
+    }
+    let descriptor: TransferFileDescriptor | undefined =
+      i < request.fileDescriptors.length ? request.fileDescriptors[i] : undefined;
+    uris.push(request.fileUris[i]);
+    descriptors.push({
+      fileId: descriptor !== undefined ? descriptor.fileId : '',
+      fileName: entries[i].fileName,
+      size: descriptor !== undefined ? descriptor.size : 0,
+      fileType: descriptor !== undefined && descriptor.fileType.length > 0 ?
+        descriptor.fileType : getMimeForFileName(entries[i].fileName),
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined,
+      originalPath: descriptor !== undefined ? descriptor.originalPath : undefined
+    });
+  }
+  logger.info('双文件动态照片仅发送静态主图 数量=' + dropped.length);
+  request.fileUris = uris;
+  request.fileDescriptors = descriptors;
+}
+
+/**
+ * 发送前把动态照片替换为按目标格式生成的单文件；非动态照片原样保留。
+ *
+ * 生成失败不阻断发送：保留原条目，让对端至少拿到原始文件。
+ */
+async function prepareLivePhotos(request: MtaSendRequest, context: common.Context): Promise<void> {
+  if (request.isTextSend || request.fileUris.length === 0) {
+    return;
+  }
+  dropDualFileLivePhotoVideos(request);
+  let cacheDir: string = context.cacheDir + '/live_photo_send';
+  let target: string = resolveMtaLivePhotoTarget(request.brandId);
+  let count: number = request.fileUris.length;
+  let preparedUris: Array<string> = request.fileUris.slice();
+  let preparedDescriptors: Array<TransferFileDescriptor> = [];
+  for (let i = 0; i < count; i++) {
+    let descriptor: TransferFileDescriptor | undefined =
+      i < request.fileDescriptors.length ? request.fileDescriptors[i] : undefined;
+    let fallbackName: string = descriptorName(request, i);
+    let fileType: string = descriptor !== undefined ? descriptor.fileType : getMimeForFileName(fallbackName);
+    preparedDescriptors.push({
+      fileId: descriptor !== undefined ? descriptor.fileId : '',
+      fileName: fallbackName,
+      size: descriptor !== undefined ? descriptor.size : 0,
+      fileType: fileType,
+      isLivePhoto: descriptor !== undefined ? descriptor.isLivePhoto : undefined,
+      originalPath: descriptor !== undefined ? descriptor.originalPath : undefined
+    });
+  }
+  let generated: number = 0;
+  let reused: number = 0;
+  let failed: number = 0;
+  await forEachConcurrentlyWithLimit(count, LIVE_PHOTO_PREPARE_CONCURRENCY,
+    async (i: number): Promise<void> => {
+      let descriptor: TransferFileDescriptor = preparedDescriptors[i];
+      let uri: string = request.fileUris[i];
+      let fallbackName: string = descriptor.fileName;
+      let fileType: string = descriptor.fileType;
+      // 只有图片可能是动态照片；文本/视频直接跳过，避免无谓的整文件检测。
+      if (!fileType.startsWith('image/') && !isLivePhotoImageFile(fallbackName)) {
+        return;
+      }
+      // 图库来源已标记普通图片：跳过媒体库 subtype 查询。
+      // undefined 表示文件选择器/文件夹等来源，仍需按内容探测。
+      if (descriptor.isLivePhoto === false) {
+        return;
+      }
+      let unique: string = Date.now().toString() + '_' + i;
+      try {
+        let prepared: PreparedLivePhoto | undefined = await prepareLivePhotoFile(context, uri,
+          target, cacheDir, unique, fallbackName, descriptor.size);
+        if (prepared === undefined) {
+          return;
+        }
+        if (prepared.fromCache) {
+          reused++;
+        } else {
+          generated++;
+        }
+        preparedUris[i] = fileUri.getUriFromPath(prepared.filePath);
+        preparedDescriptors[i] = {
+          fileId: descriptor.fileId,
+          fileName: prepared.fileName,
+          size: prepared.size,
+          fileType: prepared.fileType,
+          isLivePhoto: true,
+          // 生成文件只用于本次发送；详情展示与原图库来源判定继续用原始定位
+          originalPath: descriptor.originalPath
+        };
+      } catch (error) {
+        failed++;
+        logger.warn('动态照片目标格式生成失败，回退原文件：' + String(error));
+      }
+    });
+  let liveTotal: number = generated + reused;
+  if (liveTotal > 0 || failed > 0) {
+    logger.info('动态照片预处理完成 target=' + target + ' 文件数=' + count +
+      ' 动态照片=' + liveTotal + ' 生成=' + generated + ' 复用=' + reused + ' 失败=' + failed);
+  }
+  request.fileUris = preparedUris;
+  request.fileDescriptors = preparedDescriptors;
 }
 
 /** 映射请求中的文件清单为发送服务入参。 */
@@ -514,6 +674,8 @@ function cancelTeardown(): void {
  * 新建发送服务并绑定事件与终态监听 → 停发现扫描并暂停接收服务（收发互斥）→ 开始发送。
  */
 export async function startMtaSend(params: MtaSendRequest, context: common.Context): Promise<void> {
+  // 动态照片先按目标格式生成单文件；失败时保留原条目，不阻断发送。
+  await prepareLivePhotos(params, context);
   let hasContent: boolean = params.isTextSend ? params.textContent.length > 0 : params.fileUris.length > 0;
   if (!hasContent) {
     return;

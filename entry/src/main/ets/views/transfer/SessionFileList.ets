@@ -8,6 +8,7 @@
  * 条目直接排布于外层文件卡片容器内（不套独立色块），相邻条目之间以分隔线区隔。
  * 直接读取可观测视图模型的实时清单（进度 / 阶段随 `@Trace` 字段刷新）。
  * 无字节进度的会话（如单条文本消息的仅预览送达）不渲染进度条与百分比，仅列文件与状态。
+ * 历史摘要条目未保留逐文件明细（清单为空）时展示说明行，有失败文件时附名单入口，不留空白卡片。
  * 条目点击弹出统一操作菜单（预览全文 / 打开所在位置 / 用其他应用打开 / 保存到相册 / 校验和；
  * 文件名被两行省略时另有完整文件名），
  * 校验和不再固定展示，仅在文件有校验和时作为菜单项提供完整值弹窗；不再按文件类型隐式绑定点击行为。
@@ -56,8 +57,8 @@ export struct SessionFileList {
   // 查看校验和（由详情页统一弹出完整值弹窗，与页内其它弹窗同一层管理）
   @Event onShowChecksum: (file: SessionFile) => void = (_file: SessionFile) => {
   }
-  // 文件夹聚合行的「查看失败文件」动作
-  @Event onShowFailedFiles: () => void = () => {
+  // 文件夹行的「查看失败文件」动作；undefined 表示摘要说明行的全量失败入口
+  @Event onShowFailedFiles: (file: SessionFile | undefined) => void = (_file: SessionFile | undefined) => {
   }
   // 查看完整文件名（列表最多两行会省略，由详情页弹出完整值弹窗）
   @Event onShowFullName: (file: SessionFile) => void = (_file: SessionFile) => {
@@ -130,6 +131,7 @@ export struct SessionFileList {
       file.stage === SessionFileStage.completed &&
       isSaveToGalleryCandidate(file.path, file.fileType, file.fileName);
     let savedToGallery: boolean = saveCandidate && this.viewModel.isSavedToGallery(file);
+    let folderFailedCount: number = isFolder ? this.viewModel.failedCountForFolder(file) : 0;
     return {
       showPreviewItem: isText,
       canPreviewText: isTextPreviewable(isText, file.path, file.totalBytes) || overLimit,
@@ -163,9 +165,9 @@ export struct SessionFileList {
       onShowChecksum: (): void => {
         this.onShowChecksum(file);
       },
-      showFailedFiles: isFolder && this.viewModel.failedCount() > 0,
+      showFailedFiles: isFolder && folderFailedCount > 0,
       onShowFailedFiles: (): void => {
-        this.onShowFailedFiles();
+        this.onShowFailedFiles(file);
       }
     };
   }
@@ -292,9 +294,44 @@ export struct SessionFileList {
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
           .bindMenu(this.entryMenu(ri.item))
-          .id(ri.item.fileType === 'folder' ? 'session_detail_folder_item' : 'session_detail_file_item')
+          .id(ri.item.fileType === 'folder' ?
+            'session_detail_folder_item_' + ri.item.fileId : 'session_detail_file_item')
         })
         .key((item: SessionFile) => item.fileId + '#' + item.occurrence)
+
+      // 历史摘要条目未保留逐文件明细：给出说明，不留空白卡片；有失败文件时提供名单入口
+      if (this.viewModel.isFileDetailOmitted()) {
+        Column({ space: DesignTokens.space.xxs }) {
+          Text($r('app.string.session_detail_files_omitted', this.viewModel.fileCount()))
+            .fontSize(DesignTokens.font.bodyS)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+          if (this.viewModel.failedCount() > 0) {
+            Row() {
+              // 与文件夹聚合行菜单项同一文案：两处入口打开同一份失败名单弹窗
+              Text($r('app.string.session_folder_failed_files'))
+                .fontSize(DesignTokens.font.bodyS)
+                .fontColor($r('app.color.accent_blue'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
+            // 上下内边距与「加载更多」入口同量级，保证点击热区；底部视觉间距由此行提供
+            .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+            .onClick(() => {
+              this.onShowFailedFiles(undefined);
+            })
+            .id('session_detail_failed_files')
+          }
+        }
+        .width('100%')
+        .padding({
+          top: DesignTokens.space.sm,
+          // 有失败入口时底部间距由入口行提供，使说明行上方与卡片下缘的间距对称
+          bottom: this.viewModel.failedCount() > 0 ? 0 : DesignTokens.space.sm
+        })
+        .alignItems(HorizontalAlign.Center)
+      }
 
       // 「加载更多」：大文件数会话不再一次性建出全部行，只按需追加，
       // 控制建行与图片解码的瞬时开销（数百行全建会造成长时间卡顿与内存压力）

@@ -72,6 +72,9 @@ export const KEY_WEB_DISPLAY_ADDRESS: string = 'webDisplayAddress';
 
 export const KEY_MTA_RECEIVE_ENABLED: string = 'mtaReceiveEnabled';
 
+// MTA 接收自动确认模式（off/paired/on；paired 仅收藏的互传设备）
+export const KEY_MTA_AUTO_CONFIRM_MODE: string = 'mtaAutoConfirmMode';
+
 export const KEY_MTA_SIMULATED_BRAND: string = 'mtaSimulatedBrand';
 
 export const KEY_MTA_CONNECTION_WARNINGS: string = 'mtaConnectionWarnings';
@@ -81,6 +84,9 @@ export const KEY_PROTOCOL_HINT_SIGNATURE: string = 'protocolHintSignature';
 
 // 允许后台接收：无传输任务时退后台保留 5 分钟服务窗口
 export const KEY_BACKGROUND_RECEIVE: string = 'backgroundReceiveEnabled';
+
+// 图库选择时是否保留原始格式与分辨率
+export const KEY_SEND_ORIGINAL: string = 'sendOriginal';
 
 export const KEY_AUTO_CLEAR_STAGED: string = 'autoClearStagedAfterSend';
 

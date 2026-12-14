@@ -10,6 +10,7 @@ import {
   SendSessionState
 } from '../../model/Types';
 import { isSingleTextMessageSend } from '../../model/SendTextPreparation';
+import { isSameDeviceFingerprint } from '../../model/DeviceIdentity';
 import {
   NativeTargetDevice,
   NativeFileToSend,
@@ -31,9 +32,8 @@ import {
 } from '../../utils/MimeUtils';
 import { getAppContext, notifyChange } from './AppCore';
 import { DialogService } from '../DialogService';
-import { doesServerNeedRestart, getHttpsEnabled } from './SettingsRepository';
+import { getHttpsEnabled } from './SettingsRepository';
 import { getDeviceAlias } from './DeviceRepository';
-import { isServerRunning, restartServer } from './ServerRepository';
 import { getLogger } from '../../utils/Logger';
 import { forEachConcurrently } from '../../utils/AsyncBatch';
 import { progressLogThrottle } from '../../utils/ProgressLogThrottle';
@@ -75,6 +75,14 @@ export interface SendResult {
   sessionId?: string;
 }
 
+/** 发送前 /info 探活结果：区分网络不可达与目标身份不一致。 */
+interface LocalSendProbeResult {
+  /** 错误文本；undefined 表示探活成功。 */
+  error?: string;
+  /** 身份不一致：错误文本是可直接展示的操作提示，不再包装为“连接失败”。 */
+  identityMismatch: boolean;
+}
+
 // ── 发送状态 ──
 
 let sendSessions: Map<string, SendSessionState> = new Map();
@@ -93,6 +101,8 @@ let pendingSharedUrisJson: string = '';
 let pendingSharedFoldersJson: string = '';
 // 共享文本收件箱：EntryAbility 在此写入分享的文本/链接内容；SendViewModel 消费它们。
 let pendingSharedTextsJson: string = '';
+// 外部分享被代码上限截断的数量：仅用于发送页防御性提示
+let pendingSharedTruncatedCount: number = 0;
 
 // ── 发送文件信息映射（fileId → 大小/路径）──
 // 供发送方向进度事件补齐 totalBytes/filePath（新事件仅携带 progress）。
@@ -172,6 +182,20 @@ export function consumePendingSharedFolders(): string {
   let json: string = pendingSharedFoldersJson;
   pendingSharedFoldersJson = '';
   return json;
+}
+
+/** 记录外部分享被截断的数量；多次分享累计。 */
+export function addPendingSharedTruncatedCount(count: number): void {
+  if (count > 0) {
+    pendingSharedTruncatedCount += count;
+  }
+}
+
+/** 消费待展示的截断数量。 */
+export function consumePendingSharedTruncatedCount(): number {
+  let count: number = pendingSharedTruncatedCount;
+  pendingSharedTruncatedCount = 0;
+  return count;
 }
 
 export function setPendingSharedTexts(json: string): void {
@@ -261,7 +285,7 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     return err.kind;
   }
   // 非状态码错误（reqwest/io/其他/部分失败）
-  // 如果错误带有用户可读的消息（如协议不匹配），直接使用。
+  // 如果错误带有用户可读的消息（如 TLS 握手失败），直接使用。
   if (err.message !== undefined && err.message.length > 0) {
     // Reqwest 层超时 / 连接失败（例如接收方从未
     // 响应了 prepare-upload）会以原始英文消息呈现，例如
@@ -277,7 +301,7 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
           'Receiver did not respond. Make sure the other device is open; if its network changed, ' +
           'refresh the device list and retry');
       }
-      // 其他 reqwest 错误（协议不匹配等）保留其原始消息。
+      // 其他 reqwest 错误（TLS 握手失败等）保留其原始消息。
       return err.message;
     }
     return err.message;
@@ -299,25 +323,48 @@ function isTimeoutOrConnectionMessage(message: string): boolean {
 
 /**
  * 发送协议协商的纯逻辑（可独立测试）。
- * 加密不可降级策略：
- * - 本地 HTTPS + 远程 HTTP → 拒绝（加密不可降级）
+ * 优先加密：
  * - 本地 HTTPS + 远程 HTTPS → https
  * - 本地 HTTP + 远程 HTTPS → https（升级）
+ * - 本地 HTTPS + 远程 HTTP → http（明文，发送前需用户确认）
  * - 本地 HTTP + 远程 HTTP → http
- * @returns 协议字符串，null 表示协议不匹配应拒绝
  */
-export function resolveSendProtocol(localHttps: boolean, remoteHttps: boolean): string | null {
-  // 加密不可降级：本地要求加密但远程不支持
-  if (localHttps && !remoteHttps) {
-    return null;
-  }
-  if (localHttps) {
-    return 'https';
-  }
-  if (remoteHttps) {
-    return 'https';
-  }
-  return 'http';
+export function resolveSendProtocol(localHttps: boolean, remoteHttps: boolean): string {
+  // 协议由接收端决定：对方支持 HTTPS 时升级，否则使用明文 HTTP。
+  // 本机是否启用 HTTPS 只影响是否需要明文确认，不改变目标协议。
+  return remoteHttps ? 'https' : 'http';
+}
+
+/**
+ * 本次发送是否需要用户明确确认明文降级（可独立测试）。
+ * 仅当发送端启用加密而接收端未启用时成立；其余组合要么全程加密，
+ * 要么本机本就未要求加密。
+ */
+export function needsPlaintextConfirmation(localHttps: boolean, remoteHttps: boolean): boolean {
+  return localHttps && !remoteHttps;
+}
+
+/** 该目标是否需要在发送前确认明文降级（读取当前加密设置）。 */
+export function deviceNeedsPlaintextConfirmation(device: DiscoveredDevice): boolean {
+  return needsPlaintextConfirmation(getHttpsEnabled(), device.protocol === 'https');
+}
+
+// 本次运行内已由用户确认过明文发送的设备（指纹优先，缺失时按 IP）。
+// 仅用于详情页重试沿用上次确认，不参与点击设备时的逐次确认判定。
+let plaintextApprovedDevices: Set<string> = new Set<string>();
+
+function plaintextApprovalKey(device: DiscoveredDevice): string {
+  return device.fingerprint.length > 0 ? device.fingerprint : device.ip;
+}
+
+/** 标记该设备已获明文发送授权（用户当次确认且发送真正开始时调用）。 */
+function markPlaintextApproved(device: DiscoveredDevice): void {
+  plaintextApprovedDevices.add(plaintextApprovalKey(device));
+}
+
+/** 该设备是否已在本次运行内获明文发送授权（供重试沿用）。 */
+function isPlaintextApproved(device: DiscoveredDevice): boolean {
+  return plaintextApprovedDevices.has(plaintextApprovalKey(device));
 }
 
 /**
@@ -336,34 +383,65 @@ function sendAbortedResult(unifiedSessionId: string): SendResult {
  * 发送前轻量探活：/info 使用 5 秒超时。
  * prepare-upload 的总超时为 30 秒（包含接收方确认），对端换网/IP 后旧地址不可达时，
  * 用户会长时间看不到失败原因；先探活可把不可达场景收敛到 5 秒内。
- * 返回错误文本，探活成功返回 undefined。
+ * 同时校验返回指纹与发现记录一致；返回结果区分网络不可达与目标身份不一致。
  */
-async function probeDeviceReachable(device: DiscoveredDevice, protocol: string): Promise<string | undefined> {
+async function probeDeviceReachable(device: DiscoveredDevice,
+  protocol: string): Promise<LocalSendProbeResult> {
   try {
-    await nativeClientInfo(protocol, device.ip, device.port);
-    return undefined;
+    let infoStr: string = await nativeClientInfo(protocol, device.ip, device.port);
+    // 探活同时校验身份：发现条目按 IP 缓存，DHCP 复用或两台设备互换 IP 后，该地址
+    // 可能已属于其他设备。HTTP 模式没有 TLS 证书固定，必须在这里拦住，
+    // 避免 prepare-upload 把内容发给错误目标。
+    if (device.fingerprint.length > 0) {
+      let data: Record<string, Object> = JSON.parse(infoStr) as Record<string, Object>;
+      let actualFingerprint: string = '';
+      if (data['fingerprint'] !== undefined && data['fingerprint'] !== null) {
+        actualFingerprint = data['fingerprint'] as string;
+      }
+      if (!isSameDeviceFingerprint(actualFingerprint, device.fingerprint)) {
+        logger.warn('发送前探活发现设备身份不一致：期望 fp=' + device.fingerprint +
+          ' 实际 fp=' + actualFingerprint + ' host=' + device.ip + ':' + device.port);
+        return {
+          error: localizedText($r('app.string.send_target_identity_changed'),
+            'The target device has changed; refresh the device list and try again'),
+          identityMismatch: true
+        };
+      }
+    }
+    return { identityMismatch: false };
   } catch (e) {
-    return String(e);
+    return { error: String(e), identityMismatch: false };
   }
 }
 
 /**
  * 从本次失败的条目中挑出可回退句柄重试的路径模式文件。
+ * 只回退同时命中 failedFiles 与 sourceFailedFiles 的条目：后者表示失败源于本地源文件
+ * 打不开/读取失败；对端 HTTP 错误（如保存目录无权限时的 500）重试只会让对端重复
+ * 收到发送请求，不参与回退。
  * 返回副本（pathSource=false，保留暂存句柄供 dup）；未命中项不返回。
+ * 整批仅一条文本消息时不参与：其正文已随 prepare-upload 的 preview 送达，
+ * 重发会让接收方收到重复消息。混合批次不展示预览，文本条目按普通文件处理，
+ * 仍参与回退。
  */
 export function buildPathFallbackItems(files: Array<SendFileItem>,
-  failedFiles: Array<string>): Array<SendFileItem> {
-  if (failedFiles.length === 0) {
+  failedFiles: Array<string>,
+  sourceFailedFiles: Array<string>): Array<SendFileItem> {
+  if (failedFiles.length === 0 || sourceFailedFiles.length === 0 || isSingleTextMessageSend(files)) {
     return [];
   }
   let failedSet: Set<string> = new Set<string>();
   for (let i = 0; i < failedFiles.length; i++) {
     failedSet.add(failedFiles[i]);
   }
+  let sourceFailedSet: Set<string> = new Set<string>();
+  for (let i = 0; i < sourceFailedFiles.length; i++) {
+    sourceFailedSet.add(sourceFailedFiles[i]);
+  }
   let items: Array<SendFileItem> = [];
   for (let i = 0; i < files.length; i++) {
     let f: SendFileItem = files[i];
-    if (f.pathSource === true && failedSet.has(f.fileId)) {
+    if (f.pathSource === true && failedSet.has(f.fileId) && sourceFailedSet.has(f.fileId)) {
       items.push({
         fileId: f.fileId,
         filePath: f.filePath,
@@ -385,7 +463,8 @@ export async function sendToDevice(
   device: DiscoveredDevice,
   files: Array<SendFileItem>,
   nativeSendKey: string,
-  unifiedSessionId: string
+  unifiedSessionId: string,
+  allowPlaintext: boolean
 ): Promise<SendResult> {
   // 会话可能在文件打开/PIN 弹窗期间被取消：终态后不再启动发送，
   // 否则取消只落到注册表，后端仍会把文件发出去
@@ -393,26 +472,22 @@ export async function sendToDevice(
     logger.debug('发送前会话已终态，跳过：对端=' + device.alias);
     return sendAbortedResult(unifiedSessionId);
   }
-  // 若存在待应用的配置变更（如 HTTPS 开关）且服务器正在运行，自动重启服务器，
-  // 确保运行中的服务器协议与当前设置一致。
-  // 服务器未运行时不拉起：发送为纯客户端操作，静默开启监听端口超出用户预期，
-  // 且未运行的服务器下次启动时本就读取最新设置，无需借发送流程补启动。
-  if (doesServerNeedRestart() && isServerRunning()) {
-    logger.debug('发送前自动重启服务器…');
-    await restartServer();
-  }
+  // 待生效的 LocalSend 设置由壳层提示卡/设置页手动重启应用；发送请求读取原生运行态
+  // 快照（旧端口/协议/昵称），与运行中的服务器保持一致，此处不自动重启以免静默中断其他传输。
 
-  // 协议协商逻辑（加密不可降级策略）：
+  // 协议协商逻辑（优先加密，明文需用户确认）：
   let localHttps = getHttpsEnabled();
   let remoteHttps = device.protocol === 'https';
-  let actualProtocol: string | null = resolveSendProtocol(localHttps, remoteHttps);
+  let actualProtocol: string = resolveSendProtocol(localHttps, remoteHttps);
+  let plaintextDowngrade: boolean = needsPlaintextConfirmation(localHttps, remoteHttps);
 
-  // 如果协议不匹配（本地要求加密但远程不支持），直接报错
-  if (actualProtocol === null) {
+  // 防御纵深：本页未确认明文降级时不放行；正常入口已先弹风险确认。
+  // 保留该拒绝分支，避免将来新增发送入口绕过确认。
+  if (plaintextDowngrade && !allowPlaintext) {
     let errorMsg = localizedText($r('app.string.protocol_mismatch_error'),
       'Protocol mismatch: receiver does not support HTTPS').replace('%s', device.alias);
-    logger.warn('协议不匹配 local=https remote=http，已拒绝',
-      { direction: 'send', targetAlias: device.alias, protocol: 'https' });
+    logger.warn('未确认明文降级，已拒绝',
+      { direction: 'send', targetAlias: device.alias, protocol: 'http' });
     return { success: false, error: { kind: 'other', message: errorMsg } };
   }
   let sendCtx: LogContext = {
@@ -422,20 +497,28 @@ export async function sendToDevice(
   };
 
   logger.debug('协议协商结果：' + actualProtocol, sendCtx);
+  if (plaintextDowngrade) {
+    // 安全事件留痕：用户已确认本次以明文发送，便于排查「为什么发了明文」
+    logger.warn('用户已确认明文发送：对端=' + device.alias + '(' + device.ip + ')', sendCtx);
+  }
 
   // 发送前先做一次 /info 探活：对端换网后旧 IP 不可达时，prepare-upload 会等满
-  // 30 秒总超时才报错；探活 5 秒超时可让失败浮卡尽快出现。
-  let probeError: string | undefined = await probeDeviceReachable(device, actualProtocol);
+  // 30 秒总超时才报错；探活 5 秒超时可让失败浮卡尽快出现。探活同时校验目标指纹。
+  let probe: LocalSendProbeResult = await probeDeviceReachable(device, actualProtocol);
   // 探活期间用户可能已取消：优先按取消收口，不再打开文件、不进入发送
   if (unifiedSessionId.length > 0 && isUnifiedSessionTerminal(unifiedSessionId)) {
     logger.debug('探活期间会话已终态，跳过发送', sendCtx);
     return sendAbortedResult(unifiedSessionId);
   }
-  if (probeError !== undefined) {
-    logger.warn('发送前探活失败，按连接失败处理：' + probeError, sendCtx);
+  if (probe.error !== undefined) {
+    if (!probe.identityMismatch) {
+      logger.warn('发送前探活失败，按连接失败处理：' + probe.error, sendCtx);
+    }
     return {
       success: false,
-      error: { kind: 'reqwest', message: 'connection failed: ' + probeError }
+      error: probe.identityMismatch ?
+        { kind: 'other', message: probe.error } :
+        { kind: 'reqwest', message: 'connection failed: ' + probe.error }
     };
   }
 
@@ -616,6 +699,7 @@ export async function sendToDevice(
             sessionId: '',
             success: false,
             failedFiles: attemptFailedIds,
+            sourceFailedFiles: [],
             error: { kind: 'other', message: '源文件句柄打开失败' }
           };
           break;
@@ -669,6 +753,7 @@ export async function sendToDevice(
           sessionId: result.sessionId,
           success: false,
           failedFiles: failedElsewhere.slice(),
+          sourceFailedFiles: [],
           error: {
             kind: 'partialFailure',
             message: failedElsewhere.length + ' of ' + files.length + ' files failed'
@@ -677,11 +762,16 @@ export async function sendToDevice(
         break;
       }
       let err = result.error;
-      // 路径模式在原生侧打不开时，该文件计入 failedFiles，其余文件仍会正常上传；
-      // 这里只把失败路径条目改为句柄模式重发一次，避免一个文件失败拖垮整批
+      // 路径模式条目在原生侧因本地源文件不可读失败时，该文件计入 failedFiles 与
+      // sourceFailedFiles，其余文件仍会正常上传；这里只把这类失败条目改为句柄模式
+      // 重发一次，避免一个文件失败拖垮整批。对端 HTTP 错误（如保存目录无权限/不存在
+      // 的 500）不在 sourceFailedFiles 中，不回退——否则对端会重复收到发送请求。
+      // （整批仅一条文本消息时由 buildPathFallbackItems 排除，避免重发 preview；
+      // 混合批次中的文本条目按普通文件参与回退）
       if (err !== undefined && err.kind === 'partialFailure' && !pathFallbackApplied &&
-        result.failedFiles.length > 0) {
-        let retryItems: Array<SendFileItem> = buildPathFallbackItems(attemptFiles, result.failedFiles);
+        result.failedFiles.length > 0 && result.sourceFailedFiles.length > 0) {
+        let retryItems: Array<SendFileItem> = buildPathFallbackItems(attemptFiles, result.failedFiles,
+          result.sourceFailedFiles);
         if (retryItems.length > 0) {
           // 未参与回退的失败文件保留到最终结果
           let retriedSet: Set<string> = new Set<string>();
@@ -893,7 +983,8 @@ function extractFileName(uri: string): string {
  * 构造待发送条目（全部 LocalSend 发送入口唯一的条目构造点）。
  * @param uris 待准备条目的源定位列表
  * @param manualTextUris 可选的「手动文本来源」源定位列表：命中该列表的条目
- *   读取文本内容填入 preview，供接收端识别为文本消息；未传入时不补设任何 preview
+ *   读取文本内容作为 preview 候选；仅当选择批次为单条文本消息且准备结果仍为文本条目时保留，
+ *   混合批次按普通文本文件发送；未传入时不补设任何 preview
  * @param knownMeta 可选的「已读到的源文件元数据」：命中者直接复用，不再为同一文件 open/stat
  * @param knownFds 可选的「已打开的源文件句柄」：命中者随条目下传，
  *   发送以 dup 复用并由 Rust 以 pread 从文件头读取；校验和 dup 后归位偏移；网页分享直接借用
@@ -905,8 +996,8 @@ export async function prepareSendFiles(
   knownMeta?: Map<string, SourceFileMeta>,
   knownFds?: Map<string, number>
 ): Promise<Array<SendFileItem>> {
-  // 手动文本来源集合：命中者补设 preview（承载文本消息内容）。
-  // 未传入该列表时集合为空，所有条目按普通文件发送。
+  // 手动文本来源集合：命中者读取 preview 候选（承载文本消息内容）。
+  // 最终是否保留由整批条目数决定（仅单条文本消息保留）；未传入该列表时集合为空。
   let manualTextSourceUris: Set<string> = new Set();
   if (manualTextUris !== undefined) {
     for (let m = 0; m < manualTextUris.length; m++) {
@@ -940,13 +1031,28 @@ export async function prepareSendFiles(
       }
     }
   }
+  // 与 LocalSend 发送端一致：仅整批恰好一条文本消息时保留 preview；
+  // 混合批次按普通文本文件发送，避免接收端把整个批次识别为文本消息。
+  // 以入参 uris 长度判定整批，部分文件准备失败时仍按用户选择的批次语义处理。
+  if (!(uris.length === 1 && isSingleTextMessageSend(items))) {
+    let removedPreviewCount: number = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].preview !== undefined) {
+        items[i].preview = undefined;
+        removedPreviewCount++;
+      }
+    }
+    if (removedPreviewCount > 0) {
+      logger.debug('混合批次已移除文本预览 条目=' + removedPreviewCount);
+    }
+  }
   logger.debug('准备条目带句柄=' + withFdCount + ' 文件数=' + items.length);
   return items;
 }
 
 /**
  * 构造单个发送文件条目：解析并净化文件名，取真实大小/修改时间，
- * 手动文本条目另补设 preview（供接收端识别文本消息内容）。
+ * 手动文本条目读取 preview 候选；是否保留由 prepareSendFiles 按整批判定。
  * knownMeta 命中时直接复用已读到的元数据，跳过为同一文件再次 open/stat。
  */
 async function buildSendFileItem(uri: string, index: number,
@@ -1001,10 +1107,9 @@ async function buildSendFileItem(uri: string, index: number,
       fs.closeSync(file);
     }
   }
-  // preview 承载文本消息内容：仅对手动输入文本条目补设，
-  // 文件选择器选取的 txt 文件不带 preview，否则接收端会误判为文本消息、
-  // 网页分享也会错误显示文本预览。
-  // 文本临时文件缺失/不可读时 preview 留空，不影响条目有效性（按文本文件发送）。
+  // preview 候选：仅对手动输入文本条目读取，最终是否保留由 prepareSendFiles
+  // 按整批判定（仅整批单条文本消息保留，混合批次按普通文本文件发送）。
+  // 文件选择器选取的 txt 文件不读取；文本临时文件缺失/不可读时 preview 留空。
   let preview: string | undefined = undefined;
   if (manualTextSourceUris.has(uri)) {
     try {
@@ -1213,7 +1318,9 @@ function filesForSession(files: Array<SendFileItem>): Array<SendFileItem> {
       // 透传暂存阶段保留的源句柄：发送时 dup 复用，由 Rust 以 pread 从文件头读取
       sourceFd: f.sourceFd,
       // 透传路径模式：文件夹/文档条目发送时由 Rust 按 filePath 打开
-      pathSource: f.pathSource
+      pathSource: f.pathSource,
+      // 透传原始定位：动态照片会话详情绑定源位置，不随缓存生成文件变化
+      originalPath: f.originalPath
     });
   }
   return result;
@@ -1448,21 +1555,23 @@ export function updateSendSessionStatus(sessionId: string, status: SendSessionSt
 // ── 多设备发送：并行发送到多台设备 ──
 
 /**
- * 登记发送会话的单目标（含文本）发送。
+ * 登记发送会话的单目标（含文本）发送，供详情页重试入口使用；首次发送请走 sendToDeviceMulti。
  * 创建发送会话并复用多目标发送的会话状态映射，使后台聚合可经 getSendSessions()
  * 将单目标发送识别为进行中传输；成功后置成功终态（复用既有终态延迟清理）。
+ * allowPlaintext 由重试入口按设备记录显式传入；其他调用方默认 false，未确认会被发送链路拒绝。
  * @returns 既有发送结果类型
  */
 export async function sendToDeviceWithNewSession(
   device: DiscoveredDevice,
-  files: Array<SendFileItem>
+  files: Array<SendFileItem>,
+  allowPlaintext: boolean = false
 ): Promise<SendResult> {
   let sessionId = nextSendSessionId('single');
   let sessionFiles: Array<SendFileItem> = filesForSession(files);
   createSendSession(sessionId, device.ip, device.alias, sessionFiles, device);
   let result: SendResult = { success: false, error: { kind: 'other', message: 'Send failed' } };
   try {
-    result = await sendToDeviceWithSession(device, sessionFiles, sessionId);
+    result = await sendToDeviceWithSession(device, sessionFiles, sessionId, allowPlaintext);
   } catch (e) {
     logger.error('单发已中止：' + String(e));
   } finally {
@@ -1671,7 +1780,8 @@ function backfillSessionHashes(items: Array<SendFileItem>, unifiedIds: Array<str
         fileType: sessionFiles[j].fileType,
         totalBytes: sessionFiles[j].size,
         checksum: sessionFiles[j].hash ?? '',
-        path: sessionFiles[j].filePath
+        // 与会话创建同一口径：动态照片绑定预处理前的原始定位，不用缓存生成文件
+        path: sessionFiles[j].originalPath ?? sessionFiles[j].filePath
       });
     }
     setSessionFiles(unifiedIds[i], descriptors);
@@ -1681,8 +1791,21 @@ function backfillSessionHashes(items: Array<SendFileItem>, unifiedIds: Array<str
 export async function sendToDeviceMulti(
   devices: Array<DiscoveredDevice>,
   files: Array<SendFileItem>,
-  onSessionsCreated?: (unifiedIds: Array<string>) => void
+  onSessionsCreated?: (unifiedIds: Array<string>) => void,
+  allowPlaintext: boolean = false
 ): Promise<void> {
+  // allowPlaintext 为本次调用级授权：调用方必须确保所有需要确认的目标都已确认。
+  // 当前只有单目标入口传入；未来多设备批量需改为按设备授权，不能用一个布尔代表整批。
+  // 用户已确认本次明文发送：先按设备记录，供详情页重试沿用。
+  // 记录发生在建会话之前，准备期取消后重试同样沿用本次确认。
+  if (allowPlaintext) {
+    for (let i = 0; i < devices.length; i++) {
+      let device = devices[i];
+      if (needsPlaintextConfirmation(getHttpsEnabled(), device.protocol === 'https')) {
+        markPlaintextApproved(device);
+      }
+    }
+  }
   // 为每台设备创建独立的会话（唯一会话标识 + 独立文件标识），使用一致的 sessionId 映射
   let sessionIds: Array<string> = [];
   let unifiedIds: Array<string> = [];
@@ -1745,7 +1868,7 @@ export async function sendToDeviceMulti(
       continue;
     }
     let device = devices[i];
-    promises.push(sendToDeviceWithSession(device, sessionFilesList[i], sessionIds[i]));
+    promises.push(sendToDeviceWithSession(device, sessionFilesList[i], sessionIds[i], allowPlaintext));
   }
 
   // 等待所有发送完成（但不因错误而阻塞）
@@ -1789,7 +1912,8 @@ function isTimeoutOrConnectionError(err: NativeHttpError): boolean {
 async function sendToDeviceWithSession(
   device: DiscoveredDevice,
   files: Array<SendFileItem>,
-  sessionId: string
+  sessionId: string,
+  allowPlaintext: boolean
 ): Promise<SendResult> {
   updateSendSessionStatus(sessionId, SendSessionStatus.sending);
   // 发送异常也必须落到终态：异常路径按失败终态收口，不让会话悬挂在 active
@@ -1798,7 +1922,7 @@ async function sendToDeviceWithSession(
     let state = sendSessions.get(sessionId);
     let unifiedSessionId: string = state !== undefined ? state.unifiedSessionId : '';
     let nativeSendKey: string = state !== undefined ? getLocalSendNativeKey(state.unifiedSessionId) : '';
-    result = await sendToDevice(device, files, nativeSendKey, unifiedSessionId);
+    result = await sendToDevice(device, files, nativeSendKey, unifiedSessionId, allowPlaintext);
   } catch (e) {
     logger.error('发送已中止：' + String(e));
     updateSendSessionStatus(sessionId, SendSessionStatus.finishedWithErrors, String(e));
@@ -1861,7 +1985,9 @@ async function sendToDeviceWithSession(
 
 // 注册 LocalSend 发送重试入口：详情页重试经适配器回调本入口，创建新会话重新发送
 setLocalSendRetryInvoker((device: DiscoveredDevice, files: Array<SendFileItem>): void => {
-  sendToDeviceWithNewSession(device, files).catch((e: Error): void => {
+  // 重试沿用用户上次的明文确认（本次运行内按设备记录）；未确认过会在发送链路被拒绝
+  let allowPlaintext: boolean = isPlaintextApproved(device);
+  sendToDeviceWithNewSession(device, files, allowPlaintext).catch((e: Error): void => {
     logger.error('重试发送失败：' + e.message);
   });
 });

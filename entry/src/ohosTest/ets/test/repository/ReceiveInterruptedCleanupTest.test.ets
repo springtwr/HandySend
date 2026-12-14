@@ -4,9 +4,11 @@
 // 只保留已完成文件，其余文件才进入清理范围。
 import { describe, it, expect } from '@ohos/hypium'
 import {
-  planInterruptedReceiveCleanup, InterruptedReceiveCleanupPlan
+  planInterruptedReceiveCleanup, InterruptedReceiveCleanupPlan,
+  interruptedReceiveStage
 } from '../../../../main/ets/service/repository/ReceiveRepository'
 import { ReceivedFileEntry } from '../../../../main/ets/service/repository/ReceiveTargets'
+import { SessionStage } from '../../../../main/ets/model/transfer/TransferSession'
 
 function makeEntry(fileId: string): ReceivedFileEntry {
   let entry: ReceivedFileEntry = {
@@ -76,6 +78,13 @@ export default function ReceiveInterruptedCleanupTest() {
 
       expect(plan.keepFileIds['a'] === undefined).assertTrue()
       expect(plan.completedEntries.length).assertEqual(0)
+    })
+
+    it('interrupted_stage_partial_when_some_files_completed', 0, () => {
+      // 中断时零个文件完成：整批失败；已有文件完成：部分失败（已完成文件保留）
+      expect(interruptedReceiveStage(0)).assertEqual(SessionStage.failed)
+      expect(interruptedReceiveStage(1)).assertEqual(SessionStage.partiallyFailed)
+      expect(interruptedReceiveStage(5)).assertEqual(SessionStage.partiallyFailed)
     })
   })
 }

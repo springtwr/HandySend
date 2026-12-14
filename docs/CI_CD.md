@@ -17,7 +17,7 @@ Tools 的 Docker 镜像（镜像源按平台区分，见「Docker 镜像」）�
 | arkts-lint | 容器 | small（2核8G） | ArkTS codelinter 检查 |
 | rust-lint | 标准Runner | small（2核8G） | cargo fmt --check + cargo clippy（--no-default-features，标准 Runner 无 OHOS NDK） |
 | rust-unit-test | 标准Runner | small（2核8G） | 桥接层单元测试（--no-default-features --lib） |
-| rust-integration-test | 标准Runner | small（2核8G） | 桥接层集成测试（localsend_ohrs/tests/） |
+| rust-integration-test | 标准Runner | small（2核8G） | 桥接层集成测试（handysend_core/tests/） |
 
 执行顺序：arkts-lint 和 rust-lint 并行执行，rust-lint 通过后 rust-unit-test / rust-integration-test 并行执行。
 
@@ -36,7 +36,7 @@ GitHub 版 job 结构与上表一致，差异：
 |-----|----------|-------------|------|
 | build | 容器 | medium（4核16G） | 安装 Rust 交叉编译工具链 + ohpm 依赖 + assembleHap |
 
-编译检查已在 CI 流水线（ci.yml）中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release
+ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release
 （自动生成变更说明）并附上未签名 HAP；GitCode 版仅上传构建产物，Release 附件需手动归档。
 
 ## 触发条件
@@ -48,9 +48,10 @@ GitHub 版 job 结构与上表一致，差异：
 | ci.yml | workflow_dispatch | 手动触发（不限路径） |
 | build.yml | push tag v* | 版本标签推送 |
 
-排除项：`docs/**`、`**/*.md`、`LICENSE`、`.gitignore`、`.gitleaks.toml`、`commitlint.config.js`、`lefthook.yml`、`.env.example`、
-`.gitcode/ISSUE_TEMPLATE/**`、`.gitcode/PULL_REQUEST_TEMPLATE/**`（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、
-`.github/PULL_REQUEST_TEMPLATE.md`、`.github/dependabot.yml`）。其余变更（含构建配置 json5、ets 源码、Rust 源码等）均触发 CI。
+排除项：`docs/**`、`**/*.md`、`**/string.json`、`AppScope/app.json5`（纯文案与应用配置改动不触发代码检查）、`LICENSE`、
+`.gitignore`、`.gitleaks.toml`、`commitlint.config.js`、`lefthook.yml`、`.env.example`、`.gitcode/ISSUE_TEMPLATE/**`、
+`.gitcode/PULL_REQUEST_TEMPLATE/**`（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`、
+`.github/dependabot.yml`）。其余变更（含构建配置 json5、ets 源码、Rust 源码等）均触发 CI。
 
 ## Docker 镜像
 

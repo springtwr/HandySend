@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@ohos/hypium'
 import { fileIo as fs } from '@kit.CoreFileKit'
 import {
   nativeSendFiles,
+  nativeCancelTransfer,
   nativeRespondTransfer,
   nativeRegisterRecvFileFd,
   nativeHashFileStream,
@@ -19,8 +20,10 @@ import {
   offBridgeEvent
 } from '../../../../main/ets/service/NativeBridge'
 import {
+  NativeCancelTarget,
   NativeEvent,
   NativePrepareUploadEvent,
+  NativeServerHandle,
   NativeSessionEndEvent,
   NativeSendResult,
   NativeTargetDevice,
@@ -40,7 +43,6 @@ import {
 import { sendToDevice } from '../../../../main/ets/service/repository/SendRepository'
 import { DiscoveredDevice, SendFileItem } from '../../../../main/ets/model/Types'
 import {
-  clearServerNeedsRestart,
   getHttpsEnabled,
   setHttpsEnabled
 } from '../../../../main/ets/service/repository/SettingsRepository'
@@ -62,6 +64,20 @@ function getRecvDirHttps(): string {
 
 function getRecvDirPin(): string {
   return getTestCacheDir() + '/handysend_e2e_pin/'
+}
+
+/**
+ * 重建接收目录：上一轮的缺失文件用例会留下未被上传消费的临时目标，
+ * 重复执行 aa test 时会让本轮“临时目录已清理”的断言误判，因此每个
+ * 套件启动前先清空再重建。fs.rmdirSync 会递归删除目录内容。
+ */
+function resetRecvDir(dir: string): void {
+  let path: string = dir.endsWith('/') ? dir.substring(0, dir.length - 1) : dir
+  try {
+    fs.rmdirSync(path)
+  } catch (_e) {
+  }
+  ensureDir(dir)
 }
 
 // 失败诊断：排空 Rust 日志缓冲（Rust 侧 log 输出仅在进程内缓冲，
@@ -184,6 +200,8 @@ async function sendLoopbackAndVerify(
 export default function LoopbackTransferTest() {
   describe('LoopbackTransferTest', () => {
     let suitePort: number = allocateTestPort()
+    // 测试服务器身份：sendToDevice 的发送前探活会校验目标指纹
+    let suiteFingerprint: string = ''
     // 唯一文件名避免重复运行残留冲突
     const SEND_FILE_NAME: string = 'e2e_send_' + Date.now().toString() + '.txt'
     const SEND_CONTENT: string = 'HandySend-E2E-' + Date.now().toString() + '-0123456789abcdef'
@@ -193,8 +211,8 @@ export default function LoopbackTransferTest() {
     beforeAll(async (done: Function) => {
       // 初始化桥接层 logger（Rust 日志写入缓冲，供失败诊断 pollDebugLog 读取）
       nativeInit('HandySendTest', 'mobile')
-      ensureDir(getRecvDir())
-      await startServer({
+      resetRecvDir(getRecvDir())
+      let handle: NativeServerHandle = await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
         deviceType: 'mobile',
@@ -202,6 +220,7 @@ export default function LoopbackTransferTest() {
         saveDir: getRecvDir(),
         useHttps: false
       })
+      suiteFingerprint = handle.fingerprint
       done()
     })
 
@@ -312,25 +331,8 @@ export default function LoopbackTransferTest() {
         if (e.type !== 'prepareUpload') {
           return
         }
-        let pe = e as NativePrepareUploadEvent
-        let ids: Array<string> = []
-        for (let i = 0; i < pe.files.length; i++) {
-          if (pe.files[i].fileId !== okId) {
-            continue
-          }
-          let destPath: string = getRecvDir() + pe.files[i].fileName
-          let finalDir: string = destPath.substring(0, destPath.lastIndexOf('/'))
-          ensureDir(finalDir)
-          let tempPath: string = tempPathForFinal(destPath, TEMP_SUBDIR_LOCAL_SEND)
-          let tempDir: string = tempPath.substring(0, tempPath.lastIndexOf('/'))
-          ensureDir(tempDir)
-          let file = fs.openSync(tempPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE |
-            fs.OpenMode.TRUNC)
-          fs.closeSync(file)
-          nativeRegisterRecvFileFd(pe.sessionId, pe.files[i].fileId, -1, destPath)
-          ids.push(pe.files[i].fileId)
-        }
-        nativeRespondTransfer(pe.sessionId, true, ids)
+        // 两个文件都接受：不可读的那个会在上传阶段因本地源文件打不开而失败
+        acceptWithRecvTargets(e, getRecvDir())
       }
       onBridgeEvent('prepareUpload', prepareHandler)
       try {
@@ -360,6 +362,17 @@ export default function LoopbackTransferTest() {
         }]
         let result: NativeSendResult = await nativeSendFiles(target, 'HandySendTest', files,
           'loopback_transfer_path_failure')
+        // 直接调用底层 API 不经过 sendToDevice 的失败清理；partialFailure 后主动取消，
+        // 释放接收端会话槽位（未上传文件会保持 Pending，导致后续用例 409）
+        if (!result.success && result.sessionId.length > 0) {
+          let cancelTarget: NativeCancelTarget = {
+            ip: '127.0.0.1',
+            port: suitePort,
+            fingerprint: 'test_fp',
+            protocol: 'http'
+          }
+          await nativeCancelTransfer(cancelTarget, result.sessionId)
+        }
         expect(result.success).assertFalse()
         if (result.error !== undefined) {
           expect(result.error.kind).assertEqual('partialFailure')
@@ -367,6 +380,11 @@ export default function LoopbackTransferTest() {
         expect(result.failedFiles.length).assertEqual(1)
         if (result.failedFiles.length === 1) {
           expect(result.failedFiles[0]).assertEqual(missingId)
+        }
+        // 失败来自本地源文件不可读：只有该文件进入句柄回退候选
+        expect(result.sourceFailedFiles.length).assertEqual(1)
+        if (result.sourceFailedFiles.length === 1) {
+          expect(result.sourceFailedFiles[0]).assertEqual(missingId)
         }
         let recvPath: string = getRecvDir() + fileName
         let saved: boolean = false
@@ -412,7 +430,8 @@ export default function LoopbackTransferTest() {
           alias: 'HandySendTest',
           ip: '127.0.0.1',
           port: suitePort,
-          fingerprint: 'test_fp',
+          // 与测试服务器实际身份一致：sendToDevice 探活会校验目标指纹
+          fingerprint: suiteFingerprint,
           version: '2.2',
           deviceModel: 'TestModel',
           deviceType: 'desktop',
@@ -430,7 +449,8 @@ export default function LoopbackTransferTest() {
           sourceFd: source.fd,
           pathSource: true
         }]
-        let result = await sendToDevice(device, files, 'loopback_fallback_key', '')
+        // 本用例已关闭本机加密，无需明文确认
+        let result = await sendToDevice(device, files, 'loopback_fallback_key', '', false)
         if (!result.success) {
           throw new Error('[E2E] 句柄回退失败: ' + JSON.stringify(result.error) +
             ' [Rust 日志] ' + dumpRustLogs())
@@ -453,10 +473,69 @@ export default function LoopbackTransferTest() {
       } finally {
         offBridgeEvent('prepareUpload', prepareHandler)
         setHttpsEnabled(originalHttps)
-        // 测试设置变更不应触发真实服务重启
-        clearServerNeedsRestart()
         try {
           fs.closeSync(source)
+        } catch (_e) {
+        }
+      }
+      done()
+    })
+
+    it('send_probe_rejects_identity_mismatch', 0, async (done: Function) => {
+      // 发送前探活必须按指纹确认目标身份：地址指向其他设备时不得进入 prepare-upload。
+      let fileName: string = 'e2e_mismatch_' + Date.now().toString() + '.txt'
+      let content: string = 'MISMATCH'
+      let sendPath: string = writeTestFileToSandbox(fileName, content)
+      let hash: string = await nativeHashFileStream(sendPath, undefined)
+      let prepareHandled: boolean = false
+      let prepareHandler = (e: NativeEvent): void => {
+        if (e.type === 'prepareUpload') {
+          prepareHandled = true
+          acceptWithRecvTargets(e, getRecvDir())
+        }
+      }
+      onBridgeEvent('prepareUpload', prepareHandler)
+      // 测试服务器固定 HTTP；临时关闭本地加密，确保无需明文确认即可进入探活分支
+      let originalHttps: boolean = getHttpsEnabled()
+      setHttpsEnabled(false)
+      try {
+        let device: DiscoveredDevice = {
+          alias: 'HandySendTest',
+          ip: '127.0.0.1',
+          port: suitePort,
+          // 故意使用与测试服务器不一致的指纹，模拟 IP 被其他设备占用
+          fingerprint: 'not_the_server_identity',
+          version: '2.2',
+          deviceModel: 'TestModel',
+          deviceType: 'desktop',
+          protocol: 'http',
+          lastSeen: Date.now(),
+          channels: []
+        }
+        let files: Array<SendFileItem> = [{
+          fileId: 'e2e_mismatch_1',
+          filePath: sendPath,
+          fileName: fileName,
+          fileType: 'text/plain',
+          size: content.length,
+          hash: hash
+        }]
+        // 本用例已关闭本机加密，无需明文确认
+        let result = await sendToDevice(device, files, 'loopback_mismatch_key', '', false)
+        expect(result.success).assertFalse()
+        expect(prepareHandled).assertFalse()
+        expect(result.error !== undefined).assertTrue()
+        if (result.error !== undefined) {
+          let errorMessage: string = result.error.message !== undefined ? result.error.message : ''
+          expect(errorMessage.indexOf('目标设备已更换') >= 0 ||
+            errorMessage.indexOf('目標裝置已更換') >= 0 ||
+            errorMessage.indexOf('The target device has changed') >= 0).assertTrue()
+        }
+      } finally {
+        offBridgeEvent('prepareUpload', prepareHandler)
+        setHttpsEnabled(originalHttps)
+        try {
+          fs.unlinkSync(sendPath)
         } catch (_e) {
         }
       }
@@ -588,7 +667,7 @@ export default function LoopbackTransferTest() {
     let serverFp: string = ''
 
     beforeAll(async (done: Function) => {
-      ensureDir(getRecvDirHttps())
+      resetRecvDir(getRecvDirHttps())
       let handle = await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',
@@ -627,7 +706,7 @@ export default function LoopbackTransferTest() {
     let suitePort: number = allocateTestPort()
 
     beforeAll(async (done: Function) => {
-      ensureDir(getRecvDirPin())
+      resetRecvDir(getRecvDirPin())
       await startServer({
         alias: 'HandySendTest',
         deviceModel: 'TestModel',

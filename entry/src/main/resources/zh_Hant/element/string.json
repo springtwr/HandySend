@@ -58,7 +58,7 @@
     },
     {
       "name": "send_mta_folder_unsupported",
-      "value": "互傳暫不支援資料夾，請傳送到區域網路裝置"
+      "value": "互傳暫不支援傳送資料夾，請使用 LocalSend"
     },
     {
       "name": "send_media",
@@ -294,7 +294,7 @@
     },
     {
       "name": "protocol_mismatch_error",
-      "value": "接收端不支援加密傳輸。裝置 \"%s\" 使用的是 HTTP 協定。請在設定中關閉加密傳輸，或讓對方啟用加密"
+      "value": "接收端未啟用加密傳輸。裝置 \"%s\" 使用的是 HTTP 協定。請在設定中關閉加密傳輸，或讓對方啟用加密"
     },
     {
       "name": "pin_dialog_title",
@@ -373,6 +373,26 @@
       "value": "接收的檔案包含圖片時會提示儲存到相簿"
     },
     {
+      "name": "send_original_label",
+      "value": "傳送原圖"
+    },
+    {
+      "name": "send_original_desc",
+      "value": "關閉後圖片可能會被轉換為相容格式"
+    },
+    {
+      "name": "send_original_help",
+      "value": "詳情"
+    },
+    {
+      "name": "send_original_help_body",
+      "value": "開啟：從圖庫選擇時優先保留原始格式與解析度。\n關閉：系統可能將圖片轉換為相容格式（JPEG），動態照片可能以靜態圖片傳送。\n注意：\n1. 如需傳送 HEIC 原圖，請手動在圖庫選擇器中把格式切換為「目前格式」。\n2. 檔案暫存列表中的動態照片顯示主圖大小（不含影片），實際傳送大小以任務詳情為準。\n3. 僅鴻蒙 6.1.1(API 24)及以上版本支援高解析度照片原圖；保留 HEIC 等原始格式需鴻蒙 7.0.0(API 26)及以上。\n4. 僅影響之後從圖庫選擇的檔案，已暫存檔案不變。"
+    },
+    {
+      "name": "live_photo_tag_short",
+      "value": "動態"
+    },
+    {
       "name": "auto_open_session_detail_label",
       "value": "自動進入任務詳情"
     },
@@ -405,12 +425,12 @@
       "value": "探索逾時（毫秒）"
     },
     {
-      "name": "server_needs_restart",
-      "value": "LocalSend 設定已修改，重啟服務後生效"
-    },
-    {
       "name": "restart_server",
       "value": "重啟服務"
+    },
+    {
+      "name": "restart_server_short",
+      "value": "重新啟動"
     },
     {
       "name": "localsend_enabled_label",
@@ -957,6 +977,10 @@
       "value": "連線失敗"
     },
     {
+      "name": "send_target_identity_changed",
+      "value": "目標裝置已更換，目前位址屬於其他裝置，請重新整理裝置列表後再試"
+    },
+    {
       "name": "send_error_timeout",
       "value": "接收方未回應，請確認對方已開啟應用；若對方更換過網路，請重新整理裝置列表後再試"
     },
@@ -1001,8 +1025,28 @@
       "value": "正在重新整理裝置列表…"
     },
     {
-      "name": "send_protocol_block_title",
-      "value": "無法加密傳送至「%s」"
+      "name": "send_plaintext_confirm_title",
+      "value": "對方未啟用加密傳輸"
+    },
+    {
+      "name": "send_plaintext_confirm_target",
+      "value": "傳送到「%s」"
+    },
+    {
+      "name": "send_plaintext_confirm_point_plaintext",
+      "value": "檔案將以明文傳輸，同一區域網路內的其他使用者可能檢視或竄改"
+    },
+    {
+      "name": "send_plaintext_confirm_point_trusted",
+      "value": "建議僅在可信網路（如家用 Wi-Fi、個人熱點）中繼續"
+    },
+    {
+      "name": "send_plaintext_confirm_point_avoid",
+      "value": "如不希望再出現此提示，可請對方啟用加密傳輸，或在本機設定中關閉加密傳輸（不建議）"
+    },
+    {
+      "name": "send_plaintext_confirm_send_anyway",
+      "value": "仍要傳送"
     },
     {
       "name": "debug_log_label",
@@ -1046,7 +1090,7 @@
     },
     {
       "name": "encrypted_transfer_desc",
-      "value": "使用 HTTPS 加密傳輸檔案"
+      "value": "優先使用 HTTPS 加密傳輸，對端未啟用時需確認後以明文傳送"
     },
     {
       "name": "web_share_https_hint",
@@ -1158,11 +1202,11 @@
     },
     {
       "name": "history_delete_message_file",
-      "value": "將刪除：%s"
+      "value": "此操作不可撤銷。將刪除：%s"
     },
     {
       "name": "history_delete_message_text",
-      "value": "將刪除這條文本訊息記錄"
+      "value": "此操作不可撤銷。將刪除這條文本訊息記錄"
     },
     {
       "name": "large_file_send_confirm_title",
@@ -1194,11 +1238,11 @@
     },
     {
       "name": "history_delete_message_count",
-      "value": "將刪除 %d 條記錄"
+      "value": "此操作不可撤銷。將刪除 %d 條記錄"
     },
     {
       "name": "history_clear_message_count",
-      "value": "將刪除全部 %d 條記錄"
+      "value": "此操作不可撤銷。將刪除全部 %d 條記錄"
     },
     {
       "name": "history_text_content_title",
@@ -1299,6 +1343,42 @@
     {
       "name": "mta_connection_warnings_desc",
       "value": "藍牙或 WLAN 未開啟時，在傳送頁顯示警告橫幅"
+    },
+    {
+      "name": "mta_auto_confirm_off_desc",
+      "value": "收到附近互傳裝置的請求時先詢問是否接收"
+    },
+    {
+      "name": "mta_auto_confirm_favorites_desc",
+      "value": "僅自動接收已收藏互傳裝置的請求；收到的純文字訊息會自動複製到剪貼簿；其他裝置仍需手動確認"
+    },
+    {
+      "name": "mta_auto_confirm_on_desc",
+      "value": "自動接收所有互傳請求，無需確認；收到的純文字訊息會自動複製到剪貼簿"
+    },
+    {
+      "name": "mta_auto_confirm_paired_warning",
+      "value": "自動接收收藏夾中互傳裝置的檔案請求。請注意，這並非絕對安全；無法確認對方是收藏裝置時仍會要求手動確認。部分裝置重新啟動後會更換身分識別，可能需要重新收藏。"
+    },
+    {
+      "name": "mta_auto_confirm_on_warning",
+      "value": "將自動接收所有互傳請求。附近任何人都可以在不確認的情況下向你傳送檔案。"
+    },
+    {
+      "name": "device_source_label",
+      "value": "來源"
+    },
+    {
+      "name": "mta_brand_label",
+      "value": "品牌"
+    },
+    {
+      "name": "mta_peer_device_id_label",
+      "value": "互傳裝置 ID"
+    },
+    {
+      "name": "favorites_mta_offline",
+      "value": "附近未發現該互傳裝置，請確認對方已開啟互傳並處於附近"
     },
     {
       "name": "mta_brand_picker_title",
@@ -1969,6 +2049,10 @@
       "value": "還有 %d 個檔案，點擊載入更多"
     },
     {
+      "name": "session_detail_files_omitted",
+      "value": "該任務檔案過多（共 %d 個），未保留逐檔案明細"
+    },
+    {
       "name": "session_file_open_failed",
       "value": "開啟檔案失敗"
     },
@@ -2045,8 +2129,24 @@
       "value": "全選"
     },
     {
+      "name": "multi_select_deselect_all",
+      "value": "取消全選"
+    },
+    {
       "name": "multi_select_delete_count",
       "value": "刪除（%d）"
+    },
+    {
+      "name": "multi_select_none",
+      "value": "未選擇"
+    },
+    {
+      "name": "multi_select_count",
+      "value": "已選擇 %d 項"
+    },
+    {
+      "name": "multi_select_delete",
+      "value": "刪除"
     },
     {
       "name": "web_settings",
@@ -2475,6 +2575,54 @@
     {
       "name": "receive_folder_reserved_name",
       "value": "傳送方資料夾包含應用保留的暫存目錄名稱，已拒絕接收"
+    },
+    {
+      "name": "nickname_pending_title",
+      "value": "新暱稱尚未生效"
+    },
+    {
+      "name": "nickname_pending_effect",
+      "value": "LocalSend 暱稱將在服務重新啟動後生效"
+    },
+    {
+      "name": "settings_pending_title",
+      "value": "%d 項設定尚未生效"
+    },
+    {
+      "name": "settings_pending_effect",
+      "value": "LocalSend 設定將在服務重新啟動後生效"
+    },
+    {
+      "name": "settings_pending_interrupt_hint",
+      "value": "重新啟動將中斷進行中的 LocalSend 傳輸"
+    },
+    {
+      "name": "server_restart_confirm_title",
+      "value": "重新啟動服務？"
+    },
+    {
+      "name": "server_restart_confirm_message",
+      "value": "進行中的 LocalSend 傳輸將被中斷"
+    },
+    {
+      "name": "restart_server_failed",
+      "value": "重新啟動服務失敗"
+    },
+    {
+      "name": "localsend_restarted_toast",
+      "value": "LocalSend 服務已重新啟動"
+    },
+    {
+      "name": "notice_server_start_failed",
+      "value": "伺服器啟動失敗：%s"
+    },
+    {
+      "name": "share_truncated_title",
+      "value": "部分分享內容未匯入"
+    },
+    {
+      "name": "share_truncated_message",
+      "value": "外部分享最多支援 %d 個檔案或資料夾，其中 %d 個未匯入"
     }
   ]
 }

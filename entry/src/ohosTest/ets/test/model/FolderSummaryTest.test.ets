@@ -1,7 +1,7 @@
-// FolderSummaryTest：入站相对路径 → 文件夹摘要。
+// FolderSummaryTest：文件夹摘要按根记录（任务详情与接收历史共用）。
 import { describe, it, expect } from '@ohos/hypium'
 import {
-  buildFolderReceiveHistoryEntry,
+  buildFolderReceiveHistoryEntries,
   summarizeInboundFolder,
   summarizeOutboundFolder
 } from '../../../../main/ets/model/transfer/FolderSummary'
@@ -10,6 +10,17 @@ import { SessionFileDescriptor, SessionFolderInfo } from '../../../../main/ets/m
 
 function file(name: string, size: number): SessionFileDescriptor {
   return { fileId: name, fileName: name, fileType: 'text/plain', totalBytes: size }
+}
+
+function sendFile(name: string, size: number, path: string): SendFileItem {
+  return {
+    fileId: name,
+    filePath: path,
+    fileName: name,
+    fileType: 'text/plain',
+    size: size,
+    pathSource: true
+  }
 }
 
 export default function FolderSummaryTest() {
@@ -29,17 +40,22 @@ export default function FolderSummaryTest() {
         expect(result.rootCount).assertEqual(1);
         expect(result.fileCount).assertEqual(2);
         expect(result.totalBytes).assertEqual(30);
+        expect(result.roots !== undefined).assertTrue();
+        if (result.roots !== undefined) {
+          expect(result.roots.length).assertEqual(1);
+          expect(result.roots[0].name).assertEqual('Photos');
+          expect(result.roots[0].fileCount).assertEqual(2);
+          expect(result.roots[0].totalBytes).assertEqual(30);
+          expect(result.roots[0].path).assertEqual('');
+        }
       }
     })
 
     it('outbound_folder_summary_and_root_path', 0, () => {
-      let files: Array<SendFileItem> = [{
-        fileId: 'f1', filePath: '/storage/Users/currentUser/Download/Photos/a.txt',
-        fileName: 'Photos/a.txt', fileType: 'text/plain', size: 10, pathSource: true
-      }, {
-        fileId: 'f2', filePath: '/storage/Users/currentUser/Download/Photos/sub/b.txt',
-        fileName: 'Photos/sub/b.txt', fileType: 'text/plain', size: 20, pathSource: true
-      }];
+      let files: Array<SendFileItem> = [
+        sendFile('Photos/a.txt', 10, '/storage/Users/currentUser/Download/Photos/a.txt'),
+        sendFile('Photos/sub/b.txt', 20, '/storage/Users/currentUser/Download/Photos/sub/b.txt')
+      ];
       let info = summarizeOutboundFolder(files);
       expect(info !== undefined).assertTrue();
       if (info !== undefined) {
@@ -47,20 +63,64 @@ export default function FolderSummaryTest() {
         expect(info.fileCount).assertEqual(2);
         expect(info.totalBytes).assertEqual(30);
         expect(info.path).assertEqual('/storage/Users/currentUser/Download/Photos');
+        expect(info.roots !== undefined).assertTrue();
+        if (info.roots !== undefined) {
+          expect(info.roots.length).assertEqual(1);
+          expect(info.roots[0].path).assertEqual('/storage/Users/currentUser/Download/Photos');
+        }
       }
     })
 
-    it('folder_receive_history_is_one_entry', 0, () => {
-      let entry: ReceiveHistoryEntry | undefined = buildFolderReceiveHistoryEntry('sess',
+    it('outbound_multi_root_roots_have_paths', 0, () => {
+      let files: Array<SendFileItem> = [
+        sendFile('A/a.txt', 10, '/storage/Users/currentUser/Download/A/a.txt'),
+        sendFile('B/b.txt', 20, '/storage/Users/currentUser/Download/B/b.txt')
+      ];
+      let info = summarizeOutboundFolder(files);
+      expect(info !== undefined).assertTrue();
+      if (info !== undefined) {
+        expect(info.rootCount).assertEqual(2);
+        expect(info.name).assertEqual('');
+        expect(info.roots !== undefined).assertTrue();
+        if (info.roots !== undefined) {
+          expect(info.roots.length).assertEqual(2);
+          expect(info.roots[0].name).assertEqual('A');
+          expect(info.roots[0].path).assertEqual('/storage/Users/currentUser/Download/A');
+          expect(info.roots[1].name).assertEqual('B');
+          expect(info.roots[1].path).assertEqual('/storage/Users/currentUser/Download/B');
+        }
+      }
+    })
+
+    it('folder_receive_history_one_entry_per_root', 0, () => {
+      let entries: Array<ReceiveHistoryEntry> = buildFolderReceiveHistoryEntries('sess',
         ['Photos/a.txt', 'Photos/sub/b.txt'], [10, 20],
-        '/storage/Users/currentUser/Download/Photos/sub/b.txt', 'Photos/sub/b.txt', 'peer', 100);
-      expect(entry !== undefined).assertTrue();
-      if (entry !== undefined) {
-        expect(entry.isFolder).assertTrue();
-        expect(entry.fileCount).assertEqual(2);
-        expect(entry.fileSize).assertEqual(30);
-        expect(entry.fileName).assertEqual('Photos');
-        expect(entry.path).assertEqual('/storage/Users/currentUser/Download/Photos');
+        ['/storage/Users/currentUser/Download/Photos/a.txt',
+          '/storage/Users/currentUser/Download/Photos/sub/b.txt'], 'peer', 100);
+      expect(entries.length).assertEqual(1);
+      if (entries.length === 1) {
+        expect(entries[0].isFolder).assertTrue();
+        expect(entries[0].fileCount).assertEqual(2);
+        expect(entries[0].fileSize).assertEqual(30);
+        expect(entries[0].fileName).assertEqual('Photos');
+        expect(entries[0].path).assertEqual('/storage/Users/currentUser/Download/Photos');
+      }
+    })
+
+    it('multi_root_receive_history_entries', 0, () => {
+      let entries: Array<ReceiveHistoryEntry> = buildFolderReceiveHistoryEntries('sess',
+        ['A/a.txt', 'B/b.txt'], [10, 20],
+        ['/storage/Users/currentUser/Download/A/a.txt',
+          '/storage/Users/currentUser/Download/B/b.txt'], 'peer', 100);
+      expect(entries.length).assertEqual(2);
+      if (entries.length === 2) {
+        expect(entries[0].fileName).assertEqual('A');
+        expect(entries[0].path).assertEqual('/storage/Users/currentUser/Download/A');
+        expect(entries[0].fileCount).assertEqual(1);
+        expect(entries[1].fileName).assertEqual('B');
+        expect(entries[1].path).assertEqual('/storage/Users/currentUser/Download/B');
+        expect(entries[1].fileCount).assertEqual(1);
+        expect(entries[0].id === entries[1].id).assertFalse();
       }
     })
 
@@ -75,6 +135,10 @@ export default function FolderSummaryTest() {
         expect(result.totalBytes).assertEqual(30);
         expect(result.looseFileCount).assertEqual(2);
         expect(result.looseBytes).assertEqual(12);
+        expect(result.roots !== undefined).assertTrue();
+        if (result.roots !== undefined) {
+          expect(result.roots.length).assertEqual(1);
+        }
       }
     })
 
@@ -86,6 +150,12 @@ export default function FolderSummaryTest() {
         expect(result.name).assertEqual('');
         expect(result.rootCount).assertEqual(2);
         expect(result.fileCount).assertEqual(2);
+        expect(result.roots !== undefined).assertTrue();
+        if (result.roots !== undefined) {
+          expect(result.roots.length).assertEqual(2);
+          expect(result.roots[0].name).assertEqual('A');
+          expect(result.roots[1].name).assertEqual('B');
+        }
       }
     })
   })

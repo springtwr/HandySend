@@ -58,7 +58,7 @@
     },
     {
       "name": "send_mta_folder_unsupported",
-      "value": "MTA does not support folders; send to a LocalSend device"
+      "value": "MTA does not support sending folders; use LocalSend"
     },
     {
       "name": "send_media",
@@ -294,7 +294,7 @@
     },
     {
       "name": "protocol_mismatch_error",
-      "value": "The receiver does not support encrypted transfer. Device \"%s\" uses HTTP protocol. Please disable encrypted transfer in settings, or ask the receiver to enable it"
+      "value": "The receiver has encryption disabled. Device \"%s\" uses HTTP. Disable encrypted transfer in settings, or ask the receiver to enable it"
     },
     {
       "name": "pin_dialog_title",
@@ -373,6 +373,26 @@
       "value": "Prompt to save to gallery when received files contain images"
     },
     {
+      "name": "send_original_label",
+      "value": "Send original"
+    },
+    {
+      "name": "send_original_desc",
+      "value": "When off, images may be converted to compatible formats"
+    },
+    {
+      "name": "send_original_help",
+      "value": "Details"
+    },
+    {
+      "name": "send_original_help_body",
+      "value": "On: keep the original format and resolution when picking from Gallery.\nOff: images may be converted to compatible formats (JPEG); Live Photos may be sent as still images.\nNotes:\n1. To send the original HEIC, switch Format to “Current” in the Gallery picker.\n2. Live Photos in the staged list show the still-image size without video; the final size is shown in the task details.\n3. High-resolution originals require HarmonyOS 6.1.1 (API 24) or later; preserving the original HEIC format requires HarmonyOS 7.0.0 (API 26) or later.\n4. Applies only to files picked afterwards; already staged files are unchanged."
+    },
+    {
+      "name": "live_photo_tag_short",
+      "value": "Live"
+    },
+    {
       "name": "auto_open_session_detail_label",
       "value": "Open task detail after sending"
     },
@@ -405,12 +425,12 @@
       "value": "Discovery timeout (ms)"
     },
     {
-      "name": "server_needs_restart",
-      "value": "LocalSend settings have changed. Restart the service to apply them."
-    },
-    {
       "name": "restart_server",
       "value": "Restart service"
+    },
+    {
+      "name": "restart_server_short",
+      "value": "Restart"
     },
     {
       "name": "localsend_enabled_label",
@@ -957,6 +977,10 @@
       "value": "Connection failed"
     },
     {
+      "name": "send_target_identity_changed",
+      "value": "The target device has changed and this address now belongs to another device. Refresh the device list and try again."
+    },
+    {
       "name": "send_error_timeout",
       "value": "Receiver did not respond. Make sure the other device is open; if its network changed, refresh the device list and retry"
     },
@@ -1001,8 +1025,28 @@
       "value": "Refreshing device list…"
     },
     {
-      "name": "send_protocol_block_title",
-      "value": "Cannot send to \"%s\" with encryption"
+      "name": "send_plaintext_confirm_title",
+      "value": "Encryption is off on the receiver"
+    },
+    {
+      "name": "send_plaintext_confirm_target",
+      "value": "Sending to \"%s\""
+    },
+    {
+      "name": "send_plaintext_confirm_point_plaintext",
+      "value": "Files will be sent in plain text. Others on the same local network may view or tamper with them."
+    },
+    {
+      "name": "send_plaintext_confirm_point_trusted",
+      "value": "Continue only on a trusted network, such as home Wi-Fi or a personal hotspot."
+    },
+    {
+      "name": "send_plaintext_confirm_point_avoid",
+      "value": "To avoid this prompt, ask the receiver to enable encrypted transfer, or disable it in your settings (not recommended)."
+    },
+    {
+      "name": "send_plaintext_confirm_send_anyway",
+      "value": "Send anyway"
     },
     {
       "name": "debug_log_label",
@@ -1046,7 +1090,7 @@
     },
     {
       "name": "encrypted_transfer_desc",
-      "value": "Use HTTPS to encrypt file transfers"
+      "value": "Prefer HTTPS, and confirm before sending in plain text if the receiver has encryption disabled"
     },
     {
       "name": "web_share_https_hint",
@@ -1158,11 +1202,11 @@
     },
     {
       "name": "history_delete_message_file",
-      "value": "Will delete: %s"
+      "value": "This cannot be undone. Will delete: %s"
     },
     {
       "name": "history_delete_message_text",
-      "value": "Will delete this text message record"
+      "value": "This cannot be undone. Will delete this text message record"
     },
     {
       "name": "large_file_send_confirm_title",
@@ -1194,11 +1238,11 @@
     },
     {
       "name": "history_delete_message_count",
-      "value": "Will delete %d records"
+      "value": "This cannot be undone. Will delete %d records"
     },
     {
       "name": "history_clear_message_count",
-      "value": "Will delete all %d records"
+      "value": "This cannot be undone. Will delete all %d records"
     },
     {
       "name": "history_text_content_title",
@@ -1299,6 +1343,42 @@
     {
       "name": "mta_connection_warnings_desc",
       "value": "Show a warning banner on the Send page when Bluetooth or WLAN is off"
+    },
+    {
+      "name": "mta_auto_confirm_off_desc",
+      "value": "Ask for confirmation before receiving files from nearby MTA devices."
+    },
+    {
+      "name": "mta_auto_confirm_favorites_desc",
+      "value": "Automatically receive requests only from favorite MTA devices; text-only messages are copied to the clipboard; other devices still require confirmation."
+    },
+    {
+      "name": "mta_auto_confirm_on_desc",
+      "value": "Automatically receive all MTA requests without confirmation; text-only messages are copied to the clipboard."
+    },
+    {
+      "name": "mta_auto_confirm_paired_warning",
+      "value": "Auto-accepting file requests from favorite MTA devices. This is not absolutely secure. If the sender cannot be confirmed as a favorite, you will still need to confirm manually; some devices change their identity after a restart and may need to be favorited again."
+    },
+    {
+      "name": "mta_auto_confirm_on_warning",
+      "value": "Auto-accepting all MTA requests. Anyone nearby can send you files without confirmation."
+    },
+    {
+      "name": "device_source_label",
+      "value": "Source"
+    },
+    {
+      "name": "mta_brand_label",
+      "value": "Brand"
+    },
+    {
+      "name": "mta_peer_device_id_label",
+      "value": "MTA Device ID"
+    },
+    {
+      "name": "favorites_mta_offline",
+      "value": "This MTA device is not nearby. Make sure it is nearby with MTA enabled."
     },
     {
       "name": "mta_brand_picker_title",
@@ -1969,6 +2049,10 @@
       "value": "%d more files, tap to load"
     },
     {
+      "name": "session_detail_files_omitted",
+      "value": "This task has too many files (%d in total); per-file details were not kept."
+    },
+    {
       "name": "session_file_open_failed",
       "value": "Failed to open the file"
     },
@@ -2045,8 +2129,24 @@
       "value": "Select all"
     },
     {
+      "name": "multi_select_deselect_all",
+      "value": "Deselect all"
+    },
+    {
       "name": "multi_select_delete_count",
       "value": "Delete (%d)"
+    },
+    {
+      "name": "multi_select_none",
+      "value": "No selection"
+    },
+    {
+      "name": "multi_select_count",
+      "value": "%d selected"
+    },
+    {
+      "name": "multi_select_delete",
+      "value": "Delete"
     },
     {
       "name": "web_settings",
@@ -2475,6 +2575,54 @@
     {
       "name": "receive_folder_reserved_name",
       "value": "The sender folder contains a reserved temporary directory name; the transfer was rejected"
+    },
+    {
+      "name": "nickname_pending_title",
+      "value": "New nickname not applied"
+    },
+    {
+      "name": "nickname_pending_effect",
+      "value": "LocalSend nickname applies after restart"
+    },
+    {
+      "name": "settings_pending_title",
+      "value": "%d settings not applied"
+    },
+    {
+      "name": "settings_pending_effect",
+      "value": "LocalSend settings take effect after restart"
+    },
+    {
+      "name": "settings_pending_interrupt_hint",
+      "value": "LocalSend transfers will be interrupted"
+    },
+    {
+      "name": "server_restart_confirm_title",
+      "value": "Restart service?"
+    },
+    {
+      "name": "server_restart_confirm_message",
+      "value": "Ongoing LocalSend transfers will be interrupted"
+    },
+    {
+      "name": "restart_server_failed",
+      "value": "Failed to restart service"
+    },
+    {
+      "name": "localsend_restarted_toast",
+      "value": "LocalSend service restarted"
+    },
+    {
+      "name": "notice_server_start_failed",
+      "value": "Server start failed: %s"
+    },
+    {
+      "name": "share_truncated_title",
+      "value": "Some shared items were not imported"
+    },
+    {
+      "name": "share_truncated_message",
+      "value": "External sharing supports up to %d files or folders; %d were not imported"
     }
   ]
 }

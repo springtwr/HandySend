@@ -28,13 +28,16 @@ import SendFolderStagingTest from './service/SendFolderStagingTest.test'
 import ReceiveSessionNameTest from './service/ReceiveSessionNameTest.test'
 import ReceiveInterruptedCleanupTest from './repository/ReceiveInterruptedCleanupTest.test'
 import ProtocolToggleSettingsTest from './repository/ProtocolToggleSettingsTest.test'
+import SendOriginalSettingsTest from './repository/SendOriginalSettingsTest.test'
 
 // ── model/ 迁移测试（原 Local Test）──
 import BreakpointsTest from './model/BreakpointsTest.test'
+import DeviceIdentityTest from './model/DeviceIdentityTest.test'
 import SendDeviceGroupingTest from './model/SendDeviceGroupingTest.test'
 import SendTextPreparationTest from './model/SendTextPreparationTest.test'
 import MtaProtocolModelsTest from './model/MtaProtocolModelsTest.test'
 import MtaDiscoveryGuardTest from './model/MtaDiscoveryGuardTest.test'
+import MtaAutoAcceptTest from './model/MtaAutoAcceptTest.test'
 import SessionArchiveRulesTest from './model/SessionArchiveRulesTest.test'
 import ReceivedPathTest from './model/ReceivedPathTest.test'
 import SendFolderPathTest from './model/SendFolderPathTest.test'
@@ -45,6 +48,9 @@ import HistorySegmentsTest from './model/HistorySegmentsTest.test'
 import WebAddressTest from './model/WebAddressTest.test'
 import PortalSiteTest from './model/PortalSiteTest.test'
 import WebSettingsTest from './model/WebSettingsTest.test'
+import ServerRunConfigTest from './model/ServerRunConfigTest.test'
+import ShareInboxTest from './model/ShareInboxTest.test'
+import LivePhotoTargetTest from './model/LivePhotoTargetTest.test'
 
 // ── utils/ 迁移测试（原 Local Test）──
 import MimeUtilsTest from './utils/MimeUtilsTest.test'
@@ -102,8 +108,10 @@ import CacheCleanupServiceTest from './service/CacheCleanupServiceTest.test'
 import RegistriesTest from './service/RegistriesTest.test'
 import AdaptersTest from './service/AdaptersTest.test'
 import GallerySaveNameTest from './service/GallerySaveNameTest.test'
+import GallerySaveLivePhotoTest from './service/GallerySaveLivePhotoTest.test'
 import SendSessionRegistrationTest from './service/SendSessionRegistrationTest.test'
 import SendDiagnosticsTest from './service/SendDiagnosticsTest.test'
+import PendingNavigationTest from './service/PendingNavigationTest.test'
 import TransferCenterTest from './viewmodel/TransferCenterTest.test'
 import SessionDetailTest from './viewmodel/SessionDetailTest.test'
 import MainTabPromptTest from './viewmodel/MainTabPromptTest.test'
@@ -146,13 +154,16 @@ export default function testsuite() {
   ReceiveSessionNameTest()
   ReceiveInterruptedCleanupTest()
   ProtocolToggleSettingsTest()
+  SendOriginalSettingsTest()
 
   // ── model/ 迁移测试套件 ──
   BreakpointsTest()
+  DeviceIdentityTest()
   SendDeviceGroupingTest()
   SendTextPreparationTest()
   MtaProtocolModelsTest()
   MtaDiscoveryGuardTest()
+  MtaAutoAcceptTest()
   SessionArchiveRulesTest()
   ReceivedPathTest()
   SendFolderPathTest()
@@ -162,6 +173,9 @@ export default function testsuite() {
   WebAddressTest()
   PortalSiteTest()
   WebSettingsTest()
+  ServerRunConfigTest()
+  ShareInboxTest()
+  LivePhotoTargetTest()
 
   // ── utils/ 迁移测试套件 ──
   MimeUtilsTest()
@@ -220,8 +234,10 @@ export default function testsuite() {
   RegistriesTest()
   AdaptersTest()
   GallerySaveNameTest()
+  GallerySaveLivePhotoTest()
   SendSessionRegistrationTest()
   SendDiagnosticsTest()
+  PendingNavigationTest()
   TransferCenterTest()
   SessionDetailTest()
   MainTabPromptTest()

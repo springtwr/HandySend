@@ -14,6 +14,7 @@ import {
   SessionFile,
   SessionFileStage,
   SessionFolderInfo,
+  SessionFolderRoot,
   SessionHistoryOutcome,
   SessionStage,
   SessionTimelineEvent,
@@ -30,6 +31,9 @@ import {
   SessionHistoryFailure,
   SessionHistoryFileEntry
 } from '../model/transfer/SessionHistory';
+import { mtaBrandBadgeText } from '../model/mta/MtaMainModels';
+import { resolveMtaBrandName } from '../model/mta/MtaBrandRegistry';
+import { findMtaFavoriteBySenderId } from '../service/repository/FavoritesService';
 import {
   cancel as registryCancel,
   confirmSession,
@@ -213,7 +217,7 @@ function liveElapsedMs(start: number, now: number): number {
 /**
  * 按实时会话原地更新详情信息（不替换实例）：
  * 任务耗时取「会话创建 → 当前/终结」、传输耗时取「首个字节进度 → 当前/终结」、
- * 平均速度取「已传字节 ÷ 传输耗时」、峰值速度取会话实时峰值；
+ * 平均速度取「已传字节 ÷ 传输耗时」、峰值速度取会话实时维护的 2 秒窗口峰值；
  * 未开始传输时传输耗时与平均速度保持占位（0）；会话进入终态后耗时与平均速度切换为归档口径，
  * 与随后从历史条目进入时看到的结果一致。
  *
@@ -336,6 +340,13 @@ const LIVE_TIMING_TICK_MS: number = 1000;
 const DETAIL_FILES_INITIAL: number = 40;
 const DETAIL_FILES_BATCH: number = 60;
 
+/** 实时态每根聚合统计：一次遍历文件清单后供各行复用。 */
+interface FolderRootStats {
+  completed: number
+  failed: number
+  sent: number
+}
+
 @ObservedV2
 export class SessionDetailViewModel {
   @Trace public session: TransferSession | undefined = undefined
@@ -349,8 +360,10 @@ export class SessionDetailViewModel {
   @Trace public sourceLabel: ResourceStr = ''
   @Trace public capabilities: SessionCapabilities = defaultCapabilities()
   @Trace public files: Array<SessionFile> = []
-  // 文件夹聚合行：在刷新阶段构建并整体替换，禁止在 build 中创建/修改可观察对象
-  @Trace public folderRow: SessionFile | undefined = undefined
+  // 文件夹聚合行：按根一条；刷新阶段整体替换，禁止在 build 中创建/修改可观察对象
+  @Trace public folderRows: Array<SessionFile> = []
+  // 每根失败数缓存：避免菜单构建时逐行遍历大清单；随 folderRows 在刷新阶段重建
+  private folderFailedCounts: Map<string, number> = new Map<string, number>()
   @Trace public timeline: Array<SessionTimelineEvent> = []
   // 详情完整信息（实时会话与历史条目统一取数）
   @Trace public meta: SessionDetailMeta = emptySessionDetailMeta()
@@ -394,7 +407,8 @@ export class SessionDetailViewModel {
     this.meta = emptySessionDetailMeta();
     this.historyFiles = [];
     this.historyTimeline = [];
-    this.folderRow = undefined;
+    this.folderRows = [];
+    this.folderFailedCounts = new Map<string, number>();
     this.previewText = '';
     this.previewUnavailable = false;
     this.previewOverLimit = false;
@@ -495,6 +509,15 @@ export class SessionDetailViewModel {
     return this.historyFiles.length;
   }
 
+  /**
+   * 历史摘要条目是否省略了逐文件明细，且文件区块当前无行可展示。
+   * 文件数超过摘要阈值的普通批次不保留逐文件清单，详情页据此给出说明，避免文件区块空白。
+   */
+  isFileDetailOmitted(): boolean {
+    return this.historyEntry !== undefined && this.historyEntry.detailOmitted === true &&
+      this.detailFilesForDisplay().length === 0;
+  }
+
   /** 是否为文件夹摘要会话（实时或历史）。 */
   isFolderSession(): boolean {
     if (this.session !== undefined) {
@@ -534,30 +557,70 @@ export class SessionDetailViewModel {
   }
 
   /**
-   * 刷新文件夹聚合行：与普通文件行同一视觉结构，
-   * 名称/大小/状态/进度由摘要与逐文件状态汇总；操作走同一展开菜单。
-   * 只在刷新阶段原地更新已有行，不能在 build 中调用（会写 @Trace 字段并触发渲染重入）。
+   * 刷新文件夹聚合行：每个根一条，与普通文件行同一视觉结构。
+   * 只在刷新阶段构建并整体替换，不能在 build 中调用（会写 @Trace 字段并触发渲染重入）。
    */
-  private updateFolderDisplayRow(): void {
+  private updateFolderDisplayRows(): void {
+    this.folderFailedCounts = new Map<string, number>();
     let info: SessionFolderInfo | undefined = this.folderInfo();
     if (info === undefined) {
-      this.folderRow = undefined;
+      this.folderRows = [];
       return;
     }
-    let key: string = 'folder:' + info.name + ':' + info.rootCount;
-    let file: SessionFile | undefined = this.folderRow;
-    if (file === undefined || file.fileId !== key) {
-      file = new SessionFile();
-      file.fileId = key;
-      this.folderRow = file;
+    // 复用同 fileId 的行对象：进度更新只改 @Trace 字段，避免 Repeat 同键换对象后仍显示旧状态
+    let previous: Map<string, SessionFile> = new Map<string, SessionFile>();
+    for (let i = 0; i < this.folderRows.length; i++) {
+      previous.set(this.folderRows[i].fileId, this.folderRows[i]);
     }
+    let roots: Array<SessionFolderRoot> | undefined = info.roots;
+    let rows: Array<SessionFile> = [];
+    // 实时态一次遍历文件清单，按根名聚合，避免每个根各扫一遍全部文件
+    let stats: Map<string, FolderRootStats> = new Map<string, FolderRootStats>();
+    if (this.session !== undefined) {
+      for (let i = 0; i < this.files.length; i++) {
+        let item: SessionFile = this.files[i];
+        let slash: number = item.fileName.indexOf('/');
+        if (slash <= 0) {
+          continue;
+        }
+        let rootName: string = item.fileName.substring(0, slash);
+        let rootStats: FolderRootStats | undefined = stats.get(rootName);
+        if (rootStats === undefined) {
+          rootStats = { completed: 0, failed: 0, sent: 0 };
+          stats.set(rootName, rootStats);
+        }
+        rootStats.sent += item.bytesSent;
+        if (item.stage === SessionFileStage.completed) {
+          rootStats.completed += 1;
+        } else if (item.stage === SessionFileStage.failed) {
+          rootStats.failed += 1;
+        }
+      }
+    }
+    if (roots === undefined || roots.length === 0) {
+      // 旧摘要没有根列表：保留单行只读展示，不做每根补算
+      let legacyId: string = 'folder:legacy:' + info.name + ':' + info.rootCount;
+      rows.push(this.buildLegacyFolderRow(info, legacyId, previous.get(legacyId)));
+    } else {
+      for (let i = 0; i < roots.length; i++) {
+        let rowId: string = 'folder:' + roots[i].name;
+        rows.push(this.buildRootFolderRow(roots[i], rowId, previous.get(rowId), stats.get(roots[i].name)));
+      }
+    }
+    this.folderRows = rows;
+  }
+
+  /** 旧摘要单行：按整体摘要与归档计数汇总，不区分根。 */
+  private buildLegacyFolderRow(info: SessionFolderInfo, rowId: string,
+    cached?: SessionFile): SessionFile {
+    let file: SessionFile = cached !== undefined ? cached : new SessionFile();
+    file.fileId = rowId;
     file.fileName = info.name;
     file.fileType = 'folder';
     file.totalBytes = info.totalBytes;
     file.folderFileCount = info.fileCount;
     file.path = info.path;
     let completed: number = 0;
-    let failed: number = 0;
     let sent: number = 0;
     let folderFiles: number = 0;
     let source: Array<SessionFile> = this.detailFiles();
@@ -570,42 +633,85 @@ export class SessionDetailViewModel {
       sent += item.bytesSent;
       if (item.stage === SessionFileStage.completed) {
         completed++;
-      } else if (item.stage === SessionFileStage.failed) {
-        failed++;
       }
     }
     if (folderFiles === 0) {
       // 历史摘要不保留文件夹内逐文件：按归档计数与文件数折算
       completed = Math.min(this.completedCount(), info.fileCount);
-      failed = Math.min(this.failedCount(), Math.max(0, info.fileCount - completed));
       sent = info.fileCount > 0 ? (info.totalBytes * completed) / info.fileCount : 0;
       if (this.historyEntry !== undefined && this.historyEntry.outcome === SessionHistoryOutcome.succeeded) {
         sent = info.totalBytes;
       }
     }
     file.bytesSent = Math.min(sent, info.totalBytes);
-    // 终态以会话结果为准：个别进度事件未回填逐文件阶段时，文件夹行仍应与任务结果一致
-    let overall: SessionStage = this.currentStage();
-    if (overall === SessionStage.succeeded) {
-      file.bytesSent = info.totalBytes;
-      file.stage = SessionFileStage.completed;
-    } else if (overall === SessionStage.cancelled || overall === SessionStage.declined) {
-      file.stage = SessionFileStage.cancelled;
-    } else if (overall === SessionStage.failed || overall === SessionStage.partiallyFailed) {
-      file.stage = SessionFileStage.failed;
-    } else if (info.fileCount > 0 && completed >= info.fileCount) {
-      file.stage = SessionFileStage.completed;
-    } else if (sent > 0) {
-      file.stage = SessionFileStage.transferring;
-    } else {
-      file.stage = SessionFileStage.waiting;
-    }
+    file.stage = this.resolveFolderStage(this.currentStage(), completed, info.fileCount, file.bytesSent);
+    return file;
   }
 
-  /** 文件清单实际展示的完整集合：文件夹聚合行 + 混合批次中的独立文件。 */
+  /** 单个根文件夹行：实时读一次遍历的聚合结果，历史读归档计数。 */
+  private buildRootFolderRow(root: SessionFolderRoot, rowId: string,
+    cached?: SessionFile, rootStats?: FolderRootStats): SessionFile {
+    let file: SessionFile = cached !== undefined ? cached : new SessionFile();
+    file.fileId = rowId;
+    file.fileName = root.name;
+    file.fileType = 'folder';
+    file.totalBytes = root.totalBytes;
+    file.folderFileCount = root.fileCount;
+    file.path = root.path;
+    let completed: number = 0;
+    let failed: number = 0;
+    let sent: number = 0;
+    if (this.session !== undefined) {
+      if (rootStats !== undefined) {
+        completed = rootStats.completed;
+        failed = rootStats.failed;
+        sent = rootStats.sent;
+      }
+    } else if (this.historyEntry !== undefined) {
+      completed = root.completedCount ?? 0;
+      failed = root.failedCount ?? 0;
+      sent = root.fileCount > 0 ? (root.totalBytes * completed) / root.fileCount : 0;
+      if (this.historyEntry.outcome === SessionHistoryOutcome.succeeded) {
+        sent = root.totalBytes;
+      }
+    }
+    file.bytesSent = Math.min(sent, root.totalBytes);
+    file.stage = this.resolveFolderStage(this.currentStage(), completed, root.fileCount, file.bytesSent);
+    this.folderFailedCounts.set(file.fileId, failed);
+    return file;
+  }
+
+  /** 文件夹行状态：整体结果优先，部分完成按部分失败展示。 */
+  private resolveFolderStage(overall: SessionStage, completed: number, total: number,
+    sent: number): SessionFileStage {
+    if (overall === SessionStage.succeeded) {
+      return SessionFileStage.completed;
+    }
+    if (overall === SessionStage.cancelled || overall === SessionStage.declined) {
+      return SessionFileStage.cancelled;
+    }
+    if (overall === SessionStage.partiallyFailed || overall === SessionStage.failed) {
+      if (total > 0 && completed >= total) {
+        return SessionFileStage.completed;
+      }
+      if (completed > 0) {
+        return SessionFileStage.partiallyFailed;
+      }
+      return SessionFileStage.failed;
+    }
+    if (total > 0 && completed >= total) {
+      return SessionFileStage.completed;
+    }
+    if (sent > 0) {
+      return SessionFileStage.transferring;
+    }
+    return SessionFileStage.waiting;
+  }
+
+  /** 文件清单实际展示的完整集合：每根文件夹行 + 混合批次中的独立文件。 */
   private displaySourceFiles(): Array<SessionFile> {
-    if (this.folderRow !== undefined) {
-      let result: Array<SessionFile> = [this.folderRow];
+    if (this.folderRows.length > 0) {
+      let result: Array<SessionFile> = this.folderRows.slice();
       if (!this.folderHasLooseFiles()) {
         return result;
       }
@@ -660,6 +766,75 @@ export class SessionDetailViewModel {
     return result;
   }
 
+  /** 某根文件夹行的失败数：历史优先读该根归档计数，旧摘要回退全量。 */
+  failedCountForFolder(file: SessionFile): number {
+    let info: SessionFolderInfo | undefined = this.folderInfo();
+    if (info === undefined || info.roots === undefined || file.fileName.length === 0) {
+      return this.failedCount();
+    }
+    let cached: number | undefined = this.folderFailedCounts.get(file.fileId);
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (this.session !== undefined) {
+      let prefix: string = file.fileName + '/';
+      let count: number = 0;
+      for (let i = 0; i < this.files.length; i++) {
+        if (this.files[i].fileName.startsWith(prefix) &&
+          this.files[i].stage === SessionFileStage.failed) {
+          count++;
+        }
+      }
+      return count;
+    }
+    if (this.historyEntry !== undefined) {
+      for (let i = 0; i < info.roots.length; i++) {
+        if (info.roots[i].name === file.fileName &&
+          info.roots[i].failedCount !== undefined) {
+          return info.roots[i].failedCount ?? 0;
+        }
+      }
+      let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles ?? [];
+      let count: number = 0;
+      for (let i = 0; i < failed.length; i++) {
+        if (failed[i].fileName.startsWith(file.fileName + '/')) {
+          count++;
+        }
+      }
+      return count;
+    }
+    return 0;
+  }
+
+  /** 某根文件夹行的失败名单；历史名单可能截断，展示时以 failedCountForFolder 为准。 */
+  failedFilesForFolder(file: SessionFile): Array<SessionHistoryFailure> {
+    let info: SessionFolderInfo | undefined = this.folderInfo();
+    if (info === undefined || info.roots === undefined || file.fileName.length === 0) {
+      return this.failedFiles();
+    }
+    let result: Array<SessionHistoryFailure> = [];
+    let prefix: string = file.fileName + '/';
+    if (this.session !== undefined) {
+      let reason: string = this.session.errorMessage;
+      for (let i = 0; i < this.files.length; i++) {
+        if (this.files[i].fileName.startsWith(prefix) &&
+          this.files[i].stage === SessionFileStage.failed) {
+          result.push({ fileName: this.files[i].fileName, reason: reason });
+        }
+      }
+      return result;
+    }
+    if (this.historyEntry !== undefined && this.historyEntry.failedFiles !== undefined) {
+      let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles;
+      for (let i = 0; i < failed.length; i++) {
+        if (failed[i].fileName.startsWith(prefix)) {
+          result.push(failed[i]);
+        }
+      }
+    }
+    return result;
+  }
+
   /**
    * 文件清单的当前展示切片：只返回前 visibleFileCount 行（分页展示）。
    * 完整清单仍由 detailFiles() 提供（预览判定、总数统计等口径不受影响）。
@@ -705,7 +880,10 @@ export class SessionDetailViewModel {
         this.loadHistoryEntry();
         if (this.historyEntry !== undefined) {
           this.session = undefined;
+          this.files = [];
           this.liveReleased = false;
+          // 历史条目加载时 this.session 仍指向实时会话，需切换后重建每根文件夹行
+          this.updateFolderDisplayRows();
         } else {
           this.liveReleased = true;
         }
@@ -725,7 +903,7 @@ export class SessionDetailViewModel {
     this.files = session.contentKind === SessionContentKind.folder ?
       session.files.slice() : session.files;
     this.timeline = session.timeline;
-    this.updateFolderDisplayRow();
+    this.updateFolderDisplayRows();
     // 原地更新同一详情信息实例：子组件持有的对象不变，`@Trace` 字段变化即驱动界面刷新。
     // 实时平均速度与瞬时速度同为 1 秒显示节奏，避免进度事件密集时数值持续跳动
     let now: number = Date.now();
@@ -767,17 +945,32 @@ export class SessionDetailViewModel {
     }
     this.historyFiles = historyFiles;
     this.historyTimeline = entry.timeline;
-    this.updateFolderDisplayRow();
+    this.updateFolderDisplayRows();
     let display: SessionDisplayDescriptor = emptyDisplayDescriptor();
     display.peerTitle = entry.peerName;
     display.peerSubtitle = '';
     // 设备类型取归档值（不再硬编码 'mobile'）：保证历史态设备图标与进行中一致
     display.deviceType = entry.peerDeviceType;
-    // 设备型号徽标与实时态同源（实时取 session.peer.badges，归档取 peerDeviceModel）：
-    // 保证会话结束后设备卡型号徽标不丢失；空串时不加空徽标
-    display.badges = entry.peerDeviceModel.length > 0 ? [entry.peerDeviceModel] : [];
-    // 透传归档的 MTA 品牌标识（缺省 undefined 按非 MTA 降级），保证 MTA 设备图标结束后不变
-    display.mtaBrandId = entry.peerMtaBrandId;
+    let archivedBrandId: number = entry.peerMtaBrandId !== undefined ? entry.peerMtaBrandId : -1;
+    let archivedBrandName: string = '';
+    if (entry.protocolKey.startsWith('mta-')) {
+      // 旧归档记录缺品牌（-1/undefined）时按收藏记录回填，避免历史任务详情一直显示第三方图标；
+      // 收藏记录含完整/短发送者 ID 匹配能力，找不到则保持未知
+      if (archivedBrandId < 0) {
+        let favorite = findMtaFavoriteBySenderId(entry.peerFingerprint);
+        if (favorite !== undefined && favorite.mtaBrandId !== undefined && favorite.mtaBrandId >= 0) {
+          archivedBrandId = favorite.mtaBrandId;
+        }
+      }
+      if (archivedBrandId >= 0) {
+        archivedBrandName = mtaBrandBadgeText(resolveMtaBrandName(archivedBrandId));
+      }
+    }
+    // 设备型号/品牌徽标与实时态同源：MTA 用品牌名，LocalSend 用型号；空串时不加空徽标
+    display.badges = entry.peerDeviceModel.length > 0 ? [entry.peerDeviceModel] :
+      (archivedBrandName.length > 0 ? [archivedBrandName] : []);
+    // 透传归档的 MTA 品牌标识（旧记录由收藏回填），保证 MTA 设备图标结束后不变
+    display.mtaBrandId = archivedBrandId >= 0 ? archivedBrandId : entry.peerMtaBrandId;
     display.directionLabel = directionLabelFor(entry.dataFlow);
     display.supportsTextPreview = false;
     this.display = display;
@@ -961,7 +1154,7 @@ export class SessionDetailViewModel {
     return recvDir.length > 0 && file.path.startsWith(recvDir);
   }
 
-  /** 文件是否已保存到相册（按接收历史的相册标记与路径匹配；不做相册副本存在性检测）。 */
+  /** 文件是否已保存到相册（同一路径取接收历史最新状态；不做相册副本存在性检测）。 */
   isSavedToGallery(file: SessionFile): boolean {
     return isPathSavedToGallery(file.path);
   }

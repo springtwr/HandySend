@@ -19,9 +19,6 @@ export struct TransferCenterContent {
     }
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
-  // 多选批量删除：上抛壳层弹二次确认弹窗（内容组件不持有弹窗本体）
-  @Event onDeleteSelected: () => void = () => {
-  }
   // 首个可见行下标上抛：供壳层判断最新任务行是否仍在视口内
   @Event onFirstVisibleIndexChange: (index: number) => void = (_index: number) => {
   }
@@ -43,9 +40,6 @@ export struct TransferCenterContent {
         },
         onScrollDelta: (deltaY: number, absY: number) => {
           this.onScrollDelta(deltaY, absY);
-        },
-        onDeleteSelected: () => {
-          this.onDeleteSelected();
         },
         onFirstVisibleIndexChange: (index: number) => {
           this.onFirstVisibleIndexChange(index);

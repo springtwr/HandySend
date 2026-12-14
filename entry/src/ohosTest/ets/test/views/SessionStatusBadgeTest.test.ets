@@ -61,5 +61,18 @@ export default function SessionStatusBadgeTest() {
       let bg = sessionFileStageBgColor(SessionFileStage.cancelled) as Resource
       expect(bg.id).assertEqual($r('app.color.page_background').id)
     })
+
+    it('file_stage_partiallyFailed_hasLabelAndColors', 0, () => {
+      // 文件夹聚合行整体部分失败：沿用会话「部分失败」文案与警示配色
+      let label = sessionFileStageLabel(SessionFileStage.partiallyFailed)
+      expect(typeof label === 'string').assertFalse()
+      if (typeof label !== 'string') {
+        expect(label.id).assertEqual($r('app.string.session_stage_partial').id)
+      }
+      let color = sessionFileStageColor(SessionFileStage.partiallyFailed) as Resource
+      expect(color.id).assertEqual($r('app.color.warning_orange').id)
+      let bg = sessionFileStageBgColor(SessionFileStage.partiallyFailed) as Resource
+      expect(bg.id).assertEqual($r('app.color.warning_bg').id)
+    })
   })
 }

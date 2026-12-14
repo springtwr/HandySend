@@ -6,27 +6,27 @@ export default function MtaSendLogFilterTest() {
   describe('MtaSendLogFilterTest', () => {
     it('parses_level_and_target_prefix', 0, () => {
       let parsed = parseRustLogLine(
-        'info|localsend_core::bridge::mta::server|MTA 服务器已启动 port=42587 zip=136 bytes')
+        'info|handysend_core::bridge::mta::server|MTA 服务器已启动 port=42587 zip=136 bytes')
       expect(parsed.level).assertEqual('info')
       expect(parsed.message).assertEqual('MTA 服务器已启动 port=42587 zip=136 bytes')
     })
 
     it('parses_trace_prefix_for_shutdown_log', 0, () => {
       let parsed = parseRustLogLine(
-        'trace|localsend_core::bridge::mta::ws|MTA 连接收尾: error shutting down connection')
+        'trace|handysend_core::bridge::mta::ws|MTA 连接收尾: error shutting down connection')
       expect(parsed.level).assertEqual('trace')
       expect(parsed.message).assertEqual('MTA 连接收尾: error shutting down connection')
     })
 
     it('parses_debug_prefix', 0, () => {
       let parsed = parseRustLogLine(
-        'debug|localsend_core::bridge::mta::ws|MTA 连接结束: 对端关闭了连接')
+        'debug|handysend_core::bridge::mta::ws|MTA 连接结束: 对端关闭了连接')
       expect(parsed.level).assertEqual('debug')
       expect(parsed.message).assertEqual('MTA 连接结束: 对端关闭了连接')
     })
 
     it('keeps_separator_inside_message', 0, () => {
-      let parsed = parseRustLogLine('warn|localsend_core::bridge::mta::ws|MTA 异常: a|b')
+      let parsed = parseRustLogLine('warn|handysend_core::bridge::mta::ws|MTA 异常: a|b')
       expect(parsed.level).assertEqual('warn')
       expect(parsed.message).assertEqual('MTA 异常: a|b')
     })
