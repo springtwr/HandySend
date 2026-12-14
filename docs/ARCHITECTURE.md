@@ -13,6 +13,10 @@ HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协�
 | Compatible SDK | 6.1.0(23) |
 | 许可证 | Apache License 2.0 |
 
+![HandySend 分层架构与三条传输链路](images/architecture-overview.png)
+
+> 应用分层与三条传输链路：ArkTS 经 NAPI 调用 Rust 核心，分别对接 LocalSend 客户端、互传联盟设备与浏览器。
+
 ## 2. 技术栈
 
 | 层级 | 技术 |
@@ -367,6 +371,10 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 新增 NAPI 函数时：在 `NativeBridge.ets` 添加封装；若 ArkTS 不需要，则不添加 `#[napi]` 导出。改动 `BridgeEvent` 或 `parseNativeEvent` 事件字段时：两端同步修改（契约测试会拦截单向改动）。
 
 ## 8. UI 架构
+
+![ArkTS 应用层](images/arkts-layer.png)
+
+> ArkTS 层主干：页面经视图模型调用 AppService 门面与各协议仓库，统一会话引擎汇总会话并驱动后台传输与通知。
 
 ### 8.1 页面路由
 
