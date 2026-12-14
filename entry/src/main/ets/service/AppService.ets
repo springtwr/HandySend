@@ -758,7 +758,10 @@ export async function resetTlsCertificate(): Promise<NativeSecurityContext> {
   return ctx;
 }
 
-// ── 通知深链信号（进程内一次性） ──
+// ── 导航信号（进程内一次性：通知深链 / 系统分享） ──
+
+/** 导航目标：系统分享接收后回到发送页（非通知深链目标）。 */
+export const NAV_TARGET_SEND: string = 'send';
 
 /** 待消费的导航意图：目标 + 会话标识（仅任务详情页非空，其余为空串）。 */
 export interface PendingNavigation {
@@ -769,16 +772,16 @@ export interface PendingNavigation {
 // 空导航意图（只读）：消费后复用同一实例，避免高频变更总线上重复分配。
 const EMPTY_PENDING_NAVIGATION: PendingNavigation = { target: '', sessionId: '' };
 
-// 待消费的导航意图：通知点击意图由 EntryAbility 解析 want 后置位，主页面消费即清空。
+// 待消费的导航意图：通知点击或系统分享接收后由 EntryAbility 置位，主页面消费即清空。
 let pendingNavigation: PendingNavigation = EMPTY_PENDING_NAVIGATION;
 
-/** 置位深链导航信号并触发变更总线（幂等：重复设置同值安全）。 */
+/** 置位导航信号并触发变更总线（幂等：重复设置同值安全）。 */
 export function setPendingNavigation(target: string, sessionId: string = ''): void {
   pendingNavigation = { target: target, sessionId: sessionId };
   triggerRefresh();
 }
 
-/** 读取并清空深链信号（一次性消费）。 */
+/** 读取并清空导航信号（一次性消费）。 */
 export function consumePendingNavigation(): PendingNavigation {
   let pending: PendingNavigation = pendingNavigation;
   pendingNavigation = EMPTY_PENDING_NAVIGATION;

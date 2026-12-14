@@ -59,6 +59,7 @@ import {
   consumePendingNavigation,
   refreshWifiWarning,
   PendingNavigation,
+  NAV_TARGET_SEND,
 } from '../service/AppService';
 import { isAppForeground } from '../service/repository/AppCore';
 import { isDesktopWindowMinimized } from '../service/BackgroundAttentionNotifier';
@@ -214,7 +215,7 @@ struct MainTabFloating {
     this.refreshSettingsPendingState();
   }
 
-  // 变更总线回调：通知深链（热启动经变更总线送达）与回前台补开详情页共用。
+  // 变更总线回调：通知深链 / 系统分享（热启动经变更总线送达）与回前台补开详情页共用。
   // 真机实测 onPageShow 可能早于 EntryAbility.onForeground（页面先显示、前台标志后更新），
   // 此时 onPageShow 内的补开详情页会因非前台被跳过；onForeground 末尾的 triggerRefresh 再经此处兜底一次。
   private navigationCallback: () => void = (): void => {
@@ -234,7 +235,7 @@ struct MainTabFloating {
       this.refreshSettingsPendingState();
     };
 
-    // 冷启动深链：onCreate 已置位信号，此处首次消费（onPageShow 亦会兜底一次，消费即清空不重复）
+    // 冷启动导航信号：onCreate 阶段可能已置位，此处首次消费（onPageShow 与首帧初始化亦会兜底，消费即清空不重复）
     this.handlePendingNavigation();
 
     // 重启确认弹窗由壳层组件打开：DialogV2 的 builder 必须绑定组件上下文
@@ -320,8 +321,10 @@ struct MainTabFloating {
     subscribeSessions(this.galleryPromptCallback);
     // 设置变化订阅：用于复位「两个协议均禁用」提示卡的关闭状态（详见回调注释）
     subscribe(this.settingsChangedCallback);
-    // 通知深链订阅：热启动时消费深链信号并导航
+    // 导航信号订阅：热启动时消费通知深链 / 系统分享信号并导航
     subscribe(this.navigationCallback);
+    // 订阅后再消费一次：分享数据经异步解析，可能在前方 onPageShow 消费之后、订阅之前置位
+    this.handlePendingNavigation();
 
     // 将内容组件真实使用的滚动控制器绑定到 HdsTabsController 以实现滚动感知动画
     this.hdsController.bindScroller(0, this.sendScroller);
@@ -384,14 +387,23 @@ struct MainTabFloating {
   }
 
   /**
-   * 消费通知深链信号：单任务通知直达该任务详情，其余（多条合并 / 实况进度 / 保活）回任务中心。
-   * 两种落点都复用失败浮卡的跳转口径——回根、任务页签滚动归零并切到任务页签，
-   * 保证返回时落在任务列表顶部而不是退出时所在页面或旧滚动位置；
+   * 消费导航信号：系统分享回发送页；通知深链中单任务通知直达该任务详情，
+   * 其余（多条合并 / 实况进度 / 保活）回任务中心。
+   * 两类落点都回到主页根并归零目标页签的滚动位置，保证离开时落在预期落点，
+   * 而不是退出时所在页面或旧滚动位置；
    * 从通知进入前台时，点击通知那一刻已存在的待确认请求不再补开详情页（见 tryOpenPendingSessionDetail）；
    * 信号为一次性，消费即清空，重复触发无副作用。
    */
   private handlePendingNavigation(): void {
     let pending: PendingNavigation = consumePendingNavigation();
+    if (pending.target === NAV_TARGET_SEND) {
+      // 系统分享：与拖入同口径，收起弹层、退出子页面并回到发送页顶部，让新加入的条目可见。
+      // 首帧内容就绪前冷启动本就落在发送页，只消费信号，避免向尚未绑定的滚动控制器下发滚动
+      if (this.firstFrameContentReady) {
+        this.focusSendTabTop();
+      }
+      return;
+    }
     // 通知进入前台（任务中心或详情）：点击时已存在的待确认会话由通知承担提醒，
     // 记录后跳过本次前台的补开；点击之后新到达的请求不在集合内，仍正常进入详情
     if (pending.target.length > 0) {
@@ -550,7 +562,7 @@ struct MainTabFloating {
 
   /**
    * 回到发送页并把滚动位置归零：先收起主页自持弹层并广播给子组件，再清空路由栈退出所有子页面，
-   * 然后切到发送页签（已在该页签时直接滚到顶部）。新拖入的条目位于内容区顶部，归零后可立即看到。
+   * 然后切到发送页签（已在该页签时直接滚到顶部）。新加入的暂存条目位于内容区顶部，归零后可立即看到。
    */
   private focusSendTabTop(): void {
     try {
@@ -804,7 +816,7 @@ struct MainTabFloating {
     }, 0);
     this.updateMtaScanByVisibility();
     this.refreshSettingsPendingState();
-    // 冷启动/热启动兜底：消费可能仍待处理的深链信号（消费即清空，不重复导航）
+    // 冷启动/热启动兜底：消费可能仍待处理的导航信号（消费即清空，不重复导航）
     this.handlePendingNavigation();
     // 覆盖「待确认请求在后台到达、回到前台」的场景：补开详情页一次（非前台时未消费信号）。
     // 真机实测 onPageShow 可能早于 onForeground，这里被前台判断拦下时由变更总线回调兜底重试。

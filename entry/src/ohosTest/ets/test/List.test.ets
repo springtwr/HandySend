@@ -111,6 +111,7 @@ import GallerySaveNameTest from './service/GallerySaveNameTest.test'
 import GallerySaveLivePhotoTest from './service/GallerySaveLivePhotoTest.test'
 import SendSessionRegistrationTest from './service/SendSessionRegistrationTest.test'
 import SendDiagnosticsTest from './service/SendDiagnosticsTest.test'
+import PendingNavigationTest from './service/PendingNavigationTest.test'
 import TransferCenterTest from './viewmodel/TransferCenterTest.test'
 import SessionDetailTest from './viewmodel/SessionDetailTest.test'
 import MainTabPromptTest from './viewmodel/MainTabPromptTest.test'
@@ -236,6 +237,7 @@ export default function testsuite() {
   GallerySaveLivePhotoTest()
   SendSessionRegistrationTest()
   SendDiagnosticsTest()
+  PendingNavigationTest()
   TransferCenterTest()
   SessionDetailTest()
   MainTabPromptTest()

@@ -27,6 +27,7 @@ import {
   consumePendingSharedTexts,
   addPendingSharedTruncatedCount,
   setPendingNavigation,
+  NAV_TARGET_SEND,
   cleanupSendDirWithContext,
   cleanupReceiveCacheDirWithContext,
   cleanupMtaThumbnailDirWithContext,
@@ -40,8 +41,8 @@ import {
   flushDiagnosticLog,
   markDiagnosticSessionEnd
 } from '../service/log/DiagnosticLogService';
-import { NAVIGATION_PARAM_KEY, NAVIGATION_SESSION_PARAM_KEY, NAV_TARGET_SESSION_DETAIL,
-  NAV_TARGET_TRANSFER_CENTER } from '../utils/WantAgentUtil';
+import { NAVIGATION_PARAM_KEY, NAVIGATION_SESSION_PARAM_KEY,
+  NAV_TARGET_SESSION_DETAIL, NAV_TARGET_TRANSFER_CENTER } from '../utils/WantAgentUtil';
 import { cleanLivePhotoCaches } from '../service/livephoto/LivePhotoPreparer';
 import { initFavorites } from '../service/repository/FavoritesService';
 import { initHistory } from '../service/repository/ReceiveHistoryService';
@@ -72,6 +73,7 @@ import { getLogger, initLogger, registerAddLog } from '../utils/Logger';
 import {
   mergeShareTextJson,
   mergeShareUriJson,
+  parseShareUriList,
   SHARE_MAX_ITEMS
 } from '../model/ShareInbox';
 import { LogDomains } from '../common/LogDomains';
@@ -281,7 +283,8 @@ export default class EntryAbility extends UIAbility {
         logger.warn('外部分享超上限，已截断 ' + truncatedCount + ' 项');
       }
       if (uris.length > 0 || folders.length > 0 || texts.length > 0) {
-        triggerRefresh();
+        // 分享内容有效：置位一次性导航信号，主页面消费后回到发送页（与拖入落点一致）
+        setPendingNavigation(NAV_TARGET_SEND);
       }
     }).catch(() => {
       if (want.parameters !== undefined) {
@@ -294,7 +297,10 @@ export default class EntryAbility extends UIAbility {
             if (merged.truncatedCount > 0) {
               addPendingSharedTruncatedCount(merged.truncatedCount);
             }
-            triggerRefresh();
+            // 兜底参数可能为空列表或脏数据：仅在确有可暂存 URI 时导航
+            if (parseShareUriList(merged.json).length > 0) {
+              setPendingNavigation(NAV_TARGET_SEND);
+            }
           }
         }
       }

@@ -82,6 +82,8 @@ HandySend/
   （文件/文件夹各 500 条，对齐 Share Kit 条目上限；文本 20 条、20 万字符上限。Share Kit 同时限制
   单次分享的数据描述总量不超过 200KB，实际设备可能在少于 500 条时因体积隐藏应用图标；系统分享面板
   的可选数量还受设备/选择器限制，模拟器上为 100。代码侧只在合并超过 500 时防御性截断并提示）
+- 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、
+  切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`
   （与页面背景 `page_background` 同值：base `#F2F3F5` / dark `#121212`）；不配置增强启动页 `startWindow` profile
@@ -946,8 +948,9 @@ LocalSend 分组收敛为单卡片，卡内顺序为服务器状态 → 自动�
   由变更总线回调兜底重试；从通知进入前台时，点击通知那一刻已存在的待确认请求不再补开）
 - 通知深链：通知点击意图经 Want 参数 `handysend.navigate`（`transferCenter` / `sessionDetail`）传递，
   详情意图另携带 `handysend.sessionId`；`EntryAbility`（冷启动 `onCreate` / 热启动 `onNewWant`）解析后置位
-  `AppService` 一次性深链信号（置位时触发变更总线）；`MainTabFloating` 在冷启动 `aboutToAppear` 与热启动订阅回调中消费，
+  `AppService` 一次性导航信号（置位时触发变更总线）；`MainTabFloating` 在冷启动 `aboutToAppear` 与热启动订阅回调中消费，
   消费时先 `pathStack.clear(false)` 回到根、任务页签滚动位置归零并切到任务页签，详情落点再压入 `SessionDetailPage`。
+  系统分享接收后复用同一信号，目标为 `send`，落点为发送页（见 §4.1）。
   落点口径：终态通知按本轮传输任务数、待确认通知按待确认数——仅一个任务时进详情，多个合并时进任务中心；
   实况进度与保活通知的点击目标在申请长时任务时固定，始终保持任务中心
 - 任务入口数量：`MainTabViewModel.activeTransferCount` 取 `TransferSessionRegistry.getUnfinishedCount()`（非终态 = 进行中 + 待确认），
