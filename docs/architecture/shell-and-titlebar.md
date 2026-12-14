@@ -15,8 +15,7 @@
   模糊生效策略强制使能：自适应策略仅在最高（精美）档位使模糊生效，非最高档位下模糊不生效，强制使能保证各档位下均为半透明模糊
 - **内容区样式两态同值、终点态背板沿用组件默认**：两态 `contentStyle` 取同一份——标题色取页面主/次文字色、菜单与返回按钮背板取卡片背景色、图标取页面主文字色，避免滚动时标题在"文字色 ↔ 反差色"间突变、图标与背板同色不可辨；
   滚动终点态**不配置** `backgroundStyle`，背板沿用组件默认值（`sys.color.comp_background_gray`）——系统在快速滚动时会暂停背板模糊的采样与渲染，该默认背板承担此时的遮挡兜底，避免背后内容清晰透出；宽屏形态为例外（见上条，显式透明背板 + 模糊半径 0）
-- **通透悬浮观感来自系统沉浸光感材质**：标题栏样式配置 `systemMaterialEffect`（`materialType` 取 `ADAPTIVE`，仅组件级开启，不改变应用内其他组件外观），材质作用于标题栏的按钮/交互区域，与作用于背板的滚动模糊互补共存；
-  `materialLevel` 先经设备材质能力探测决定，能力缺失或探测失败时降级为默认档位并记 warn
+- **通透悬浮观感来自系统沉浸光感材质**：标题栏样式配置 `systemMaterialEffect`（`materialType` 取 `ADAPTIVE`，仅组件级开启，不改变应用内其他组件外观），材质作用于标题栏的按钮/交互区域，与作用于背板的滚动模糊互补共存；`materialLevel` 先经设备材质能力探测决定，能力缺失或探测失败时降级为默认档位并记 warn
 - **菜单图标以资源引用传入、使用组件默认档位**：图形修饰对象自带固定字号会掩盖档位设置（放到最大档位也毫无变化）；最大档位会使无背板约束的主页面按钮过大
 - **内容穿透依赖逐层关闭裁剪**：滚动容器、页签容器与其内容容器（后两者 `clip` 默认为真）均须不裁剪，列表类还需配合预加载数量（第二参为真）使滚出视口的条目仍参与绘制；否则内容无法进入标题栏区域、背板下无内容可透出
 - 滚动驱动来自 `bindToScrollable([当前滚动控制器])`：主页面逐页签绑定当前页签的真实控制器（嵌套底部页签时必须逐页签绑定，否则滚动模糊丢失），子页面绑定自身滚动容器
@@ -42,17 +41,16 @@
 - **断点工具**（`common/Breakpoints.ets`）：`WidthBreakpointType<T>`（四档取值，xs 归入 sm 档）、`getMaxContentWidth`（内容最大宽度，sm/xs 不限制）、`isNarrowWidth`/`isWideWidth`、`getSheetWidth`（半模态宽度）、`getPageMargin`（页面边距）、`isTabletPortrait`、`isWidescreenSideBarLayout`（宽 lg/xl 且非平板竖屏，窗口高度不参与判定）
 - **导航形态**：宽屏（`isWidescreenSideBarLayout` 成立且 `canIUse('SystemCapability.UIDesign.HDSPattern.Standard')` 可用）→ 首页栏为「常驻宽侧边栏 + 隐藏页签栏的内容区」两段式布局（见 §3）；其余情况（md 及以下 / 平板竖屏 / 能力缺失）→ 底部浮动水平页签栏（见 §4）
 - **发送页布局**：单栏纵向滚动（内容区与目标区上下排列），不随窗口宽度分栏
-- **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格按断点切换列数，断点参照为窗口尺寸（默认）；单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数。
-  设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界
+- **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格按断点切换列数，断点参照为窗口尺寸（默认）；单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数。设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；
+  设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界
 - **弹窗宽度**：统一约束最大宽度（`constraintSize`）
 - **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸
 - **深色模式**：完整 `dark/` 资源覆盖
 
 ## 3. 宽屏侧边栏形态
 
-宽屏下首页栏为「左宽侧边栏 + 右页签内容」的两段式 `Row`（导航容器在两种形态下均为页面根容器，见主文档 §8.2）。
-侧边栏宽度取 `DesignTokens.size.widescreenSideBarWidth`（固定宽度，不折叠、不拖拽调宽），顶部区高度取 `widescreenSideBarHeaderHeight`、底色取 `app.color.accent_blue_bg`；导航菜单为 `HdsSideMenu`，其导航图标以系统符号（`sys.symbol.*`）+ `SymbolGlyphModifier` 承载，随选中 / 未选中态着色；
-内容区页签栏隐藏（`barHeight` 0 且不可滑动切换）。
+宽屏下首页栏为「左宽侧边栏 + 右页签内容」的两段式 `Row`（导航容器在两种形态下均为页面根容器，见主文档 §8.2）。侧边栏宽度取 `DesignTokens.size.widescreenSideBarWidth`（固定宽度，不折叠、不拖拽调宽），顶部区高度取 `widescreenSideBarHeaderHeight`、底色取 `app.color.accent_blue_bg`；
+导航菜单为 `HdsSideMenu`，其导航图标以系统符号（`sys.symbol.*`）+ `SymbolGlyphModifier` 承载，随选中 / 未选中态着色；内容区页签栏隐藏（`barHeight` 0 且不可滑动切换）。
 
 宽屏下标题栏不再对内容区做自动避让（`enableComponentSafeArea` 关闭）、并以 `scrollBlurRadius: 0` 压抑滚动背板（宽屏不显模糊背板），改由右侧内容区列自行预留等于标题栏高度的顶部避让；标题栏左侧侧边栏列自顶部高度带起排布，其品牌区（应用图标 + 应用名）与内容区标题栏同处一个高度带且互不重叠。
 侧边栏列与页面背景同样声明绘制级安全区扩展，使侧边栏底色与页面背景延伸至顶部高度带与底部系统导航条区域，不出现空白带或异色带。
@@ -68,8 +66,7 @@
 根容器若改用布局级忽略安全区，安全区不再提供该间距、页签贴住系统小白条，故根容器保持绘制级安全区扩展。
 
 `bindScroller(页签索引, 滚动控制器)` 绑定的是各 Tab 内容组件**真实使用**的滚动控制器（由主入口持有并下传，内容组件不再内部自建），该控制器同时经 `bindToScrollable` 绑定到导航组件以驱动标题栏滚动模糊；
-页签切换时按 `TabContent.onWillHide` 保存偏移、按 `HdsTabs.onAnimationStart` 恢复，避免切换后滚动位置错乱。
-横向滑动未达切换阈值松手时 `onAnimationStart` 会以目标索引等于当前索引触发（回弹动画），此时不执行恢复——保存值为旧值，恢复会把当前页签拉回过去的位置。
+页签切换时按 `TabContent.onWillHide` 保存偏移、按 `HdsTabs.onAnimationStart` 恢复，避免切换后滚动位置错乱。横向滑动未达切换阈值松手时 `onAnimationStart` 会以目标索引等于当前索引触发（回弹动画），此时不执行恢复——保存值为旧值，恢复会把当前页签拉回过去的位置。
 
 滚动显示/隐藏逻辑：
 

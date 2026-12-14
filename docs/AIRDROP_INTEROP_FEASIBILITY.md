@@ -6,11 +6,9 @@
 
 **作为 HarmonyOS 三方应用，与 Apple AirDrop 完整互通不可行。**
 
-断点不在业务层，而在射频层：AirDrop 只运行在 AWDL（Apple Wireless Direct Link）之上，而 AWDL 要求独占 Wi-Fi 射频、
-把网卡置于 monitor mode 并直接收发 802.11 帧。HarmonyOS 未向三方应用开放任何对应能力，系统自身也不实现 AWDL。
+断点不在业务层，而在射频层：AirDrop 只运行在 AWDL（Apple Wireless Direct Link）之上，而 AWDL 要求独占 Wi-Fi 射频、把网卡置于 monitor mode 并直接收发 802.11 帧。HarmonyOS 未向三方应用开放任何对应能力，系统自身也不实现 AWDL。
 
-判定依据不止于「接口缺失」，还包括正面证据：截至调研时，所有已知的互通实现（含 Google 官方方案）
-无一例外都需要 monitor mode／驱动级支持，且其中最强的方案（Google Mosey）下沉到了内核模块与 Wi-Fi 芯片固件。
+判定依据不止于「接口缺失」，还包括正面证据：截至调研时，所有已知的互通实现（含 Google 官方方案）无一例外都需要 monitor mode／驱动级支持，且其中最强的方案（Google Mosey）下沉到了内核模块与 Wi-Fi 芯片固件。
 
 ## 2. AirDrop 的协议分层
 
@@ -25,8 +23,7 @@ AirDrop 由两层构成，二者缺一不可。
 
 链路层的关键特征：**它不是 IP 层能力**。AWDL 节点按可用窗口在社交信道间跳频，需要 100% 占空比侦听当前信道才能不错过帧；上层拿到的只是一个虚拟网卡（`awdl0`）。
 
-**发现层同时依赖两层。** AirDrop 候选列表不仅来自 mDNS，还来自 AWDL 动作帧内的 service TLV（type `0x02`）——
-iOS 会从动作帧构建候选。因此即使把 mDNS 与 HTTPS 全部实现，缺少 AWDL 链路时 Apple 设备也不会出现在候选列表中。
+**发现层同时依赖两层。** AirDrop 候选列表不仅来自 mDNS，还来自 AWDL 动作帧内的 service TLV（type `0x02`）——iOS 会从动作帧构建候选。因此即使把 mDNS 与 HTTPS 全部实现，缺少 AWDL 链路时 Apple 设备也不会出现在候选列表中。
 
 ## 3. 上游实现如何达成互通
 
@@ -34,10 +31,9 @@ iOS 会从动作帧构建候选。因此即使把 mDNS 与 HTTPS 全部实现，
 
 两层拆分的经典实现，必须组合使用。
 
-- **OWL**（C，用户态守护进程，需 root）：把网卡切为 active monitor mode（nl80211 `SET_INTERFACE` + `NL80211_MNTR_FLAG_ACTIVE`），用 libpcap 收发 802.11 帧；经 `/dev/net/tun` 建 TAP `awdl0`（IPv6
-  link-local，邻居表自动增删），供上层当作普通网卡使用。固定标识：AWDL OUI `00:17:f2`、BSSID `00:25:00:ff:94:73`、action category 127 / type 8；VERSION TLV 自报 `AWDL v3.4` + `devclass = macOS`。
-- **OpenDrop**（Python）：跑在 `awdl0` 上，只做业务层——mDNS 注册/浏览 `_airdrop._tcp.local.`（IPv6-only）、HTTPS 服务（默认端口
-  8771，自签证书，`verify_mode = CERT_NONE`）、`/Discover` `/Ask` `/Upload` 端点、Apple binary plist 报文体、gzip + cpio 载荷。
+- **OWL**（C，用户态守护进程，需 root）：把网卡切为 active monitor mode（nl80211 `SET_INTERFACE` + `NL80211_MNTR_FLAG_ACTIVE`），用 libpcap 收发 802.11 帧；经 `/dev/net/tun` 建 TAP `awdl0`（IPv6 link-local，邻居表自动增删），供上层当作普通网卡使用。
+  固定标识：AWDL OUI `00:17:f2`、BSSID `00:25:00:ff:94:73`、action category 127 / type 8；VERSION TLV 自报 `AWDL v3.4` + `devclass = macOS`。
+- **OpenDrop**（Python）：跑在 `awdl0` 上，只做业务层——mDNS 注册/浏览 `_airdrop._tcp.local.`（IPv6-only）、HTTPS 服务（默认端口 8771，自签证书，`verify_mode = CERT_NONE`）、`/Discover` `/Ask` `/Upload` 端点、Apple binary plist 报文体、gzip + cpio 载荷。
 
 硬性条件：网卡须支持 **active monitor mode 与帧注入**（官方推荐 Atheros AR9280）；需 root；虚拟机与 WSL 不支持；开启后网卡被独占，无法同时连接 AP。
 
@@ -47,8 +43,7 @@ iOS 会从动作帧构建候选。因此即使把 mDNS 与 HTTPS 全部实现，
 
 在 ESP32-S3 上从零重写 AWDL 与 AirDrop，约 12,400 行 C，规格完整、带主机端单测。它证明了「只要拿到裸射频，AWDL 可以被紧凑地实现」，同时暴露了若干关键约束：
 
-- **独占射频**：AWDL 把接口锁在信道 6 并保持 promiscuous，按可用窗口调度发送。代码注释明确指出这与
-  `WiFi.begin()` 无法共存，且这是**固有性质而非实现缺陷**——维持 100% 占空比锁频要求听到信道 6 上的每一帧。
+- **独占射频**：AWDL 把接口锁在信道 6 并保持 promiscuous，按可用窗口调度发送。代码注释明确指出这与 `WiFi.begin()` 无法共存，且这是**固有性质而非实现缺陷**——维持 100% 占空比锁频要求听到信道 6 上的每一帧。
 - **BLE 与 AWDL 不能同时驻留**：两者合计占用内部 DRAM（约 26 KB + 110 KB），发送方必须分时切换。
 - **占空比是物理常数**：一个 AW 为 16 TU，一个 AWC 为 64 AW，信道序列把 AWC 切成 16 个 4 AW 的槽，通常只获批其中一个 → 原始占空比 6.25%，扣除前后保护后 5.01%。
 - **受驱动限制**：ESP32 Wi-Fi 驱动拒绝真实 AWDL 数据帧所用的 QoS Data 形状（`(fc1 & 3) == 0`），也拒绝组地址 DATA 帧，因此实现只能工作在驱动允许的范围内。
@@ -77,8 +72,7 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 **特权面**（全部为系统/root 专属，三方应用不可获得）：
 
 - 内核 capability `NET_ADMIN` + `NET_RAW`；
-- 七项 `signature|privileged` 权限：`MANAGE_WIFI_INTERFACES`、`LOCAL_MAC_ADDRESS`、`BLUETOOTH_PRIVILEGED`、
-  `NETWORK_FACTORY`、`CREATE_APP_SPECIFIC_NETWORK`、`CONNECTIVITY_USE_RESTRICTED_NETWORKS`、`LOCATION_HARDWARE`；
+- 七项 `signature|privileged` 权限：`MANAGE_WIFI_INTERFACES`、`LOCAL_MAC_ADDRESS`、`BLUETOOTH_PRIVILEGED`、`NETWORK_FACTORY`、`CREATE_APP_SPECIFIC_NETWORK`、`CONNECTIVITY_USE_RESTRICTED_NETWORKS`、`LOCATION_HARDWARE`；
 - SELinux 类型 `mosey_server` / `mosey_service` / `mosey_app` 与 `vendor_service_contexts` 映射；`sepolicy.rule` 显式放行 packet socket、routing/generic netlink、TUN；
 - 隐藏 API 白名单、phenotype 特性开关覆盖、默认权限授予。
 
@@ -128,8 +122,7 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 | mDNS / DNS-SD | 无系统 API；当前实现使用自定义 UDP 组播，Rust 侧亦无 mDNS 依赖 |
 | TLS HTTPS 服务端/客户端 | 有（Rust `hyper` + `rustls` + `tokio-rustls` + `reqwest`，项目已用于 MTA） |
 
-关于 `ohos.permission.kernel.NET_RAW`：该权限**仅支持在 PC/2in1 设备上申请**，且需以二进制签名工具签名、运行时 `sudo` 提权生效，
-用途是**网络抓包**（官方示例为 tcpdump）。它不提供 802.11 帧注入，也不是应用可用的常规权限，不能作为 AWDL 实现的依托。
+关于 `ohos.permission.kernel.NET_RAW`：该权限**仅支持在 PC/2in1 设备上申请**，且需以二进制签名工具签名、运行时 `sudo` 提权生效，用途是**网络抓包**（官方示例为 tcpdump）。它不提供 802.11 帧注入，也不是应用可用的常规权限，不能作为 AWDL 实现的依托。
 
 ## 6. HandySend 现有能力的可复用性
 
@@ -145,8 +138,7 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 | Wi-Fi Direct | `wifiManager` P2P 建组/入组（MTA 在用） | **不可用**。Apple 设备不参与 Wi-Fi Direct |
 | 射频层 | 无 | **不可用**，且无接口可达 |
 
-ESP32Drop 的实现天然分层，可作为业务层的规格参照：其 `airdrop/core/` 约 2,500 行是**无平台依赖、可主机端测试的整数 C**（DNS-SD、HTTP、binary
-plist、cpio、DvZip、UTI 判定、zlib），覆盖发现报文构造、HTTP 事务编排与载荷编解码；而 TLS 终止、socket I/O 与整个 AWDL 层需按平台重写。
+ESP32Drop 的实现天然分层，可作为业务层的规格参照：其 `airdrop/core/` 约 2,500 行是**无平台依赖、可主机端测试的整数 C**（DNS-SD、HTTP、binary plist、cpio、DvZip、UTI 判定、zlib），覆盖发现报文构造、HTTP 事务编排与载荷编解码；而 TLS 终止、socket I/O 与整个 AWDL 层需按平台重写。
 
 需要特别指出：**发现层是最不可移植的部分**。它同时依赖 AWDL 动作帧内的 service TLV 与裸 mDNS 组播，两者在移动 OS 上都不开放；即使业务层全部重写，缺少 AWDL 链路时 Apple 设备不会出现在候选列表中。
 
@@ -154,8 +146,7 @@ plist、cpio、DvZip、UTI 判定、zlib），覆盖发现报文构造、HTTP �
 
 三方应用层面无解。若要推进，只有以下路径，均超出应用权限范围：
 
-1. **系统/厂商级定制**：由设备厂商在 Wi-Fi 驱动中暴露 monitor／raw 帧接口（对标 `wondertap` 与 `wonder0`），并预置一个持有
-   `NET_ADMIN`/`NET_RAW` 的特权原生服务承载 AWDL 与 AirDrop 业务层。这需要芯片厂商配合，且需处理与系统 Wi-Fi 共存的冲突。
+1. **系统/厂商级定制**：由设备厂商在 Wi-Fi 驱动中暴露 monitor／raw 帧接口（对标 `wondertap` 与 `wonder0`），并预置一个持有 `NET_ADMIN`/`NET_RAW` 的特权原生服务承载 AWDL 与 AirDrop 业务层。这需要芯片厂商配合，且需处理与系统 Wi-Fi 共存的冲突。
 2. **等待平台开放**：HarmonyOS 开放 AWDL 或 Wi-Fi Aware/NAN 能力。无时间表；若走 NAN 路线，还需 Apple 侧同样以 NAN 承载。
 3. **不做互通**：仅在自有协议范围内提供「类 AirDrop」体验，与 Apple 设备无互操作性。
 
@@ -163,16 +154,14 @@ plist、cpio、DvZip、UTI 判定、zlib），覆盖发现报文构造、HTTP �
 
 - **协议层**：精读 `seemoo-lab/owl`（C，AWDL 实现）与 `seemoo-lab/opendrop`（Python，业务层）全量源码。
 - **最小实现规格**：精读 `s-iwaki-d/ESP32Drop` 源码与其 20 余个主机端测试。
-- **官方方案**：逆向 `thelok1s/mosey-extended` 随包分发的 `mosey_server` 与 `libmosey_daemon_ffi.so`（ELF 字符串与符号）
-  ；交叉参考 `leofungwai/oneplus13-mosey-research`（Qualcomm 机型实测笔记）、`DanielNappa/ring-around-the-mosey`。
+- **官方方案**：逆向 `thelok1s/mosey-extended` 随包分发的 `mosey_server` 与 `libmosey_daemon_ffi.so`（ELF 字符串与符号）；交叉参考 `leofungwai/oneplus13-mosey-research`（Qualcomm 机型实测笔记）、`DanielNappa/ring-around-the-mosey`。
 - **反例排查**：核查 `seregonwar/AirWin` 的依赖声明与源码实现是否一致、能否构建、有无互通证据。
 - **平台能力**：以 `devecocli docs` 检索 HarmonyOS 开发指南与 API 参考（WLAN／P2P／权限／Connectivity Kit）。
 - **检索范围**：GitHub 仓库搜索（约 60 组关键词，含中英文鸿蒙相关词）与项目元数据核查。
 
 ## 9. 未决问题
 
-1. **Mosey 究竟走 AWDL 还是 Wi-Fi Aware(NAN)**。其 daemon 内的 TLV 字段名强烈指向 AWDL，但二进制中无 `awdl` 字面量，亦无空口抓包证据。
-   实测笔记对此明确标注为 inconclusive，并声明「NAN 不等于 AWDL」。若最终证实走 NAN，需重新评估第 7 节路径 2 的前提。
+1. **Mosey 究竟走 AWDL 还是 Wi-Fi Aware(NAN)**。其 daemon 内的 TLV 字段名强烈指向 AWDL，但二进制中无 `awdl` 字面量，亦无空口抓包证据。实测笔记对此明确标注为 inconclusive，并声明「NAN 不等于 AWDL」。若最终证实走 NAN，需重新评估第 7 节路径 2 的前提。
 2. **Mosey 的内核模块本身缺失**（社区模块未附带源码），故「驱动最低暴露面」只能由用户态二进制反推，第 3.3 节的驱动通道描述属推断而非源码验证。
 3. **社区文档可信度有限**。以 `mosey-extended` 为例，其 README 存在 Binder 服务名写错、厂商子命令表与二进制不符、机型支持矩阵自相矛盾等问题。本章结论均以随包二进制与源码为准，不采信其文档声称。
 4. **GitHub 检索存在固有局限**：结果受搜索索引与关键词覆盖影响，且加密货币领域的同名 "airdrop" 噪声极多；本轮已过滤，但不排除存在未被索引的实现。

@@ -13,8 +13,7 @@
 - 游标分支：`localsend-synced`（指向 `92e133aa`，需 push 到 origin 才能团队可见）
 - 定制分支：`main`
 
-评估范围是 `v1.18.1..92e133aa` 中触及 `packages/core` 的提交。其余提交属于 Flutter
-应用、Dart isolates、CLI、CI、文档或各平台打包，不进入 HandySend 构建，未列入下表。
+评估范围是 `v1.18.1..92e133aa` 中触及 `packages/core` 的提交。其余提交属于 Flutter 应用、Dart isolates、CLI、CI、文档或各平台打包，不进入 HandySend 构建，未列入下表。
 
 ## 挑拣原则
 
@@ -66,8 +65,7 @@ git -C $SUB log --format=%B v1.18.1..HEAD \
   | awk '{print $5}' | sort -u
 ```
 
-`git cherry` 不适合本场景：它按 patch-id 判断，冲突解决或后续改动会让已挑提交显示为
-未挑，且无法按路径过滤或表达“已评估但跳过”。
+`git cherry` 不适合本场景：它按 patch-id 判断，冲突解决或后续改动会让已挑提交显示为未挑，且无法按路径过滤或表达“已评估但跳过”。
 
 ## 下次同步
 

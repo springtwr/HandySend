@@ -17,23 +17,17 @@
 | 诊断日志 | `DiagnosticLogService` 文件内 `logDir()` | 无 |
 | 会话草稿 | `SessionDraftStore.sessionDraftDir()` | 无 |
 
-会话草稿目录位于 `filesDir/session_drafts/`，保存强杀恢复数据；它属于持久目录，
-不参与冷启动清理，恢复流程在处理完草稿后会删除对应文件。
+会话草稿目录位于 `filesDir/session_drafts/`，保存强杀恢复数据；它属于持久目录，不参与冷启动清理，恢复流程在处理完草稿后会删除对应文件。
 
-业务代码不得自行拼接 `filesDir` / `cacheDir`；新增目录必须复用上表函数。只读的容量查询
-可直接使用 `filesDir` / `cacheDir` 本身，不涉及子目录拼接。运行期读取与冷启动清理
-共用带 `context` 的纯路径变体，避免两套口径：
+业务代码不得自行拼接 `filesDir` / `cacheDir`；新增目录必须复用上表函数。只读的容量查询可直接使用 `filesDir` / `cacheDir` 本身，不涉及子目录拼接。运行期读取与冷启动清理共用带 `context` 的纯路径变体，避免两套口径：
 
 - `ServerRepository` 文件内的 `receiveSaveDirOf(context)` / `receiveCacheDirOf(context)`；
 - `SendRepository` 文件内的 `sendThumbnailDirOf(context)` / `legacySendDirOf(context)`。
 
 ## 2. 拼接约定
 
-- ArkTS 目录函数默认返回带尾斜杠，调用方直接 `dir + fileName`；`ensureRecvTextDir()`、
-  `mtaThumbnailDirOf()`、`logDir()` 等不带尾斜杠，调用方使用 `dir + '/' + name`，
-  函数注释中注明。
-- Rust 侧 `save_dir` 依赖尾斜杠（`format!("{}{}", save_dir, name)`）；
-  MTA `target_dir` 使用 `format!("{target_dir}/文件名")`，对应 ArkTS 不带尾斜杠的目录。
+- ArkTS 目录函数默认返回带尾斜杠，调用方直接 `dir + fileName`；`ensureRecvTextDir()`、`mtaThumbnailDirOf()`、`logDir()` 等不带尾斜杠，调用方使用 `dir + '/' + name`，函数注释中注明。
+- Rust 侧 `save_dir` 依赖尾斜杠（`format!("{}{}", save_dir, name)`）；MTA `target_dir` 使用 `format!("{target_dir}/文件名")`，对应 ArkTS 不带尾斜杠的目录。
 - 一次性导出（诊断日志 ZIP、临时解包目录）使用带时间戳的独立路径，不纳入固定目录。
 
 ## 3. 冷启动清理
@@ -48,8 +42,7 @@
 | 同上 | `filesDir/HandySend/` | 当前 TLS 身份目录；清理旧版本接收残留，保留身份文件 |
 | `cleanupMtaThumbnailDirWithContext` | `cacheDir/mta_thumb/` | MTA 接收预览缩略图 |
 
-MTA 接收预览缩略图仅供确认阶段展示，冷启动清理不影响接收主流程；会话历史中的预览路径
-可能因缓存清理而失效，属于临时预览的正常降级。
+MTA 接收预览缩略图仅供确认阶段展示，冷启动清理不影响接收主流程；会话历史中的预览路径可能因缓存清理而失效，属于临时预览的正常降级。
 
 ## 4. 运行期清除缓存
 
@@ -60,11 +53,6 @@ MTA 接收预览缩略图仅供确认阶段展示，冷启动清理不影响接�
 | `cacheDir` 根目录内全部条目 | 发送缩略图、接收回退、MTA 预览、网页上传暂存、诊断日志导出临时文件等 |
 | `filesDir/send/` | 旧版本手动文本暂存残留 |
 
-清除缓存不新增目录，直接清空 `cacheDir` 根目录内的全部条目（保留根目录本身）；
-这是唯一对缓存根目录整体操作的写路径。设置页入口行右侧展示当前缓存大小，清理完成后
-返回实际释放的字节数，并以「已清除 xx 缓存」提示；无缓存时点击入口直接提示
-「没有需要清理的缓存」，不打开确认弹窗。
+清除缓存不新增目录，直接清空 `cacheDir` 根目录内的全部条目（保留根目录本身）；这是唯一对缓存根目录整体操作的写路径。设置页入口行右侧展示当前缓存大小，清理完成后返回实际释放的字节数，并以「已清除 xx 缓存」提示；无缓存时点击入口直接提示「没有需要清理的缓存」，不打开确认弹窗。
 
-存在未终结传输会话（`hasActiveTransferSessions`）时拒绝清理，避免删除仍在使用的缩略图
-或暂存文件。设置、会话草稿、收发文本、接收目录、持久诊断日志文件（`filesDir/diagnostics/`）
-与 `filesDir/HandySend/`（TLS 身份及旧版接收残留）不在清理范围内；后者由冷启动清理处理。
+存在未终结传输会话（`hasActiveTransferSessions`）时拒绝清理，避免删除仍在使用的缩略图或暂存文件。设置、会话草稿、收发文本、接收目录、持久诊断日志文件（`filesDir/diagnostics/`）与 `filesDir/HandySend/`（TLS 身份及旧版接收残留）不在清理范围内；后者由冷启动清理处理。

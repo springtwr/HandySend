@@ -106,12 +106,8 @@
 
 ### Discovery 说明
 
-announce 由 `nativeDiscoveryDiscoverStaged` 内含触发；ArkTS 刷新时向已知设备（收藏 + 已发现快照）
-逐个发送确认探测 + 组播广播，并在用户刷新、启动首扫与网络变化后按 http/https 双协议强制扫描子网；
-扫描结束后移除本轮未回应的离线设备；扫描中再次点击刷新合并排队（最多补扫一次）。
-已知通道中属于本机接口地址的条目不参与探测（收藏按最近 IP 保存，DHCP 复用后可能指向本机）；
-`register` / `device_found` 事件进入发现列表前按本机指纹过滤自身；收藏离线定向探测要求响应指纹与
-收藏一致，避免地址复用后把内容发往其他设备。
+announce 由 `nativeDiscoveryDiscoverStaged` 内含触发；ArkTS 刷新时向已知设备（收藏 + 已发现快照）逐个发送确认探测 + 组播广播，并在用户刷新、启动首扫与网络变化后按 http/https 双协议强制扫描子网；扫描结束后移除本轮未回应的离线设备；扫描中再次点击刷新合并排队（最多补扫一次）。
+已知通道中属于本机接口地址的条目不参与探测（收藏按最近 IP 保存，DHCP 复用后可能指向本机）；`register` / `device_found` 事件进入发现列表前按本机指纹过滤自身；收藏离线定向探测要求响应指纹与收藏一致，避免地址复用后把内容发往其他设备。
 
 ## Rust NAPI 层
 
@@ -164,42 +160,34 @@ napi/                    # NAPI 适配层（napi feature 门控，按入口域�
 
 ### 架构关键点
 
-- **runtime 归 NAPI 层**：`NapiEnv::global()`（OnceLock）持有 tokio Runtime（multi_thread, 4 workers）+ `&'static Arc<Mutex<BridgeState>>`
-  + `event_rx`。桥接层函数通过参数接收 `Arc<Mutex<BridgeState>>` 或 `&Mutex<BridgeState>`，不感知 runtime
-- **事件流**：`init` 时创建 `mpsc::channel::<BridgeEvent>`，sender 注入 `state.event_tx`，receiver 存入 `NapiEnv.event_rx`；
-  `register_event_callback` spawn 消费任务，逐事件序列化（`{"type":"...","payload":{...}}`）经 `napi_threadsafe_function` 投递到 ArkTS 主线程
+- **runtime 归 NAPI 层**：`NapiEnv::global()`（OnceLock）持有 tokio Runtime（multi_thread, 4 workers）+ `&'static Arc<Mutex<BridgeState>>` + `event_rx`。桥接层函数通过参数接收 `Arc<Mutex<BridgeState>>` 或 `&Mutex<BridgeState>`，不感知 runtime
+- **事件流**：`init` 时创建 `mpsc::channel::<BridgeEvent>`，sender 注入 `state.event_tx`，receiver 存入 `NapiEnv.event_rx`；`register_event_callback` spawn 消费任务，逐事件序列化（`{"type":"...","payload":{...}}`）经 `napi_threadsafe_function` 投递到 ArkTS 主线程
 - **事件循环 task**：`start_server`/`start_discovery_v2`/`spawn_web_send_event_task` spawn 的事件循环 JoinHandle 存于 BridgeState，`stop_server`/`stop_discovery` 时 abort
-- **adapter 隔离上游类型**：上游 `ServerEventV2` 变更时只需修改 `adapter/server.rs`（match 穷尽检查引导适配）；`adapt_xxx(event) -> (Option<BridgeEvent>, Vec<StateAction>)`
-  + `apply_actions(&mut BridgeState, actions)` 为纯函数，零网络零 runtime 可单测
+- **adapter 隔离上游类型**：上游 `ServerEventV2` 变更时只需修改 `adapter/server.rs`（match 穷尽检查引导适配）；`adapt_xxx(event) -> (Option<BridgeEvent>, Vec<StateAction>)` + `apply_actions(&mut BridgeState, actions)` 为纯函数，零网络零 runtime 可单测
 - **桥接层函数命名**：无 `do_` 前缀、无 `_facade` 后缀，函数名即公共 API 名
-- **幂等性与错误语义**：重复 `start_server` 返回 `AlreadyRunning`；未启动 `stop_server` 幂等 Ok；重复/竞态 `accept_transfer` 返回 `SessionExpired`。
-  `BridgeError::code()` 给出机器可判定编码（展示文本不变，跨语言分支用；NAPI 透出消费尚未闭环）
+- **幂等性与错误语义**：重复 `start_server` 返回 `AlreadyRunning`；未启动 `stop_server` 幂等 Ok；重复/竞态 `accept_transfer` 返回 `SessionExpired`。`BridgeError::code()` 给出机器可判定编码（展示文本不变，跨语言分支用；NAPI 透出消费尚未闭环）
 
 ### 进度追踪
 
-发送端上传/接收端保存时以 20ms 节流推送 `BridgeEvent::UploadProgress { sessionId, fileId, direction, progress, speed }`（高频瞬态事件，channel 满时 `try_send`
-丢弃，不阻塞关键事件送达）。进度值 `progress` 为 0.0~1.0，`direction` 为 `"send"`/`"recv"`。ArkTS 侧从会话文件映射补齐 bytesSent/totalBytes/filePath。
+发送端上传/接收端保存时以 20ms 节流推送 `BridgeEvent::UploadProgress { sessionId, fileId, direction, progress, speed }`（高频瞬态事件，channel 满时 `try_send` 丢弃，不阻塞关键事件送达）。进度值 `progress` 为 0.0~1.0，`direction` 为 `"send"`/`"recv"`。
+ArkTS 侧从会话文件映射补齐 bytesSent/totalBytes/filePath。
 
-校验和计算时按块推送 `BridgeEvent::ChecksumProgress { cancelId, hashedBytes }`（高频瞬态事件，`try_send` 丢弃）：
-`cancelId` 为本次哈希的取消令牌 id，`hashedBytes` 为该文件累计已哈希字节（分母由 ArkTS 侧按文件大小提供，事件不携带总字节）。
+校验和计算时按块推送 `BridgeEvent::ChecksumProgress { cancelId, hashedBytes }`（高频瞬态事件，`try_send` 丢弃）：`cancelId` 为本次哈希的取消令牌 id，`hashedBytes` 为该文件累计已哈希字节（分母由 ArkTS 侧按文件大小提供，事件不携带总字节）。
 `hash_content` 从 `BridgeState` 克隆事件发送端，把 `sha256_file_content` 的进度回调接为事件上报；ArkTS 按 `cancelId` 汇聚为准备进度写回发送会话。
 
 ### 事件推送
 
 所有事件（discovery/server/web share/mta）通过 mpsc channel 以强类型 `BridgeEvent` 输出，NAPI 层经 `registerEventListener` 注册的 napi_threadsafe_function 推送。
-事件按关键/可丢弃分类：关键事件（PrepareUpload、SessionEnd、DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess/WebDownload*、Mta*（进度除外）、Error 等）`send().await`
-发送并带 1 秒超时防护（无消费者或通道满时丢弃并告警，不永久阻塞事件循环）；`UploadProgress`、`ChecksumProgress`、`MtaSendProgress` 与 `MtaReceiveProgress` `try_send` 丢弃，但可判定终值（进度 100%）者按关键事件送达
-（每文件完成判定的依据，不得因 channel 满而丢失；`ChecksumProgress` 无终值判定，每文件完成由 ArkTS 侧 `await` 返回时确定）。ArkTS 侧通过 `NativeBridge.onBridgeEvent(type, handler)` 按类型订阅。
+事件按关键/可丢弃分类：关键事件（PrepareUpload、SessionEnd、DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess/WebDownload*、Mta*（进度除外）、Error 等）`send().await` 发送并带 1 秒超时防护（无消费者或通道满时丢弃并告警，不永久阻塞事件循环）；
+`UploadProgress`、`ChecksumProgress`、`MtaSendProgress` 与 `MtaReceiveProgress` `try_send` 丢弃，但可判定终值（进度 100%）者按关键事件送达（每文件完成判定的依据，不得因 channel 满而丢失；`ChecksumProgress` 无终值判定，每文件完成由 ArkTS 侧 `await` 返回时确定）。
+ArkTS 侧通过 `NativeBridge.onBridgeEvent(type, handler)` 按类型订阅。
 
-MTA 发送端事件：`mtaServerStarted{port}`、`mtaWsConnected`、`mtaVersionNegotiated{version}`、`mtaSendRequestSent{taskId}`、`mtaRejectSent{taskId}`（取消状态已成功写入对端连接，视为「已通知对端」
-）、`mtaDownloadStarted{taskId}`、`mtaSendProgress{sentBytes,totalBytes,percent,networkBytes}`、`mtaSendCompleted{taskId}`、`mtaSendPartial{reason}`、
-`mtaSendRejected{reason}`、`mtaSendFailed{reason}`。MTA 接收端进度事件：`mtaReceiveProgress{receivedBytes,totalBytes,percent,networkBytes,networkDone}`（接收由
-Rust 主导，进度分子为已解压字节、分母为声明总大小；`networkBytes` 为网络字节口径的速率分子，`networkDone` 表示网络数据已全部读入、
-仍在解压/落盘）；逐条目提交事件 `mtaEntryCommitted{taskId,name,size,modifiedUnixMs,savedPath}` 用于增量更新强杀恢复草稿。
-跨层字段契约由 `bridge/event.rs::test_all_event_variants_payload_contract` 与 `tests/src/integration/napi_guard.rs` 双端钉死。
+MTA 发送端事件：`mtaServerStarted{port}`、`mtaWsConnected`、`mtaVersionNegotiated{version}`、`mtaSendRequestSent{taskId}`、`mtaRejectSent{taskId}`（取消状态已成功写入对端连接，视为「已通知对端」）、`mtaDownloadStarted{taskId}`、`mtaSendProgress{sentBytes,totalBytes,percent,networkBytes}`、`mtaSendCompleted{taskId}`、`mtaSendPartial{reason}`、`mtaSendRejected{reason}`、`mtaSendFailed{reason}`。
+MTA 接收端进度事件：`mtaReceiveProgress{receivedBytes,totalBytes,percent,networkBytes,networkDone}`（接收由 Rust 主导，进度分子为已解压字节、分母为声明总大小；`networkBytes` 为网络字节口径的速率分子，`networkDone` 表示网络数据已全部读入、仍在解压/落盘）；
+逐条目提交事件 `mtaEntryCommitted{taskId,name,size,modifiedUnixMs,savedPath}` 用于增量更新强杀恢复草稿。跨层字段契约由 `bridge/event.rs::test_all_event_variants_payload_contract` 与 `tests/src/integration/napi_guard.rs` 双端钉死。
 
-MTA 原生文本：`MtaServerConfig`/`MtaContext` 携带可选 `text_content`（JSON `textContent`）；`sendRequest` payload 的 `SendRequestPayload` 携带可选 `cat_share_text`（序列化为
-`catShareText`，缺省不序列化）。文本内容以 ZIP 单条目 `1/sharedText.txt` 随包发送，接收端解析 `catShareText` 后按文本消息处理，字段缺省时行为与不含文本的发送完全一致。
+MTA 原生文本：`MtaServerConfig`/`MtaContext` 携带可选 `text_content`（JSON `textContent`）；`sendRequest` payload 的 `SendRequestPayload` 携带可选 `cat_share_text`（序列化为 `catShareText`，缺省不序列化）。
+文本内容以 ZIP 单条目 `1/sharedText.txt` 随包发送，接收端解析 `catShareText` 后按文本消息处理，字段缺省时行为与不含文本的发送完全一致。
 
 文件时间契约：局域网发送文件 JSON 可携带可选 `lastModified`（Unix 毫秒），`bridge/client.rs` 将其转为 RFC 3339 填入上传 `FileDto.metadata.modified`（缺省不填，接收端核心落盘后应用）；
 MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写入 ZIP 条目时间，接收端 `receive.rs` 流式解压时读回条目时间并在写盘后还原。两处字段均为可选，缺省时行为与既有完全一致。
@@ -210,98 +198,52 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 
 ### 服务与会话
 
-1. ArkTS `WebShareRepository` 组装配置（别名、本次访问码、能力令牌、上传开关、上传目录、文件表、首选端口）→ `start_web_service`
-   启动 hyper 服务 → 返回实际端口 → 出示地址、二维码（URL 携带 `?t=<能力令牌>`）与本次访问码
-2. 浏览器经二维码能力令牌或本次访问码门禁，二者并列、任一通过即可：
-   `GET /?t=`（或 `/upload?t=`）校验令牌后下发 HttpOnly Cookie
-   （`handysend_web_cap`，HTTPS 下为 `handysend_web_cap_https` 且带 `Secure`；绑定对端 IP 与 User-Agent 摘要）并 302 到去掉令牌的干净地址；
-   无令牌打开裸地址时渲染整页访问码页；
-   令牌错误或服务重启后旧链接失效时返回「链接已失效」提示页。
-   `POST /web/auth` 校验访问码并下发 `handysend_web_auth`（HTTPS 下为 `handysend_web_auth_https` 且带 `Secure`；同样绑定 IP/UA），
-   裸地址可直接提交，不要求先持能力 Cookie；
-   `/caps`、建会话、下载、上传与完成回执要求能力 Cookie 或访问码 Cookie 之一。
-   两种 Cookie 均按协议区分名称：浏览器禁止 HTTP 源用同名非 Secure Cookie 覆盖 HTTPS 下发的 Secure Cookie，
-   否则关闭加密传输后，访问码登录成功也不会被浏览器保存。
-3. 浏览器建会话即出示文件清单（下载）/声明清单（上传），会话键为浏览器 UUID token（IP 绑定，多标签/多浏览器互不踢）；
-   `GET /caps` 只读快照，不建会话。下载会话只做授权与快照缓存：绝对 TTL 2 小时、最多 32 个，
-   页面每次下载前 prepare 刷新；访问只记日志并续期网页保活，不建任务。
-4. 上传仍走待确认流程（`PrepareUploadRequested`，接受/拒绝/过期）；下载不等待应用确认，
-   页面门禁通过即直接回文件表。下载批次开始/结束经 `WebDownloadStarted` / `WebDownloadEnded` 收口；
-   上传完成回执（`POST /web/finish`）与惰性打扫收口上传终态。
+1. ArkTS `WebShareRepository` 组装配置（别名、本次访问码、能力令牌、上传开关、上传目录、文件表、首选端口）→ `start_web_service` 启动 hyper 服务 → 返回实际端口 → 出示地址、二维码（URL 携带 `?t=<能力令牌>`）与本次访问码
+2. 浏览器经二维码能力令牌或本次访问码门禁，二者并列、任一通过即可：`GET /?t=`（或 `/upload?t=`）校验令牌后下发 HttpOnly Cookie（`handysend_web_cap`，HTTPS 下为 `handysend_web_cap_https` 且带 `Secure`；绑定对端 IP 与 User-Agent 摘要）并 302 到去掉令牌的干净地址；无令牌打开裸地址时渲染整页访问码页；
+   令牌错误或服务重启后旧链接失效时返回「链接已失效」提示页。`POST /web/auth` 校验访问码并下发 `handysend_web_auth`（HTTPS 下为 `handysend_web_auth_https` 且带 `Secure`；同样绑定 IP/UA），裸地址可直接提交，不要求先持能力 Cookie；
+   `/caps`、建会话、下载、上传与完成回执要求能力 Cookie 或访问码 Cookie 之一。两种 Cookie 均按协议区分名称：浏览器禁止 HTTP 源用同名非 Secure Cookie 覆盖 HTTPS 下发的 Secure Cookie，否则关闭加密传输后，访问码登录成功也不会被浏览器保存。
+3. 浏览器建会话即出示文件清单（下载）/声明清单（上传），会话键为浏览器 UUID token（IP 绑定，多标签/多浏览器互不踢）；`GET /caps` 只读快照，不建会话。下载会话只做授权与快照缓存：绝对 TTL 2 小时、最多 32 个，页面每次下载前 prepare 刷新；访问只记日志并续期网页保活，不建任务。
+4. 上传仍走待确认流程（`PrepareUploadRequested`，接受/拒绝/过期）；下载不等待应用确认，页面门禁通过即直接回文件表。下载批次开始/结束经 `WebDownloadStarted` / `WebDownloadEnded` 收口；上传完成回执（`POST /web/finish`）与惰性打扫收口上传终态。
 
-二维码与本次访问码是并列的页面入口：扫描二维码免密进入，裸地址展示访问码页。
-访问码由客户端每次启动服务时生成（6 位数字，仅本次分享有效），分享停止或服务重启即失效，不进入设置持久化；
-服务端仍兼容空值与旧调用（测试），空值表示免访问码。
-能力令牌只解决「谁可以打开页面」：令牌可能被转发/截图，IP+UA 绑定也不构成强身份；
-设置访问码时，通过任一入口即构成外发授权。生产环境始终有访问码/能力令牌；无门禁仅测试/旧调用放行并告警。
+二维码与本次访问码是并列的页面入口：扫描二维码免密进入，裸地址展示访问码页。访问码由客户端每次启动服务时生成（6 位数字，仅本次分享有效），分享停止或服务重启即失效，不进入设置持久化；服务端仍兼容空值与旧调用（测试），空值表示免访问码。
+能力令牌只解决「谁可以打开页面」：令牌可能被转发/截图，IP+UA 绑定也不构成强身份；设置访问码时，通过任一入口即构成外发授权。生产环境始终有访问码/能力令牌；无门禁仅测试/旧调用放行并告警。
 
-服务监听 `0.0.0.0`（全部网卡）；`WebServiceConfig.port` 为 0 时由系统随机分配，非 0 时优先绑定该端口，
-被占用则回退随机端口并返回实际端口。ArkTS 侧在本次进程内复用上次实际端口，应用重启后重新优先尝试配置端口；实际端口与设置端口不一致时面板提示回退。
-`WebServiceConfig.capability` 为本次服务实例的二维码/URL 能力令牌，缺省或空串时不启用能力门禁（兼容旧调用与测试）。
-`WebServiceConfig.pin` 为本次访问码：ArkTS 每次启动生成 6 位数字，服务端校验非空值为 6 位数字；
-空值兼容旧调用与测试，表示免访问码。
+服务监听 `0.0.0.0`（全部网卡）；`WebServiceConfig.port` 为 0 时由系统随机分配，非 0 时优先绑定该端口，被占用则回退随机端口并返回实际端口。ArkTS 侧在本次进程内复用上次实际端口，应用重启后重新优先尝试配置端口；实际端口与设置端口不一致时面板提示回退。
+`WebServiceConfig.capability` 为本次服务实例的二维码/URL 能力令牌，缺省或空串时不启用能力门禁（兼容旧调用与测试）。`WebServiceConfig.pin` 为本次访问码：ArkTS 每次启动生成 6 位数字，服务端校验非空值为 6 位数字；空值兼容旧调用与测试，表示免访问码。
 
-服务生命周期由 ArkTS 侧网页传输总开关驱动（`applyWebSendAllowed` / `restoreWebService`），允许上传子开关经 `applyWebReceiveAllowed` 控制上传入口，
-与 LocalSend 服务器启停互不联动；启动前自行刷新网卡以取本机地址，不依赖 LocalSend 服务器的启动流程。
-网页服务运行中进入后台时申请 5 分钟有界 `dataTransfer` 长时任务（通知「网页分享保持中」），
-期间有访问/传输则续期；回到前台、删除通知或超时无活动时停止。
+服务生命周期由 ArkTS 侧网页传输总开关驱动（`applyWebSendAllowed` / `restoreWebService`），允许上传子开关经 `applyWebReceiveAllowed` 控制上传入口，与 LocalSend 服务器启停互不联动；启动前自行刷新网卡以取本机地址，不依赖 LocalSend 服务器的启动流程。
+网页服务运行中进入后台时申请 5 分钟有界 `dataTransfer` 长时任务（通知「网页分享保持中」），期间有访问/传输则续期；回到前台、删除通知或超时无活动时停止。
 
 ### 下载（本机 → 浏览器）
 
-- 单文件 `GET /web/download`：按 token 查快照归属后下发；fd 内容源在换表时由保留区 `dup` 私有副本、
-  请求定位时再复制一份消费（`pread` 显式偏移直读，同一文件可重复/并发下载），路径内容源走文件流式读；支持 Range 分片。
-- 多文件 `POST /web/download-batch` 登记选中文件（或 `all=true`）→ `GET /web/download-batch?batch=` 流式 ZIP；
-  ZIP 条目以文件名去重、不预打包、不落临时文件。批次在 5 分钟 TTL 内可重复请求：
-  探测/断点续传等分片 `Range` 只回对应字节，不建任务；探测请求可能读完小 ZIP 而
-  看起来成功，因此无论整包/分片成败都保留批次到 TTL 过期，供下载管理器重试。
-- ZIP 使用 `Stored`，发响应头前按条目名/大小精确计算 `Content-Length`（含 Zip64），
-  浏览器下载管理器因此能显示百分比；条目时间取源文件本地时间，单个文件 ≥4GB 使用 `large_file`。
-- 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`
-  （`batchId` 为任务主键，仅整包下载流发；分片 `Range` 不发任务事件）；任务取消调用
-  `cancel_web_download`，响应在下个读块停止。
-- 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与
-  历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
-- 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并
-  静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询兜底。
-- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志并续期有界保活；
-  下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped`
-  标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，再由 `stop_web_service` 关闭监听。
+- 单文件 `GET /web/download`：按 token 查快照归属后下发；fd 内容源在换表时由保留区 `dup` 私有副本、请求定位时再复制一份消费（`pread` 显式偏移直读，同一文件可重复/并发下载），路径内容源走文件流式读；支持 Range 分片。
+- 多文件 `POST /web/download-batch` 登记选中文件（或 `all=true`）→ `GET /web/download-batch?batch=` 流式 ZIP；ZIP 条目以文件名去重、不预打包、不落临时文件。批次在 5 分钟 TTL 内可重复请求：探测/断点续传等分片 `Range` 只回对应字节，不建任务；
+  探测请求可能读完小 ZIP 而看起来成功，因此无论整包/分片成败都保留批次到 TTL 过期，供下载管理器重试。
+- ZIP 使用 `Stored`，发响应头前按条目名/大小精确计算 `Content-Length`（含 Zip64），浏览器下载管理器因此能显示百分比；条目时间取源文件本地时间，单个文件 ≥4GB 使用 `large_file`。
+- 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`（`batchId` 为任务主键，仅整包下载流发；分片 `Range` 不发任务事件）；任务取消调用 `cancel_web_download`，响应在下个读块停止。
+- 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
+- 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询兜底。
+- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志并续期有界保活；下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，再由 `stop_web_service` 关闭监听。
 - 服务硬停止/重启会关闭已有 TCP/SSE 连接，避免浏览器复用旧 keep-alive 连接读到停止态。
 
 ### 上传（浏览器 → 本机）
 
-- 每客户端独立上传槽（不占用 v2 全局单槽）；默认需确认，接受即全量；面板可开启“上传免确认”，
-  与暂存文件列表解耦，应用重启或手动停止网页服务后重置
-- 建会话立即回 202 并下发 token，页面轮询 `/web/upload-status` 等待应用确认；页面按标签页 client
-  且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；状态查询兼作页面心跳，取消离开宽限
-- ArkTS 确认前经 `set_web_upload_targets` 预置最终落盘路径（普通文件进用户设置的接收目录，默认
-  `Download/<包名>/`，重名自动加后缀；
-  文本条目进接收文本目录（首次使用时创建）；仅单条文本消息记为文本消息）；
-  服务端按声明大小流式落盘（超量 413），完成改名并经 `WebUploadProgress`/`WebUploadDone` 上报
-- 页面单文件上传仅在网络中断或请求体不完整时原地重试一次；接收端已明确返回错误
-  （如落盘失败）时不重试，避免接收端重复收到同一文件的上传请求
-- 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；
-  临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，
-  再创建占位文件，强杀窗口内恢复仍可按草稿清理；会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录；
-  进程被强制终止时留下的半成品由下次接受上传时清理，旧名 `.handysend-upload-part` 与旧协议子目录
-  `local-send` 作为 legacy 目录清理，
-  不会触碰用户文件或已交付文件。
-  页面关闭/刷新时标记离开，服务端 15s 宽限后结束会话；刷新后的页面按 caps 的 shareId 核对分享归属，
-  同一分享才按 token 恢复上传状态：待确认期间保持发送入口禁用，应用已接受但刷新后无法续传时
-  结束会话并提示重新发送；分享已更换则丢弃旧 token。
+- 每客户端独立上传槽（不占用 v2 全局单槽）；默认需确认，接受即全量；面板可开启“上传免确认”，与暂存文件列表解耦，应用重启或手动停止网页服务后重置
+- 建会话立即回 202 并下发 token，页面轮询 `/web/upload-status` 等待应用确认；页面按标签页 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；状态查询兼作页面心跳，取消离开宽限
+- ArkTS 确认前经 `set_web_upload_targets` 预置最终落盘路径（普通文件进用户设置的接收目录，默认 `Download/<包名>/`，重名自动加后缀；文本条目进接收文本目录（首次使用时创建）；仅单条文本消息记为文本消息）；服务端按声明大小流式落盘（超量 413），完成改名并经 `WebUploadProgress`/`WebUploadDone` 上报
+- 页面单文件上传仅在网络中断或请求体不完整时原地重试一次；接收端已明确返回错误（如落盘失败）时不重试，避免接收端重复收到同一文件的上传请求
+- 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，再创建占位文件，强杀窗口内恢复仍可按草稿清理；
+  会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录；进程被强制终止时留下的半成品由下次接受上传时清理，旧名 `.handysend-upload-part` 与旧协议子目录 `local-send` 作为 legacy 目录清理，不会触碰用户文件或已交付文件。页面关闭/刷新时标记离开，服务端 15s 宽限后结束会话；
+  刷新后的页面按 caps 的 shareId 核对分享归属，同一分享才按 token 恢复上传状态：待确认期间保持发送入口禁用，应用已接受但刷新后无法续传时结束会话并提示重新发送；分享已更换则丢弃旧 token。
 - 终结/过期只清理未完成的临时文件，不删除已改名为最终交付物的文件
-- 上传建会话的文件 DTO 携带 `preview`（仅整批单条手动文本），接收端据此识别文本消息；
-  文件与文本混合时文本按普通文本文件处理
-- ArkTS 侧按 token 归属统一会话（`WebUploadAdapter`），终态后写接收历史；开启免确认时建会话后直接预置落盘目标并放行；任务声明 `canCancel`，
-  结束任务时移除服务端上传会话，正在写入的请求体在下个读块停止并清理临时区
-- 上传终态以建会话时的声明清单为准：清单内文件全部落盘即按成功终结，无需等待静默窗口；
-  静默窗口只作兜底，覆盖完成事件缺失等异常情形。落盘完成事件同时回填最终路径，供接收历史与「保存到相册」读取
+- 上传建会话的文件 DTO 携带 `preview`（仅整批单条手动文本），接收端据此识别文本消息；文件与文本混合时文本按普通文本文件处理
+- ArkTS 侧按 token 归属统一会话（`WebUploadAdapter`），终态后写接收历史；开启免确认时建会话后直接预置落盘目标并放行；任务声明 `canCancel`，结束任务时移除服务端上传会话，正在写入的请求体在下个读块停止并清理临时区
+- 上传终态以建会话时的声明清单为准：清单内文件全部落盘即按成功终结，无需等待静默窗口；静默窗口只作兜底，覆盖完成事件缺失等异常情形。落盘完成事件同时回填最终路径，供接收历史与「保存到相册」读取
 
 ### 关键设计
 
 - 原始读 fd 所有权归 ArkTS（`WebShareRepository` 持有 `fs.File` 阻止 GC 关闭，在停止/替换分享、创建失败时关闭），Rust 每次下载仅 `dup` 副本消费、从不关闭原始 fd
-- 单页（`bridge/web/assets/single.html`，与服务同仓）按 `/caps` 条件渲染下载/发送页签；文案经 `/i18n.json`
-  按浏览器语言或页头选择下发（简体/繁体/英文，失败回退内置简体中文）；主题与语言偏好保存在浏览器本地
+- 单页（`bridge/web/assets/single.html`，与服务同仓）按 `/caps` 条件渲染下载/发送页签；文案经 `/i18n.json` 按浏览器语言或页头选择下发（简体/繁体/英文，失败回退内置简体中文）；主题与语言偏好保存在浏览器本地
 - NAPI 层（`napi/web.rs`）只做薄封装，逻辑归属 `bridge/web/runtime.rs`（全局单例：服务状态 + 服务任务 + 转发任务）
 
 ## fd-direct 收发（直读/直写，无沙箱中转拷贝）
@@ -309,58 +251,29 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 发送与接收均以文件描述符直读/直写，避免全量拷贝进沙箱再上传/导出的两段式 IO：
 
 - **发送**：`prepareSendFiles` 不拷贝文件，`SendFileItem.filePath` 承载源定位（picker URI 或沙箱路径）；`sendToDevice` 每次 `nativeSendFiles` 前优先 `dup` 暂存句柄，句柄失效时按路径打开，并携带 `fd`。
-  fd 所有权契约：调用正常返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，
-  prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭）；调用抛错时 fd 仍由
-  ArkTS 发送循环的 catch 关闭，Rust 不可重复关闭
-- **失败回退**：`send_files` 的结果除 `failedFiles` 外另有 `sourceFailedFiles`，只列出因本地
-  源文件打不开/读取失败而失败的条目；`sendToDevice` 仅对同时命中两者的路径模式条目改用句柄
-  重发一次。接收端 HTTP 错误（如保存目录无权限/不存在的 500）不在其中，避免对端重复收到请求
-- **无会话收口**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，
-  `send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；
-  否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
-- **接收**：确认接收时（`respondToRequest`/auto-accept 内部 `acceptWithTargets`）先经
-  `ReceiveDirectory.ensureReceiveDirectory` 获取接收目录（默认经 `DocumentViewPicker.save`
-  DOWNLOAD 模式取 Download/`<包名>/`；自定义目录经 FOLDER Picker 选择并持久化读写授权）→
-  解析相对路径并逐段净化 → 接收根目录与目标已有文件/目录同名时整体改名 →
-  每个最终目录内用 `uniquePath` 消歧 → 先把最终/临时路径写入会话草稿 →
-  创建最终目录与 `.handysend-temp/localsend/` 下的空临时文件后立即关闭 →
-  `registerRecvFileFd(sessionId, fileId, -1, 最终路径)` 预注册路径目标 → 再发送 accept。
-  Rust `handle_file_upload` 在上传到达时用 `O_NOFOLLOW` 打开临时路径，取得 fd 后仍构造
-  `FileUploadTarget::Fd`（无注册按失败处理，不落沙箱），写入完成后由结果任务 `rename` 到最终路径。
-  这样 accept 前不持有 N 个 fd，accept 后写入仍由 Rust 自主完成，不依赖 ArkTS 逐文件回调；
-  会话终态（SessionEnd/Aborted/Cancel/本地取消）只清理未消费的 fd 目标，路径目标无句柄可关。
-  `finishReceiveSession` 直接用登记路径写历史；取消/失败时 ArkTS 删除临时区未完成文件、
-  本次新建的空目录，已提交文件保留并补记接收历史
-- **文本消息**：与普通文件走同一目标准备入口、按条目分流目录（普通文件落接收目录、
-  文本消息 `filesDir/text_recv/`，同重名规则，文本即文件、长期保留）；进度兜底显示与取消清理仍尝试
-  `{cacheDir}/receive/` 旧路径，冷启动清扫该目录残留。哈希（创建校验和）对源文件 openSync 后经 `hashFileStreamFd` 计算
+  fd 所有权契约：调用正常返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭）；调用抛错时 fd 仍由 ArkTS 发送循环的 catch 关闭，Rust 不可重复关闭
+- **失败回退**：`send_files` 的结果除 `failedFiles` 外另有 `sourceFailedFiles`，只列出因本地源文件打不开/读取失败而失败的条目；`sendToDevice` 仅对同时命中两者的路径模式条目改用句柄重发一次。接收端 HTTP 错误（如保存目录无权限/不存在的 500）不在其中，避免对端重复收到请求
+- **无会话收口**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，`send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
+- **接收**：确认接收时（`respondToRequest`/auto-accept 内部 `acceptWithTargets`）先经 `ReceiveDirectory.ensureReceiveDirectory` 获取接收目录（默认经 `DocumentViewPicker.save` DOWNLOAD 模式取 Download/`<包名>/`；
+  自定义目录经 FOLDER Picker 选择并持久化读写授权）→ 解析相对路径并逐段净化 → 接收根目录与目标已有文件/目录同名时整体改名 → 每个最终目录内用 `uniquePath` 消歧 → 先把最终/临时路径写入会话草稿 → 创建最终目录与 `.handysend-temp/localsend/` 下的空临时文件后立即关闭 → `registerRecvFileFd(sessionId, fileId, -1, 最终路径)` 预注册路径目标 → 再发送 accept。
+  Rust `handle_file_upload` 在上传到达时用 `O_NOFOLLOW` 打开临时路径，取得 fd 后仍构造 `FileUploadTarget::Fd`（无注册按失败处理，不落沙箱），写入完成后由结果任务 `rename` 到最终路径。这样 accept 前不持有 N 个 fd，accept 后写入仍由 Rust 自主完成，不依赖 ArkTS 逐文件回调；
+  会话终态（SessionEnd/Aborted/Cancel/本地取消）只清理未消费的 fd 目标，路径目标无句柄可关。`finishReceiveSession` 直接用登记路径写历史；取消/失败时 ArkTS 删除临时区未完成文件、本次新建的空目录，已提交文件保留并补记接收历史
+- **文本消息**：与普通文件走同一目标准备入口、按条目分流目录（普通文件落接收目录、文本消息 `filesDir/text_recv/`，同重名规则，文本即文件、长期保留）；进度兜底显示与取消清理仍尝试 `{cacheDir}/receive/` 旧路径，冷启动清扫该目录残留。哈希（创建校验和）对源文件 openSync 后经 `hashFileStreamFd` 计算
 
 ### 网页资产（自研单页）
 
 `bridge/web/assets/single.html` 为单文件页面（零外部资源），经 `include_str!` 编译进 `.so`，与服务同仓维护：
 
-- 按 `/caps` 条件渲染下载/发送页签；下载走浏览器下载管理器（大文件无内存压力），
-  文本类文件无预览字段时用 Range 取前 128KB 内联预览
+- 按 `/caps` 条件渲染下载/发送页签；下载走浏览器下载管理器（大文件无内存压力），文本类文件无预览字段时用 Range 取前 128KB 内联预览
   - 预览允许读取建会话后新增的当前文件表条目；真实下载仍按会话快照隔离
-- 下载 token 存于 `sessionStorage`，刷新时直接 prepare 复用或重建会话，不发送心跳；
-  上传 token 与所属 shareId 存于 `sessionStorage`，刷新后先核对 caps 的 shareId；
-  建会话立即回 202（token/shareId），页面轮询 `/web/upload-status` 等待确认；
-  同标签页按持久化 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；
-  同一分享才按 token 恢复：待确认期间保持发送入口禁用，
-  已接受但刷新后无法续传时结束会话并提示重新发送；
-  上传顺序直传（XHR 看进度），
-  文件与文本合并为一次上传：仅文本时 `message.txt` 携带 `preview`（文本消息），
-  混合内容时文本作为 `message.txt` 随文件发送（文本文件）
-- 建会话立即返回 202，页面轮询 `/web/upload-status` 等待确认：待确认时提示「等待对方确认」，
-  接受后开始逐文件上传，拒绝/超时（状态查询 404）提示失败；每次发送开始先清掉上一次遗留的提示
+- 下载 token 存于 `sessionStorage`，刷新时直接 prepare 复用或重建会话，不发送心跳；上传 token 与所属 shareId 存于 `sessionStorage`，刷新后先核对 caps 的 shareId；建会话立即回 202（token/shareId），页面轮询 `/web/upload-status` 等待确认；
+  同标签页按持久化 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；同一分享才按 token 恢复：待确认期间保持发送入口禁用，已接受但刷新后无法续传时结束会话并提示重新发送；
+  上传顺序直传（XHR 看进度），文件与文本合并为一次上传：仅文本时 `message.txt` 携带 `preview`（文本消息），混合内容时文本作为 `message.txt` 随文件发送（文本文件）
+- 建会话立即返回 202，页面轮询 `/web/upload-status` 等待确认：待确认时提示「等待对方确认」，接受后开始逐文件上传，拒绝/超时（状态查询 404）提示失败；每次发送开始先清掉上一次遗留的提示
 - 页头可切换主题（跟随系统/浅色/深色）与语言（简体/繁体/英文），偏好存于浏览器 `localStorage`
-- 下载页支持多选 + zip 批次：单文件直接下载，多文件由服务端统一 zip；浏览器用精确 `Content-Length` 显示进度；
-  点击整行或复选框均可勾选，Shift 连选按展示顺序处理整段，Ctrl/Cmd+A 全选、Esc 取消全选
-  （输入控件与预览正文内保留原生快捷键）；文件名可拖选或长按复制，触屏仅从复选框起手才能滑选多行；
-  窄屏与触屏下文件名换行完整展示；
-  文件列表经 SSE `/web/events` 感知变化后静默重拉完整文件表，实时更新并短暂提示「文件列表已更新」
-- 访问码页（服务端按 Cookie 注入 `data-auth`，裸地址进入时展示）、错误码映射（401/403/404/410/413；上传另有 202/409）、
-  上传全部完成后 `sendBeacon` 上报完成回执
+- 下载页支持多选 + zip 批次：单文件直接下载，多文件由服务端统一 zip；浏览器用精确 `Content-Length` 显示进度；点击整行或复选框均可勾选，Shift 连选按展示顺序处理整段，Ctrl/Cmd+A 全选、Esc 取消全选（输入控件与预览正文内保留原生快捷键）；文件名可拖选或长按复制，触屏仅从复选框起手才能滑选多行；
+  窄屏与触屏下文件名换行完整展示；文件列表经 SSE `/web/events` 感知变化后静默重拉完整文件表，实时更新并短暂提示「文件列表已更新」
+- 访问码页（服务端按 Cookie 注入 `data-auth`，裸地址进入时展示）、错误码映射（401/403/404/410/413；上传另有 202/409）、上传全部完成后 `sendBeacon` 上报完成回执
 
 ## Discovery — 设备发现
 
@@ -369,22 +282,16 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 ### Rust 核心发现功能
 
 - **UDP 组播**：`224.0.0.167:<配置端口>`（默认 `53317`；组播端口跟随"端口"设置，与官方 LocalSend 一致），支持 hot-restart（新实例自动停止旧实例）
-- **分阶段发现**：桥接层编排 announce → probe 已知通道 → 等待宽限期 → 子网扫描兜底
-  （主/备用协议并行）。只有组播 announce 应答或 server register 回写带来的确认才跳过
-  子网扫描：已知通道探测成功只能说明 HTTP 可达，组播仍可能被网络阻断。用户刷新、
-  启动首扫与网络变化后强制扫描子网（并跳过宽限期），覆盖完全不响应组播、只能 HTTP
-  探测的设备
+- **分阶段发现**：桥接层编排 announce → probe 已知通道 → 等待宽限期 → 子网扫描兜底（主/备用协议并行）。只有组播 announce 应答或 server register 回写带来的确认才跳过子网扫描：已知通道探测成功只能说明 HTTP 可达，组播仍可能被网络阻断。
+  用户刷新、启动首扫与网络变化后强制扫描子网（并跳过宽限期），覆盖完全不响应组播、只能 HTTP 探测的设备
 - **设备 store**：去重、多 channel 合并、ranked channels、超时清理
 - **事件推送**：设备变化经 mpsc channel 推送 `DeviceFound`（发现/更新）/`DeviceLost`（超时移除）事件
 
 ### 网络过滤
 
-白/黑名单存储接口名（如 `wlan0,eth0`），按接口名粒度控制。启用判定统一由 `utils/NetworkInterfaceRules` 的
-`isInterfaceEnabled()` 给出：黑名单优先排除，白名单放行，两者都未列出的接口按类型取默认。
-`computeDiscoveryWhitelistFrom()` 将启用的接口映射为网段通配（按 prefixLength 生成 `a.b.c.*`），
-传入 Rust `InterfaceFilter.whitelist`；黑名单接口 IP 直接传入 `InterfaceFilter.blacklist`。
-`getLocalDeviceInfo()` 用同一判定过滤，保证组播绑定与子网扫描的接口一致性。首次启动时
-`ensureDefaultNetworkLists()` 按接口类型初始化名单，此后新出现的接口不写入名单、直接按类型取默认。
+白/黑名单存储接口名（如 `wlan0,eth0`），按接口名粒度控制。启用判定统一由 `utils/NetworkInterfaceRules` 的 `isInterfaceEnabled()` 给出：黑名单优先排除，白名单放行，两者都未列出的接口按类型取默认。
+`computeDiscoveryWhitelistFrom()` 将启用的接口映射为网段通配（按 prefixLength 生成 `a.b.c.*`），传入 Rust `InterfaceFilter.whitelist`；黑名单接口 IP 直接传入 `InterfaceFilter.blacklist`。`getLocalDeviceInfo()` 用同一判定过滤，保证组播绑定与子网扫描的接口一致性。
+首次启动时 `ensureDefaultNetworkLists()` 按接口类型初始化名单，此后新出现的接口不写入名单、直接按类型取默认。
 
 接口类型分六类，判定依据、默认启用状态与展示排序如下：
 
@@ -397,40 +304,24 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 | `unknown` | 其余（含蓝牙网络、`ppp*`） | 否 | 4 |
 | `cellular` | `rmnet*`/`ccmni*`/`wwan*` | 否 | 5 |
 
-类型优先取 `connection.getAllNetsSync()` 的 `ConnectionProperties.interfaceName` 匹配结果，由 `bearerTypes`
-映射（`BEARER_WIFI`/`BEARER_CELLULAR`/`BEARER_ETHERNET`/`BEARER_VPN`）；匹配失败时按接口名前缀补判。
-SoftAP（热点）与次要 STA 没有 netId、不注册 NetworkAgent，不在该列表中，只能走前缀补判；容器网桥同样
-匹配不到。VPN 接口若由 VPN 应用经 VPNExtensionAbility 创建，可直接由 `BEARER_VPN` 识别。
+类型优先取 `connection.getAllNetsSync()` 的 `ConnectionProperties.interfaceName` 匹配结果，由 `bearerTypes` 映射（`BEARER_WIFI`/`BEARER_CELLULAR`/`BEARER_ETHERNET`/`BEARER_VPN`）；匹配失败时按接口名前缀补判。SoftAP（热点）与次要 STA 没有 netId、不注册 NetworkAgent，不在该列表中，只能走前缀补判；
+容器网桥同样匹配不到。VPN 接口若由 VPN 应用经 VPNExtensionAbility 创建，可直接由 `BEARER_VPN` 识别。
 
-隧道接口保留且默认启用：它是跨公网传输的主要通道，剔除会让 VPN 与跨网场景完全不可用。容器网桥不在枚举
-阶段剔除、只是默认关闭，用户可在网络接口弹窗中手动开启。系统网络事件覆盖不到热点开关（SoftAP 不产生
-连接网络事件），由热点状态监听（`wifiManager.on('hotspotStateChange')`）补触发刷新，设置页与网页面板
-可见时也会主动重枚举。网页分享链接按实时网卡派生，不做本地缓存，网卡列表刷新后立即生效。
+隧道接口保留且默认启用：它是跨公网传输的主要通道，剔除会让 VPN 与跨网场景完全不可用。容器网桥不在枚举阶段剔除、只是默认关闭，用户可在网络接口弹窗中手动开启。
+系统网络事件覆盖不到热点开关（SoftAP 不产生连接网络事件），由热点状态监听（`wifiManager.on('hotspotStateChange')`）补触发刷新，设置页与网页面板可见时也会主动重枚举。网页分享链接按实时网卡派生，不做本地缓存，网卡列表刷新后立即生效。
 
-普通桥接（`br0`、OpenWrt 的 `br-lan` 等）承载以太网流量，归 `ethernet`；只有 Docker 动态网桥
-`br-<12 位十六进制网络 ID>` 归 `bridge`。`ppp*` 既可能是拨号数据链路，也可能是 PPTP/L2TP 隧道，
-无法从接口名区分，按 `unknown` 处理、默认关闭，需要时由用户在弹窗中手动开启。
+普通桥接（`br0`、OpenWrt 的 `br-lan` 等）承载以太网流量，归 `ethernet`；只有 Docker 动态网桥 `br-<12 位十六进制网络 ID>` 归 `bridge`。`ppp*` 既可能是拨号数据链路，也可能是 PPTP/L2TP 隧道，无法从接口名区分，按 `unknown` 处理、默认关闭，需要时由用户在弹窗中手动开启。
 
-`anco*` 是鸿蒙系统自身的容器网桥（真机实测 `ancowlan0` 持有 `172.17.1.1/24`），局域网设备无法
-主动访问，因此默认关闭。`docker*`/`veth*`/`br-<12 位十六进制>`/`virbr*`/`cni*`/`flannel*`/`kube*`
-在鸿蒙手机、平板与 PC 模拟器上均无命中：鸿蒙 PC 的 Docker 运行在融合开发引擎的 StratoVirt Linux
-虚拟机内，容器网桥位于虚拟机内部，宿主侧不可见；这些前缀保留用于覆盖容器网络将来直接暴露到宿主侧
-的情况。
+`anco*` 是鸿蒙系统自身的容器网桥（真机实测 `ancowlan0` 持有 `172.17.1.1/24`），局域网设备无法主动访问，因此默认关闭。
+`docker*`/`veth*`/`br-<12 位十六进制>`/`virbr*`/`cni*`/`flannel*`/`kube*` 在鸿蒙手机、平板与 PC 模拟器上均无命中：鸿蒙 PC 的 Docker 运行在融合开发引擎的 StratoVirt Linux 虚拟机内，容器网桥位于虚拟机内部，宿主侧不可见；这些前缀保留用于覆盖容器网络将来直接暴露到宿主侧的情况。
 
-`tap*` 存在歧义：既可能是 OpenVPN 等隧道接口，也可能是 StratoVirt 虚拟机在宿主侧的二层网卡。
-当前一律归 `vpn` 并默认启用；宿主侧 tap 若无 IPv4 地址不会被枚举，Host-Only 等模式给宿主侧
-分配了 IPv4 时才会出现。真实鸿蒙 PC 的接口命名尚未实测。
+`tap*` 存在歧义：既可能是 OpenVPN 等隧道接口，也可能是 StratoVirt 虚拟机在宿主侧的二层网卡。当前一律归 `vpn` 并默认启用；宿主侧 tap 若无 IPv4 地址不会被枚举，Host-Only 等模式给宿主侧分配了 IPv4 时才会出现。真实鸿蒙 PC 的接口命名尚未实测。
 
-三个页面（发送/接收/设置）统一显示网络警告横幅：`noWifiWarning`（无 WiFi/以太网物理接口）优先于
-`allInterfacesDisabled`（用户关闭了所有接口）。
+三个页面（发送/接收/设置）统一显示网络警告横幅：`noWifiWarning`（无 WiFi/以太网物理接口）优先于 `allInterfacesDisabled`（用户关闭了所有接口）。
 
 ### IPv6 现状
 
-网络接口当前按 IPv4 处理：Rust `get_network_interfaces()` 只返回非回环 IPv4，`IfAddr::V6`
-直接丢弃；发现服务的 IPv6 组播关闭（`DiscoveryConfig.group_v6 = None`），接口 IP 与子网扫描
-只接受 `Ipv4Addr`；ArkTS 侧接口模型只有 `ip` 与 `prefixLength`，网段通配、IP 校验、网页地址
-筛选与 IP 短码均按点分十进制 IPv4 实现。
+网络接口当前按 IPv4 处理：Rust `get_network_interfaces()` 只返回非回环 IPv4，`IfAddr::V6` 直接丢弃；发现服务的 IPv6 组播关闭（`DiscoveryConfig.group_v6 = None`），接口 IP 与子网扫描只接受 `Ipv4Addr`；
+ArkTS 侧接口模型只有 `ip` 与 `prefixLength`，网段通配、IP 校验、网页地址筛选与 IP 短码均按点分十进制 IPv4 实现。
 
-协议层已具备 IPv6 能力：HTTP 服务同时绑定 `0.0.0.0:<port>` 与 `[::]:<port>`，上游 core 提供
-`ff12::fd3a:e420` 组播、按接口索引加入与 `fe80::1%3` 作用域地址处理。启用 IPv6 需扩展接口
-枚举（含 scope id）、打开组播 v6 并改造 ArkTS 侧地址处理，暂未排期。
+协议层已具备 IPv6 能力：HTTP 服务同时绑定 `0.0.0.0:<port>` 与 `[::]:<port>`，上游 core 提供 `ff12::fd3a:e420` 组播、按接口索引加入与 `fe80::1%3` 作用域地址处理。启用 IPv6 需扩展接口枚举（含 scope id）、打开组播 v6 并改造 ArkTS 侧地址处理，暂未排期。
