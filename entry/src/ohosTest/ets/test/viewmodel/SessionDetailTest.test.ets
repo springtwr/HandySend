@@ -1109,7 +1109,7 @@ export default function SessionDetailTest() {
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
       let metaRef = vm.meta
-      // 进行中：传输耗时 = 当前时刻 − 开始传输时刻，平均速度 = 已传字节 ÷ 传输耗时，峰值取会话实时峰值
+      // 进行中：传输耗时 = 当前时刻 − 开始传输时刻，平均速度 = 已传字节 ÷ 传输耗时，峰值取会话实时维护的窗口峰值
       expect(vm.meta.transferDurationMs >= 3000).assertTrue()
       expect(vm.meta.transferDurationMs <= 6000).assertTrue()
       expect(vm.meta.averageSpeedBps > 0).assertTrue()

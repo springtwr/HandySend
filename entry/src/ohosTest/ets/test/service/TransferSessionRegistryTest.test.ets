@@ -56,6 +56,7 @@ import {
 import { clearSessionHistory } from '../../../../main/ets/service/transfer/SessionHistoryStore'
 import { initAllPreferences } from '../../../../main/ets/utils/PreferencesUtil'
 import { getTestAppContext } from '../helper/TestContext'
+import { sleep } from '../helper/TestHelper'
 
 // 会话注册表纯逻辑单测：生命周期、聚合、回收窗口、分母增长容忍。
 function makeInput(): SessionCreateInput {
@@ -73,6 +74,13 @@ function makeInput(): SessionCreateInput {
     }],
     capabilities: defaultCapabilities()
   }
+}
+
+/** 大文件输入：峰值窗口用例需要持续推进字节而不触发文件完成。 */
+function largeFileInput(): SessionCreateInput {
+  let input: SessionCreateInput = makeInput()
+  input.files[0].totalBytes = 1000000
+  return input
 }
 
 /** 两文件输入：f1 已完成、f2 仍传输中，用于验证终态逐文件补齐三档规则。 */
@@ -393,6 +401,31 @@ export default function TransferSessionRegistryTest() {
         expect(current.transferStartedAt).assertEqual(0)
         expect(current.averageSpeedBps).assertEqual(0)
       }
+      resetRegistry()
+    })
+
+    it('peakSpeed_ignoresFillPhaseBurst', 0, async () => {
+      resetRegistry()
+      let s = createSession(largeFileInput())
+      // 建立首个进度样本后，210ms 内冲入大量字节：2 秒窗口尚未填满，
+      // 这段管线灌充尖峰不得计入峰值（旧实现会按 200ms 差分直接记入）
+      updateFileProgress(s.id, 'f1', 1000)
+      await sleep(210)
+      // 保持小于文件总大小：不触发完成态与发送草稿写入，用例只关注峰值采样
+      updateFileProgress(s.id, 'f1', 999999)
+      expect(s.peakSpeedBps).assertEqual(0)
+      resetRegistry()
+    })
+
+    it('peakSpeed_availableAfterWindowFilled', 0, async () => {
+      resetRegistry()
+      let s = createSession(largeFileInput())
+      // 稳定增长约 2.2 秒：2 秒窗口填满后峰值才可得
+      for (let i = 0; i < 11; i++) {
+        await sleep(200)
+        updateFileProgress(s.id, 'f1', (i + 1) * 10000)
+      }
+      expect(s.peakSpeedBps > 0).assertTrue()
       resetRegistry()
     })
 
