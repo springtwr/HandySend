@@ -175,6 +175,7 @@ mod tests {
         };
         StatefulDevice {
             device: discovered,
+            verified: false,
             channels: HashMap::from([(
                 DeviceChannel::Http(HttpChannel {
                     host: "192.168.1.10".to_string(),
@@ -227,6 +228,7 @@ mod tests {
         };
         let stateful = StatefulDevice {
             device: discovered,
+            verified: false,
             channels: HashMap::new(),
             logs: vec![],
         };

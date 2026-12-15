@@ -970,7 +970,7 @@
     },
     {
       "name": "send_error_too_many",
-      "value": "嘗試次數過多，請稍後再試"
+      "value": "PIN 錯誤次數過多，請在接收端重新啟動應用程式或更換網路後重試"
     },
     {
       "name": "send_error_connection",

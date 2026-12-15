@@ -970,7 +970,7 @@
     },
     {
       "name": "send_error_too_many",
-      "value": "Too many attempts, try later"
+      "value": "Too many wrong PIN attempts. Restart the receiving app or switch networks and try again"
     },
     {
       "name": "send_error_connection",
