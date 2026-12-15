@@ -62,7 +62,8 @@ export default function SendRepositoryTest() {
     it('sendResultErrorMessage_429_returns_too_many_message', 0, () => {
       let err: NativeHttpError = makeError('statusCode', 429)
       let msg: string = sendResultErrorMessage(err)
-      expect(msg).assertEqual('Too many attempts, try later')
+      expect(msg).assertEqual(
+        'Too many wrong PIN attempts. Restart the receiving app or switch networks and try again')
     })
 
     it('sendResultErrorMessage_409_returns_busy_message', 0, () => {

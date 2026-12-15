@@ -271,7 +271,8 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     } else if (err.status === 403) {
       return localizedText($r('app.string.send_error_declined'), 'Receiver declined');
     } else if (err.status === 429) {
-      return localizedText($r('app.string.send_error_too_many'), 'Too many attempts, try later');
+      return localizedText($r('app.string.send_error_too_many'),
+        'Too many wrong PIN attempts. Restart the receiving app or switch networks and try again');
     } else if (err.status === 409) {
       return localizedText($r('app.string.send_error_busy'), 'Recipient is busy, please try again later');
     }
