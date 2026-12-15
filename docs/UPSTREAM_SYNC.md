@@ -10,7 +10,7 @@
 - 原生库版本：`1.18.2`（`handysend_core/Cargo.toml`；core 已合入 v1.18.2 及之后的上游修补，跳过项见后文表格）
 - 上次评估上游提交：`c9c3e3fc`（2026-12-14）
 - 上次同步日期：2026-12-15
-- 游标分支：`localsend-synced`（指向 `92e133aa`；上游 `c9c3e3fc` 已评估完成，待移动游标并 push 到 origin）
+- 游标分支：`localsend-synced`（指向 `c9c3e3fc`）
 - 定制分支：`main`
 
 评估范围是 `v1.18.1..c9c3e3fc` 中触及 `packages/core` 的提交。
