@@ -59,6 +59,46 @@ export interface LocaleConfig {
   fontFamily?: string;
 }
 
+/** 上传目标语言：AGC 语言代码与提供产物图的本地语言（多个 AGC 语言可共用同一套图） */
+export interface UploadLanguageConfig {
+  /** AGC 语言代码（如 zh-CN、en-GB、en-US、zh-HK、zh-TW） */
+  lang: string;
+  /** 产物来源的本地语言代码（须在 locales 中声明） */
+  source: string;
+}
+
+/** 上传时单端的 AGC 设备类型与截图方向 */
+export interface UploadPlatformConfig {
+  /** AGC deviceType：4 手机、5 平板、19 PC/2in1 */
+  deviceType: number;
+  /** AGC showType：0 竖屏、1 横屏 */
+  showType: number;
+  /** 该端不上传的预览图 id（如 2in1 不传 background），须在 shots 中声明 */
+  excludeShots?: string[];
+}
+
+/** 上传配置：预览图写入 AGC 应用信息时的映射 */
+export interface UploadConfig {
+  /** 应用包名，用于按包名查询 appId */
+  packageName: string;
+  /** 缺省服务账号凭证路径（支持 ~）；文件存在时无需设置 AGC_SERVICE_ACCOUNT_FILE */
+  serviceAccountFile?: string;
+  /** AGC 目标语言列表，顺序即写入 screenShotList 的语言顺序 */
+  languages: UploadLanguageConfig[];
+  /** 三端对应的 AGC 设备类型与截图方向 */
+  platforms: Record<PlatformName, UploadPlatformConfig>;
+}
+
+/** 自动截图配置：演示分支、模拟器与语言映射 */
+export interface CaptureConfig {
+  /** 采集时要求所在的 git 分支（如 demo/virtual-devices） */
+  branch: string;
+  /** 三端对应的本地模拟器名称 */
+  devices: Record<PlatformName, string>;
+  /** 语言代码 → 系统设置中该语言的原生名称（用于切换模拟器系统语言） */
+  systemLanguages: Record<string, string>;
+}
+
 /** 顶层配置 */
 export interface Config {
   /** 语言代码列表（如 zh_Hans），至少一个 */
@@ -70,6 +110,10 @@ export interface Config {
   /** 预览图特性 id 有序列表，三端共用；顺序即输出顺序 */
   shots: string[];
   platforms: Record<PlatformName, PlatformConfig>;
+  /** 上传配置 */
+  upload: UploadConfig;
+  /** 自动截图配置 */
+  capture: CaptureConfig;
 }
 
 /** 配置错误：message 中包含具体 JSON 路径，便于定位 */
@@ -308,6 +352,121 @@ function validatePlatform(platform: PlatformName, value: unknown): PlatformConfi
   };
 }
 
+/** 校验上传配置：目标语言来源合法且不重复，三端设备类型与方向齐备 */
+function validateUpload(value: unknown, locales: string[], shots: string[]): UploadConfig {
+  const rootPath = 'upload';
+  const root = expectRecord(value, rootPath);
+  const packageName = expectNonEmptyString(
+    expectField(root, 'packageName', `${rootPath}.packageName`),
+    `${rootPath}.packageName`,
+  );
+  let serviceAccountFile: string | undefined;
+  if ('serviceAccountFile' in root) {
+    serviceAccountFile = expectNonEmptyString(
+      root.serviceAccountFile,
+      `${rootPath}.serviceAccountFile`,
+    );
+  }
+
+  const languagesPath = `${rootPath}.languages`;
+  const languagesValue = expectField(root, 'languages', languagesPath);
+  if (!Array.isArray(languagesValue) || languagesValue.length === 0) {
+    fail(languagesPath, '应为非空数组（至少一种 AGC 语言）');
+  }
+  const languages: UploadLanguageConfig[] = languagesValue.map((item, index) => {
+    const itemPath = `${languagesPath}[${index}]`;
+    const record = expectRecord(item, itemPath);
+    const lang = expectNonEmptyString(expectField(record, 'lang', `${itemPath}.lang`), `${itemPath}.lang`);
+    const source = expectNonEmptyString(expectField(record, 'source', `${itemPath}.source`), `${itemPath}.source`);
+    if (!locales.includes(source)) {
+      fail(`${itemPath}.source`, `引用了未在 locales 中声明的语言：${source}`);
+    }
+    return { lang, source };
+  });
+  const targetLangs = languages.map((item) => item.lang);
+  const duplicatedLang = targetLangs.find((lang, index) => targetLangs.indexOf(lang) !== index);
+  if (duplicatedLang !== undefined) {
+    fail(languagesPath, `AGC 语言代码重复：${duplicatedLang}`);
+  }
+
+  const platformsPath = `${rootPath}.platforms`;
+  const platformsRecord = expectRecord(expectField(root, 'platforms', platformsPath), platformsPath);
+  const platforms = {} as Record<PlatformName, UploadPlatformConfig>;
+  for (const platform of PLATFORM_NAMES) {
+    const itemPath = `${platformsPath}.${platform}`;
+    const item = expectRecord(expectField(platformsRecord, platform, itemPath), itemPath);
+    const deviceType = expectPositiveInt(
+      expectField(item, 'deviceType', `${itemPath}.deviceType`),
+      `${itemPath}.deviceType`,
+    );
+    const showType = expectField(item, 'showType', `${itemPath}.showType`);
+    if (typeof showType !== 'number' || (showType !== 0 && showType !== 1)) {
+      fail(`${itemPath}.showType`, '应为 0（竖屏）或 1（横屏）');
+    }
+    let excludeShots: string[] | undefined;
+    if ('excludeShots' in item) {
+      const excludePath = `${itemPath}.excludeShots`;
+      if (!Array.isArray(item.excludeShots)) {
+        fail(excludePath, '应为字符串数组');
+      }
+      excludeShots = item.excludeShots.map((shot, index) => {
+        const id = expectNonEmptyString(shot, `${excludePath}[${index}]`);
+        if (!shots.includes(id)) {
+          fail(`${excludePath}[${index}]`, `引用了未在 shots 中声明的预览图：${id}`);
+        }
+        return id;
+      });
+      const list = excludeShots;
+      const duplicatedShot = list.find((id, index) => list.indexOf(id) !== index);
+      if (duplicatedShot !== undefined) {
+        fail(excludePath, `预览图重复：${duplicatedShot}`);
+      }
+    }
+    platforms[platform] = excludeShots !== undefined
+      ? { deviceType, showType, excludeShots }
+      : { deviceType, showType };
+  }
+
+  return { packageName, serviceAccountFile, languages, platforms };
+}
+
+/** 校验自动截图配置：演示分支、三端模拟器名称与系统语言原生名称齐备 */
+function validateCapture(value: unknown, locales: string[]): CaptureConfig {
+  const rootPath = 'capture';
+  const root = expectRecord(value, rootPath);
+  const branch = expectNonEmptyString(expectField(root, 'branch', `${rootPath}.branch`), `${rootPath}.branch`);
+
+  const devicesPath = `${rootPath}.devices`;
+  const devicesRecord = expectRecord(expectField(root, 'devices', devicesPath), devicesPath);
+  const devices = {} as Record<PlatformName, string>;
+  for (const platform of PLATFORM_NAMES) {
+    devices[platform] = expectNonEmptyString(
+      expectField(devicesRecord, platform, `${devicesPath}.${platform}`),
+      `${devicesPath}.${platform}`,
+    );
+  }
+
+  const systemLanguagesPath = `${rootPath}.systemLanguages`;
+  const systemLanguagesRecord = expectRecord(
+    expectField(root, 'systemLanguages', systemLanguagesPath),
+    systemLanguagesPath,
+  );
+  const systemLanguages: Record<string, string> = {};
+  for (const locale of locales) {
+    systemLanguages[locale] = expectNonEmptyString(
+      expectField(systemLanguagesRecord, locale, `${systemLanguagesPath}.${locale}`),
+      `${systemLanguagesPath}.${locale}`,
+    );
+  }
+  for (const key of Object.keys(systemLanguagesRecord)) {
+    if (!locales.includes(key)) {
+      fail(`${systemLanguagesPath}.${key}`, '未在 locales 中声明的语言（请检查语言代码拼写或补充 locales）');
+    }
+  }
+
+  return { branch, devices, systemLanguages };
+}
+
 /** 将 JSON 解析错误信息补充为行/列位置 */
 function describeParseError(text: string, err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
@@ -373,6 +532,8 @@ export function loadConfig(configPath: string): Config {
   const shots = validateShots(expectField(root, 'shots', 'shots'), features);
 
   const platformsValue = expectRecord(expectField(root, 'platforms', 'platforms'), 'platforms');
+  const upload = validateUpload(expectField(root, 'upload', 'upload'), locales, shots);
+  const capture = validateCapture(expectField(root, 'capture', 'capture'), locales);
 
   return {
     locales,
@@ -384,6 +545,8 @@ export function loadConfig(configPath: string): Config {
       tablet: validatePlatform('tablet', expectField(platformsValue, 'tablet', 'platforms.tablet')),
       pc: validatePlatform('pc', expectField(platformsValue, 'pc', 'platforms.pc')),
     },
+    upload,
+    capture,
   };
 }
 
