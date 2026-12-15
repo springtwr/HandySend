@@ -150,6 +150,7 @@ mod tests {
         };
         let stateful = StatefulDevice {
             device: discovered.clone(),
+            verified: false,
             channels: std::collections::HashMap::from([(
                 DeviceChannel::Http(HttpChannel {
                     host: "192.168.1.1".to_string(),

@@ -150,7 +150,7 @@ async fn prepare_in_background_and_accept(
     files: &[FileDto],
     pin: Option<&str>,
 ) -> (LsHttpClientV2, String, String) {
-    let (cert, key, _fp) = identity_materials(state);
+    let (cert, key, fp) = identity_materials(state);
     let client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10)))
         .expect("客户端创建失败");
     let prepare_client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10)))
@@ -158,15 +158,21 @@ async fn prepare_in_background_and_accept(
     // 克隆进后台 task（spawn 要求 'static）
     let files_owned: Vec<FileDto> = files.to_vec();
     let pin_owned: Option<String> = pin.map(|s| s.to_string());
+    let is_https = protocol == ProtocolType::Https;
 
     let prepare_task = tokio::spawn(async move {
+        let mut request = prepare_upload_request(&files_owned);
+        // TLS 下声明的指纹必须与客户端证书一致
+        if is_https {
+            request.info.fingerprint = fp;
+        }
         prepare_client
             .prepare_upload(
                 protocol,
                 "127.0.0.1",
                 port,
                 None,
-                prepare_upload_request(&files_owned),
+                request,
                 pin_owned.as_deref(),
                 tokio_util::sync::CancellationToken::new(),
             )
