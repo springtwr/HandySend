@@ -4,7 +4,7 @@
 #
 # 背景：这几个文件/目录没有入库，原因分两类：
 #       · 含本机路径、签名或密钥，每人各不相同：build-profile.json5、.env
-#       · 只有部分人使用，不是项目必需：.opencode（OpenCode 的 MCP 配置）、
+#       · 只有部分人使用，不是项目必需：.opencode（OpenCode 的本地 MCP 配置；命令已入库）、
 #         .codegraph（索引数据）、codegraph.json（索引排除规则）
 #       `git worktree add` 出来的新工作树只有仓库内容，不会有它们，本脚本负责补齐。
 #
@@ -12,9 +12,9 @@
 #   1. 复制主工作树根目录的 build-profile.json5 到目标 worktree 根目录
 #      （该文件含本地签名/路径信息，已在 .gitignore 中忽略，IDE 构建需要它）
 #   2. 将主工作树的 .env 软链接到目标 worktree 根目录
-#   3. 复制主工作树的 .opencode 目录到目标 worktree 根目录（可选，见下）
-#      （内容基本是固定的 MCP 配置，很少改动，复制比软链接省事：
-#       .gitignore 里的 `.opencode/` 只匹配真实目录，软链接会被 git 当成未跟踪变化）
+#   3. 补齐主工作树 .opencode 目录中的本地文件到目标 worktree（可选，见下）
+#      （命令目录已入库，目标可能存在同名目录；只补齐本地文件，不覆盖已有且不同的文件）
+#      （内容基本是固定的 MCP 配置，很少改动，复制比软链接省事）
 #   4. 若主工作树有 codegraph.json（索引排除配置），一并复制
 #   5. 在目标 worktree 中执行 `codegraph init`，建好独立的索引（可用 -s 跳过）
 #      （.codegraph/ 是每台机器/每个工作树各自的本地数据，不能共享）
@@ -35,8 +35,8 @@
 # 说明：
 #   - 脚本可在主工作树或任意 worktree 中运行；主工作树根目录通过
 #     `git rev-parse --git-common-dir` 解析，因此不依赖当前工作目录。
-#   - 已存在且内容一致的 build-profile.json5 / .opencode / codegraph.json 会被跳过。
-#   - 已存在但内容不同的文件或目录默认不覆盖，加 --force 才覆盖。
+#   - 已存在且内容一致的 build-profile.json5 / .opencode 本地文件 / codegraph.json 会被跳过。
+#   - 已存在但内容不同的文件默认不覆盖，加 --force 才覆盖；.opencode 按文件逐个补齐。
 #   - 旧版本脚本留下的 .opencode 软链接会被自动替换为真实目录（仅此一处例外）。
 #   - 对已存在的 .env“真实文件”（非软链接）不删除、不覆盖，
 #     避免误删实际内容；请手动处理后重跑。
@@ -231,9 +231,11 @@ link_path() {
   ln -s -- "$src" "$dst"
 }
 
-# ---------- 3. 复制 .opencode 目录 ----------
+# ---------- 3. 同步 .opencode 目录 ----------
+# 自定义命令 handysend-release.md 已入库，目标 worktree 中 .opencode 目录可能已存在；
+# 这里逐个补齐主工作树中缺失的本地文件，已有且内容不同的文件默认不覆盖。
 copy_dir() {
-  local src=$1 dst=$2 name
+  local src=$1 dst=$2 name rel sfile dfile
   name=$(basename -- "$dst")
 
   if [ -L "$dst" ]; then
@@ -241,28 +243,45 @@ copy_dir() {
     skip_if_dry_run "rm -f $dst（旧软链接）&& cp -a $src $dst" && return 0
     rm -f -- "$dst"
     info "[替换] $name 原软链接改为真实目录"
-  elif [ -e "$dst" ]; then
-    if [ ! -d "$dst" ]; then
-      warn "$name 已存在但不是目录，未改动；确认后可删除 '$dst' 再重跑"
-      return 0
-    fi
-    if diff -r -q -- "$src" "$dst" >/dev/null 2>&1; then
-      info "[跳过] $name 已存在且内容一致"
-      return 0
-    fi
-    if [ "$FORCE" -ne 1 ]; then
-      warn "$name 已存在且内容不同，未覆盖（需要覆盖请加 --force）"
-      return 0
-    fi
-    skip_if_dry_run "rm -rf $dst && cp -a $src $dst" && return 0
-    rm -rf -- "$dst"
-    info "[覆盖] $name"
-  else
-    info "[复制] $name"
+  elif [ -e "$dst" ] && [ ! -d "$dst" ]; then
+    warn "$name 已存在但不是目录，未改动；确认后可删除 '$dst' 再重跑"
+    return 0
   fi
 
-  skip_if_dry_run "cp -a $src $dst" && return 0
-  cp -a -- "$src" "$dst"
+  local changed=0 skipped=0
+  while IFS= read -r -d '' sfile; do
+    rel=${sfile#"$src"/}
+    dfile="$dst/$rel"
+    if [ -L "$dfile" ] || { [ -e "$dfile" ] && [ ! -f "$dfile" ]; }; then
+      warn "$name/$rel 已存在但不是普通文件，未改动"
+      skipped=1
+      continue
+    fi
+    if [ -f "$dfile" ] && cmp -s -- "$sfile" "$dfile"; then
+      continue
+    fi
+    if [ -f "$dfile" ]; then
+      if [ "$FORCE" -ne 1 ]; then
+        warn "$name/$rel 已存在且内容不同，未覆盖（需要覆盖请加 --force）"
+        skipped=1
+        continue
+      fi
+      info "[覆盖] $name/$rel"
+    else
+      info "[复制] $name/$rel"
+    fi
+    if skip_if_dry_run "cp $sfile → $dfile"; then
+      changed=1
+      continue
+    fi
+    mkdir -p -- "$(dirname -- "$dfile")"
+    cp -f -- "$sfile" "$dfile"
+    changed=1
+  done < <(find "$src" -type f -print0)
+
+  if [ "$changed" -eq 0 ] && [ "$skipped" -eq 0 ]; then
+    info "[跳过] $name 已包含全部本地文件且无差异"
+  fi
 }
 
 copy_file "$SRC_ROOT/build-profile.json5" "$TARGET/build-profile.json5"

@@ -153,7 +153,7 @@ git -C handysend_core/third_party/localsend checkout -b main origin/main
 |---|---|---|
 | `build-profile.json5` | 复制 | IDE 构建必需，含本地签名路径 |
 | `.env` | 软链接 | 本机工具链路径，软链接保证多工作树共用一份 |
-| `.opencode/` | 复制 | OpenCode 的 MCP 配置，不用则不存在时自动跳过 |
+| `.opencode/` | 复制 | OpenCode 的本地 MCP 配置（自定义命令已入库，脚本按文件补齐本地配置），不用则不存在时自动跳过 |
 | `codegraph.json` | 复制 | 索引排除规则，不存在时跳过 |
 | `.codegraph/` | 重新建索引 | 每台机器/每个工作树独立，不能共享 |
 

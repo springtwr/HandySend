@@ -1,13 +1,14 @@
 {
-  "name": "screenshot-gen",
+  "name": "agc-publish",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "HandySend 应用市场预览图生成工具：设备框 + 文案叠加 + 三端尺寸导出",
+  "description": "HandySend 应用市场发布工具：预览图生成上传与新版本特性写入",
   "scripts": {
     "generate": "tsx src/index.ts",
     "capture": "tsx src/capture.ts",
     "upload": "tsx src/upload.ts",
+    "release-notes": "tsx src/release-notes.ts",
     "smoke": "node scripts/make-placeholder.mjs --raw-dir raw-smoke && tsx src/index.ts --raw-dir raw-smoke && node scripts/check-size.mjs"
   },
   "engines": {

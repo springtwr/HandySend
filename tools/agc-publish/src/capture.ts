@@ -23,7 +23,7 @@ import type { Config, PlatformName } from './config.js';
 /** 工具根目录：src/ 的上一级，config.json、raw/ 均相对它解析 */
 const toolRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 仓库根目录：tools/screenshot-gen 的上两级，用于查询 git worktree 列表 */
+/** 仓库根目录：tools/agc-publish 的上两级，用于查询 git worktree 列表 */
 const repoRoot = resolve(toolRoot, '../..');
 
 /** 端名称对应的中文标签，用于输出摘要 */
