@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HandySend · ArkTS 应用层</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:      #f2f3f5;
+      --color-ink:        #182431;
+      --color-muted:      #6f6f6f;
+      --color-soft:       #666666;
+      --color-accent:     #0064d2;
+      --color-link:       #1f5fa8;
+      --font-sans:  'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', serif;
+      --font-mono:  'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">架构 · HandySend</p>
+    <h1>HandySend · ArkTS 应用层</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arkts-layer-title arkts-layer-desc">
+        <title id="arkts-layer-title">HandySend ArkTS 应用层</title>
+        <desc id="arkts-layer-desc">ArkTS 应用层内部：页面与组件经视图模型调用 AppService 门面与各协议仓库，统一会话引擎汇总会话并驱动后台传输与通知，仓库经 NativeBridge 调用 Rust 核心。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6f6f6f"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0064d2"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f5fa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f2f3f5"/>
+
+        <!-- 箭头：先于节点绘制 -->
+        <path d="M 330,144 V 172" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 330,236 V 264" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 330,328 V 356" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 700,388 H 740" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 1000,136 V 172" fill="none" stroke="#6f6f6f" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 330,420 V 524" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 740,204 H 700" fill="none" stroke="#6f6f6f" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- 左列：界面到桥接的主干 -->
+        <rect x="40" y="80" width="660" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="40" y="80" width="660" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="370" y="112" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">页面与组件</text>
+        <text x="370" y="130" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">主页（发送 / 任务 / 设置）· 会话详情 · 网页分享 · 接收历史</text>
+
+        <rect x="40" y="172" width="660" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="40" y="172" width="660" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="370" y="204" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">视图模型</text>
+        <text x="370" y="222" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">任务中心 · 会话详情 · 发送 · 设置 · 网页分享</text>
+
+        <rect x="40" y="264" width="660" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="40" y="264" width="660" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="370" y="296" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">AppService 门面</text>
+        <text x="370" y="314" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">初始化编排 · 事件分发 · 服务器生命周期</text>
+
+        <rect x="40" y="356" width="660" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="40" y="356" width="660" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="370" y="388" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">各协议仓库</text>
+        <text x="370" y="406" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">LocalSend 收发 · MTA · 网页分享 · 发现与服务器</text>
+
+        <!-- 右列：会话状态与后台 -->
+        <rect x="740" y="172" width="500" height="248" rx="6" fill="#f2f3f5"/>
+        <rect x="740" y="172" width="500" height="248" rx="6" fill="rgba(0,100,210,0.08)" stroke="#0064d2" stroke-width="1.2"/>
+        <text x="990" y="246" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">统一会话引擎</text>
+        <text x="990" y="272" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">TransferSessionRegistry · SessionHistoryStore</text>
+        <text x="990" y="298" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">注册表 · 任务历史 · 协议适配器</text>
+        <text x="990" y="324" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">UI、后台任务与通知的唯一事实源</text>
+        <text x="990" y="350" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">强杀恢复 · 归档 · 回收</text>
+
+        <rect x="740" y="80" width="500" height="56" rx="6" fill="#f2f3f5"/>
+        <rect x="740" y="80" width="500" height="56" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="990" y="104" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">后台传输与通知</text>
+        <text x="990" y="122" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">长时任务 · 待确认提醒 · 进度通知</text>
+
+        <!-- 出口 -->
+        <rect x="40" y="524" width="1200" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="40" y="524" width="1200" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="640" y="552" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">NativeBridge（NAPI 桥接）</text>
+        <text x="640" y="570" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">JSON 参数 · 事件回调 · 通往 Rust 核心</text>
+
+        <!-- 图例 -->
+        <line x1="40" y1="620" x2="1240" y2="620" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <line x1="40" y1="640" x2="68" y2="640" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="80" y="644" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">调用</text>
+        <line x1="136" y1="640" x2="164" y2="640" stroke="#6f6f6f" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="176" y="644" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">事件与读取</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

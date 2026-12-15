@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HandySend 分层架构</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:      #f2f3f5;
+      --color-ink:        #182431;
+      --color-muted:      #6f6f6f;
+      --color-soft:       #666666;
+      --color-accent:     #0064d2;
+      --color-link:       #1f5fa8;
+      --font-sans:  'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', serif;
+      --font-mono:  'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">架构 · HandySend</p>
+    <h1>HandySend 分层架构</h1>
+
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="handysend-architecture-title handysend-architecture-desc">
+        <title id="handysend-architecture-title">HandySend 分层架构</title>
+        <desc id="handysend-architecture-desc">ArkTS 应用层经 NAPI 桥接层调用 Rust 桥接编排，Rust 核心内并列 LocalSend、MTA、网页分享三条协议链路，分别直连 LocalSend 客户端、互传联盟设备与浏览器。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6f6f6f"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0064d2"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f5fa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f2f3f5"/>
+
+        <!-- 区域：先于箭头与节点绘制 -->
+        <rect x="32" y="48" width="1216" height="136" rx="8" fill="rgba(24,36,49,0.02)" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <text x="52" y="70" fill="#666666" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">ArkTS 应用层</text>
+
+        <rect x="32" y="296" width="1216" height="244" rx="8" fill="rgba(24,36,49,0.02)" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <text x="52" y="316" fill="#666666" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">Rust 核心</text>
+
+        <!-- 网络边界：以下不属于本应用 -->
+        <line x1="48" y1="568" x2="1232" y2="568" stroke="rgba(24,36,49,0.25)" stroke-width="0.8" stroke-dasharray="4,3"/>
+        <text x="52" y="560" fill="#666666" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">网络边界 · 以下为其他设备</text>
+
+        <!-- 箭头：先于节点绘制 -->
+        <path d="M 1044,160 V 208" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 640,208 V 160" fill="none" stroke="#6f6f6f" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 640,268 V 336" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 236,388 V 412" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 640,388 V 412" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 1044,388 V 412" fill="none" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 236,512 V 588" fill="none" stroke="#1f5fa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 640,512 V 588" fill="none" stroke="#1f5fa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 1044,512 V 588" fill="none" stroke="#1f5fa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- ArkTS 应用层 -->
+        <rect x="48" y="96" width="376" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="48" y="96" width="376" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="236" y="126" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">页面与视图模型</text>
+        <text x="236" y="144" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">ArkUI · V2 状态</text>
+
+        <rect x="452" y="96" width="376" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="452" y="96" width="376" height="64" rx="6" fill="rgba(0,100,210,0.08)" stroke="#0064d2" stroke-width="1.2"/>
+        <text x="640" y="126" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">统一会话引擎</text>
+        <text x="640" y="144" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">注册表 · 适配器 · 历史</text>
+
+        <rect x="856" y="96" width="376" height="64" rx="6" fill="#f2f3f5"/>
+        <rect x="856" y="96" width="376" height="64" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="1044" y="126" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">各协议仓库</text>
+        <text x="1044" y="144" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">LocalSend · 互传联盟 · 网页</text>
+
+        <!-- 进程边界 -->
+        <rect x="48" y="208" width="1184" height="60" rx="6" fill="#f2f3f5"/>
+        <rect x="48" y="208" width="1184" height="60" rx="6" fill="rgba(0,100,210,0.08)" stroke="#0064d2" stroke-width="1.2"/>
+        <text x="640" y="232" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">NAPI 桥接层</text>
+        <text x="640" y="250" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">JSON 参数 · 事件回调</text>
+
+        <!-- Rust 共享编排 -->
+        <rect x="48" y="336" width="1184" height="52" rx="6" fill="#f2f3f5"/>
+        <rect x="48" y="336" width="1184" height="52" rx="6" fill="#ffffff" stroke="#6f6f6f" stroke-width="1"/>
+        <text x="640" y="360" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">桥接编排 bridge/</text>
+        <text x="640" y="378" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">事件通道 · 上游类型适配</text>
+
+        <!-- Rust 三条协议链路 -->
+        <rect x="48" y="412" width="376" height="100" rx="6" fill="#f2f3f5"/>
+        <rect x="48" y="412" width="376" height="100" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="236" y="440" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">LocalSend 协议</text>
+        <text x="236" y="460" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">局域网发现与收发</text>
+        <text x="236" y="478" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">HTTP(S) · UDP 组播 · TLS</text>
+
+        <rect x="452" y="412" width="376" height="100" rx="6" fill="#f2f3f5"/>
+        <rect x="452" y="412" width="376" height="100" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="640" y="440" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">MTA 传输服务</text>
+        <text x="640" y="460" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">蓝牙发现 + Wi-Fi 直连</text>
+        <text x="640" y="478" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">WSS 协商 · HTTPS ZIP</text>
+
+        <rect x="856" y="412" width="376" height="100" rx="6" fill="#f2f3f5"/>
+        <rect x="856" y="412" width="376" height="100" rx="6" fill="#ffffff" stroke="#182431" stroke-width="1"/>
+        <text x="1044" y="440" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">网页分享服务</text>
+        <text x="1044" y="460" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">本机起 HTTP 服务</text>
+        <text x="1044" y="478" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">二维码 · 访问码</text>
+
+        <!-- 其他设备：三列共用一条带 -->
+        <rect x="48" y="588" width="1184" height="68" rx="6" fill="#f2f3f5"/>
+        <rect x="48" y="588" width="1184" height="68" rx="6" fill="rgba(24,36,49,0.03)" stroke="rgba(24,36,49,0.30)" stroke-width="1"/>
+        <line x1="424" y1="596" x2="424" y2="648" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <line x1="856" y1="596" x2="856" y2="648" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <text x="236" y="616" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">LocalSend 客户端</text>
+        <text x="236" y="636" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">其他设备上的 LocalSend</text>
+        <text x="640" y="616" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">互传联盟设备</text>
+        <text x="640" y="636" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">荣耀 · 小米 · OPPO · vivo 等</text>
+        <text x="1044" y="616" fill="#182431" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">浏览器</text>
+        <text x="1044" y="636" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">任意现代浏览器</text>
+
+        <!-- 图例 -->
+        <line x1="48" y1="692" x2="1232" y2="692" stroke="rgba(24,36,49,0.10)" stroke-width="0.8"/>
+        <line x1="48" y1="706" x2="76" y2="706" stroke="#6f6f6f" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="88" y="710" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">调用</text>
+        <line x1="136" y1="706" x2="164" y2="706" stroke="#6f6f6f" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="176" y="710" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">事件</text>
+        <line x1="232" y1="706" x2="260" y2="706" stroke="#1f5fa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="272" y="710" fill="#6f6f6f" font-size="12" font-family="'Geist', 'Noto Sans SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">网络链路</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

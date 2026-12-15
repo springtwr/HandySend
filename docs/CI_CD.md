@@ -2,9 +2,8 @@
 
 > 隶属构建体系，环境安装与环境变量配置见 [BUILD.md](BUILD.md)。
 
-项目同时发布到 GitCode 与 GitHub，两平台各有一套对等的流水线配置：GitCode 使用 AtomGit Action（`.gitcode/workflows/`），
-GitHub 使用 GitHub Actions（`.github/workflows/`）。ArkTS 相关 Job 通过 `container.image` 使用内置 Command Line
-Tools 的 Docker 镜像（镜像源按平台区分，见「Docker 镜像」），Rust 检查和构建安全网使用标准 Runner 环境（可利用 cargo 缓存）。
+项目同时发布到 GitCode 与 GitHub，两平台各有一套对等的流水线配置：GitCode 使用 AtomGit Action（`.gitcode/workflows/`），GitHub 使用 GitHub Actions（`.github/workflows/`）。
+ArkTS 相关 Job 通过 `container.image` 使用内置 Command Line Tools 的 Docker 镜像（镜像源按平台区分，见「Docker 镜像」），Rust 检查和构建安全网使用标准 Runner 环境（可利用 cargo 缓存）。
 
 ## 流水线配置
 
@@ -36,8 +35,7 @@ GitHub 版 job 结构与上表一致，差异：
 |-----|----------|-------------|------|
 | build | 容器 | medium（4核16G） | 安装 Rust 交叉编译工具链 + ohpm 依赖 + assembleHap |
 
-ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release
-（自动生成变更说明）并附上未签名 HAP；GitCode 版仅上传构建产物，Release 附件需手动归档。
+ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线仅负责构建产物打包。GitHub 版构建成功后自动创建 GitHub Release（自动生成变更说明）并附上未签名 HAP；GitCode 版仅上传构建产物，Release 附件需手动归档。
 
 ## 触发条件
 
@@ -48,15 +46,12 @@ ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线�
 | ci.yml | workflow_dispatch | 手动触发（不限路径） |
 | build.yml | push tag v* | 版本标签推送 |
 
-排除项：`docs/**`、`**/*.md`、`**/string.json`、`AppScope/app.json5`（纯文案与应用配置改动不触发代码检查）、`LICENSE`、
-`.gitignore`、`.gitleaks.toml`、`commitlint.config.js`、`lefthook.yml`、`.env.example`、`.gitcode/ISSUE_TEMPLATE/**`、
-`.gitcode/PULL_REQUEST_TEMPLATE/**`（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`、
-`.github/dependabot.yml`）。其余变更（含构建配置 json5、ets 源码、Rust 源码等）均触发 CI。
+排除项：`docs/**`、`**/*.md`、`**/string.json`、`AppScope/app.json5`（纯文案与应用配置改动不触发代码检查）、`LICENSE`、`.gitignore`、`.gitleaks.toml`、`commitlint.config.js`、`lefthook.yml`、`.env.example`、`.gitcode/ISSUE_TEMPLATE/**`、`.gitcode/PULL_REQUEST_TEMPLATE/**`（GitHub 版另加 `.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`、`.github/dependabot.yml`）。
+其余变更（含构建配置 json5、ets 源码、Rust 源码等）均触发 CI。
 
 ## Docker 镜像
 
-镜像基于 Ubuntu 26.04，内置 HarmonyOS Command Line Tools（hvigorw、ohpm、codelinter、Node.js、hdc、hap-sign-tool 等）
-及 JDK 21。镜像已预配 PATH、ohpm 仓库和 npm 仓库，Job 的 step 可直接调用工具命令。需额外通过 `container.env` 注入 `OHOS_NDK_HOME`（Rust 交叉编译需要）。
+镜像基于 Ubuntu 26.04，内置 HarmonyOS Command Line Tools（hvigorw、ohpm、codelinter、Node.js、hdc、hap-sign-tool 等）及 JDK 21。镜像已预配 PATH、ohpm 仓库和 npm 仓库，Job 的 step 可直接调用工具命令。需额外通过 `container.env` 注入 `OHOS_NDK_HOME`（Rust 交叉编译需要）。
 
 同一份镜像推送到两个仓库，tag 一一对应，内容一致（config digest 相同），发布时需同步推送：
 
@@ -65,8 +60,7 @@ ArkTS 静态检查与 Rust lint/test 已在 ci.yml 中完成，build 流水线�
 | GHCR | `ghcr.io/springtwr/harmonyos-clt` | `.github/workflows/` | 与 GitHub Actions 同域，匿名拉取无速率限制 |
 | Docker Hub | `springtwr/harmonyos-clt` | `.gitcode/workflows/` | 跨平台通用，国内网络可达性优于 GHCR |
 
-Docker Hub 匿名拉取限流为 100 次/小时/IP，GitHub 托管 Runner 共享出口 IP 池，故 GitHub 侧改用无限制流的 GHCR；GitCode
-Runner 不在 GitHub 体系内，GHCR 的连通性风险高于其收益，故 GitCode 侧保留 Docker Hub。
+Docker Hub 匿名拉取限流为 100 次/小时/IP，GitHub 托管 Runner 共享出口 IP 池，故 GitHub 侧改用无限制流的 GHCR；GitCode Runner 不在 GitHub 体系内，GHCR 的连通性风险高于其收益，故 GitCode 侧保留 Docker Hub。
 
 镜像内关键路径：
 
@@ -82,13 +76,11 @@ Runner 不在 GitHub 体系内，GHCR 的连通性风险高于其收益，故 Gi
 
 Rust Job（标准 Runner）独立缓存 cargo 注册表和编译产物（`target/`），以 `Cargo.lock` 哈希为缓存键，`restore-keys` 前缀匹配兜底。
 
-容器 Job 不使用 cache 插件：容器内的家目录（`~/.cargo/`）与宿主 Runner 不共享文件系统，cache
-插件无法正确缓存容器内的家目录路径。因此 build.yml 将 Rust 安全网拆到标准 Runner（有缓存），容器 Job 仅负责鸿蒙侧构建。
+容器 Job 不使用 cache 插件：容器内的家目录（`~/.cargo/`）与宿主 Runner 不共享文件系统，cache 插件无法正确缓存容器内的家目录路径。因此 build.yml 将 Rust 安全网拆到标准 Runner（有缓存），容器 Job 仅负责鸿蒙侧构建。
 
 ## 本地验证与后续扩展
 
-提交前可通过 lefthook pre-commit 钩子提前捕获问题，各钩子的触发条件与检查项见 [BUILD.md](BUILD.md)「安装 Git Hooks」一节。
-推送前可手动运行三层 Rust 测试，命令见 [testing/rust-test.md](testing/rust-test.md)。
+提交前可通过 lefthook pre-commit 钩子提前捕获问题，各钩子的触发条件与检查项见 [BUILD.md](BUILD.md)「安装 Git Hooks」一节。推送前可手动运行三层 Rust 测试，命令见 [testing/rust-test.md](testing/rust-test.md)。
 
 后续扩展：
 

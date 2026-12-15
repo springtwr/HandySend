@@ -147,8 +147,7 @@ git -C handysend_core/third_party/localsend checkout -b main origin/main
 
 ### 4.5 补齐新 worktree 的本地文件
 
-`git worktree add` 出来的工作树只有仓库内容。以下文件/目录不入库（含本机路径或签名，
-或只有部分人使用），需要从主工作树补齐到新工作树：
+`git worktree add` 出来的工作树只有仓库内容。以下文件/目录不入库（含本机路径或签名，或只有部分人使用），需要从主工作树补齐到新工作树：
 
 | 文件/目录 | 处理方式 | 说明 |
 |---|---|---|
@@ -169,10 +168,8 @@ tools/setup-worktree.sh -n ../HandySend-worktrees/dev    # 预演，只打印不
 
 ## 5. 同步上游 localsend（按版本节奏，非自动）
 
-上游改动以「逐条挑拣 `packages/core` 提交」的方式合入定制分支，不对定制分支 rebase，
-也不使用 GitHub 网页的 Sync/Update：定制提交与上游提交各留各的历史，冲突只在挑拣时处理，
-core 改动影响桥接层接口或行为时在同一批提交里完成适配。Flutter 应用、Dart isolates、CLI、
-CI 与平台打包改动不进入 HandySend 构建，通常无需挑拣。
+上游改动以「逐条挑拣 `packages/core` 提交」的方式合入定制分支，不对定制分支 rebase，也不使用 GitHub 网页的 Sync/Update：定制提交与上游提交各留各的历史，冲突只在挑拣时处理，core 改动影响桥接层接口或行为时在同一批提交里完成适配。
+Flutter 应用、Dart isolates、CLI、CI 与平台打包改动不进入 HandySend 构建，通常无需挑拣。
 
 ```bash
 SUB=handysend_core/third_party/localsend

@@ -58,32 +58,21 @@
 | `canOpenContainingFolder` | boolean（派生） | `path` 非空：可打开所在目录（与「消息」语义无关） |
 | `previewText` | string（`@Trace`） | 列表行缩略预览片段（按需异步读取前 4KB 并截取前 512 字符）；未读取 / 路径为空 / 文件缺失 / 非文本类时为空串 |
 
-- 文本类判定经 `utils/MimeUtils.isTextFile` 唯一来源；全文预览与复制经 `utils/FileTextUtil.readTextOfLocation`（预览场景传入预览阈值作为读取上限），
-  列表行缩略预览经同模块 `readTextOfLocationAsync` 异步读取文件头部（读取上限见 `RECEIVE_HISTORY_PREVIEW_READ_MAX_BYTES`，
-  参与排版的字符上限见 `RECEIVE_HISTORY_PREVIEW_MAX_CHARS`），避免滚动中阻塞 UI 线程；
+- 文本类判定经 `utils/MimeUtils.isTextFile` 唯一来源；
+  全文预览与复制经 `utils/FileTextUtil.readTextOfLocation`（预览场景传入预览阈值作为读取上限），列表行缩略预览经同模块 `readTextOfLocationAsync` 异步读取文件头部（读取上限见 `RECEIVE_HISTORY_PREVIEW_READ_MAX_BYTES`，参与排版的字符上限见 `RECEIVE_HISTORY_PREVIEW_MAX_CHARS`），避免滚动中阻塞 UI 线程；
   路径为空或读取失败按「不可用 / 空内容」降级；超阈值仅全文预览不可用，行内仍展示截断片段，不抛异常、不空白无响应。
 - 类型图标区与媒体缩略（图片 URI / 视频缩略图）由公共组件 `components/FileEntryThumb` 承载，条目级 ViewModel 不持有缩略状态。
 
 ## NAPI 层 (model/NativeTypes.ets)
 
-与 Rust `#[napi(object)]` 结构体一一对应：`NativeServerConfig`, `NativeServerHandle`, `NativeServerStatus`, `NativeTargetDevice`, `NativeTransferRequest`,
-`NativeTransferFileInfo`, `NativeFileToSend`, `NativeSendResult`, `NativeSecurityContext`, `NativeCancellationToken` 等。
-动态照片格式类型：`NativeLivePhotoInfo`、`NativeLivePhotoInspectResult`、`NativeLivePhotoSplitResult`、
-`NativeLivePhotoWriteResult`，对应 `bridge/livephoto` 的检测/拆分/写入能力。
+与 Rust `#[napi(object)]` 结构体一一对应：`NativeServerConfig`, `NativeServerHandle`, `NativeServerStatus`, `NativeTargetDevice`, `NativeTransferRequest`, `NativeTransferFileInfo`, `NativeFileToSend`, `NativeSendResult`, `NativeSecurityContext`, `NativeCancellationToken` 等。
+动态照片格式类型：`NativeLivePhotoInfo`、`NativeLivePhotoInspectResult`、`NativeLivePhotoSplitResult`、`NativeLivePhotoWriteResult`，对应 `bridge/livephoto` 的检测/拆分/写入能力。
 
 discovery 相关类型：`NativeDiscoveryConfig`, `NativeDiscoveredDevice`, `NativeDeviceChannel`。
 
-Web Share 事件类型：
-`NativeWebAccessEvent`（webAccess 访问日志）、`NativeWebDownloadStartedEvent`（批次开始，携带文件清单）、
-`NativeWebDownloadProgressEvent` / `NativeWebDownloadFileDoneEvent` / `NativeWebDownloadEndedEvent`（批次文件进度与终态）、
-`NativeWebSendSessionEndEvent`（webSendSessionEnd，仅上传）、
-`NativeWebUploadPrepareEvent`（webUploadPrepare 事件）、`NativeWebUploadProgressEvent`（webUploadProgress 事件）、
-`NativeWebUploadDoneEvent`（webUploadDone 事件）。
+Web Share 事件类型：`NativeWebAccessEvent`（webAccess 访问日志）、`NativeWebDownloadStartedEvent`（批次开始，携带文件清单）、`NativeWebDownloadProgressEvent` / `NativeWebDownloadFileDoneEvent` / `NativeWebDownloadEndedEvent`（批次文件进度与终态）、`NativeWebSendSessionEndEvent`（webSendSessionEnd，仅上传）、`NativeWebUploadPrepareEvent`（webUploadPrepare 事件）、`NativeWebUploadProgressEvent`（webUploadProgress 事件）、`NativeWebUploadDoneEvent`（webUploadDone 事件）。
 
-桥接层事件类型（camelCase）定义在 `NativeTypes.ets`：`serverStarted` / `serverStopped` / `register` / `prepareUpload` / `prepareUploadAborted` / `cancelReceived` / `uploadProgress`
-/ `sessionEnd` / `fileUpload` / `deviceFound` / `deviceLost` / `webAccess` / `webDownloadStarted`
-/ `webDownloadProgress` / `webDownloadFileDone` / `webDownloadEnded` / `webSendSessionEnd`
-/ `webUploadPrepare` / `webUploadProgress` / `webUploadDone` / `error`。取消通知使用 `cancelReceived` 事件。
+桥接层事件类型（camelCase）定义在 `NativeTypes.ets`：`serverStarted` / `serverStopped` / `register` / `prepareUpload` / `prepareUploadAborted` / `cancelReceived` / `uploadProgress`/ `sessionEnd` / `fileUpload` / `deviceFound` / `deviceLost` / `webAccess` / `webDownloadStarted`/ `webDownloadProgress` / `webDownloadFileDone` / `webDownloadEnded` / `webSendSessionEnd`/ `webUploadPrepare` / `webUploadProgress` / `webUploadDone` / `error`。
+取消通知使用 `cancelReceived` 事件。
 
-MTA 事件类型（camelCase，载荷契约见 `docs/mta/MTA_PROTOCOL.md` 附录 A）：`mtaServerStarted` / `mtaWsConnected` / `mtaVersionNegotiated` / `mtaSendRequestSent`
-/ `mtaRejectSent` / `mtaDownloadStarted` / `mtaSendProgress` / `mtaSendCompleted` / `mtaSendPartial` / `mtaSendRejected` / `mtaSendFailed` / `mtaReceiveProgress`。
+MTA 事件类型（camelCase，载荷契约见 `docs/mta/MTA_PROTOCOL.md` 附录 A）：`mtaServerStarted` / `mtaWsConnected` / `mtaVersionNegotiated` / `mtaSendRequestSent`/ `mtaRejectSent` / `mtaDownloadStarted` / `mtaSendProgress` / `mtaSendCompleted` / `mtaSendPartial` / `mtaSendRejected` / `mtaSendFailed` / `mtaReceiveProgress`。

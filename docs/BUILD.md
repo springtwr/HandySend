@@ -40,9 +40,8 @@ cargo install ohrs
 
 ### 1.4 DevEco Code（推荐）
 
-[DevEco Code](https://gitcode.com/openharmony-sig/deveco-code) 是华为提供的 AI 编程助手，已内置配套命令行工具
-`devecocli`（文档查询、构建、测试、设备管理等）。在 DevEco Code 中开发无需额外安装；如需在 DevEco Code
-之外使用 `devecocli`，可单独安装 [DevEco Cli](https://gitcode.com/openharmony-sig/deveco-cli)：
+[DevEco Code](https://gitcode.com/openharmony-sig/deveco-code) 是华为提供的 AI 编程助手，已内置配套命令行工具 `devecocli`（文档查询、构建、测试、设备管理等）。在 DevEco Code 中开发无需额外安装；
+如需在 DevEco Code 之外使用 `devecocli`，可单独安装 [DevEco Cli](https://gitcode.com/openharmony-sig/deveco-cli)：
 
 ```bash
 npm install -g @deveco/deveco-cli
@@ -103,8 +102,7 @@ lefthook install
 | pre-commit | 设备端测试编译 | ohosTest 或 NativeBridge/NativeTypes 变更时触发，hvigorw 编译 ohosTest（需 hvigorw，未安装则跳过） |
 | commit-msg | 约定式提交校验 | commitlint 校验提交信息格式 |
 
-紧急情况下可跳过指定任务：`LEFTHOOK_EXCLUDE=任务名 git commit -m "..."`（任务名如 `大文件检测`，可用逗号分隔多个）；全局关闭
-hooks 用 `LEFTHOOK=0 git commit -m "..."`，或直接 `git commit --no-verify -m "..."`（跳过全部 hooks，包括 commit-msg 校验）。
+紧急情况下可跳过指定任务：`LEFTHOOK_EXCLUDE=任务名 git commit -m "..."`（任务名如 `大文件检测`，可用逗号分隔多个）；全局关闭 hooks 用 `LEFTHOOK=0 git commit -m "..."`，或直接 `git commit --no-verify -m "..."`（跳过全部 hooks，包括 commit-msg 校验）。
 
 ## 3. 配置环境变量
 
@@ -302,8 +300,7 @@ hvigorw assembleHap --mode module
 hvigorw assembleHar --mode module
 ```
 
-首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/libhandysend_core.so`）实测为秒级，
-后续自动增量跳过；只有在 cargo 缓存缺失（首次拉取依赖或清理 `target/`）时才需完整编译全部依赖。
+首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/libhandysend_core.so`）实测为秒级，后续自动增量跳过；只有在 cargo 缓存缺失（首次拉取依赖或清理 `target/`）时才需完整编译全部依赖。
 
 ## 7. 增量构建机制
 
@@ -382,8 +379,7 @@ rm -rf handysend_core/package/libs
 
 ### 10.2 应用版本（AppScope）
 
-应用版本（上架版本）唯一来源是 `AppScope/app.json5` 的 `versionName` / `versionCode`。`versionCode` 采用「日期 + 序号」格式（如
-202609081 = 2026-09-08 当日第 1 个版本）。构建产物中的版本（`module.json` / `pack.info`）只取此处，**升级应用版本仅需修改该文件**。
+应用版本（上架版本）唯一来源是 `AppScope/app.json5` 的 `versionName` / `versionCode`。`versionCode` 采用「日期 + 序号」格式（如 202609081 = 2026-09-08 当日第 1 个版本）。构建产物中的版本（`module.json` / `pack.info`）只取此处，**升级应用版本仅需修改该文件**。
 
 `entry/oh-package.json5` 的 `version` 仅是模块包元数据（供 ohpm 依赖解析/发布使用），不参与 HAP 产物，固定为 `1.0.0`，不随应用版本升级。
 
@@ -422,8 +418,7 @@ OHOS_NDK_HOME=.../openharmony
 
 ### ohrs 命令找不到（DevEco Studio 构建）
 
-DevEco Studio 启动 hvigor 时不继承 shell 的 PATH，导致 `~/.cargo/bin` 不在搜索路径中。构建脚本已自动处理：
-会将 `$CARGO_HOME/bin` 或 `$HOME/.cargo/bin`（Linux）/ `$USERPROFILE/.cargo/bin`（Windows）加入 PATH。
+DevEco Studio 启动 hvigor 时不继承 shell 的 PATH，导致 `~/.cargo/bin` 不在搜索路径中。构建脚本已自动处理：会将 `$CARGO_HOME/bin` 或 `$HOME/.cargo/bin`（Linux）/ `$USERPROFILE/.cargo/bin`（Windows）加入 PATH。
 
 如果仍然找不到，确认 `ohrs` 已安装：
 
