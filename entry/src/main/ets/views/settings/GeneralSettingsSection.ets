@@ -40,7 +40,9 @@ export struct GeneralSettingsSection {
 
   private showAliasDialog(): void {
     this.openInputDialog($r('app.string.input_alias_title'), this.viewModel.customAlias, (value: string) => {
-      this.viewModel.setAlias(value);
+      // 清空确认时保存系统设备名，保持与占位默认值一致，避免下次启动生成随机昵称
+      let alias: string = value.trim().length > 0 ? value : this.getDefaultAlias();
+      this.viewModel.setAlias(alias);
     });
   }
 
@@ -167,7 +169,7 @@ export struct GeneralSettingsSection {
   @Builder
   inputDialogContent() {
     Column({ space: DesignTokens.space.sm }) {
-      TextInput({ text: this.inputDialogValue })
+      TextInput({ placeholder: this.getDefaultAlias(), text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
         .id('settings_identity_input_dialog_input')
         .onChange((value: string) => {

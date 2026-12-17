@@ -1,6 +1,7 @@
 import { DesignTokens } from '../../common/DesignTokens';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { WebPortError, isEligibleWebInterface } from '../../model/WebAddress';
+import { DEFAULT_WEB_PORT } from '../../model/SettingsDefaults';
 import { NetworkInterface, NetworkType } from '../../model/Types';
 import { networkTypeLabel, networkTypeSymbol } from '../../utils/NetworkPresentation';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
@@ -36,6 +37,10 @@ export struct WebSettingsSection {
   // 高级设置展开状态（加密传输 / 端口 / 网络接口）
   @Local private isAdvancedExpanded: boolean = false
   @Local private pendingPort: string = ''
+  // 当前端口输入是否可提交（非空非法时禁用确定并显示行内错误）
+  @Local private portInputValid: boolean = true
+  // 非空非法时的行内错误文案
+  @Local private portErrorText: string = ''
   private activeDialogId: number = -1
   // 网络接口弹层退出确认是否在场：避免多条新请求连续触发时叠加确认框
   private interfaceClosePending: boolean = false
@@ -57,6 +62,7 @@ export struct WebSettingsSection {
 
   private openPortDialog(): void {
     this.pendingPort = String(this.viewModel.webPort);
+    this.refreshPortValidity();
     let options: promptAction.CustomDialogOptions = {
       builder: () => {
         this.portDialog();
@@ -78,8 +84,26 @@ export struct WebSettingsSection {
     this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
   }
 
+  private normalizePendingPort(): string {
+    let trimmed: string = this.pendingPort.trim();
+    return trimmed.length > 0 ? trimmed : DEFAULT_WEB_PORT.toString();
+  }
+
+  private refreshPortValidity(): void {
+    let error: WebPortError = this.viewModel.validateWebPortValue(this.normalizePendingPort());
+    this.portInputValid = error === WebPortError.none;
+    if (error === WebPortError.none) {
+      this.portErrorText = '';
+    } else if (error === WebPortError.conflict) {
+      this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_conflict'));
+    } else {
+      this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_invalid'));
+    }
+  }
+
   @Builder
   portDialog() {
+    // 自带 buttons 点击后会自动关闭弹窗：非空非法时禁用确定并显示行内错误，保持弹窗打开
     CustomContentDialogV2({
       primaryTitle: $r('app.string.web_port_label'),
       contentBuilder: () => {
@@ -94,13 +118,9 @@ export struct WebSettingsSection {
         }),
         new AdvancedDialogV2Button({
           content: $r('app.string.dialog_confirm'),
+          enabled: this.portInputValid,
           action: () => {
-            let raw: string = this.pendingPort;
-            let error: WebPortError = this.viewModel.validateWebPortValue(raw);
-            if (error !== WebPortError.none) {
-              this.showPortError(error);
-              return;
-            }
+            let raw: string = this.normalizePendingPort();
             this.closeActiveDialog();
             if (!this.viewModel.setWebPortValue(raw)) {
               this.showPortError(WebPortError.invalid);
@@ -114,14 +134,23 @@ export struct WebSettingsSection {
 
   @Builder
   portContent() {
-    Column({ space: DesignTokens.space.sm }) {
-      TextInput({ text: this.pendingPort })
+    Column({ space: DesignTokens.space.xxs }) {
+      TextInput({ placeholder: DEFAULT_WEB_PORT.toString(), text: this.pendingPort })
         .type(InputType.Number)
         .borderRadius(DesignTokens.radius.max)
         .id('settings_web_port_input')
         .onChange((value: string) => {
           this.pendingPort = value;
+          this.refreshPortValidity();
         })
+
+      if (this.portErrorText.length > 0) {
+        Text(this.portErrorText)
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.stop_red'))
+          .width('100%')
+          .id('settings_web_port_error')
+      }
     }
     .width('100%')
   }

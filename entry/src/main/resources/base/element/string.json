@@ -333,6 +333,10 @@
       "value": "Require the sender to enter a PIN when sending files to you. Leave empty to disable"
     },
     {
+      "name": "receive_pin_placeholder",
+      "value": "Leave empty to disable"
+    },
+    {
       "name": "receive_directory_label",
       "value": "File save location"
     },
@@ -413,6 +417,10 @@
       "value": "Non-default port may not be compatible with other LocalSend devices"
     },
     {
+      "name": "port_invalid",
+      "value": "Enter a port between 1 and 65535"
+    },
+    {
       "name": "multicast_group_label",
       "value": "Multicast address"
     },
@@ -421,8 +429,16 @@
       "value": "Non-default multicast address may not discover other LocalSend devices"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "Enter a valid multicast address (224.0.0.0–239.255.255.255)"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "Discovery timeout (ms)"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "Enter an integer greater than 0 (ms)"
     },
     {
       "name": "restart_server",

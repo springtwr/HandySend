@@ -15,7 +15,8 @@ import { getLogger } from '../../utils/Logger';
 import { LogDomains } from '../../common/LogDomains';
 import { networkTypeLabel, networkTypeSymbol } from '../../utils/NetworkPresentation';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
-import { DEFAULT_PORT, DEFAULT_MULTICAST_GROUP } from '../../model/SettingsDefaults';
+import { DEFAULT_PORT, DEFAULT_MULTICAST_GROUP, DEFAULT_DISCOVERY_TIMEOUT } from '../../model/SettingsDefaults';
+import { isValidMulticastGroup } from '../../utils/IPValidator';
 import { ReceiveSettingsSection } from './ReceiveSettingsSection';
 import { AlertDialogV2, CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
@@ -42,9 +43,16 @@ export struct NetworkSettingsSection {
   // 通用输入弹窗（B 类 CustomContentDialogV2）状态
   @Local inputDialogTitle: string = ''
   @Local inputDialogValue: string = ''
-  // 通用输入确认回调（打开时暂存，确认时执行）
-  private inputDialogCallback: (value: string) => void = (_value: string) => {
-  }
+  // 输入框空态占位提示（显示对应设置项的默认值）
+  @Local inputDialogPlaceholder: string = ''
+  // 当前输入是否可提交（非空非法时禁用确定并显示行内错误）
+  @Local inputDialogValid: boolean = true
+  // 非空非法时的行内错误资源（空串表示合法）
+  @Local inputDialogError: ResourceStr = ''
+  // 通用输入校验与提交回调（打开时暂存）
+  private inputDialogValidate: (value: string) => ResourceStr = (_value: string): ResourceStr => '';
+  private inputDialogApply: (value: string) => void = (_value: string): void => {
+  };
   // 当前打开的弹窗 id（关闭时使用）
   private activeDialogId: number = -1
   // 网络接口弹层退出确认是否在场：避免多条新请求连续触发时叠加确认框
@@ -186,11 +194,15 @@ export struct NetworkSettingsSection {
 
   // ── DialogV2 弹窗：通用输入（B 类 CustomContentDialogV2） ──
 
-  private openInputDialog(title: ResourceStr, defaultValue: string, callback: (value: string) => void): void {
+  private openInputDialog(title: ResourceStr, defaultValue: string, placeholder: string,
+    validate: (value: string) => ResourceStr, apply: (value: string) => void): void {
     // 将 Resource 标题解析为字符串（CustomContentDialogV2 primaryTitle 支持 ResourceStr，直接透传）
     this.inputDialogTitle = typeof title === 'string' ? title : this.resolveTitleString(title);
     this.inputDialogValue = defaultValue;
-    this.inputDialogCallback = callback;
+    this.inputDialogPlaceholder = placeholder;
+    this.inputDialogValidate = validate;
+    this.inputDialogApply = apply;
+    this.refreshInputDialogValidity(defaultValue);
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.inputDialog();
@@ -225,8 +237,16 @@ export struct NetworkSettingsSection {
     }
   }
 
+  private refreshInputDialogValidity(value: string): void {
+    let error: ResourceStr = this.inputDialogValidate(value);
+    this.inputDialogError = error;
+    // 合法时返回空串（string），非法时返回 Resource：与文案解析是否成功解耦
+    this.inputDialogValid = typeof error === 'string';
+  }
+
   @Builder
   inputDialog() {
+    // 自带 buttons 点击后会自动关闭弹窗：非空非法时禁用确定并显示行内错误，保持弹窗打开
     CustomContentDialogV2({
       primaryTitle: this.inputDialogTitle,
       contentBuilder: () => {
@@ -241,8 +261,9 @@ export struct NetworkSettingsSection {
         }),
         new AdvancedDialogV2Button({
           content: $r('app.string.dialog_confirm'),
+          enabled: this.inputDialogValid,
           action: () => {
-            this.inputDialogCallback(this.inputDialogValue);
+            this.inputDialogApply(this.inputDialogValue);
             this.closeActiveDialog();
           }
         })
@@ -254,15 +275,50 @@ export struct NetworkSettingsSection {
 
   @Builder
   inputDialogContent() {
-    Column({ space: DesignTokens.space.sm }) {
-      TextInput({ text: this.inputDialogValue })
+    Column({ space: DesignTokens.space.xxs }) {
+      TextInput({ placeholder: this.inputDialogPlaceholder, text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
         .id('settings_input_dialog_input')
         .onChange((value: string) => {
           this.inputDialogValue = value;
+          this.refreshInputDialogValidity(value);
         })
+
+      if (!this.inputDialogValid) {
+        Text(this.inputDialogError)
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.stop_red'))
+          .width('100%')
+          .id('settings_input_dialog_error')
+      }
     }
     .width('100%')
+  }
+
+  private validatePortInput(value: string): ResourceStr {
+    let trimmed: string = value.trim();
+    let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_PORT.toString();
+    let p: number = Number(raw);
+    if (!Number.isInteger(p) || p <= 0 || p > 65535) {
+      return $r('app.string.port_invalid');
+    }
+    return '';
+  }
+
+  private validateMulticastInput(value: string): ResourceStr {
+    let trimmed: string = value.trim();
+    let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_MULTICAST_GROUP;
+    return isValidMulticastGroup(raw) ? '' : $r('app.string.multicast_group_invalid');
+  }
+
+  private validateDiscoveryTimeoutInput(value: string): ResourceStr {
+    let trimmed: string = value.trim();
+    let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_DISCOVERY_TIMEOUT.toString();
+    let t: number = Number(raw);
+    if (!Number.isInteger(t) || t <= 0) {
+      return $r('app.string.discovery_timeout_invalid');
+    }
+    return '';
   }
 
   // 运行异步服务器操作，附带至少 800ms 的加载动画
@@ -682,9 +738,13 @@ export struct NetworkSettingsSection {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            this.openInputDialog($r('app.string.port_label'), this.viewModel.port.toString(), (value: string) => {
-              this.viewModel.setPortValue(value);
-            });
+            this.openInputDialog($r('app.string.port_label'), this.viewModel.port.toString(), DEFAULT_PORT.toString(),
+              (value: string): ResourceStr => this.validatePortInput(value),
+              (value: string): void => {
+                let trimmed: string = value.trim();
+                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_PORT.toString();
+                this.viewModel.setPortValue(raw);
+              });
           })
           .id('settings_port_entry')
 
@@ -713,8 +773,11 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.openInputDialog($r('app.string.multicast_group_label'), this.viewModel.multicastGroup,
-              (value: string) => {
-                this.viewModel.setMulticastGroupValue(value);
+              DEFAULT_MULTICAST_GROUP, (value: string): ResourceStr => this.validateMulticastInput(value),
+              (value: string): void => {
+                let trimmed: string = value.trim();
+                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_MULTICAST_GROUP;
+                this.viewModel.setMulticastGroupValue(raw);
               });
           })
           .id('settings_multicast_entry')
@@ -744,8 +807,12 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.openInputDialog($r('app.string.discovery_timeout_label'), this.viewModel.discoveryTimeout.toString(),
-              (value: string) => {
-                this.viewModel.setDiscoveryTimeoutValue(value);
+              DEFAULT_DISCOVERY_TIMEOUT.toString(),
+              (value: string): ResourceStr => this.validateDiscoveryTimeoutInput(value),
+              (value: string): void => {
+                let trimmed: string = value.trim();
+                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_DISCOVERY_TIMEOUT.toString();
+                this.viewModel.setDiscoveryTimeoutValue(raw);
               });
           })
           .id('settings_discovery_timeout_entry')

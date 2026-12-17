@@ -773,8 +773,9 @@ export class SettingsViewModel {
 
   // 解析并校验对话框原始输入；应用成功时返回 true。
   setPortValue(value: string): boolean {
-    let p = parseInt(value);
-    if (isNaN(p) || p <= 0 || p > 65535) {
+    let raw: string = value.trim();
+    let p: number = Number(raw);
+    if (raw.length === 0 || !Number.isInteger(p) || p <= 0 || p > 65535) {
       return false;
     }
     this.port = p;
@@ -789,8 +790,9 @@ export class SettingsViewModel {
 
   // 解析并校验对话框原始输入；应用成功时返回 true。
   setDiscoveryTimeoutValue(value: string): boolean {
-    let t = parseInt(value);
-    if (isNaN(t) || t <= 0) {
+    let raw: string = value.trim();
+    let t: number = Number(raw);
+    if (raw.length === 0 || !Number.isInteger(t) || t <= 0) {
       return false;
     }
     this.discoveryTimeout = t;

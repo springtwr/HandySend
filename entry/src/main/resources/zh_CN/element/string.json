@@ -333,6 +333,10 @@
       "value": "向你发送文件时要求对方输入 PIN 码，留空则禁用"
     },
     {
+      "name": "receive_pin_placeholder",
+      "value": "留空则禁用"
+    },
+    {
       "name": "receive_directory_label",
       "value": "文件保存目录"
     },
@@ -413,6 +417,10 @@
       "value": "非默认端口可能与其他 LocalSend 设备不兼容"
     },
     {
+      "name": "port_invalid",
+      "value": "请输入 1–65535 之间的端口"
+    },
+    {
       "name": "multicast_group_label",
       "value": "组播地址"
     },
@@ -421,8 +429,16 @@
       "value": "非默认组播地址可能无法发现其他 LocalSend 设备"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "请输入有效的组播地址（224.0.0.0–239.255.255.255）"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "发现超时（毫秒）"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "请输入大于 0 的整数（毫秒）"
     },
     {
       "name": "restart_server",

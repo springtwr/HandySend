@@ -254,7 +254,7 @@ export struct ReceiveSettingsSection {
   @Builder
   pinInputContent() {
     Column({ space: DesignTokens.space.sm }) {
-      TextInput({ text: this.pendingPinValue })
+      TextInput({ placeholder: $r('app.string.receive_pin_placeholder'), text: this.pendingPinValue })
         .borderRadius(DesignTokens.radius.max)
         .id('settings_pin_input')
         .onChange((value: string) => {

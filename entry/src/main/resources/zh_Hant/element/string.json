@@ -333,6 +333,10 @@
       "value": "向你傳送檔案時要求對方輸入 PIN 碼，留空則停用"
     },
     {
+      "name": "receive_pin_placeholder",
+      "value": "留空則停用"
+    },
+    {
       "name": "receive_directory_label",
       "value": "檔案儲存目錄"
     },
@@ -413,6 +417,10 @@
       "value": "非預設連接埠可能與其他 LocalSend 裝置不相容"
     },
     {
+      "name": "port_invalid",
+      "value": "請輸入 1–65535 之間的連接埠"
+    },
+    {
       "name": "multicast_group_label",
       "value": "群播位址"
     },
@@ -421,8 +429,16 @@
       "value": "非預設群播位址可能無法探索其他 LocalSend 裝置"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "請輸入有效的群播位址（224.0.0.0–239.255.255.255）"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "探索逾時（毫秒）"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "請輸入大於 0 的整數（毫秒）"
     },
     {
       "name": "restart_server",

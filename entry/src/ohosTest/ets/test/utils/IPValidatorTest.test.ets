@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium'
-import { isValidIpAddress, isUrl } from '../../../../main/ets/utils/IPValidator'
+import { isValidIpAddress, isValidMulticastGroup, isUrl } from '../../../../main/ets/utils/IPValidator'
 
 export default function IPValidatorTest() {
   describe('IPValidatorTest', () => {
@@ -57,6 +57,36 @@ export default function IPValidatorTest() {
 
     it('isValidIp_negative_segment', 0, () => {
       expect(isValidIpAddress('192.168.-1.1')).assertFalse()
+    })
+
+    // ── isValidMulticastGroup ──
+
+    it('isValidMulticastGroup_typical', 0, () => {
+      expect(isValidMulticastGroup('224.0.0.167')).assertTrue()
+    })
+
+    it('isValidMulticastGroup_lower_bound', 0, () => {
+      expect(isValidMulticastGroup('224.0.0.1')).assertTrue()
+    })
+
+    it('isValidMulticastGroup_upper_bound', 0, () => {
+      expect(isValidMulticastGroup('239.255.255.255')).assertTrue()
+    })
+
+    it('isValidMulticastGroup_below_range', 0, () => {
+      expect(isValidMulticastGroup('223.255.255.255')).assertFalse()
+    })
+
+    it('isValidMulticastGroup_above_range', 0, () => {
+      expect(isValidMulticastGroup('240.0.0.1')).assertFalse()
+    })
+
+    it('isValidMulticastGroup_malformed', 0, () => {
+      expect(isValidMulticastGroup('224.0.0')).assertFalse()
+    })
+
+    it('isValidMulticastGroup_empty', 0, () => {
+      expect(isValidMulticastGroup('')).assertFalse()
     })
 
     // ── isUrl ──
