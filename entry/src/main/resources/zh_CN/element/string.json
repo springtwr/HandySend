@@ -737,6 +737,10 @@
       "value": "安全信息"
     },
     {
+      "name": "security_info_desc",
+      "value": "LocalSend 与网页加密传输共用"
+    },
+    {
       "name": "certificate_label",
       "value": "证书"
     },
@@ -750,7 +754,7 @@
     },
     {
       "name": "reset_cert_confirm_content",
-      "value": "重置后将生成新的TLS证书与密钥，正在传输的文件可能被中断。确认重置？"
+      "value": "重置后将生成新的 TLS 证书与密钥，LocalSend 设备指纹会变化，之前验证过的设备需重新确认；网页加密传输会换用新证书并刷新访问码。有传输任务时无法重置，确认继续？"
     },
     {
       "name": "reset_cert_success",

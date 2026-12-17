@@ -1,4 +1,4 @@
-import { getSecurityContext, resetTlsCertificate } from '../service/AppService';
+import { getSecurityContext, hasTlsResetBlockingTransfers, resetTlsCertificate } from '../service/AppService';
 
 // 证书安全信息视图模型：加载本机证书/公钥/私钥 PEM，并提供重置证书能力。
 // 由原 DebugViewModel 裁剪迁移，仅保留「安全信息」相关职责。
@@ -21,6 +21,11 @@ export class CertificateViewModel {
     } catch (_e) {
       // 原生安全上下文不可用——保持空值占位
     }
+  }
+
+  /** 当前是否有传输任务阻止重置证书（确认前预检，避免无谓弹窗）。 */
+  isResetBlockedByBusy(): boolean {
+    return hasTlsResetBlockingTransfers();
   }
 
   /**

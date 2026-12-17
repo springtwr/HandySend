@@ -737,6 +737,10 @@
       "value": "Security Info"
     },
     {
+      "name": "security_info_desc",
+      "value": "Shared by LocalSend and encrypted web transfer"
+    },
+    {
       "name": "certificate_label",
       "value": "Certificate"
     },
@@ -750,7 +754,7 @@
     },
     {
       "name": "reset_cert_confirm_content",
-      "value": "A new TLS certificate and key will be generated, and transfers in progress may be interrupted. Reset anyway?"
+      "value": "Resetting generates a new TLS certificate and key. The LocalSend device fingerprint changes, so previously verified devices must verify again; encrypted web transfer uses the new certificate and refreshes the access code. Cannot reset while transfer tasks are running. Continue?"
     },
     {
       "name": "reset_cert_success",

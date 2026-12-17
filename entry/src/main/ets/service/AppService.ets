@@ -735,6 +735,12 @@ export function getSecurityContext(): NativeSecurityContext {
   return nativeGetSecurityContext();
 }
 
+/** 当前是否存在阻止重置 TLS 证书的传输任务（含网页下载/上传）。 */
+export function hasTlsResetBlockingTransfers(): boolean {
+  // Web 传输不占用统一传输任务，需单独检查：重置会换掉网页 HTTPS 复用证书
+  return hasActiveTransfers() || hasActiveWebDownloads() || hasActiveWebUploads();
+}
+
 /**
  * 重置 TLS 证书并持久化。
  * - 存在进行中传输（含网页下载/上传）时抛错（不中断文件传输）
@@ -742,8 +748,7 @@ export function getSecurityContext(): NativeSecurityContext {
  * - 返回重置后的安全上下文
  */
 export async function resetTlsCertificate(): Promise<NativeSecurityContext> {
-  // Web 传输不占用统一传输任务，需单独检查：重置会换掉网页 HTTPS 复用证书
-  if (hasActiveTransfers() || hasActiveWebDownloads() || hasActiveWebUploads()) {
+  if (hasTlsResetBlockingTransfers()) {
     throw new Error(RESET_BUSY_ERROR);
   }
   let ctx: NativeSecurityContext = nativeResetSecurityContext();

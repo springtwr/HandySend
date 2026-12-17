@@ -23,9 +23,10 @@ import {
 } from '../../service/CacheCleanupService';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { CertificateSheet } from './CertificateSheet';
 
-// 更多设置分组（关于/反馈/评价/赞助/缓存/诊断日志/恢复默认）。
-// 关于/反馈/评价/赞助半屏弹窗直接绑定在本组件，各自独立。
+// 更多设置分组（关于/反馈/评价/赞助/缓存/安全信息/诊断日志/恢复默认）。
+// 关于/反馈/评价/赞助/安全信息半屏弹窗直接绑定在本组件，各自独立。
 
 // 反馈收件邮箱：邮箱路径统一写入收件人，避免用户手填出错
 const FEEDBACK_MAIL_ADDRESS: string = 'springtwr@qq.com';
@@ -39,6 +40,7 @@ export struct MoreSettingsSection {
   @Local isShowAboutSheet: boolean = false
   @Local isShowSponsorSheet: boolean = false
   @Local isShowRateSheet: boolean = false
+  @Local isShowCertificateSheet: boolean = false
   // 赞助弹窗内容：false 展示赞助方式列表，true 切换到微信赞赏码
   @Local sponsorShowWechat: boolean = false
   // 赞助子页平移距离：取弹窗内容区实际宽度，避免不同窗口形态使用固定值
@@ -51,12 +53,13 @@ export struct MoreSettingsSection {
   @Local private cacheSizeText: string = '0 B'
   // 当前打开的 A 类弹窗 id（接触开发者弹窗关闭时使用）
   private activeDialogId: number = -1
-  // 新传输直达详情前的弹层收起：本组件只处理自己打开的四个半模态与弹窗
+  // 新传输直达详情前的弹层收起：本组件只处理自己打开的半模态与弹窗
   private overlayCloseCallback: () => void = (): void => {
     this.isShowAboutSheet = false;
     this.isShowRateSheet = false;
     this.isShowFeedbackSheet = false;
     this.isShowSponsorSheet = false;
+    this.isShowCertificateSheet = false;
     this.closeActiveDialog();
   }
 
@@ -410,6 +413,42 @@ export struct MoreSettingsSection {
   /** 刷新缓存大小展示值。 */
   private refreshCacheSize(): void {
     this.cacheSizeText = formatSizeDetailed(getAppCacheSize());
+  }
+
+  // 证书半屏弹窗内容：三段 PEM 展示 + 重置证书
+  @Builder
+  certificateSheetBuilder(): void {
+    CertificateSheet()
+  }
+
+  // 证书半屏弹窗参数：窄屏底部弹窗多挡位可拖拽（detents），宽屏居中弹窗取高度上限（height）
+  private buildCertificateSheetOptions(widthBp: WidthBreakpoint): SheetOptions {
+    if (isWideWidth(widthBp)) {
+      // 宽屏居中弹窗：MEDIUM/LARGE 无效（固定 560vp），显式用百分比取高度上限
+      return {
+        width: getSheetWidth(widthBp),
+        preferType: SheetType.CENTER,
+        height: '90%',
+        blurStyle: BlurStyle.Regular,
+        title: {
+          title: $r('app.string.security_info_title'),
+          subtitle: $r('app.string.security_info_desc')
+        },
+        showClose: true
+      };
+    }
+    // 窄屏底部弹窗：设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换挡位
+    return {
+      width: getSheetWidth(widthBp),
+      preferType: SheetType.BOTTOM,
+      detents: ['60%', '90%'],
+      blurStyle: BlurStyle.Regular,
+      title: {
+        title: $r('app.string.security_info_title'),
+        subtitle: $r('app.string.security_info_desc')
+      },
+      showClose: true
+    };
   }
 
   @Builder
@@ -941,6 +980,28 @@ export struct MoreSettingsSection {
           this.requestClearCache();
         })
         .id('settings_clear_cache_entry')
+
+        // 安全信息（点击弹出证书半屏弹窗）
+        Row() {
+          Text($r('app.string.security_info_title'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.isShowCertificateSheet = true;
+        })
+        .id('settings_certificate_entry')
+        .bindSheet($$this.isShowCertificateSheet, this.certificateSheetBuilder(),
+          this.buildCertificateSheetOptions(this.breakpointInfo.widthBreakpoint))
 
         // 诊断日志（带箭头的导航入口行）
         Row() {

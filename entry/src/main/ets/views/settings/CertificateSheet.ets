@@ -21,8 +21,12 @@ export struct CertificateSheet {
     this.viewModel.loadCertificate();
   }
 
-  // 弹出确认框，确认后才执行证书重置
+  // 有传输任务时直接提示；否则弹出确认框，确认后才执行证书重置
   private openResetCertConfirmDialog(): void {
+    if (this.viewModel.isResetBlockedByBusy()) {
+      this.showToast($r('app.string.reset_cert_busy'));
+      return;
+    }
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.resetCertConfirmDialog();
