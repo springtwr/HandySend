@@ -31,6 +31,11 @@
         "name": "ohos.permission.FILE_ACCESS_PERSIST"
       },
       {
+        // PC/2in1、平板自由窗口：设置主窗口容器背景色（系统标题栏底色）使其与页面背景一致，
+        // normal 级系统授权，安装时自动授予，无需用户弹窗（API 20+）
+        "name": "ohos.permission.SET_WINDOW_TRANSPARENT"
+      },
+      {
         "name": "ohos.permission.ACCESS_BLUETOOTH",
         // user_grant 权限，reason 与 usedScene 为必填
         "reason": "$string:permission_bluetooth_reason",

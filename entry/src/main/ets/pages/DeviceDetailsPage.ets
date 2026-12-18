@@ -3,6 +3,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
 import { DeviceDetailsViewModel } from '../viewmodel/DeviceDetailsViewModel';
 import { ipShortCode } from '../utils/NetworkPresentation';
@@ -209,7 +210,7 @@ export struct DeviceDetailsPage {
         }
         .layoutWeight(1)
         .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Off)
+        .scrollBar(getPageScrollBarState())
         .width('100%')
         .height('100%')
         .constraintSize({ maxWidth: this.getContentMaxWidth() })

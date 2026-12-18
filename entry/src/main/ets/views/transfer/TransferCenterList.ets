@@ -10,6 +10,7 @@
  */
 
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { EmptyState } from '../../components/EmptyState';
 import {
   CenterRow,
@@ -35,6 +36,8 @@ export struct TransferCenterList {
   @Require @Param viewModel: TransferCenterViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
+  // 列表内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，List 本体铺满可用宽度
+  @Param contentSidePadding: number = DesignTokens.space.md
   @Event onOpenSession: (sessionId: string) => void = (_sessionId: string) => {
   }
   // 滚动增量上抛（供主页页签栏滚动感知隐藏动画）
@@ -344,7 +347,7 @@ export struct TransferCenterList {
       .width('100%')
       .layoutWeight(1)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .scrollBar(BarState.Off)
+      .scrollBar(getPageScrollBarState(true))
       // 内容不足一屏也保持回弹（alwaysEnabled）
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       // 滚动容器不裁剪：滚动中的条目可绘制到标题栏区域内，使毛玻璃背板有内容可透出
@@ -358,8 +361,8 @@ export struct TransferCenterList {
       // 列表内容与标题栏的顶部间距：原先由页内顶部操作行的行内边距提供，
       // 该操作行移除后需在此补回，保证与发送页、设置页的首元素间距一致
       .padding({
-        left: DesignTokens.space.md,
-        right: DesignTokens.space.md,
+        left: this.contentSidePadding,
+        right: this.contentSidePadding,
         top: DesignTokens.space.md
       })
       .contentEndOffset(DesignTokens.size.tabBarClearance)

@@ -87,11 +87,11 @@ HandySend/
 - 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`（与页面背景 `page_background` 同值：base `#F2F3F5` / dark `#121212`）；不配置增强启动页 `startWindow` profile
-- `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色
+- `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色；PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），使系统标题栏与页面背景一致
 - 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
 - 临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
-- 2in1 设备上约束窗口最小尺寸（480×640vp）
+- 2in1 设备上约束窗口最小尺寸（480×640vp），并经 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆：关闭时记住窗口状态，下次启动按上次关闭时的状态恢复（自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
   - `onCreate` 初始化 `BackgroundTransferService`
   - `onBackground`：MTA 接收活跃（`isMtaReceivingActive()`）则跳过停止 MTA 接收，并启动后台传输任务（同步 `AppCore.setAppForeground(false)`）
@@ -323,7 +323,7 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 应用内导航采用组件导航（官方 UI 设计套件组件 HdsNavigation + NavPathStack + HdsNavDestination，官方推荐）：
 
-- `MainTabFloating` 为唯一 `@Entry` 页面，同时作为导航根容器（`HdsNavigation`）承载 NavPathStack（现有 Tabs/侧边栏内容作为首页栏），并装配主页面标题栏
+- `MainTabFloating` 为唯一 `@Entry` 页面，根 `Stack` 承载路由导航容器 `HdsNavigation`（NavPathStack + 主页面标题栏）与宽屏侧边栏覆盖层、全局浮层（Tabs/侧边栏内容作为首页栏）
 - 子页面为 `@ComponentV2` + `HdsNavDestination` 内容页，注册于系统路由表 `entry/src/main/resources/base/profile/router_map.json`（`buildFunction` 注册方式不变）
 - 跳转：`pathStack.pushPathByName(路由名, params)`；返回：子页经 `HdsNavDestination().onReady` 获取 `pathStack` 后 `pop()`
 
@@ -350,19 +350,18 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 主页面按窗口形态选择首页栏内容，页面根容器与三个页签的内容组件树共用：
 
 ```
-MainTabFloating（@Entry，页面根容器为 HdsNavigation，仅首页栏内容随窗口形态分支）
-└── HdsNavigation（页面根容器，沉浸式标题栏 + NavPathStack）
-    └── 首页栏内容区（按窗口形态二选一）
-        ├── 宽屏形态（lg/xl 且非平板竖屏、侧边栏菜单能力可用）
-        │   └── Row 两段式布局
-        │       ├── 左：宽侧边栏列（固定宽度，不折叠不拖拽调宽；底色延伸至顶部高度带与底部系统栏）
-        │       │   └── WidescreenSideBar（品牌区自顶部高度带起排布）
-        │       │       ├── 顶部区：应用图标 + 应用名（随系统语言）
-        │       │       └── HdsSideMenu：发送 / 任务 / 设置三项一级导航（任务项带数字角标）
-        │       └── 右：内容区列（自带等于标题栏高度的顶部避让）
-        │           └── HdsTabs（隐藏页签栏：barHeight 0、不可滑动切换）承载三个 TabContent
-        └── 其余形态（手机 / 平板竖屏 / 侧边栏菜单能力缺失）
-            └── HdsTabs（底部浮动页签栏）承载三个 TabContent
+MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与全局浮层）
+├── HdsNavigation（路由根容器，沉浸式标题栏 + NavPathStack）
+│   └── 首页栏内容区（按窗口形态二选一）
+│       ├── 宽屏形态（lg/xl 且非平板竖屏、侧边栏菜单能力可用）
+│       │   └── 右侧内容列（左侧让出侧边栏宽度、顶部让出标题栏高度；Scroll/List 铺满列宽、内容限宽居中；标题栏起始/结束内边距与内容左右缘对齐）
+│       │       └── HdsTabs（隐藏页签栏：barHeight 0、关闭默认分隔线、不可滑动切换）承载三个 TabContent
+│       └── 其余形态（手机 / 平板竖屏 / 侧边栏菜单能力缺失）
+│           └── HdsTabs（底部浮动页签栏）承载三个 TabContent
+├── 宽屏侧边栏覆盖层（仅宽屏且首页栏可见时显示，位于 HdsNavigation 与标题栏之上）
+│   └── WidescreenSideBar（顶部留小间距，不重复绘制应用名）
+│       └── HdsSideMenu：发送 / 任务 / 设置三项一级导航（任务项带数字角标）
+└── 全局浮层：待生效提示卡、拖拽悬停遮罩
 ```
 
 三个 TabContent（宽窄两形态共用）：
@@ -376,7 +375,7 @@ MainTabFloating（@Entry，页面根容器为 HdsNavigation，仅首页栏内容
 └── SettingsContent (按设置分组注册表装配 views/settings/ 各分区)
 ```
 
-导航容器（`HdsNavigation`）在两种形态下均为页面根容器，窗口形态只切换其首页栏内容；宽屏首页栏的侧边栏排布、标题栏避让差异与宽屏标题下发规则见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §3。
+根 `Stack` 在两种形态下均承载导航容器（`HdsNavigation`），窗口形态只切换其首页栏内容，宽屏额外叠加侧边栏覆盖层；宽屏侧边栏覆盖层与标题栏避让、标题下发规则见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §3。
 
 宽屏侧边栏选中项与内容区页签索引同源（`currentTabIndex`）：点击导航项经侧边栏视图组件上抛，由主页面保存旧页签滚动位置、调用页签控制器切换索引（切换动画开始时恢复目标页签滚动位置）并同步互传发现扫描可见性，与底部页签栏切换行为一致；
 侧边栏「任务」项角标由 `MainTabViewModel.activeTransferCount` 驱动，口径为**非终态会话数**（进行中 + 待确认，与窄屏底部页签同源），为 0 时不显示。形态判定见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §2。

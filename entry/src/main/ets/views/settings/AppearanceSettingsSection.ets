@@ -4,6 +4,7 @@ import {
 import {
   DesignTokens
 } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
   getSheetWidth, isWideWidth
 } from '../../common/Breakpoints';
@@ -131,6 +132,7 @@ export struct AppearanceSettingsSection {
           }, (item: ThemeOption) => item.value)
         }
         .width('100%')
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))
@@ -183,6 +185,7 @@ export struct AppearanceSettingsSection {
           }, (item: LanguageOption) => item.value)
         }
         .width('100%')
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))

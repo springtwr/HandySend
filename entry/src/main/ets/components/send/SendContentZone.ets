@@ -11,6 +11,7 @@
 import { uiObserver } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
 import { WidthBreakpointType } from '../../common/Breakpoints';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { StagedFile } from '../../model/Types';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
@@ -424,7 +425,7 @@ export struct SendContentZone {
           '#d' + (item.displaySize ?? '') + '#l' + (item.isLivePhoto === true ? '1' : '0'))
         .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
     }
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     .cachedCount(STAGED_LIST_CACHED_COUNT)
     .height(this.stagedListHeight())

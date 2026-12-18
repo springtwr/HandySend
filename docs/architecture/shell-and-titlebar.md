@@ -10,11 +10,11 @@
 
 - 标题栏配置统一由 `common/ImmersiveTitleBar.ets` 的 `buildImmersiveTitleBar()` 产出（标题文案 + 可选结束端菜单 + 可选形态覆盖项），页面不得内联模糊/层叠/滚动参数；主页面与全部路由子页面共用同一份配置
 - 标题栏采用小标题模式（`HdsNavigationTitleMode.MINI` / `HdsNavDestinationTitleMode.MINI`），层叠于内容之上，并把标题栏设为组件级安全区（`enableComponentSafeArea`），使内容区自动按实际标题栏高度避让而无需预置高度常量
-- 宽屏主界面是唯一例外：其按形态覆盖安全区开关、起始端内边距与滚动背板模糊半径（`scrollBlurRadius: 0`，压抑宽屏滚动背板；见 §3），子页面与窄屏不下发覆盖项、沿用上述默认配置
+- 宽屏主界面是唯一例外：其按形态覆盖安全区开关与标题栏起始/结束内边距（见 §3），子页面沿用上述默认配置（主页面窄屏显式下发等价的默认内边距档位，避免宽窄切换残留）；滚动模糊与终点背板宽窄一致
 - 背景为**沉浸式渐变模糊**：`scrollEffectOpts` 配置 `enableScrollEffect` + `ScrollEffectType.IMMERSIVE_GRADIENT_BLUR` + 起止偏移（`blurEffectiveStartOffset`/`blurEffectiveEndOffset`）+ `blurStrategy: BlurStrategy.ENABLE`；起始态不显背板，滚动到结束偏移时达到最终强度。
   模糊生效策略强制使能：自适应策略仅在最高（精美）档位使模糊生效，非最高档位下模糊不生效，强制使能保证各档位下均为半透明模糊
 - **内容区样式两态同值、终点态背板沿用组件默认**：两态 `contentStyle` 取同一份——标题色取页面主/次文字色、菜单与返回按钮背板取卡片背景色、图标取页面主文字色，避免滚动时标题在"文字色 ↔ 反差色"间突变、图标与背板同色不可辨；
-  滚动终点态**不配置** `backgroundStyle`，背板沿用组件默认值（`sys.color.comp_background_gray`）——系统在快速滚动时会暂停背板模糊的采样与渲染，该默认背板承担此时的遮挡兜底，避免背后内容清晰透出；宽屏形态为例外（见上条，显式透明背板 + 模糊半径 0）
+  滚动终点态**不配置** `backgroundStyle`，背板沿用组件默认值（`sys.color.comp_background_gray`，随深浅色适配）——系统在快速滚动时会暂停背板模糊的采样与渲染，该默认背板承担此时的遮挡兜底，避免背后内容清晰透出
 - **通透悬浮观感来自系统沉浸光感材质**：标题栏样式配置 `systemMaterialEffect`（`materialType` 取 `ADAPTIVE`，仅组件级开启，不改变应用内其他组件外观），材质作用于标题栏的按钮/交互区域，与作用于背板的滚动模糊互补共存；`materialLevel` 先经设备材质能力探测决定，能力缺失或探测失败时降级为默认档位并记 warn
 - **菜单图标以资源引用传入、使用组件默认档位**：图形修饰对象自带固定字号会掩盖档位设置（放到最大档位也毫无变化）；最大档位会使无背板约束的主页面按钮过大
 - **内容穿透依赖逐层关闭裁剪**：滚动容器、页签容器与其内容容器（后两者 `clip` 默认为真）均须不裁剪，列表类还需配合预加载数量（第二参为真）使滚出视口的条目仍参与绘制；否则内容无法进入标题栏区域、背板下无内容可透出
@@ -44,18 +44,30 @@
 - **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格按断点切换列数，断点参照为窗口尺寸（默认）；单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数。设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；
   设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界
 - **弹窗宽度**：统一约束最大宽度（`constraintSize`）
-- **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸
+- **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸，并调用 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆（该功能默认不启用；按上次关闭时状态恢复，自由窗口保留大小/位置且超出工作区回弹，最大化/沉浸式/最小化沿用之前状态）
 - **深色模式**：完整 `dark/` 资源覆盖
 
 ## 3. 宽屏侧边栏形态
 
-宽屏下首页栏为「左宽侧边栏 + 右页签内容」的两段式 `Row`（导航容器在两种形态下均为页面根容器，见主文档 §8.2）。侧边栏宽度取 `DesignTokens.size.widescreenSideBarWidth`（固定宽度，不折叠、不拖拽调宽），顶部区高度取 `widescreenSideBarHeaderHeight`、底色取 `app.color.accent_blue_bg`；
-导航菜单为 `HdsSideMenu`，其导航图标以系统符号（`sys.symbol.*`）+ `SymbolGlyphModifier` 承载，随选中 / 未选中态着色；内容区页签栏隐藏（`barHeight` 0 且不可滑动切换）。
+宽屏下首页栏为「左侧侧边栏覆盖层 + 右侧内容列」两段式结构（见主文档 §8.2）：侧边栏作为根 `Stack` 顶层节点挂在 `HdsNavigation` 之后，绘制与点击命中都优先于横跨全宽的标题栏，仅宽屏且首页栏可见时显示（推入子页面即隐藏，子页面保持全屏覆盖）。
+侧边栏宽度取 `DesignTokens.size.widescreenSideBarWidth`（固定宽度，不折叠、不拖拽调宽），顶部留小间距（`DesignTokens.space.sm`）后直接排布导航菜单，底色与页面背景一致（`app.color.page_background`）、右侧以 `border_medium` 细竖线分隔（与页面背景同色系时 `border_light` 对比过弱）；不再重复绘制应用图标与应用名（PC/2in1 应用名由系统窗口标题栏承载）。
+导航菜单为 `HdsSideMenu`，其导航图标以系统符号（`sys.symbol.*`）+ `SymbolGlyphModifier` 承载，随选中 / 未选中态着色；内容区页签栏隐藏（`barHeight` 0、`divider({ mode: DividerMode.NONE })` 关闭默认分隔线且不可滑动切换）。
+隐藏页签栏时 HdsTabs 仍会绘制 TabBar 与 TabContent 的 1px 默认分隔线，带底部系统导航条安全区的设备会在安全区上沿露出横线，须显式关闭。
 
-宽屏下标题栏不再对内容区做自动避让（`enableComponentSafeArea` 关闭）、并以 `scrollBlurRadius: 0` 压抑滚动背板（宽屏不显模糊背板），改由右侧内容区列自行预留等于标题栏高度的顶部避让；标题栏左侧侧边栏列自顶部高度带起排布，其品牌区（应用图标 + 应用名）与内容区标题栏同处一个高度带且互不重叠。
-侧边栏列与页面背景同样声明绘制级安全区扩展，使侧边栏底色与页面背景延伸至顶部高度带与底部系统导航条区域，不出现空白带或异色带。
+宽屏下标题栏不再对内容区做自动避让（`enableComponentSafeArea` 关闭），滚动模糊与背板与窄屏一致（内容滚动经过标题栏下方时呈现渐变模糊背板，不再出现内容与标题直接重叠）；右侧内容列自行预留等于标题栏高度的顶部避让（`DesignTokens.size.widescreenTitleBarHeight`）并左侧让出侧边栏宽度。
+标题栏起始内间距让出侧边栏覆盖层宽度并对齐居中内容的可见左缘（`sidebarWidth + 内容居中偏移 + 页边距 + 内容内部水平内边距`），结束内间距取同一居中留白（`内容居中偏移 + 页边距 + 内容内部水平内边距`），使标题与「更多」/多选菜单分别对齐右侧内容列的左右边缘，窗口放大时保持对称（窄屏同样显式下发默认内边距档位，避免宽窄切换残留）。
+侧边栏覆盖层与页面背景同样声明绘制级安全区扩展，使底色与页面背景延伸至底部系统导航条区域，不出现空白带或异色带。
 
-标题栏的标题与菜单均须恒定下发：组件按字段合并配置、省略字段会沿用上一次的值，故宽屏形态以空标题显式表示「不显示页签名」（页签识别由侧边栏选中高亮项承担）；若改用省略字段表示，平板由竖屏转为横屏时页签名会被带进宽屏形态并压在侧边栏区域上方。
+宽屏（及窄屏内容受限宽时）主内容组件（`SendContent` / `SettingsContent` / `TransferCenterContent`）的 Scroll/List 本体铺满可用内容列，仅滚动内容按最大内容宽度居中限宽（内层左右留白取 `内容居中偏移 + 页边距 + 内容内部水平内边距`，由主页面下传 `contentSidePadding`）；标题栏起始内边距同样叠加该居中偏移，使标题与分区标题在任意窗口宽度下左缘对齐。
+滚动条状态由 `ScrollBarUtil.getPageScrollBarState(longList)` 统一决定：PC/2in1 所有滚动容器按需显示（实测鼠标滚轮滚动时也会出现，供鼠标定位与拖动）。
+手机/平板仅任务列表、文件接收历史列表、诊断日志三个超长列表传 `true` 保留按需显示，其余滚动容器关闭。
+新增滚动容器须显式调用该函数；非超长列表不传参（默认 `false`），全文预览弹窗等普通滚动内容按非超长列表处理。
+
+PC/2in1 与平板自由窗口的系统标题栏底色由窗口容器色决定，不随 `setWindowBackgroundColor` 变化；
+因此窗口背景色与容器色同步设为 `page_background`（容器色经 `setWindowContainerColor` 设置，需在 `module.json5` 声明 `ohos.permission.SET_WINDOW_TRANSPARENT`）。
+侧边栏与页面同底色后，标题栏整条与页面无缝衔接；标题栏三键颜色模式随应用当前深浅色下发（`setDecorButtonStyle`），应用外观覆盖系统深浅色时按钮仍可辨识。
+
+标题栏的标题与菜单均须恒定下发：组件按字段合并配置、省略字段会沿用上一次的值；宽屏形态同样显示当前页签名与多选状态标题（标题栏内容经起始内边距让到右侧内容列，不与侧边栏覆盖层重叠），若改用省略字段表示，平板在竖屏与横屏之间切换时标题会滞留为上一形态的值。
 由此宽屏下推入的子页面（`HdsNavDestination`）可正常渲染并全屏覆盖首页栏（侧边栏随之被覆盖），不会出现空白；窄屏形态不受影响（子页面仍全屏推入）。
 
 ## 4. 浮动页签栏与滚动联动

@@ -1,4 +1,5 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import {
   MtaSelectableBrand,
@@ -187,6 +188,7 @@ export struct MtaSettingsSection {
           }, (item: MtaAutoConfirmOption) => item.value)
         }
         .width('100%')
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))
@@ -245,6 +247,7 @@ export struct MtaSettingsSection {
           }, (item: MtaSelectableBrand) => `${item.canonical}`)
         }
         .width('100%')
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))

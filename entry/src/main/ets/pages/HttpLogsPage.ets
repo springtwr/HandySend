@@ -11,6 +11,7 @@ import { HttpLogsViewModel, SaveLogsResult } from '../viewmodel/HttpLogsViewMode
 import { LogViewEntry } from '../model/Types';
 import { formatLocalClockTime } from '../utils/LogFileFormat';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import {
   getPageContentMaxWidth,
@@ -275,6 +276,7 @@ export struct HttpLogsPage {
               }
               .width('100%')
               .height('100%')
+              .scrollBar(getPageScrollBarState(true))
               // 顶部与同类列表页保持同一首元素间距（space.md）
               .padding({ top: DesignTokens.space.md })
               // 滚动容器不裁剪：滚动中的条目可绘制到标题栏区域内，使毛玻璃背板有内容可透出

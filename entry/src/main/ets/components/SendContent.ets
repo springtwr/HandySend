@@ -20,6 +20,7 @@ import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import { getSheetWidth, isNarrowWidth, isWidescreenSideBarLayout, isWideWidth } from '../common/Breakpoints';
 import {
@@ -52,6 +53,8 @@ export struct SendContent {
   @Require @Param viewModel: SendViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
+  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，Scroll 本体铺满可用宽度
+  @Param contentSidePadding: number = DesignTokens.space.md
   @Local refreshAngle: number = 0
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
@@ -1634,15 +1637,18 @@ export struct SendContent {
           })
         }
         .width('100%')
-        .padding(
-          { left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.size.tabBarClearance })
+        .padding({
+          left: this.contentSidePadding,
+          right: this.contentSidePadding,
+          bottom: DesignTokens.size.tabBarClearance
+        })
       }
       .width('100%')
       .height('100%')
       .align(Alignment.Top)
       .backgroundColor($r('app.color.page_background'))
       .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Off)
+      .scrollBar(getPageScrollBarState())
       .edgeEffect(EdgeEffect.Spring)
       // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
       .clip(false)

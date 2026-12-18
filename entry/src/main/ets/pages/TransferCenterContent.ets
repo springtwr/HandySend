@@ -8,12 +8,15 @@
 
 import { TransferCenterList } from '../views/transfer/TransferCenterList';
 import { TransferCenterViewModel } from '../viewmodel/TransferCenterViewModel';
+import { DesignTokens } from '../common/DesignTokens';
 
 @ComponentV2
 export struct TransferCenterContent {
   // 视图模型与滚动控制器均由壳层持有并下传：标题栏入口与列表共享同一份历史状态与滚动位置
   @Require @Param viewModel: TransferCenterViewModel
   @Require @Param scroller: Scroller
+  // 列表内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，List 本体铺满可用宽度
+  @Param contentSidePadding: number = DesignTokens.space.md
   @Event onNavigateTo: (name: string, param: Object | undefined) => void =
     (_name: string, _param: Object | undefined) => {
     }
@@ -35,6 +38,7 @@ export struct TransferCenterContent {
       TransferCenterList({
         viewModel: this.viewModel,
         scroller: this.scroller,
+        contentSidePadding: this.contentSidePadding,
         onOpenSession: (sessionId: string) => {
           this.openSession(sessionId);
         },

@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { deviceInfo, BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
@@ -351,6 +351,8 @@ export default class EntryAbility extends UIAbility {
         DialogService.init(uiContext);
         // 2in1（PC/桌面）自由窗口：设置窗口最小尺寸约束，避免窗口被缩得过小破坏布局
         this.applyDesktopWindowLimits();
+        // 2in1（PC/桌面）自由窗口：启用系统主窗口尺寸与位置记忆，重启后恢复上次窗口状态
+        this.enableDesktopWindowRectAutoSave(windowStage);
         // 仅 PC/2in1：有活跃传输时拦截标题栏关闭按钮，弹出二次确认（继续/退出）
         if (deviceInfo.deviceType === '2in1') {
           this.registerCloseIntercept(windowStage);
@@ -589,6 +591,23 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  // 2in1（PC/桌面）启用系统主窗口尺寸与位置记忆：系统在关闭时记住窗口状态并在下次启动恢复
+  // （自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）。非 2in1 跳过。
+  private enableDesktopWindowRectAutoSave(windowStage: window.WindowStage): void {
+    if (deviceInfo.deviceType !== '2in1') {
+      return;
+    }
+    try {
+      windowStage.setWindowRectAutoSave(true).then(() => {
+        logger.debug('桌面窗口尺寸与位置记忆已启用');
+      }).catch((e: BusinessError) => {
+        logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
+      });
+    } catch (e) {
+      logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
+    }
+  }
+
   onWindowStageDestroy(): void {
     // 主窗口销毁，释放 UI 相关资源
     this.unregisterDesktopWindowAttention();
@@ -650,7 +669,7 @@ export default class EntryAbility extends UIAbility {
   onConfigurationUpdate(newConfig: Configuration): void {
     logger.debug('Ability 配置更新（onConfigurationUpdate）：colorMode=' + JSON.stringify(newConfig.colorMode));
     // 深浅色模式切换时同步更新窗口背景色，避免避让区露出与页面不匹配的底色
-    this.applyWindowBackgroundColor();
+    this.applyWindowBackgroundColor(newConfig.colorMode);
     // 注意：此处不再同步「跟随系统」语言——设置应用语言会触发本回调，若在此再次设置
     // 会形成无限递归（Stack overflow）；该同步已移至 onForeground 执行。
   }
@@ -658,7 +677,9 @@ export default class EntryAbility extends UIAbility {
   // 将窗口背景色与页面背景色（page_background 资源）对齐。
   // 非沉浸式布局下，状态栏/导航条避让区以及页面转场时露出的区域都使用窗口背景色，
   // 默认白色会与页面背景（浅色 #F2F3F5 / 深色 #121212）不一致，形成"白块"。
-  private applyWindowBackgroundColor(): void {
+  // PC/2in1 与平板自由窗口还需同步窗口容器色：系统标题栏底色取容器色、不随窗口背景色变化，
+  // 同步后标题栏与页面背景无缝衔接（见 module.json5 的 SET_WINDOW_TRANSPARENT 权限声明）。
+  private applyWindowBackgroundColor(colorMode?: ConfigurationConstant.ColorMode): void {
     if (this.mainWindow === null) {
       return;
     }
@@ -668,8 +689,42 @@ export default class EntryAbility extends UIAbility {
       const hexColor: string = '#' + (colorValue & 0xFFFFFF).toString(16).padStart(6, '0');
       this.mainWindow.setWindowBackgroundColor(hexColor);
       logger.debug('窗口背景色已设置为 ' + hexColor);
+      if (deviceInfo.deviceType === '2in1' || deviceInfo.deviceType === 'tablet') {
+        this.applyWindowContainerColor(hexColor, colorMode ?? this.context.config.colorMode);
+      }
     } catch (e) {
       logger.warn('设置窗口背景色失败：' + JSON.stringify(e));
+    }
+  }
+
+  /**
+   * 设置窗口容器背景色（覆盖系统标题栏与内容区域）并与应用当前深浅色同步：
+   * - 容器色与页面背景同值，使自由窗口系统标题栏底色与页面一致（API 20+，PC/2in1 与平板生效）；
+   * - 三键颜色模式按应用实际配置下发（应用外观可覆盖系统深浅色，不能依赖默认的跟随系统模式）。
+   * 两项设置分开关联捕获：任一失败只记录对应告警，不影响另一项及窗口背景色主流程。
+   */
+  private applyWindowContainerColor(hexColor: string,
+    colorMode?: ConfigurationConstant.ColorMode): void {
+    if (this.mainWindow === null) {
+      return;
+    }
+    try {
+      this.mainWindow.setWindowContainerColor(hexColor, hexColor);
+      logger.debug('窗口容器背景色已设置为 ' + hexColor);
+    } catch (e) {
+      logger.warn('设置窗口容器背景色失败：' + JSON.stringify(e));
+    }
+    try {
+      // 配置更新回调中以新配置为准（context.config 可能尚未刷新），其余时机回退读取当前配置
+      let effectiveColorMode: ConfigurationConstant.ColorMode =
+        colorMode ?? this.context.config.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+      let buttonColorMode: ConfigurationConstant.ColorMode =
+        effectiveColorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ?
+          ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+      let buttonStyle: window.DecorButtonStyle = { colorMode: buttonColorMode };
+      this.mainWindow.setDecorButtonStyle(buttonStyle);
+    } catch (e) {
+      logger.warn('设置标题栏按钮颜色模式失败：' + JSON.stringify(e));
     }
   }
 }

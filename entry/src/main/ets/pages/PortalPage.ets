@@ -18,6 +18,7 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageContentMaxWidth, getPageMargin, getSheetWidth, isWideWidth } from '../common/Breakpoints';
 import { PortalViewModel } from '../viewmodel/PortalViewModel';
 import {
@@ -525,7 +526,7 @@ export struct PortalPage {
     }
     .width('100%')
     .height('100%')
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
   }
 
   @Builder
@@ -610,7 +611,7 @@ export struct PortalPage {
           }
           .layoutWeight(1)
           .width('100%')
-          .scrollBar(BarState.Off)
+          .scrollBar(getPageScrollBarState())
           .edgeEffect(EdgeEffect.Spring)
           .padding({
             left: getPageMargin(this.breakpointInfo.widthBreakpoint),

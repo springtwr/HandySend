@@ -1,6 +1,7 @@
 import {
   DesignTokens
 } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
   getSheetWidth, isWideWidth
 } from '../../common/Breakpoints';
@@ -148,6 +149,7 @@ export struct ReceiveSettingsSection {
           }, (item: AutoConfirmOption) => item.value)
         }
         .width('100%')
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))
