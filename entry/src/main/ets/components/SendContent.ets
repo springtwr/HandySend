@@ -52,6 +52,8 @@ export struct SendContent {
   @Require @Param viewModel: SendViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
+  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，Scroll 本体铺满可用宽度
+  @Param contentSidePadding: number = DesignTokens.space.md
   @Local refreshAngle: number = 0
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
@@ -1634,8 +1636,11 @@ export struct SendContent {
           })
         }
         .width('100%')
-        .padding(
-          { left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.size.tabBarClearance })
+        .padding({
+          left: this.contentSidePadding,
+          right: this.contentSidePadding,
+          bottom: DesignTokens.size.tabBarClearance
+        })
       }
       .width('100%')
       .height('100%')

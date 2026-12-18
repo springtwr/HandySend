@@ -1,9 +1,10 @@
 /**
  * WidescreenSideBar.ets — 宽屏侧边栏面板
  *
- * 宽屏（平板横屏 / 折叠屏展开 / PC）主界面常驻侧边栏的内容：顶部为应用图标与应用名，
- * 下方为「发送 / 任务 / 设置」三项一级导航菜单，其中「任务」项在有活跃会话时显示数字角标。
- * 组件自身不设宽度，宽度由父容器（宽屏两段式布局的侧边栏列）决定；不承载业务逻辑。
+ * 宽屏（平板横屏 / 折叠屏展开 / PC）主界面常驻侧边栏的内容：「发送 / 任务 / 设置」三项
+ * 一级导航菜单，其中「任务」项在有活跃会话时显示数字角标。
+ * 侧边栏不再重复绘制应用图标与应用名（PC/2in1 下由系统窗口标题栏承载应用名）。
+ * 组件自身不设宽度，宽度由父容器（根 Stack 中的侧边栏覆盖层）决定；不承载业务逻辑。
  */
 
 import {
@@ -13,7 +14,6 @@ import {
   HdsSideMenuMainItemParam
 } from '@kit.UIDesignKit';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
-import { DesignTokens } from '../common/DesignTokens';
 
 @ComponentV2
 export struct WidescreenSideBar {
@@ -82,35 +82,8 @@ export struct WidescreenSideBar {
     this.transferItem.updateBadge(badge);
   }
 
-  /** 顶部区：应用图标 + 应用名（应用名取应用名资源，随系统语言变化）。 */
-  @Builder
-  headerArea() {
-    Row({ space: DesignTokens.space.tiny }) {
-      Image($r('app.media.startIcon'))
-        .width(DesignTokens.size.iconSm)
-        .height(DesignTokens.size.iconSm)
-        .borderRadius(DesignTokens.radius.md)
-        .objectFit(ImageFit.Contain)
-
-      Text($r('app.string.app_name'))
-        .fontSize(DesignTokens.font.titleM)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        // 应用名较长（不同语言）时单行截断，不换行破坏顶部区高度
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .height(DesignTokens.size.widescreenSideBarHeaderHeight)
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-    .alignItems(VerticalAlign.Center)
-  }
-
   build() {
     Column() {
-      this.headerArea()
-
       HdsSideMenu({
         items: this.menuItems,
         selectedIndex: this.selectedIndex,

@@ -44,8 +44,8 @@ interface SizeTokens {
   emptyStateMinHeight: number
   // 宽屏常驻侧边栏宽度：固定值，不提供折叠与拖拽调宽
   widescreenSideBarWidth: number
-  // 宽屏侧边栏顶部区（应用图标 + 应用名）高度：与内容区标题栏高度对齐
-  widescreenSideBarHeaderHeight: number
+  // 宽屏形态标题栏高度：右侧内容区顶部按此预留避让
+  widescreenTitleBarHeight: number
   // 状态徽标点直径（图标右上角 overlay，不占布局空间）
   badgeDot: number
   // 状态徽标描边宽度（与背景同色，悬浮感）
@@ -121,7 +121,7 @@ export const DesignTokens: DesignTokensType = {
     progressBarHeight: 4,
     emptyStateMinHeight: 120,
     widescreenSideBarWidth: 240,
-    widescreenSideBarHeaderHeight: 56,
+    widescreenTitleBarHeight: 56,
     badgeDot: 8,
     badgeRing: 2
   } as SizeTokens,
