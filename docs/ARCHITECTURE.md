@@ -91,7 +91,7 @@ HandySend/
 - 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
 - 临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
-- 2in1 设备上约束窗口最小尺寸（480×640vp）
+- 2in1 设备上约束窗口最小尺寸（480×640vp），并经 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆：关闭时记住窗口状态，下次启动按上次关闭时的状态恢复（自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
   - `onCreate` 初始化 `BackgroundTransferService`
   - `onBackground`：MTA 接收活跃（`isMtaReceivingActive()`）则跳过停止 MTA 接收，并启动后台传输任务（同步 `AppCore.setAppForeground(false)`）

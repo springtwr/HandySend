@@ -351,6 +351,8 @@ export default class EntryAbility extends UIAbility {
         DialogService.init(uiContext);
         // 2in1（PC/桌面）自由窗口：设置窗口最小尺寸约束，避免窗口被缩得过小破坏布局
         this.applyDesktopWindowLimits();
+        // 2in1（PC/桌面）自由窗口：启用系统主窗口尺寸与位置记忆，重启后恢复上次窗口状态
+        this.enableDesktopWindowRectAutoSave(windowStage);
         // 仅 PC/2in1：有活跃传输时拦截标题栏关闭按钮，弹出二次确认（继续/退出）
         if (deviceInfo.deviceType === '2in1') {
           this.registerCloseIntercept(windowStage);
@@ -586,6 +588,23 @@ export default class EntryAbility extends UIAbility {
       });
     } catch (e) {
       logger.warn('设置桌面窗口最小尺寸失败：' + JSON.stringify(e));
+    }
+  }
+
+  // 2in1（PC/桌面）启用系统主窗口尺寸与位置记忆：系统在关闭时记住窗口状态并在下次启动恢复
+  // （自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）。非 2in1 跳过。
+  private enableDesktopWindowRectAutoSave(windowStage: window.WindowStage): void {
+    if (deviceInfo.deviceType !== '2in1') {
+      return;
+    }
+    try {
+      windowStage.setWindowRectAutoSave(true).then(() => {
+        logger.debug('桌面窗口尺寸与位置记忆已启用');
+      }).catch((e: BusinessError) => {
+        logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
+      });
+    } catch (e) {
+      logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
     }
   }
 

@@ -44,7 +44,7 @@
 - **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格按断点切换列数，断点参照为窗口尺寸（默认）；单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数。设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；
   设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界
 - **弹窗宽度**：统一约束最大宽度（`constraintSize`）
-- **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸
+- **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸，并调用 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆（该功能默认不启用；按上次关闭时状态恢复，自由窗口保留大小/位置且超出工作区回弹，最大化/沉浸式/最小化沿用之前状态）
 - **深色模式**：完整 `dark/` 资源覆盖
 
 ## 3. 宽屏侧边栏形态
