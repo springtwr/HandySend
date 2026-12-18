@@ -59,6 +59,9 @@
 侧边栏覆盖层与页面背景同样声明绘制级安全区扩展，使底色与页面背景延伸至底部系统导航条区域，不出现空白带或异色带。
 
 宽屏（及窄屏内容受限宽时）主内容组件（`SendContent` / `SettingsContent` / `TransferCenterContent`）的 Scroll/List 本体铺满可用内容列，仅滚动内容按最大内容宽度居中限宽（内层左右留白取 `内容居中偏移 + 页边距 + 内容内部水平内边距`，由主页面下传 `contentSidePadding`）；标题栏起始内边距同样叠加该居中偏移，使标题与分区标题在任意窗口宽度下左缘对齐。
+滚动条状态由 `ScrollBarUtil.getPageScrollBarState(longList)` 统一决定：PC/2in1 所有滚动容器按需显示（实测鼠标滚轮滚动时也会出现，供鼠标定位与拖动）。
+手机/平板仅任务列表、文件接收历史列表、诊断日志三个超长列表传 `true` 保留按需显示，其余滚动容器关闭。
+新增滚动容器须显式调用该函数；非超长列表不传参（默认 `false`），全文预览弹窗等普通滚动内容按非超长列表处理。
 
 PC/2in1 与平板自由窗口的系统标题栏底色由窗口容器色决定，不随 `setWindowBackgroundColor` 变化；
 因此窗口背景色与容器色同步设为 `page_background`（容器色经 `setWindowContainerColor` 设置，需在 `module.json5` 声明 `ohos.permission.SET_WINDOW_TRANSPARENT`）。

@@ -1,4 +1,5 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { CertificateViewModel } from '../../viewmodel/CertificateViewModel';
 import { AlertDialogV2, AdvancedDialogV2Button, promptAction } from '@kit.ArkUI';
 
@@ -155,6 +156,7 @@ export struct CertificateSheet {
     }
     .width('100%')
     .height('100%')
+    .scrollBar(getPageScrollBarState())
     .align(Alignment.Top)
     .edgeEffect(EdgeEffect.Spring)
   }

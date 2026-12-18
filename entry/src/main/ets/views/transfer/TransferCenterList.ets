@@ -10,6 +10,7 @@
  */
 
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { EmptyState } from '../../components/EmptyState';
 import {
   CenterRow,
@@ -346,7 +347,7 @@ export struct TransferCenterList {
       .width('100%')
       .layoutWeight(1)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .scrollBar(BarState.Off)
+      .scrollBar(getPageScrollBarState(true))
       // 内容不足一屏也保持回弹（alwaysEnabled）
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       // 滚动容器不裁剪：滚动中的条目可绘制到标题栏区域内，使毛玻璃背板有内容可透出

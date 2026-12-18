@@ -24,6 +24,7 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
 import { SessionDetailParams, SessionDetailViewModel } from '../viewmodel/SessionDetailViewModel';
 import { SessionHeader } from '../views/transfer/SessionHeader';
@@ -559,7 +560,7 @@ export struct SessionDetailPage {
         }
         .width('100%')
         .constraintSize({ maxHeight: 320 })
-        .scrollBar(BarState.Auto)
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
     }
@@ -880,7 +881,7 @@ export struct SessionDetailPage {
           .id('session_detail_text_content')
       }
       .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Auto)
+      .scrollBar(getPageScrollBarState())
       .edgeEffect(EdgeEffect.Spring)
       .align(Alignment.Top)
       .width('100%')
@@ -1078,7 +1079,7 @@ export struct SessionDetailPage {
         // 宽屏限宽：内容限制在断点最大宽度内，由外层 Stack 的水平居中语义居中（页面背景仍铺满窗口）
         .constraintSize({ maxWidth: this.getContentMaxWidth() })
         .align(Alignment.Top)
-        .scrollBar(BarState.Off)
+        .scrollBar(getPageScrollBarState())
         .edgeEffect(EdgeEffect.Spring)
         // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
         .clip(false)

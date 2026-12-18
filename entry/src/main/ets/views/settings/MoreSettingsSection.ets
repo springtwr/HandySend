@@ -8,6 +8,7 @@ import {
 import {
   getSheetWidth, isWideWidth
 } from '../../common/Breakpoints';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { copyText } from '../../utils/ClipboardUtil';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { getDeviceType } from '../../service/repository/DeviceRepository';
@@ -235,7 +236,7 @@ export struct MoreSettingsSection {
     .width('100%')
     .height('100%')
     .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     .translate({ x: this.sponsorShowWechat ? -this.sponsorPageWidth : 0 })
   }
@@ -296,7 +297,7 @@ export struct MoreSettingsSection {
     .width('100%')
     .height('100%')
     .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     .translate({ x: this.sponsorShowWechat ? 0 : this.sponsorPageWidth })
   }

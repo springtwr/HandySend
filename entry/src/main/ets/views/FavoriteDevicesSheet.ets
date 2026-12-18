@@ -14,6 +14,7 @@ import {
   promptAction
 } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
 import { getStringSync } from '../utils/ResourceUtil';
@@ -444,7 +445,7 @@ export struct FavoriteDevicesSheet {
         }
         .width('100%')
         .layoutWeight(1)
-        .scrollBar(BarState.Off)
+        .scrollBar(getPageScrollBarState())
         .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.md })
       } else {
         EmptyState({

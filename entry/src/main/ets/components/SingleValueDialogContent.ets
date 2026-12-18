@@ -7,6 +7,7 @@
  */
 
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { resolveSingleLineTextAlign } from '../utils/TextAlignUtil';
 
 @ComponentV2
@@ -34,6 +35,6 @@ export struct SingleValueDialogContent {
     }
     .width('100%')
     .constraintSize({ maxHeight: 320 })
-    .scrollBar(BarState.Auto)
+    .scrollBar(getPageScrollBarState())
   }
 }

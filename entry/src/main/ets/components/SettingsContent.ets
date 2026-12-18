@@ -1,4 +1,5 @@
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { SettingGroupDescriptor } from '../model/transfer/Registries';
 import { listSettingsGroups } from '../service/transfer/SettingsGroupRegistry';
 import { SettingsViewModel } from '../viewmodel/SettingsViewModel';
@@ -100,7 +101,7 @@ export struct SettingsContent {
     .align(Alignment.Top)
     .backgroundColor($r('app.color.page_background'))
     .scrollable(ScrollDirection.Vertical)
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
     .clip(false)

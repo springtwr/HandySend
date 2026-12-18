@@ -5,6 +5,7 @@ import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { ShareLinkViewModel } from '../viewmodel/ShareLinkViewModel';
 import { WebAccessEntryCard } from '../views/WebAccessEntryCard';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { getPageContentMaxWidth, getPageMargin, WidthBreakpointType } from '../common/Breakpoints';
 import { WEB_DOWNLOAD_KEY } from '../service/transfer/adapters/WebDownloadAdapter';
@@ -337,6 +338,7 @@ export struct ShareLinkPage {
               })
             }
             .layoutWeight(1)
+            .scrollBar(getPageScrollBarState())
             // 顶部已有警告横幅：裁剪滚动内容，避免访问码/二维码滚过横幅与标题栏
             .clip(true)
             .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

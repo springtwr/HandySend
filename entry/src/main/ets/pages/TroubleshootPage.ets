@@ -3,6 +3,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
 import { getPort } from '../service/AppService';
 
@@ -207,6 +208,7 @@ export struct TroubleshootPage {
         .layoutWeight(1)
         .width('100%')
         .constraintSize({ maxWidth: this.getContentMaxWidth() })
+        .scrollBar(getPageScrollBarState())
         .edgeEffect(EdgeEffect.Spring)
         // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
         .clip(false)

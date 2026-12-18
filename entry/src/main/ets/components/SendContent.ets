@@ -20,6 +20,7 @@ import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import { getSheetWidth, isNarrowWidth, isWidescreenSideBarLayout, isWideWidth } from '../common/Breakpoints';
 import {
@@ -1647,7 +1648,7 @@ export struct SendContent {
       .align(Alignment.Top)
       .backgroundColor($r('app.color.page_background'))
       .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Off)
+      .scrollBar(getPageScrollBarState())
       .edgeEffect(EdgeEffect.Spring)
       // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
       .clip(false)

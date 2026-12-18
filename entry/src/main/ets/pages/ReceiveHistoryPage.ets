@@ -16,6 +16,7 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import { EmptyState } from '../components/EmptyState';
 import { FileEntryMenuItems, FileEntryMenuOptions } from '../components/FileEntryActions';
@@ -589,7 +590,7 @@ export struct ReceiveHistoryPage {
         }
         .width('100%')
         .constraintSize({ maxHeight: 320 })
-        .scrollBar(BarState.Auto)
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
     }
@@ -907,6 +908,7 @@ export struct ReceiveHistoryPage {
               }
               .width('100%')
               .height('100%')
+              .scrollBar(getPageScrollBarState(true))
               .edgeEffect(EdgeEffect.Spring)
               // 滚动容器不裁剪：滚动中的条目可绘制到标题栏区域内，使毛玻璃背板有内容可透出
               .clip(false)

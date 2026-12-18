@@ -10,6 +10,7 @@
  */
 
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
   subscribe,
   unsubscribe,
@@ -478,7 +479,7 @@ export struct LocalDeviceSection {
     .width('100%')
     .height('100%')
     .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     .translate({ x: this.showInterfacePage ? -this.pageWidth : 0 })
     .id('local_device_sheet')
@@ -522,7 +523,7 @@ export struct LocalDeviceSection {
     .width('100%')
     .height('100%')
     .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+    .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
     .translate({ x: this.showInterfacePage ? 0 : this.pageWidth })
     .id('local_device_interface_page')

@@ -1,4 +1,5 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { getSystemDeviceName } from '../../utils/AliasGenerator';
 import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction } from '@kit.ArkUI';
@@ -206,7 +207,7 @@ export struct GeneralSettingsSection {
     }
     .width('100%')
     .constraintSize({ maxHeight: 420 })
-    .scrollBar(BarState.Auto)
+    .scrollBar(getPageScrollBarState())
   }
 
   build() {
