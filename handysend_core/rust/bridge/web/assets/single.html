@@ -2694,9 +2694,16 @@ html[data-auth="open"] #gate {
 
   // ========== 下载 ==========
 
-  function downloadUrl(token, fileId) {
+  function newDownloadAttemptId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function downloadUrl(token, fileId, attempt) {
+    // 每次触发下载带独立尝试标识：应用取消后旧 URL 的自动重试被服务端拒绝，
+    // 用户重新点击下载会生成新标识正常开始。
     return BASE + '/web/download?token=' + encodeURIComponent(token) +
-      '&fileId=' + encodeURIComponent(fileId);
+      '&fileId=' + encodeURIComponent(fileId) +
+      '&dl=' + encodeURIComponent(attempt || newDownloadAttemptId());
   }
 
   // 下载列表：prepare 复用/刷新会话快照并下发当前文件表。

@@ -89,18 +89,85 @@ const LEAVE_GRACE: Duration = Duration::from_secs(15);
 const RETAIN_GRACE: Duration = Duration::from_secs(30);
 /// 待下载批次有效期：浏览器可能在确认/续传之间间隔较久；仅保存标识，不持有 fd。
 const PENDING_BATCH_TTL: Duration = Duration::from_secs(5 * 60);
-/// ZIP 下载批次空闲宽限：浏览器并行 Range 下载会先断开/重做探测流，
-/// 单流中断后在宽限内仍无活动流才把批次收口为取消，避免中途误取消任务。
-const BATCH_IDLE_GRACE: Duration = Duration::from_secs(4);
-/// 内容下发读块（与旧 fd 内容源同量级）。
-const READ_BUF_SIZE: usize = 512 * 1024;
-/// 进度通道容量（块）。
-const BODY_CHANNEL_CAPACITY: usize = 16;
+/// 单文件下载取消墓碑有效期：覆盖浏览器/下载管理器的自动重试，新一次点击用新的 `dl` 尝试标识放行。
+pub(crate) const DOWNLOAD_CANCEL_TTL: Duration = Duration::from_secs(5 * 60);
+/// 下载批次空闲宽限：浏览器确认弹窗可能停留较久，下载管理器也会在探测或重连间短暂空档；
+/// 全部活动流结束后需持续这么久仍无新流才收口为取消/失败，避免在用户确认前误取消任务。
+const BATCH_IDLE_GRACE: Duration = Duration::from_secs(30);
+/// 内容下发读块（fd/路径统一口径；配合单块响应体缓冲限制服务端进度领先客户端下载进度）。
+const READ_BUF_SIZE: usize = 128 * 1024;
+/// 响应体通道容量（块）：只保留 1 块背压缓冲，避免多 Range 并发时每流预刷大量字节虚增进度。
+const BODY_CHANNEL_CAPACITY: usize = 1;
+/// 单块送入响应体通道的最长等待（客户端不读/卡死时退出，取消标志检查可提前打断）。
+const BODY_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// 取消/背压等待的轮询间隔上限（阻塞写线程在短间隔内检查取消标志）。
+const BODY_SEND_POLL_MAX: Duration = Duration::from_millis(5);
 
 /// 日志用短会话标识（保留前 8 位）：token 是浏览器访问凭据，不整串落日志。
 fn redact_token(token: &str) -> String {
     let prefix: String = token.chars().take(8).collect();
     format!("{prefix}***")
+}
+
+/// 响应体块发送失败原因：取消（应用主动终止）与通道关闭（客户端断开/长时间不读）。
+enum ChunkSendError {
+    Cancelled,
+    Closed,
+}
+
+/// 阻塞写线程向响应体通道送块：短间隔轮询并检查取消标志，避免通道满时阻塞无法取消。
+fn send_body_chunk_blocking(
+    tx: &mpsc::Sender<Bytes>,
+    chunk: Bytes,
+    cancel: &AtomicBool,
+) -> Result<(), ChunkSendError> {
+    let started = Instant::now();
+    let mut pending = chunk;
+    let mut backoff = Duration::from_millis(1);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ChunkSendError::Cancelled);
+        }
+        match tx.try_send(pending) {
+            Ok(()) => return Ok(()),
+            Err(tokio::sync::mpsc::error::TrySendError::Full(returned)) => {
+                pending = returned;
+                if started.elapsed() >= BODY_STALL_TIMEOUT {
+                    return Err(ChunkSendError::Closed);
+                }
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(BODY_SEND_POLL_MAX);
+            }
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                return Err(ChunkSendError::Closed);
+            }
+        }
+    }
+}
+
+/// 异步内容下发向响应体通道送块：通道满时等待容量或取消标志，超时视作客户端停滞退出。
+async fn send_body_chunk_async(
+    tx: &mpsc::Sender<Bytes>,
+    chunk: Bytes,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<(), ChunkSendError> {
+    let started = Instant::now();
+    loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(ChunkSendError::Cancelled);
+        }
+        if started.elapsed() >= BODY_STALL_TIMEOUT {
+            return Err(ChunkSendError::Closed);
+        }
+        match tokio::time::timeout(Duration::from_millis(20), tx.reserve()).await {
+            Ok(Ok(permit)) => {
+                permit.send(chunk);
+                return Ok(());
+            }
+            Ok(Err(_)) => return Err(ChunkSendError::Closed),
+            Err(_) => {}
+        }
+    }
 }
 
 /// 自研 web 服务配置（与上游 `WebConfig` 解耦，不再复用它）。
@@ -318,6 +385,8 @@ pub struct PendingZipBatch {
     pub all: bool,
     pub created_at: Instant,
     pub expires_at: Instant,
+    /// 应用取消标记：共享给同批次协调状态；置位后所有后续 GET（含 Range 重试）一律拒绝。
+    pub cancel: Arc<AtomicBool>,
     plan: PendingZipPlan,
 }
 
@@ -521,12 +590,21 @@ impl BatchDownloadInner {
 }
 
 impl BatchDownload {
+    #[cfg(test)]
     fn new(plan: BatchStreamPlan, event_tx: Option<mpsc::Sender<ProgressEvent>>) -> Self {
+        Self::new_with_cancel(plan, event_tx, Arc::new(AtomicBool::new(false)))
+    }
+
+    fn new_with_cancel(
+        plan: BatchStreamPlan,
+        event_tx: Option<mpsc::Sender<ProgressEvent>>,
+        cancel: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             batch_id: plan.batch_id,
             total_len: plan.total_len,
             event_tx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel,
             cancel_notify: Notify::new(),
             inner: Mutex::new(BatchDownloadInner {
                 ip: plan.ip,
@@ -551,7 +629,7 @@ impl BatchDownload {
     /// 是否可被同批次新流复用（未终态且未主动取消）。
     fn can_reuse(&self) -> bool {
         let inner = lock(&self.inner);
-        !inner.ended && !inner.cancelled
+        !inner.ended && !inner.cancelled && !self.cancel.load(Ordering::Relaxed)
     }
 
     /// 校验新计划与已冻结的协调状态是否完全一致。
@@ -907,6 +985,9 @@ impl BatchDownload {
                 }
             }
         };
+        // 先唤醒已登记的全部空闲任务（含旧代次），再由 notify_one 留下许可，
+        // 覆盖当前代次空闲任务尚未首次轮询注册等待的窗口。
+        self.cancel_notify.notify_waiters();
         self.cancel_notify.notify_one();
         if events_to_send.is_empty() {
             return;
@@ -937,12 +1018,12 @@ impl BatchDownload {
 
 /// 单文件下载协调状态。
 ///
-/// 同一 token+fileId 的并发/重试 Range 流共享一个任务标识与字节覆盖，避免每个分片
+/// 同一 token + fileId 的并发/重试 Range 流共享一个任务标识与字节覆盖，避免每个分片
 /// 都新建并取消一条任务；纯分片流未收到整包/`bytes=0-` 请求时不发任务事件。
 #[derive(Debug)]
 pub struct SingleFileDownload {
     batch_id: String,
-    map_key: (String, String),
+    map_key: SingleDownloadKey,
     total_len: u64,
     file_id: String,
     ip: String,
@@ -976,7 +1057,7 @@ struct SingleFileState {
 impl SingleFileDownload {
     fn new(
         batch_id: String,
-        map_key: (String, String),
+        map_key: SingleDownloadKey,
         ip: String,
         file_id: String,
         file: AdapterFileDto,
@@ -1015,6 +1096,10 @@ impl SingleFileDownload {
 
     pub(crate) fn batch_id(&self) -> &str {
         &self.batch_id
+    }
+
+    fn map_key(&self) -> SingleDownloadKey {
+        self.map_key.clone()
     }
 
     fn cancel_flag(&self) -> Arc<AtomicBool> {
@@ -1387,6 +1472,9 @@ impl SingleFileDownload {
             self.cancel.store(true, Ordering::SeqCst);
             state.cancelled = true;
         }
+        // 先唤醒全部空闲任务，再由 notify_one 留许可，避免旧代次等待者吞掉通知
+        // 导致当前代次空闲任务继续睡满宽限期、取消终态延迟。
+        self.cancel_notify.notify_waiters();
         self.cancel_notify.notify_one();
     }
 }
@@ -1445,8 +1533,14 @@ fn coverage_add(
     pieces
 }
 
-/// 单文件下载协调表类型：`(token, fileId) → tracker`。
-pub type SingleDownloadMap = HashMap<(String, String), Arc<SingleFileDownload>>;
+/// 单文件下载协调表键：`(token, fileId, 尝试标识)`。
+///
+/// 页面每次触发单文件下载会生成新的 `dl` 尝试标识；浏览器/下载管理器重试同一 URL
+/// 携带相同标识，应用取消后可按该键拒绝旧尝试，而重新点击下载使用新键正常开始。
+pub type SingleDownloadKey = (String, String, String);
+
+/// 单文件下载协调表类型：键 → tracker。
+pub type SingleDownloadMap = HashMap<SingleDownloadKey, Arc<SingleFileDownload>>;
 
 /// 服务共享状态（调用方持锁；`caps` 展示字段由生产方维护，
 /// `has_download`/`file_revision` 在 `/caps` 应答时以文件表为准）。
@@ -1494,8 +1588,10 @@ pub struct WebServiceState {
     pub active_batches: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// ZIP 下载批次协调状态（同批次并发/重试 Range 流共享，按字节覆盖统一收口）。
     pub zip_batches: Arc<Mutex<HashMap<String, Arc<BatchDownload>>>>,
-    /// 单文件下载协调状态（同 token+fileId 的并发/重试 Range 流共享）。
+    /// 单文件下载协调状态（同 token+fileId+尝试标识的并发/重试 Range 流共享）。
     pub single_downloads: Arc<Mutex<SingleDownloadMap>>,
+    /// 单文件下载取消墓碑：旧尝试标识 → 到期时刻；应用取消后拒绝其重试，避免继续下发。
+    pub cancelled_single: Arc<Mutex<HashMap<SingleDownloadKey, Instant>>>,
     /// 上传页关闭宽限：token → 到期时刻；上传进度会移除。
     pub closing: Arc<Mutex<HashMap<String, Instant>>>,
     /// 能力快照变更广播（上传入口开关等；SSE 通知页面刷新 caps）。
@@ -1600,6 +1696,7 @@ impl WebServiceState {
         for (_, tracker) in active_single {
             tracker.cancel();
         }
+        lock(&self.cancelled_single).clear();
         let active = {
             let mut batches = lock(&self.active_batches);
             std::mem::take(&mut *batches)
@@ -1648,10 +1745,66 @@ impl WebServiceState {
     pub fn sweep_retained(&self, now: Instant) {
         lock(&self.retained).retain(|_, entry| entry.deadline > now);
         lock(&self.pending_batches).retain(|_, batch| batch.expires_at > now);
+        lock(&self.cancelled_single).retain(|_, deadline| *deadline > now);
         let expired = lock(&self.sessions).cleanup(now);
         if !expired.is_empty() {
             log::debug!("过期下载会话已清理 count={}", expired.len());
         }
+    }
+
+    /// 应用取消指定下载批次/任务：
+    /// - ZIP 批次标记冻结计划的取消标志并立即终结协调状态，同 batchId 后续所有 GET 拒绝；
+    /// - 单文件任务按 `(token, fileId, dl)` 登记取消墓碑，旧尝试后续 Range 重试拒绝，
+    ///   页面重新点击使用新 `dl` 仍可开始新任务。
+    pub fn cancel_download_batch(&self, batch_id: &str) -> anyhow::Result<()> {
+        let pending_hit = {
+            let pending = lock(&self.pending_batches);
+            if let Some(entry) = pending.get(batch_id) {
+                entry.cancel.store(true, Ordering::SeqCst);
+                true
+            } else {
+                false
+            }
+        };
+        let zip_batch = lock(&self.zip_batches).get(batch_id).cloned();
+        if let Some(batch) = zip_batch {
+            batch.cancel();
+            log::debug!("下载批次已取消 batch={batch_id}");
+            return Ok(());
+        }
+        if pending_hit {
+            // 尚未建立协调状态（仅登记/刚取消）：取消标志已置位，下载入口会拒绝。
+            log::debug!("下载批次已取消 batch={batch_id}");
+            return Ok(());
+        }
+        let single = {
+            // 与 register_single_file_stream 保持锁序：先 single_downloads 再 cancelled_single，
+            // 在同一临界区内登记墓碑，避免新请求在取消瞬间替换 tracker 继续下发。
+            let downloads = lock(&self.single_downloads);
+            if let Some(tracker) = downloads
+                .values()
+                .find(|tracker| tracker.batch_id() == batch_id)
+                .cloned()
+            {
+                let deadline = Instant::now() + DOWNLOAD_CANCEL_TTL;
+                lock(&self.cancelled_single).insert(tracker.map_key(), deadline);
+                Some(tracker)
+            } else {
+                None
+            }
+        };
+        if let Some(tracker) = single {
+            tracker.cancel();
+            log::debug!("单文件下载任务已取消 batch={batch_id}");
+            return Ok(());
+        }
+        let flag = lock(&self.active_batches)
+            .get(batch_id)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("下载批次不存在或已结束: {batch_id}"))?;
+        flag.store(true, Ordering::Relaxed);
+        log::debug!("下载批次已取消 batch={batch_id}");
+        Ok(())
     }
 
     /// 惰性打扫上传侧：返回被终结的完整会话，调用方负责清理
@@ -1960,41 +2113,63 @@ impl WebServiceState {
         None
     }
 
+    /// 判断单文件尝试是否已被应用取消且仍在墓碑有效期内。
+    fn is_single_download_cancelled(&self, key: &SingleDownloadKey, now: Instant) -> bool {
+        let cancelled = lock(&self.cancelled_single);
+        cancelled.get(key).is_some_and(|deadline| *deadline > now)
+    }
+
     /// 登记一条 ZIP 下载流：同批次未终态状态由所有并发/重试流共享；
-    /// 已终态（或已取消）的旧批次被新尝试替换，旧流继续持有旧状态自动收尾。
-    fn register_zip_stream(&self, plan: BatchStreamPlan) -> Arc<BatchDownload> {
+    /// 已终态/已取消的旧批次状态由新尝试替换，旧流继续持有旧状态自动收尾。
+    /// 返回 `None` 表示批次取消标志已置位（应用取消），入口应拒绝且不下发字节。
+    fn register_zip_stream(
+        &self,
+        plan: BatchStreamPlan,
+        cancel: Arc<AtomicBool>,
+    ) -> Option<Arc<BatchDownload>> {
         let batch_id = plan.batch_id.clone();
         let mut batches = lock(&self.zip_batches);
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
         if let Some(existing) = batches.get(&batch_id).cloned() {
             if existing.can_reuse() {
                 if existing.matches_plan(&plan) {
                     existing.register_stream();
-                    return existing;
+                    return Some(existing);
                 }
                 log::warn!("下载批次计划发生变化，重建协调状态 batch={batch_id}");
             }
         }
-        let tracker = Arc::new(BatchDownload::new(plan, self.progress_tx.clone()));
+        let tracker = Arc::new(BatchDownload::new_with_cancel(
+            plan,
+            self.progress_tx.clone(),
+            cancel,
+        ));
         tracker.register_stream();
         batches.insert(batch_id, Arc::clone(&tracker));
-        tracker
+        Some(tracker)
     }
 
-    /// 登记单文件下载流：同 token+fileId 未终态 tracker 复用，否则新建任务标识。
+    /// 登记单文件下载流：同 token+fileId+尝试标识未终态 tracker 复用，否则新建任务标识；
+    /// 命中应用取消墓碑时返回 `None`（旧尝试的自动重试不得继续下发）。
     fn register_single_file_stream(
         &self,
-        token: &str,
-        file_id: &str,
+        key: &SingleDownloadKey,
         full_stream: bool,
         peer_ip: &str,
         file: AdapterFileDto,
         total_len: u64,
-    ) -> Arc<SingleFileDownload> {
-        let key = (token.to_string(), file_id.to_string());
+    ) -> Option<Arc<SingleFileDownload>> {
+        let now = Instant::now();
         let mut trackers = lock(&self.single_downloads);
-        if let Some(existing) = trackers.get(&key).cloned() {
+        // 锁序与 cancel_download_batch 一致：single_downloads → cancelled_single。
+        if self.is_single_download_cancelled(key, now) {
+            return None;
+        }
+        if let Some(existing) = trackers.get(key).cloned() {
             if existing.try_register_stream(full_stream) {
-                return existing;
+                return Some(existing);
             }
         }
         let batch_id = uuid::Uuid::new_v4().to_string();
@@ -2002,15 +2177,15 @@ impl WebServiceState {
             batch_id,
             key.clone(),
             peer_ip.to_string(),
-            file_id.to_string(),
+            key.1.clone(),
             file,
             total_len,
             self.progress_tx.clone(),
         ));
         tracker.try_register_stream(full_stream);
         lock(&self.active_batches).insert(tracker.batch_id.clone(), tracker.cancel_flag());
-        trackers.insert(key, Arc::clone(&tracker));
-        tracker
+        trackers.insert(key.clone(), Arc::clone(&tracker));
+        Some(tracker)
     }
 
     /// 刷新上传会话的活动时刻（字节进度）。
@@ -2824,6 +2999,11 @@ async fn start_download(
         .get("preview")
         .map(|value| value == "1")
         .unwrap_or(false);
+    // 单文件下载尝试标识：页面每次触发下载生成新 `dl`；旧尝试取消后同 URL 重试命中墓碑被拒。
+    let attempt: String = query
+        .get("dl")
+        .map(|value| value.chars().take(64).collect())
+        .unwrap_or_default();
     // 校验会话与快照归属（先释放会话锁，避免与 retained→sessions 的打扫锁序冲突）。
     let snapshot_file = {
         let mut sessions = lock(&state.sessions);
@@ -2873,6 +3053,17 @@ async fn start_download(
         }
     };
     let total = meta_file.size;
+    let single_key: SingleDownloadKey = (token.clone(), file_id.clone(), attempt.clone());
+    // 应用取消旧尝试后，浏览器/下载管理器的自动 Range 重试必须直接拒绝，避免继续下发数据。
+    if !preview && state.is_single_download_cancelled(&single_key, now) {
+        log::debug!(
+            "单文件下载已被应用取消 file={} token={} ip={}",
+            file_id,
+            redact_token(token),
+            peer.ip()
+        );
+        return download_error_response(req, StatusCode::GONE, updated_message);
+    }
     // 内容源按快照定位：现表优先，保留区兜底（宽限内）。
     // `locate_source` 返回独立副本（fd 已 dup），即使随后换表也不受影响。
     let source = match state.locate_source(file_id, now) {
@@ -2897,6 +3088,8 @@ async fn start_download(
         RangeRequest::Full => (0, total, StatusCode::OK),
         RangeRequest::Partial { start, end } => (start, end + 1, StatusCode::PARTIAL_CONTENT),
         RangeRequest::Unsatisfiable => {
+            // 已定位的 fd 副本需在提前返回前关闭，避免越界 Range 请求泄漏 fd。
+            source.close();
             log::debug!("分片范围超出文件大小 file={} 声明={}", file_id, total);
             let mut response = text_response(StatusCode::RANGE_NOT_SATISFIABLE, "范围超出文件大小");
             response.headers_mut().insert(
@@ -2910,29 +3103,83 @@ async fn start_download(
     let file_id_owned = file_id.clone();
     let length = end_exclusive - start;
     let full_stream = start == 0 && end_exclusive == total;
-    let (body_tx, body_rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
-    let body = http_body_util::StreamBody::new(futures_util::stream::unfold(
-        body_rx,
-        |mut rx| async move {
-            rx.recv()
-                .await
-                .map(|chunk| (Ok::<_, std::io::Error>(Frame::data(chunk)), rx))
-        },
-    ));
     let tracker = if preview {
         None
     } else {
-        let tracker = state.register_single_file_stream(
-            token,
-            file_id,
+        let Some(tracker) = state.register_single_file_stream(
+            &single_key,
             full_stream,
             &peer.ip().to_string(),
             adapter_file_dto(&meta_file),
             total,
-        );
+        ) else {
+            // 取消与登记并发竞态：释放刚定位的源，按已取消拒绝。
+            source.close();
+            log::debug!(
+                "单文件下载已被应用取消 file={} token={} ip={}",
+                file_id,
+                redact_token(token),
+                peer.ip()
+            );
+            return download_error_response(req, StatusCode::GONE, updated_message);
+        };
         tracker.flush_events_async().await;
         Some(tracker)
     };
+    let (body_tx, body_rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
+    let body_cancel = tracker.as_ref().map(|tracker| Arc::clone(&tracker.cancel));
+    let body = http_body_util::StreamBody::new(futures_util::stream::unfold(
+        (body_rx, false),
+        move |(mut rx, done)| {
+            let cancel = body_cancel.clone();
+            async move {
+                if done {
+                    return None;
+                }
+                // 应用取消后以响应体错误立即中止连接，不再吐出排队块。
+                if cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                {
+                    return Some((
+                        Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionAborted,
+                            "下载已取消",
+                        )),
+                        (rx, true),
+                    ));
+                }
+                let Some(chunk) = rx.recv().await else {
+                    if cancel
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                    {
+                        return Some((
+                            Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                                std::io::ErrorKind::ConnectionAborted,
+                                "下载已取消",
+                            )),
+                            (rx, true),
+                        ));
+                    }
+                    return None;
+                };
+                if cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                {
+                    return Some((
+                        Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionAborted,
+                            "下载已取消",
+                        )),
+                        (rx, true),
+                    ));
+                }
+                Some((Ok(Frame::data(chunk)), (rx, done)))
+            }
+        },
+    ));
     let serve_state = Arc::clone(&state);
     tokio::spawn(async move {
         let (outcome, error) = serve_content(
@@ -3002,6 +3249,7 @@ async fn start_download(
 /// 流式 ZIP 响应写入器：把 ZIP 字节块送入 HTTP 响应体通道。
 struct ZipResponseWriter {
     tx: mpsc::Sender<Bytes>,
+    cancel: Arc<AtomicBool>,
     client_gone: Arc<AtomicBool>,
     /// 需要跳过的 ZIP 前缀字节数（Range 续传起点）。
     skip_bytes: u64,
@@ -3036,6 +3284,11 @@ struct ZipWriteResult {
 
 impl Write for ZipResponseWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // 已取消/客户端断开后不再送出新块；ZipWriter 的 Drop 仍会 finalize 写中央目录，
+        // 直接丢弃并返回成功，避免阻塞写线程或向 stderr 打印 finalize 失败。
+        if self.cancel.load(Ordering::Relaxed) || self.client_gone.load(Ordering::Relaxed) {
+            return Ok(buf.len());
+        }
         let mut data = buf;
         if self.skip_bytes > 0 {
             let skip = self.skip_bytes.min(data.len() as u64) as usize;
@@ -3051,12 +3304,27 @@ impl Write for ZipResponseWriter {
         }
         let send_len = self.limit_bytes.min(data.len() as u64) as usize;
         let send_offset = self.logical_offset;
-        self.tx
-            .blocking_send(Bytes::copy_from_slice(&data[..send_len]))
-            .map_err(|_| {
+        match send_body_chunk_blocking(
+            &self.tx,
+            Bytes::copy_from_slice(&data[..send_len]),
+            &self.cancel,
+        ) {
+            Ok(()) => {}
+            Err(ChunkSendError::Cancelled) => {
+                // 不能用 Interrupted：ZipWriter 内的 write_all 会自动重试 Interrupted，形成死循环。
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionAborted,
+                    "下载已取消",
+                ));
+            }
+            Err(ChunkSendError::Closed) => {
                 self.client_gone.store(true, Ordering::Relaxed);
-                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "客户端已断开")
-            })?;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "客户端已断开",
+                ));
+            }
+        }
         self.logical_offset = send_offset.saturating_add(send_len as u64);
         self.limit_bytes -= send_len as u64;
         if self.limit_bytes == 0 {
@@ -3224,14 +3492,20 @@ fn write_zip_data_slice(
                 )),
             };
         }
-        if tx
-            .blocking_send(Bytes::copy_from_slice(&buffer[..read]))
-            .is_err()
-        {
-            return ZipWriteResult {
-                outcome: DownloadOutcome::Cancelled,
-                error: Some("写出 zip 失败: 客户端已断开".to_string()),
-            };
+        match send_body_chunk_blocking(&tx, Bytes::copy_from_slice(&buffer[..read]), &cancel) {
+            Ok(()) => {}
+            Err(ChunkSendError::Cancelled) => {
+                return ZipWriteResult {
+                    outcome: DownloadOutcome::Cancelled,
+                    error: Some("下载已取消".to_string()),
+                };
+            }
+            Err(ChunkSendError::Closed) => {
+                return ZipWriteResult {
+                    outcome: DownloadOutcome::Cancelled,
+                    error: Some("写出 zip 失败: 客户端已断开".to_string()),
+                };
+            }
         }
         offset += read as u64;
         let chunk_offset = delivered_offset;
@@ -3292,6 +3566,7 @@ fn write_zip_stream(
     let range_done = Arc::new(AtomicBool::new(false));
     let mut zip = ZipWriter::new_stream(ZipResponseWriter {
         tx,
+        cancel: Arc::clone(&cancel),
         client_gone: Arc::clone(&client_gone),
         skip_bytes: byte_range.skip,
         limit_bytes: byte_range.limit,
@@ -3384,15 +3659,21 @@ fn write_zip_stream(
                 };
             }
             if let Err(e) = zip.write_all(&buffer[..read]) {
-                let cancelled =
-                    cancel.load(Ordering::Relaxed) || client_gone.load(Ordering::Relaxed);
+                let cancelled = cancel.load(Ordering::Relaxed);
+                let gone = client_gone.load(Ordering::Relaxed);
                 return ZipWriteResult {
-                    outcome: if cancelled {
+                    outcome: if cancelled || gone {
                         DownloadOutcome::Cancelled
                     } else {
                         DownloadOutcome::Failed
                     },
-                    error: Some(format!("写出 zip 失败: {e}")),
+                    error: Some(if cancelled {
+                        "下载已取消".to_string()
+                    } else if gone {
+                        "写出 zip 失败: 客户端已断开".to_string()
+                    } else {
+                        format!("写出 zip 失败: {e}")
+                    }),
                 };
             }
             if range_done.load(Ordering::Relaxed) {
@@ -3435,6 +3716,19 @@ fn write_zip_stream(
                 DownloadOutcome::Failed
             },
             error: Some(format!("完成 zip 失败: {e}")),
+        };
+    }
+    // finalize 期间取消/断开会被写入器丢弃并返回成功，收口前需再次确认。
+    let cancelled = cancel.load(Ordering::Relaxed);
+    let gone = client_gone.load(Ordering::Relaxed);
+    if cancelled || gone {
+        return ZipWriteResult {
+            outcome: DownloadOutcome::Cancelled,
+            error: Some(if cancelled {
+                "下载已取消".to_string()
+            } else {
+                "写出 zip 失败: 客户端已断开".to_string()
+            }),
         };
     }
     ZipWriteResult {
@@ -3613,6 +3907,7 @@ async fn prepare_download_batch(
                 all: request.all,
                 created_at: now,
                 expires_at: now + PENDING_BATCH_TTL,
+                cancel: Arc::new(AtomicBool::new(false)),
                 plan,
             },
         );
@@ -3651,6 +3946,10 @@ async fn download_batch(
         log::debug!("下载批次不存在或已过期 batch={} ip={}", batch_id, peer.ip());
         return download_error_response(req, StatusCode::GONE, updated_message);
     };
+    if pending.cancel.load(Ordering::SeqCst) {
+        log::debug!("下载批次已被应用取消 batch={} ip={}", batch_id, peer.ip());
+        return download_error_response(req, StatusCode::GONE, updated_message);
+    }
     if pending.peer_ip != peer.ip().to_string() {
         log::warn!("下载批次归属校验失败 batch={} ip={}", batch_id, peer.ip());
         return download_error_response(req, StatusCode::FORBIDDEN, ended_message);
@@ -3750,16 +4049,78 @@ async fn download_batch(
         files: batch_files,
         spans,
     };
-    let tracker = state.register_zip_stream(plan);
-    let cancel = Arc::clone(&tracker.cancel);
+    // 取消标志与冻结批次共享：应用取消后，既有流观察同一原子标志，后续重试由取消标记拒绝。
+    let cancel = Arc::clone(&pending.cancel);
+    let Some(tracker) = state.register_zip_stream(plan, Arc::clone(&cancel)) else {
+        for entry in entries.iter() {
+            entry.source.close();
+        }
+        log::debug!("下载批次已被应用取消 batch={} ip={}", batch_id, peer.ip());
+        return download_error_response(req, StatusCode::GONE, updated_message);
+    };
+    // 登记与取消竞态：取消可能刚发生在注册检查之后且未命中旧 tracker，需在此收口。
+    if cancel.load(Ordering::SeqCst) {
+        for entry in entries.iter() {
+            entry.source.close();
+        }
+        tracker.cancel();
+        let action =
+            tracker.finish_stream(DownloadOutcome::Cancelled, Some("下载已取消".to_string()));
+        if matches!(action, BatchStreamEnd::Remove) {
+            remove_zip_batch_if_same(&state, batch_id, &tracker);
+        }
+        log::debug!("下载批次已被应用取消 batch={} ip={}", batch_id, peer.ip());
+        return download_error_response(req, StatusCode::GONE, updated_message);
+    }
     let (body_tx, body_rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
-    // 响应体流超时后丢弃接收端，让阻塞写线程的 blocking_send 失败退出。
+    // 响应体流超时后丢弃接收端，让阻塞写线程的发送失败退出；
+    // 取消时立即结束响应体，不再向客户端吐出排队块并唤醒阻塞写线程。
+    let body_cancel = Arc::clone(&cancel);
     let body = http_body_util::StreamBody::new(futures_util::stream::unfold(
-        body_rx,
-        |mut rx| async move {
-            match tokio::time::timeout(Duration::from_secs(30), rx.recv()).await {
-                Ok(Some(chunk)) => Some((Ok::<_, std::io::Error>(Frame::data(chunk)), rx)),
-                Ok(None) | Err(_) => None,
+        (body_rx, false),
+        move |(mut rx, done)| {
+            let cancel = Arc::clone(&body_cancel);
+            async move {
+                if done {
+                    return None;
+                }
+                // 取消后以响应体错误中止连接，不再向客户端吐出排队块并唤醒阻塞写线程。
+                if cancel.load(Ordering::Relaxed) {
+                    return Some((
+                        Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionAborted,
+                            "下载已取消",
+                        )),
+                        (rx, true),
+                    ));
+                }
+                match tokio::time::timeout(BODY_STALL_TIMEOUT, rx.recv()).await {
+                    Ok(Some(chunk)) => {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Some((
+                                Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                                    std::io::ErrorKind::ConnectionAborted,
+                                    "下载已取消",
+                                )),
+                                (rx, true),
+                            ));
+                        }
+                        Some((Ok(Frame::data(chunk)), (rx, done)))
+                    }
+                    Ok(None) => {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Some((
+                                Err::<Frame<Bytes>, std::io::Error>(std::io::Error::new(
+                                    std::io::ErrorKind::ConnectionAborted,
+                                    "下载已取消",
+                                )),
+                                (rx, true),
+                            ));
+                        }
+                        None
+                    }
+                    Err(_) => None,
+                }
             }
         },
     ));
@@ -4876,17 +5237,21 @@ async fn serve_content(
                 let n = n as u64;
                 let chunk_offset = cursor;
                 buf.truncate(n as usize);
-                match tokio::time::timeout(Duration::from_secs(30), body_tx.send(Bytes::from(buf)))
-                    .await
+                match send_body_chunk_async(&body_tx, Bytes::from(buf), cancel_flag.as_ref()).await
                 {
-                    Ok(Ok(())) => {
+                    Ok(()) => {
                         cursor = cursor.saturating_add(n);
                         delivered = delivered.saturating_add(n);
                         if let Some(tracker) = &tracker {
                             tracker.note_delivered(chunk_offset, n).await;
                         }
                     }
-                    Ok(Err(_)) | Err(_) => {
+                    Err(ChunkSendError::Cancelled) => {
+                        outcome = DownloadOutcome::Cancelled;
+                        error = Some("下载已取消".to_string());
+                        break;
+                    }
+                    Err(ChunkSendError::Closed) => {
                         outcome = DownloadOutcome::Cancelled;
                         error = Some("客户端已断开".to_string());
                         break;
@@ -4933,20 +5298,26 @@ async fn serve_content(
                         let n = n as u64;
                         let chunk_offset = cursor;
                         buf.truncate(n as usize);
-                        match tokio::time::timeout(
-                            Duration::from_secs(30),
-                            body_tx.send(Bytes::from(buf)),
+                        match send_body_chunk_async(
+                            &body_tx,
+                            Bytes::from(buf),
+                            cancel_flag.as_ref(),
                         )
                         .await
                         {
-                            Ok(Ok(())) => {
+                            Ok(()) => {
                                 cursor = cursor.saturating_add(n);
                                 delivered = delivered.saturating_add(n);
                                 if let Some(tracker) = &tracker {
                                     tracker.note_delivered(chunk_offset, n).await;
                                 }
                             }
-                            Ok(Err(_)) | Err(_) => {
+                            Err(ChunkSendError::Cancelled) => {
+                                outcome = DownloadOutcome::Cancelled;
+                                error = Some("下载已取消".to_string());
+                                break;
+                            }
+                            Err(ChunkSendError::Closed) => {
                                 outcome = DownloadOutcome::Cancelled;
                                 error = Some("客户端已断开".to_string());
                                 break;
@@ -5579,6 +5950,91 @@ mod zip_stream_tests {
     }
 
     #[test]
+    fn write_zip_stream_cancel_interrupts_blocked_body_send() {
+        use std::sync::mpsc as std_mpsc;
+        let dir = std::env::temp_dir().join(format!(
+            "handysend-zip-cancel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let content = vec![b'k'; 1024 * 1024];
+        let path = dir.join("cancel.bin");
+        std::fs::write(&path, &content).unwrap();
+        let entries = vec![ZipBatchEntry {
+            file_id: "f".to_string(),
+            entry_name: "cancel.bin".to_string(),
+            size: content.len() as u64,
+            last_modified_ms: None,
+            large: false,
+            data_start: 0,
+            data_end: content.len() as u64,
+            source: FileSource::Path(path.to_string_lossy().into_owned()),
+        }];
+        let (tx, mut rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
+        let cancel = Arc::new(AtomicBool::new(true));
+        cancel.store(false, Ordering::SeqCst);
+        let cancel_for_writer = Arc::clone(&cancel);
+        let (result_tx, result_rx) = std_mpsc::channel();
+        let handle = thread::spawn(move || {
+            let result = write_zip_stream(
+                tx,
+                entries,
+                false,
+                None,
+                cancel_for_writer,
+                ZipByteRange {
+                    skip: 0,
+                    limit: u64::MAX,
+                },
+            );
+            let _ = result_tx.send(result);
+        });
+        // 取走首块（本地头）后不再消费，写线程会卡在容量为 1 的响应体通道上。
+        assert!(rx.blocking_recv().is_some(), "应收到首块");
+        thread::sleep(Duration::from_millis(30));
+        cancel.store(true, Ordering::SeqCst);
+        let result = result_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("取消后阻塞写线程应及时退出，不能因 Interrupted 重试死循环");
+        assert_eq!(result.outcome, DownloadOutcome::Cancelled);
+        assert_eq!(result.error.as_deref(), Some("下载已取消"));
+        drop(rx);
+        handle.join().expect("写线程异常");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zip_writer_discards_after_abort_without_blocking() {
+        for (cancel_flag, gone_flag) in [(true, false), (false, true)] {
+            let (tx, mut rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
+            // 填满通道，验证中止后 ZipWriter Drop 触发的 finalize 写入不会再次阻塞发送。
+            tx.try_send(Bytes::from_static(b"queued")).unwrap();
+            let mut writer = ZipResponseWriter {
+                tx,
+                cancel: Arc::new(AtomicBool::new(cancel_flag)),
+                client_gone: Arc::new(AtomicBool::new(gone_flag)),
+                skip_bytes: 0,
+                limit_bytes: 16,
+                range_done: Arc::new(AtomicBool::new(false)),
+                logical_offset: 0,
+                tracker: None,
+            };
+            let started = Instant::now();
+            assert_eq!(writer.write(b"finalize").unwrap(), 8);
+            assert!(
+                started.elapsed() < Duration::from_millis(100),
+                "中止后写入应立即丢弃，不得等待响应体通道"
+            );
+            assert!(rx.try_recv().is_ok(), "不应再送入新块");
+            assert!(rx.try_recv().is_err(), "通道不应新增数据");
+        }
+    }
+
+    #[test]
     fn write_zip_data_slice_validates_source_length_like_slow_path() {
         let dir = std::env::temp_dir().join(format!(
             "handysend-zip-slice-len-{}-{}",
@@ -5931,6 +6387,71 @@ mod batch_download_tests {
         assert!(drain_events(&mut rx).is_empty());
     }
 
+    /// 多次空闲代次并存时，取消必须唤醒当前代次空闲任务并尽快移除已取消批次。
+    #[tokio::test]
+    async fn cancel_during_idle_with_stale_generation_removes_zip_batch() {
+        let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
+        let tracker = Arc::new(BatchDownload::new(
+            plan_with_files("batch-idle-stale", 100, vec![("f1", "a.bin", 100, 0, 100)]),
+            Some(tx),
+        ));
+        let state = Arc::new(WebServiceState::default());
+        lock(&state.zip_batches).insert("batch-idle-stale".to_string(), Arc::clone(&tracker));
+        tracker.register_stream();
+        {
+            // 生产路径同样在阻塞线程启动批次（事件发送使用 blocking_send）。
+            let tracker_start = Arc::clone(&tracker);
+            tokio::task::spawn_blocking(move || tracker_start.start_if_needed())
+                .await
+                .expect("启动批次任务失败");
+        }
+        let _ = drain_events(&mut rx);
+        let first_generation = match tracker.finish_stream(
+            DownloadOutcome::Cancelled,
+            Some("写出 zip 失败: 客户端已断开".to_string()),
+        ) {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("首个流结束后应进入空闲宽限"),
+        };
+        schedule_zip_batch_idle(
+            Arc::clone(&state),
+            "batch-idle-stale".to_string(),
+            Arc::clone(&tracker),
+            first_generation,
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        // 宽限内新流注册并结束，产生第二代空闲任务；第一代仍在等待。
+        tracker.register_stream();
+        let second_generation = match tracker.finish_stream(
+            DownloadOutcome::Cancelled,
+            Some("写出 zip 失败: 客户端已断开".to_string()),
+        ) {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("新流结束后应重新进入空闲宽限"),
+        };
+        assert_ne!(first_generation, second_generation);
+        schedule_zip_batch_idle(
+            Arc::clone(&state),
+            "batch-idle-stale".to_string(),
+            Arc::clone(&tracker),
+            second_generation,
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        tracker.cancel();
+        let cancelled = drain_events(&mut rx);
+        assert_eq!(count_ended(&cancelled, DownloadOutcome::Cancelled), 1);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !lock(&state.zip_batches).is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            lock(&state.zip_batches).is_empty(),
+            "取消后应唤醒当前代次并及时移除批次状态"
+        );
+    }
+
     /// 已成功终态后再取消：仍置共享标志以停止残余活动流，但不得重复发 Ended。
     #[test]
     fn cancel_after_success_sets_flag_without_extra_events() {
@@ -6068,7 +6589,7 @@ mod single_file_download_tests {
     fn new_tracker(total_len: u64, tx: mpsc::Sender<ProgressEvent>) -> SingleFileDownload {
         SingleFileDownload::new(
             "single-batch".to_string(),
-            ("token".to_string(), "f1".to_string()),
+            ("token".to_string(), "f1".to_string(), String::new()),
             "127.0.0.1".to_string(),
             "f1".to_string(),
             file_dto("f1", "a.bin", total_len),
@@ -6258,6 +6779,67 @@ mod single_file_download_tests {
                 ..
             }
         ));
+    }
+
+    /// 多次空闲代次并存时，取消必须唤醒当前代次空闲任务立即发出取消终态并清理映射。
+    #[tokio::test]
+    async fn cancel_wakes_stale_and_current_idle_tasks_and_cleans_up() {
+        let (tx, mut rx) = mpsc::channel(64);
+        let tracker = Arc::new(new_tracker(100, tx));
+        let state = Arc::new(WebServiceState::default());
+        lock(&state.single_downloads).insert(tracker.map_key(), Arc::clone(&tracker));
+        lock(&state.active_batches).insert(tracker.batch_id().to_string(), tracker.cancel_flag());
+        assert!(tracker.try_register_stream(true));
+        tracker.flush_events_async().await;
+        let _ = drain_single(&mut rx);
+
+        let first_generation = match tracker
+            .finish_stream(DownloadOutcome::Cancelled, Some("客户端已断开".to_string()))
+            .await
+        {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("首个流结束后应进入空闲宽限"),
+        };
+        schedule_single_download_idle(Arc::clone(&state), Arc::clone(&tracker), first_generation);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        // 宽限内新流注册并结束，产生第二代空闲任务；第一代仍在等待。
+        assert!(tracker.try_register_stream(false));
+        let second_generation = match tracker
+            .finish_stream(DownloadOutcome::Cancelled, Some("客户端已断开".to_string()))
+            .await
+        {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("新流结束后应重新进入空闲宽限"),
+        };
+        assert_ne!(first_generation, second_generation);
+        schedule_single_download_idle(Arc::clone(&state), Arc::clone(&tracker), second_generation);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        tracker.cancel();
+        let event = tokio::time::timeout(Duration::from_millis(500), rx.recv())
+            .await
+            .expect("取消后应尽快发出取消终态")
+            .expect("进度通道关闭");
+        assert!(matches!(
+            event,
+            ProgressEvent::DownloadEnded {
+                outcome: DownloadOutcome::Cancelled,
+                ..
+            }
+        ));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !lock(&state.single_downloads).is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            lock(&state.single_downloads).is_empty(),
+            "取消后应清理单文件下载映射"
+        );
+        assert!(
+            lock(&state.active_batches).is_empty(),
+            "取消后应清理活动下载标志"
+        );
     }
 
     /// 先到的纯 Range 已覆盖完整后，整包请求启动任务时需补齐 Started→Progress→FileDone→Ended。

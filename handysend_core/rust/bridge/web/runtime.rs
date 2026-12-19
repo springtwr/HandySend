@@ -250,6 +250,7 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
         active_batches: Arc::new(Mutex::new(HashMap::new())),
         zip_batches: Arc::new(Mutex::new(HashMap::new())),
         single_downloads: Arc::new(Mutex::new(HashMap::new())),
+        cancelled_single: Arc::new(Mutex::new(HashMap::new())),
         closing: Arc::new(Mutex::new(HashMap::new())),
         caps_events: Some(caps_events),
         shutdown: Arc::new(ShutdownSignal::default()),
@@ -509,37 +510,10 @@ pub fn set_upload_targets(token: &str, targets_json: &str) -> anyhow::Result<u32
     Ok(applied as u32)
 }
 
-/// 取消指定下载批次：设置取消标志，写循环在下个读块停止。
-///
-/// 优先命中 ZIP 批次协调状态（同批次所有并发 Range 流共享取消标志），
-/// 未命中时回退单文件下载的 `active_batches` 独立标志。
+/// 取消指定下载批次/任务：交由服务状态置位共享取消标志并阻止同批次/旧尝试重试。
 pub fn cancel_download(batch_id: &str) -> anyhow::Result<()> {
     let state = current_state().ok_or_else(|| anyhow::anyhow!("网页服务未运行"))?;
-    let zip_batch = lock(&state.zip_batches).get(batch_id).cloned();
-    if let Some(batch) = zip_batch {
-        batch.cancel();
-        log::debug!("下载批次已取消 batch={batch_id}");
-        return Ok(());
-    }
-    let single_batch = {
-        let downloads = lock(&state.single_downloads);
-        downloads
-            .values()
-            .find(|tracker| tracker.batch_id() == batch_id)
-            .cloned()
-    };
-    if let Some(tracker) = single_batch {
-        tracker.cancel();
-        log::debug!("单文件下载任务已取消 batch={batch_id}");
-        return Ok(());
-    }
-    let flag = lock(&state.active_batches)
-        .get(batch_id)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("下载批次不存在或已结束: {batch_id}"))?;
-    flag.store(true, std::sync::atomic::Ordering::Relaxed);
-    log::debug!("下载批次已取消 batch={batch_id}");
-    Ok(())
+    state.cancel_download_batch(batch_id)
 }
 
 /// 触发全量惰性打扫（供 ArkTS 侧超时驱动调用）。
