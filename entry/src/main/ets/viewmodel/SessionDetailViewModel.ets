@@ -24,6 +24,7 @@ import {
   displayFileCount,
   isPreparing,
   isTerminalStage,
+  displayStageOf,
   resolveSessionActions
 } from '../model/transfer/TransferSession';
 import {
@@ -64,7 +65,7 @@ import {
   decideTextPreview
 } from '../utils/FilePreviewPolicy';
 import { MediaFileInfo } from '../model/Types';
-import { SpeedEstimator } from '../utils/SpeedEstimator';
+import { SPEED_STALE_MS, SpeedEstimator } from '../utils/SpeedEstimator';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 
@@ -329,9 +330,8 @@ function historyFileToSessionFile(entry: SessionHistoryFileEntry): SessionFile {
   return file;
 }
 
-// 速度显示同步间隔与过期阈值（毫秒）
+// 速度显示同步间隔（毫秒）
 const DISPLAY_SYNC_INTERVAL: number = 1000;
-const SPEED_STALE_MS: number = 3000;
 // 详情页走时刷新间隔（毫秒）：任务/传输耗时随墙钟增长，等待确认等无事件阶段也须自行走时
 const LIVE_TIMING_TICK_MS: number = 1000;
 
@@ -480,9 +480,9 @@ export class SessionDetailViewModel {
     return this.historyEntry !== undefined;
   }
 
-  /** 当前统一状态（实时会话实时读取，历史条目取结果映射）。 */
+  /** 当前统一状态（实时会话取展示口径，历史条目取结果映射）。 */
   currentStage(): SessionStage {
-    return this.session !== undefined ? this.session.stage : this.historyStage();
+    return this.session !== undefined ? displayStageOf(this.session) : this.historyStage();
   }
 
   /** 是否为发送方向（实时会话取数据流向；历史条目取归档的数据流向）。 */

@@ -248,6 +248,9 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
         session_events: Some(session_events),
         pending_batches: Arc::new(Mutex::new(HashMap::new())),
         active_batches: Arc::new(Mutex::new(HashMap::new())),
+        zip_batches: Arc::new(Mutex::new(HashMap::new())),
+        single_downloads: Arc::new(Mutex::new(HashMap::new())),
+        cancelled_single: Arc::new(Mutex::new(HashMap::new())),
         closing: Arc::new(Mutex::new(HashMap::new())),
         caps_events: Some(caps_events),
         shutdown: Arc::new(ShutdownSignal::default()),
@@ -331,6 +334,10 @@ async fn stop_internal_async() {
         log::info!("服务已停止");
     }
     if let Some(state) = state {
+        // 直接停止/重建路径也必须先收口批次与临时文件，避免绕过 ArkTS mark_stopped 时遗留资源；
+        // mark_stopped 内含同步清理与事件入队，放到阻塞线程避免占用异步工作线程。
+        let cleanup_state = std::sync::Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || cleanup_state.mark_stopped()).await;
         state.shutdown.trigger();
     }
     if let Some(task) = server_task {
@@ -361,6 +368,8 @@ fn stop_internal() {
         log::info!("服务已停止");
     }
     if let Some(state) = state {
+        // 同步硬停止前先清理批次/上传临时文件并取消活动流。
+        state.mark_stopped();
         state.shutdown.trigger();
     }
     if let Some(task) = server_task {
@@ -501,16 +510,10 @@ pub fn set_upload_targets(token: &str, targets_json: &str) -> anyhow::Result<u32
     Ok(applied as u32)
 }
 
-/// 取消指定下载批次：设置取消标志，写循环在下个读块停止。
+/// 取消指定下载批次/任务：交由服务状态置位共享取消标志并阻止同批次/旧尝试重试。
 pub fn cancel_download(batch_id: &str) -> anyhow::Result<()> {
     let state = current_state().ok_or_else(|| anyhow::anyhow!("网页服务未运行"))?;
-    let flag = lock(&state.active_batches)
-        .get(batch_id)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("下载批次不存在或已结束: {batch_id}"))?;
-    flag.store(true, std::sync::atomic::Ordering::Relaxed);
-    log::debug!("下载批次已取消 batch={batch_id}");
-    Ok(())
+    state.cancel_download_batch(batch_id)
 }
 
 /// 触发全量惰性打扫（供 ArkTS 侧超时驱动调用）。
@@ -670,9 +673,67 @@ mod tests {
             .await
             .expect("首次启动失败");
         assert!(first > 0);
+        let first_state = super::current_state().expect("首次启动后应有运行态");
+        // 模拟直接重启时仍有活跃上传会话与半成品临时文件，必须被停止收口清理。
+        let temp_root =
+            std::env::temp_dir().join(format!("handysend-runtime-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let final_path = temp_root.join("pending.bin").to_string_lossy().into_owned();
+        let part_path = crate::bridge::web::upload::part_path(&final_path);
+        std::fs::create_dir_all(part_path.parent().unwrap()).unwrap();
+        std::fs::write(&part_path, b"half").unwrap();
+        let now = std::time::Instant::now();
+        crate::bridge::lock(&first_state.uploads).insert_pending(
+            crate::bridge::web::upload::UploadSession {
+                token: "runtime-stop-token".to_string(),
+                client_id: "client".to_string(),
+                batch_key: "batch".to_string(),
+                share_id: "share".to_string(),
+                peer_ip: "127.0.0.1".to_string(),
+                user_agent: None,
+                created_at: now,
+                last_activity: now,
+                state: crate::bridge::web::upload::UploadState::Pending { decision_tx: None },
+                files: std::collections::HashMap::from([(
+                    "f1".to_string(),
+                    crate::bridge::web::upload::UploadFile {
+                        file_id: "f1".to_string(),
+                        file_name: "pending.bin".to_string(),
+                        file_type: "application/octet-stream".to_string(),
+                        preview: None,
+                        size: 4,
+                        received: 0,
+                        path: final_path,
+                        done: false,
+                        uploading: false,
+                    },
+                )]),
+                declared_files: 1,
+                download_started: false,
+            },
+        );
         let config = format!(r#"{{"port":{first},"uploadDir":""}}"#);
         let second = start(&config).await.expect("同端口重启失败");
         assert_eq!(second, first);
+        // 同端口重建前必须收口旧实例状态（清空会话/文件/上传临时文件并进入 stopped 态）。
+        assert_eq!(
+            crate::bridge::lock(&first_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
+        assert!(crate::bridge::lock(&first_state.sessions)
+            .sessions
+            .is_empty());
+        assert!(crate::bridge::lock(&first_state.uploads)
+            .sessions
+            .is_empty());
+        assert!(!part_path.exists(), "停止收口必须清理上传半成品临时文件");
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let second_state = super::current_state().expect("重启后应有运行态");
         stop();
+        // 同步硬停止同样执行收口语义。
+        assert_eq!(
+            crate::bridge::lock(&second_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
     }
 }

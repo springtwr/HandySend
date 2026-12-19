@@ -237,11 +237,11 @@ impl UploadStore {
                     {
                         Some(SessionEndReason::PeerNoDownload)
                     }
-                    // 已开始上传后长时间无活动：清理服务端会话。正在写盘的
-                    // 文件请求（`uploading`）不算空闲，避免把大文件传到一半收掉。
+                    // 已开始上传后长时间无活动：即使有请求正在写盘（`uploading`）
+                    // 也要按最近活动时刻回收——持续传输会随进度刷新活动时刻，
+                    // 只有真正卡死/断网的 uploading 会话才会落入这里。
                     UploadState::Accepted
                         if session.download_started
-                            && !session.files.values().any(|file| file.uploading)
                             && now.duration_since(session.last_activity) >= timeouts.idle =>
                     {
                         Some(SessionEndReason::PeerIdle)
@@ -583,5 +583,29 @@ mod tests {
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].0.token, "up-4");
         assert_eq!(ended[0].1, SessionEndReason::PendingTimeout);
+    }
+
+    #[test]
+    fn test_sweep_accepted_upload_with_uploading_file_still_expires() {
+        let mut store = UploadStore {
+            timeouts: SessionTimeouts {
+                idle: Duration::from_millis(10),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (mut session, _rx) = pending_session("up-uploading");
+        session.state = UploadState::Accepted;
+        session.download_started = true;
+        let mut file = upload_file("f1", "/tmp/uploading-a.txt");
+        file.uploading = true;
+        session.files.insert("f1".to_string(), file);
+        store.insert_pending(session);
+        std::thread::sleep(Duration::from_millis(25));
+        let ended = store.sweep(Instant::now());
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].0.token, "up-uploading");
+        assert_eq!(ended[0].1, SessionEndReason::PeerIdle);
+        assert!(!store.contains("up-uploading"));
     }
 }

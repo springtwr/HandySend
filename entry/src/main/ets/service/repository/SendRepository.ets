@@ -16,7 +16,8 @@ import {
   NativeFileToSend,
   NativeHttpError,
   NativeSendResult,
-  NativeCancelTarget
+  NativeCancelTarget,
+  NativeSendPrepareAcceptedEvent
 } from '../../model/NativeTypes';
 import {
   nativeSendFiles,
@@ -52,6 +53,7 @@ import {
   PeerIdentity,
   clearPrep,
   getSession as getRegistrySession,
+  markPeerAccepted,
   replaceTerminalSessionsForPeer,
   setPrepProgress,
   setSessionFiles,
@@ -1347,6 +1349,42 @@ function findSendSessionByFile(fileId: string): SendSessionState | undefined {
     }
   });
   return found;
+}
+
+/** 按会话专属发送键定位发起中的发送会话（发送键仅本进程内有效，归属唯一）。 */
+function findSendSessionByNativeKey(sendKey: string): SendSessionState | undefined {
+  let found: SendSessionState | undefined = undefined;
+  sendSessions.forEach((state: SendSessionState) => {
+    if (found !== undefined) {
+      return;
+    }
+    if (getLocalSendNativeKey(state.unifiedSessionId) === sendKey) {
+      found = state;
+    }
+  });
+  return found;
+}
+
+/**
+ * 对端确认发送（prepare-upload 成功返回会话标识）：按发送键定位发起中的发送会话，
+ * 回填接收方会话标识并标记统一会话已获对端确认，使任务状态在对端确认的瞬间切为传输中。
+ * 迟到或未知发送键的事件直接忽略。
+ */
+export function handleSendPrepareAcceptedTyped(event: NativeSendPrepareAcceptedEvent): void {
+  if (event.sendKey.length === 0) {
+    return;
+  }
+  let state: SendSessionState | undefined = findSendSessionByNativeKey(event.sendKey);
+  if (state === undefined) {
+    return;
+  }
+  if (event.sessionId.length > 0) {
+    updateSendSessionReceiverId(state.sessionId, event.sessionId);
+    updateProtocolSessionId(state.unifiedSessionId, event.sessionId);
+  }
+  markPeerAccepted(state.unifiedSessionId);
+  logger.debug('对端已确认接收 统一会话=' + state.unifiedSessionId +
+    ' 协议会话标识=' + event.sessionId);
 }
 
 /**

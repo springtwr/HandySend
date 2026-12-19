@@ -610,7 +610,7 @@ async fn test_bridge_send_files_to_multi_receivers() {
         .unwrap();
 
     // 发送方身份（独立 state）
-    let sender = new_state_with_event_tx().0;
+    let (sender, mut sender_rx) = new_state_with_event_tx();
     init_identity(&sender, "bridge-sender");
 
     // 发送文件（真实临时文件）
@@ -669,6 +669,21 @@ async fn test_bridge_send_files_to_multi_receivers() {
         _ => unreachable!(),
     };
     server::accept_transfer(&recv_a, &session_a, &["bm-1".to_string()]).unwrap();
+    // 对端确认后桥接层在首个上传进度之前发出 sendPrepareAccepted（供 ArkTS 立即切换状态）
+    let accepted_a = wait_for_event(&mut sender_rx, |e| {
+        matches!(e, BridgeEvent::SendPrepareAccepted { .. })
+    })
+    .await;
+    match accepted_a {
+        BridgeEvent::SendPrepareAccepted {
+            send_key,
+            session_id,
+        } => {
+            assert_eq!(send_key, "send_target_a");
+            assert_eq!(session_id, session_a);
+        }
+        _ => unreachable!(),
+    }
     let res_a = send_task_a.await.unwrap().unwrap();
     let val_a: serde_json::Value = serde_json::from_str(&res_a).unwrap();
     assert_eq!(val_a["success"], true, "发送给 A 应成功: {res_a}");
@@ -710,6 +725,20 @@ async fn test_bridge_send_files_to_multi_receivers() {
         _ => unreachable!(),
     };
     server::accept_transfer(&recv_b, &session_b, &["bm-1".to_string()]).unwrap();
+    let accepted_b = wait_for_event(&mut sender_rx, |e| {
+        matches!(e, BridgeEvent::SendPrepareAccepted { .. })
+    })
+    .await;
+    match accepted_b {
+        BridgeEvent::SendPrepareAccepted {
+            send_key,
+            session_id,
+        } => {
+            assert_eq!(send_key, "send_target_b");
+            assert_eq!(session_id, session_b);
+        }
+        _ => unreachable!(),
+    }
     let res_b = send_task_b.await.unwrap().unwrap();
     let val_b: serde_json::Value = serde_json::from_str(&res_b).unwrap();
     assert_eq!(val_b["success"], true, "发送给 B 应成功: {res_b}");

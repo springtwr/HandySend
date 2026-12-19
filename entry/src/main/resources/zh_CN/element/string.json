@@ -1925,6 +1925,14 @@
       "value": "文本"
     },
     {
+      "name": "transfer_center_file_progress",
+      "value": "%d / %d"
+    },
+    {
+      "name": "transfer_center_eta",
+      "value": "剩余 %s"
+    },
+    {
       "name": "session_meta_performance_title",
       "value": "传输详情"
     },

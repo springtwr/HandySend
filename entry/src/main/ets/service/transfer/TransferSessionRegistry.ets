@@ -488,6 +488,20 @@ export function createSession(input: SessionCreateInput): TransferSession {
 }
 
 /**
+ * 标记外发会话已获对端确认（发送侧 prepare-upload 成功返回 / 协议阶段进入传输）：
+ * 幂等、仅非终态生效，写入后发布变更通知以驱动展示状态立即切换。
+ */
+export function markPeerAccepted(sessionId: string): void {
+  let session = sessions.get(sessionId);
+  if (session === undefined || isTerminalStage(session.stage) || session.peerAccepted) {
+    return;
+  }
+  session.peerAccepted = true;
+  touchActivity(session);
+  notifyChange();
+}
+
+/**
  * 创建后回填协议会话标识：仅当会话存在、当前为空、参数非空且会话非终态时写入，
  * 写入后发布变更通知以驱动展示刷新；其余情形一律空操作（不覆盖已有非空值、终态不改写）。
  * 用途：局域网发送在 prepare-upload 握手完成后才由协议返回接收方标识，创建时物理上不可知，

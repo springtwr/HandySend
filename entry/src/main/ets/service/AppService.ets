@@ -17,6 +17,7 @@ import {
   NativeSessionEndEvent,
   NativeCancelReceivedEvent,
   NativePrepareUploadAbortedEvent,
+  NativeSendPrepareAcceptedEvent,
   NativeProgressEvent,
   NativeChecksumProgressEvent,
   NativeWebAccessEvent,
@@ -33,7 +34,11 @@ import {
 } from '../model/NativeTypes';
 import { ReceiveHistoryEntry, SendSessionState } from '../model/Types';
 import { getHistory } from './repository/ReceiveHistoryService';
-import { getSendSessions, isTerminalSendStatus } from './repository/SendRepository';
+import {
+  getSendSessions,
+  handleSendPrepareAcceptedTyped,
+  isTerminalSendStatus
+} from './repository/SendRepository';
 import { getLogger, initLogger, registerAddLog } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { initBackgroundAttentionNotifier } from './BackgroundAttentionNotifier';
@@ -508,6 +513,9 @@ export function initAppService(context: common.UIAbilityContext): void {
     });
     onBridgeEvent('cancelReceived', (e: NativeEvent) => {
       handleCancelReceivedEventTyped(e as NativeCancelReceivedEvent);
+    });
+    onBridgeEvent('sendPrepareAccepted', (e: NativeEvent) => {
+      handleSendPrepareAcceptedTyped(e as NativeSendPrepareAcceptedEvent);
     });
     onBridgeEvent('uploadProgress', (e: NativeEvent) => {
       handleProgressUpdateTyped(e as NativeProgressEvent);

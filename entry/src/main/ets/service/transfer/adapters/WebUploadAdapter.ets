@@ -4,8 +4,9 @@
  * 一次浏览器上传 = 一个统一会话（token 键，多浏览器不互踢）。
  * 与下载对称：服务端是决策与落盘的事实源，字节级进度经
  * `WebUploadProgress` 事件推进，终态判定策略：
- * - 静默窗口：全部已知文件完成后，静默期内无新文件/进度即判定成功终态；
- * - 接受后无活动超时：确认后长时间无任何文件活动则终结该会话。
+ * - 成功：声明清单内全部文件都收到完成事件并回填最终路径后立即成功收口，
+ *   不再依据已知文件子集或静默窗口猜测；
+ * - 无活动超时：待确认/等首包/传输中长时间无活动则终结会话并同步通知原生清理。
  * 对端以客户端 IP 描述符兜底（网页来源由来源徽标表达）。
  * 落盘位置由服务端在完成事件中给出（暂存目录），归档到 Download
  * 与接收历史由仓库在终态后承接（见 WebShareRepository）。
@@ -31,6 +32,7 @@ import {
   createSession,
   finish,
   getSession,
+  markFileCompleted,
   setStage,
   setStageProgress,
   updateFileProgress,
@@ -42,8 +44,7 @@ export const WEB_UPLOAD_KEY: string = 'web-upload';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SessionAdapter', '协议适配');
 
-// 与下载侧同口径（待确认 60s / 等首包 120s / 传输中无活动 30s / 成功静默 3s）
-const WEB_UPLOAD_QUIET_MS: number = 3000;
+// 与下载侧同口径（待确认 60s / 等首包 120s / 传输中无活动 120s）
 const PENDING_CONFIRM_TIMEOUT_MS: number = 60000;
 const WAIT_FIRST_FILE_TIMEOUT_MS: number = 120000;
 const UPLOAD_IDLE_TIMEOUT_MS: number = 2 * 60 * 1000;
@@ -60,7 +61,6 @@ interface BurstContext {
   // 对端 IP（仅展示与日志；终态判定一律按键，不按 IP）
   ip: string
   knownFiles: Map<string, KnownFile>
-  quietTimer: number
   idleTimer: number
 }
 
@@ -94,32 +94,16 @@ function capabilities(): SessionCapabilities {
 }
 
 function clearTimers(ctx: BurstContext): void {
-  if (ctx.quietTimer >= 0) {
-    clearTimeout(ctx.quietTimer);
-    ctx.quietTimer = -1;
-  }
   if (ctx.idleTimer >= 0) {
     clearTimeout(ctx.idleTimer);
     ctx.idleTimer = -1;
   }
 }
 
-function allFilesDone(ctx: BurstContext): boolean {
-  let known: number = 0;
-  let done: number = 0;
-  ctx.knownFiles.forEach((file: KnownFile) => {
-    known++;
-    if (file.done) {
-      done++;
-    }
-  });
-  return known > 0 && done === known;
-}
-
 /**
  * 声明清单内的文件是否全部落盘完成。
  * 浏览器在建会话时一次性声明本批全部文件，服务端也会拒绝未声明的 fileId，
- * 故清单即完整集合，无需靠静默窗口猜测是否还有后续文件。
+ * 故清单即完整集合；必须每个声明文件都完成且已回填最终路径，不能用已知文件子集提前判定成功。
  */
 function allDeclaredFilesDone(ctx: BurstContext): boolean {
   let session = getSession(ctx.unifiedId);
@@ -136,7 +120,7 @@ function allDeclaredFilesDone(ctx: BurstContext): boolean {
   return true;
 }
 
-/** 声明清单全部落盘即成功终结（文件状态与路径均已定型，无需再等静默窗口）。 */
+/** 声明清单全部落盘即成功终结（文件状态与路径均已定型）。 */
 function finishIfAllDone(ctx: BurstContext): void {
   if (!allDeclaredFilesDone(ctx)) {
     return;
@@ -144,24 +128,6 @@ function finishIfAllDone(ctx: BurstContext): void {
   clearTimers(ctx);
   bursts.delete(ctx.token);
   finish(ctx.unifiedId, SessionStage.succeeded);
-}
-
-/** 安排静默窗口判定：窗口结束且文件全部完成则成功终态（归档由仓库承接）。 */
-function scheduleQuietCheck(ctx: BurstContext): void {
-  if (ctx.quietTimer >= 0) {
-    clearTimeout(ctx.quietTimer);
-  }
-  ctx.quietTimer = setTimeout(() => {
-    ctx.quietTimer = -1;
-    let session = getSession(ctx.unifiedId);
-    if (session === undefined) {
-      return;
-    }
-    if (allFilesDone(ctx)) {
-      finish(ctx.unifiedId, SessionStage.succeeded);
-      bursts.delete(ctx.token);
-    }
-  }, WEB_UPLOAD_QUIET_MS);
 }
 
 /**
@@ -181,25 +147,45 @@ function scheduleIdleTimeout(ctx: BurstContext): void {
     (notStarted ? WAIT_FIRST_FILE_TIMEOUT_MS : UPLOAD_IDLE_TIMEOUT_MS);
   ctx.idleTimer = setTimeout(() => {
     ctx.idleTimer = -1;
-    let current = getSession(ctx.unifiedId);
-    if (current === undefined) {
-      return;
-    }
-    if (current.stage === SessionStage.awaitingConfirmation) {
-      logger.debug('网页上传待确认超时 token=' + redactSessionToken(ctx.token));
-      if (expireInvoker !== undefined) {
-        expireInvoker(ctx.token);
-      }
-      finish(ctx.unifiedId, SessionStage.cancelled, '待确认超时', 'pending_timeout');
-    } else if (ctx.knownFiles.size === 0) {
-      logger.debug('网页上传等待对方开始超时 token=' + redactSessionToken(ctx.token));
-      finish(ctx.unifiedId, SessionStage.cancelled, '对方未上传任何文件', 'peer_no_upload');
-    } else {
-      logger.debug('网页上传空闲超时 token=' + redactSessionToken(ctx.token));
-      finish(ctx.unifiedId, SessionStage.failed, '对端长时间无数据', 'peer_idle');
-    }
-    bursts.delete(ctx.token);
+    handleWebUploadIdleTimeout(ctx.token);
   }, delay);
+}
+
+/**
+ * 空闲/等待超时收口（定时器回调与测试直接驱动共用）。
+ * 三个超时分支都必须通知原生侧收口/清理上传会话与临时文件；
+ * 否则卡死请求体会一直占用服务端会话、临时文件与连接资源。
+ */
+export function handleWebUploadIdleTimeout(token: string): void {
+  let ctx = bursts.get(token);
+  if (ctx === undefined) {
+    return;
+  }
+  let current = getSession(ctx.unifiedId);
+  if (current === undefined || isTerminalStage(current.stage)) {
+    bursts.delete(token);
+    return;
+  }
+  if (current.stage === SessionStage.awaitingConfirmation) {
+    logger.debug('网页上传待确认超时 token=' + redactSessionToken(ctx.token));
+    if (expireInvoker !== undefined) {
+      expireInvoker(ctx.token);
+    }
+    finish(ctx.unifiedId, SessionStage.cancelled, '待确认超时', 'pending_timeout');
+  } else if (ctx.knownFiles.size === 0) {
+    logger.debug('网页上传等待对方开始超时 token=' + redactSessionToken(ctx.token));
+    if (expireInvoker !== undefined) {
+      expireInvoker(ctx.token);
+    }
+    finish(ctx.unifiedId, SessionStage.cancelled, '对方未上传任何文件', 'peer_no_upload');
+  } else {
+    logger.debug('网页上传空闲超时 token=' + redactSessionToken(ctx.token));
+    if (expireInvoker !== undefined) {
+      expireInvoker(ctx.token);
+    }
+    finish(ctx.unifiedId, SessionStage.failed, '对端长时间无数据', 'peer_idle');
+  }
+  bursts.delete(token);
 }
 
 // 会话文本预览缓存（统一会话标识 → 文本内容）：进度刷新期间避免重复读盘。
@@ -264,7 +250,6 @@ export function beginWebUploadBurst(token: string, needsConfirm: boolean,
     token: token,
     ip: displayIp,
     knownFiles: new Map<string, KnownFile>(),
-    quietTimer: -1,
     idleTimer: -1
   };
   bursts.set(token, ctx);
@@ -329,7 +314,6 @@ export function handleWebUploadProgress(token: string, fileId: string, receivedB
     record.done = true;
   }
   scheduleIdleTimeout(ctx);
-  scheduleQuietCheck(ctx);
 }
 
 /**
@@ -343,10 +327,13 @@ export function handleWebUploadDone(token: string, fileId: string, path: string)
   }
   if (path.length > 0) {
     updateSessionFilePath(ctx.unifiedId, fileId, path);
+    // 统一会话文件状态必须同步推进：部分完成/关闭/超时归档都依赖它区分已完成文件，
+    // 0 字节文件没有字节进度也能由此正确标为完成。
+    markFileCompleted(ctx.unifiedId, fileId);
   }
   let record = ctx.knownFiles.get(fileId);
   if (record !== undefined) {
-    record.done = true;
+    record.done = path.length > 0;
   } else {
     let session = getSession(ctx.unifiedId);
     let total: number = 0;
@@ -358,11 +345,19 @@ export function handleWebUploadDone(token: string, fileId: string, path: string)
         }
       }
     }
-    ctx.knownFiles.set(fileId, { size: total, done: true });
+    ctx.knownFiles.set(fileId, { size: total, done: path.length > 0 });
   }
   scheduleIdleTimeout(ctx);
-  scheduleQuietCheck(ctx);
   finishIfAllDone(ctx);
+}
+
+/** 终态收口后释放适配器上下文与定时器（不清文本预览缓存，归档仍可能读取文本标记）。 */
+export function cleanupWebUploadBurst(token: string): void {
+  let ctx = bursts.get(token);
+  if (ctx !== undefined) {
+    clearTimers(ctx);
+    bursts.delete(token);
+  }
 }
 
 /** 确认接受：经注册表推进为进行中（浏览器随即开始上传，无需等待文案）。 */

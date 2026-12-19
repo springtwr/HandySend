@@ -76,6 +76,7 @@ import {
 import {
   WEB_UPLOAD_KEY,
   beginWebUploadBurst,
+  cleanupWebUploadBurst,
   finishWebUploadIfAllDone,
   handleWebUploadDone,
   handleWebUploadProgress,
@@ -85,6 +86,7 @@ import {
   setWebUploadInvokers
 } from '../transfer/adapters/WebUploadAdapter';
 import {
+  cancel as cancelSession,
   finish,
   querySessions,
   subscribeSessions
@@ -461,6 +463,10 @@ function markWebServiceUnavailable(): void {
 
 /** 以当前挂载与上传开关启动服务（调用方已备好文件句柄与档案）。 */
 async function startWebServiceLocked(uploadEnabled: boolean): Promise<boolean> {
+  // 重启/重建前先收口旧实例上的活跃 Web 会话，避免原生重启后旧任务永久停留在进行中
+  if (sharePort > 0) {
+    cancelActiveWebSessions();
+  }
   // 任何重新启服都取消旧的延时停止，避免宽限期结束后误停新实例
   cancelScheduledWebStop();
   // 每次启动生成新的本次访问码：服务重启后旧访问码与旧二维码一起失效。
@@ -755,10 +761,23 @@ function scheduleWebStop(): void {
   }, WEB_STOP_GRACE_MS);
 }
 
+/** 收口当前所有非终态 Web 下载/上传会话（取消经适配器同步通知原生侧清理）。 */
+function cancelActiveWebSessions(): void {
+  let all: Array<TransferSession> = querySessions();
+  for (let i = 0; i < all.length; i++) {
+    let session = all[i];
+    if ((session.protocolKey === WEB_DOWNLOAD_KEY || session.protocolKey === WEB_UPLOAD_KEY) &&
+      !isTerminalStage(session.stage)) {
+      cancelSession(session.id);
+    }
+  }
+}
+
 /** 停止网页服务：关闭句柄、清空档案与地址（幂等）。 */
 export async function stopShareLink(): Promise<void> {
   logger.debug('停止分享已调用');
   let wasRunning: boolean = sharePort > 0;
+  cancelActiveWebSessions();
   if (wasRunning) {
     try {
       // 先只标记停止并广播：已打开页面立即显示结束，刷新也可在宽限内看到停止态
@@ -1355,9 +1374,10 @@ function finishWebUploadSession(token: string, stage: SessionStage, reason?: str
     if (target.protocolKey === WEB_UPLOAD_KEY && target.protocolSessionId === token &&
       !isTerminalStage(target.stage)) {
       finish(target.id, stage, reason, code);
-      return;
+      break;
     }
   }
+  cleanupWebUploadBurst(token);
 }
 
 /** 服务端终结通知：待确认阶段直接取消；进行中交由适配器静默判定收口。 */

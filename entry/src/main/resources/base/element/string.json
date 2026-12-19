@@ -1925,6 +1925,14 @@
       "value": "Text"
     },
     {
+      "name": "transfer_center_file_progress",
+      "value": "%d / %d"
+    },
+    {
+      "name": "transfer_center_eta",
+      "value": "Remaining %s"
+    },
+    {
       "name": "session_meta_performance_title",
       "value": "Transfer details"
     },

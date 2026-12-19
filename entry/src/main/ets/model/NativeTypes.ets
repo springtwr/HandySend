@@ -266,6 +266,15 @@ export interface NativeCancelReceivedEvent {
   sessionId: string
 }
 
+// 发送端 prepare-upload 已获对端确认（首个上传进度之前）
+export interface NativeSendPrepareAcceptedEvent {
+  type: 'sendPrepareAccepted'
+  // ArkTS 侧下传的会话专属发送键（用于归属发送会话）
+  sendKey: string
+  // 接收方返回的协议会话标识
+  sessionId: string
+}
+
 export interface NativeProgressEvent {
   type: 'uploadProgress'
   sessionId: string
@@ -474,6 +483,7 @@ export type NativeEvent =
   NativePrepareUploadEvent |
   NativePrepareUploadAbortedEvent |
   NativeCancelReceivedEvent |
+  NativeSendPrepareAcceptedEvent |
   NativeProgressEvent |
   NativeSessionEndEvent |
   NativeFileUploadEvent |
@@ -518,6 +528,7 @@ const REQUIRED_EVENT_FIELDS: Record<string, Array<string>> = {
   'prepareUpload': ['sessionId', 'senderIp', 'senderAlias', 'senderFingerprint', 'files'],
   'prepareUploadAborted': ['sessionId'],
   'cancelReceived': ['ip', 'sessionId'],
+  'sendPrepareAccepted': ['sendKey', 'sessionId'],
   'uploadProgress': ['sessionId', 'fileId', 'direction', 'progress', 'speed'],
   'sessionEnd': ['sessionId', 'reason'],
   'fileUpload': ['sessionId', 'fileId', 'fileName', 'size'],
@@ -601,6 +612,12 @@ export function parseNativeEvent(json: string): NativeEvent | undefined {
     case 'cancelReceived':
       return { type: 'cancelReceived', ip: payload['ip'] as string, sessionId: payload['sessionId'] as string } as
         NativeCancelReceivedEvent;
+    case 'sendPrepareAccepted':
+      return {
+        type: 'sendPrepareAccepted',
+        sendKey: payload['sendKey'] as string,
+        sessionId: payload['sessionId'] as string
+      } as NativeSendPrepareAcceptedEvent;
     case 'uploadProgress':
       return {
         type: 'uploadProgress',
