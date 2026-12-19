@@ -15,6 +15,7 @@ import {
   NativePrepareUploadEvent,
   NativePrepareUploadAbortedEvent,
   NativeCancelReceivedEvent,
+  NativeSendPrepareAcceptedEvent,
   NativeProgressEvent,
   NativeSessionEndEvent,
   NativeFileUploadEvent,
@@ -208,6 +209,22 @@ export default function NativeEventParseTest() {
       expect(e.type === 'cancelReceived').assertTrue()
       expect(e.ip === '192.168.1.100').assertTrue()
       expect(e.sessionId === 'session_001').assertTrue()
+    })
+
+    // ── sendPrepareAccepted 事件（对端确认 prepare-upload，开始上传前）──
+
+    it('parse_send_prepare_accepted_event', 0, () => {
+      let json =
+        '{"type":"sendPrepareAccepted","payload":{"sendKey":"send_123","sessionId":"remote_session_1"}}'
+      let event: NativeEvent | undefined = parseNativeEvent(json)
+      expect(event !== undefined).assertTrue()
+      if (event === undefined) {
+        return
+      }
+      let e: NativeSendPrepareAcceptedEvent = event as NativeSendPrepareAcceptedEvent
+      expect(e.type === 'sendPrepareAccepted').assertTrue()
+      expect(e.sendKey === 'send_123').assertTrue()
+      expect(e.sessionId === 'remote_session_1').assertTrue()
     })
 
     // ── uploadProgress 事件（新事件仅携带 progress/speed）──

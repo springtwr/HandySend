@@ -16,12 +16,14 @@ import { fileIo as fs } from '@kit.CoreFileKit'
 import {
   clearAllSendSessions,
   createSendSession,
+  handleSendPrepareAcceptedTyped,
   prepareSendFiles,
   sendResultErrorMessage,
   sendToDevice,
   updateSendSessionStatus
 } from '../../../../main/ets/service/repository/SendRepository'
-import { cancel, resetRegistry } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
+import { cancel, getSession, resetRegistry } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
+import { getLocalSendNativeKey } from '../../../../main/ets/service/transfer/adapters/LocalSendSendAdapter'
 import { NativeHttpError } from '../../../../main/ets/model/NativeTypes'
 import { DiscoveredDevice, SendFileItem, SendSessionStatus } from '../../../../main/ets/model/Types'
 import { writeTestFileToSandbox } from '../helper/TestHelper'
@@ -199,6 +201,34 @@ export default function SendRepositoryTest() {
       clearAllSendSessions()
       resetRegistry()
       done()
+    })
+
+    // ── 对端确认事件：按发送键定位会话并标记已确认、回填协议会话标识 ──
+
+    it('handleSendPrepareAccepted_marksPeerAcceptedAndProtocolId', 0, () => {
+      clearAllSendSessions()
+      resetRegistry()
+      let unifiedId: string = createSendSession('prep_accept_case', '127.0.0.1', 'Peer', [])
+      let nativeKey: string = getLocalSendNativeKey(unifiedId)
+      expect(nativeKey.length > 0).assertTrue()
+      handleSendPrepareAcceptedTyped({
+        type: 'sendPrepareAccepted',
+        sendKey: nativeKey,
+        sessionId: 'remote-session-1'
+      })
+      let session = getSession(unifiedId)
+      expect(session !== undefined).assertTrue()
+      expect(session?.peerAccepted).assertTrue()
+      expect(session?.protocolSessionId).assertEqual('remote-session-1')
+      // 未知发送键：忽略且不改动已有会话
+      handleSendPrepareAcceptedTyped({
+        type: 'sendPrepareAccepted',
+        sendKey: 'unknown-key',
+        sessionId: 'remote-session-x'
+      })
+      expect(session?.protocolSessionId).assertEqual('remote-session-1')
+      clearAllSendSessions()
+      resetRegistry()
     })
   })
 }

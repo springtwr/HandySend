@@ -3,6 +3,8 @@
  *
  * 单一「会话」列表：进行中 / 待确认 / 终态可见窗口内会话与持久化历史合并展示，
  * 按会话创建时间倒序排列（历史条目无创建时间时回退完成时间）。
+ * 进行中与待确认会话使用放大卡片展示更多实时信息（当前文件、进度、速度与剩余时间），
+ * 终态与持久化历史保持紧凑卡片。
  * 行序列（条目 / 空态）在 ViewModel 于数据变更时一次性构建并缓存，
  * 本组件通过**单一** `Repeat(virtualScroll)` 直接渲染该缓存，不在 build 中重算行模型、
  * 也不逐行同步读取资源（不使用 ListItemGroup，避免嵌套分组导致的滚动卡死）。
@@ -12,24 +14,37 @@
 import { DesignTokens } from '../../common/DesignTokens';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { EmptyState } from '../../components/EmptyState';
+import { hasDisplayText } from '../../service/transfer/adapters/SessionAdapter';
+import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
 import {
   CenterRow,
   ROW_EMPTY,
   ROW_SESSION,
+  SessionRowModel,
   TransferCenterViewModel,
   directionIconFor,
   rowActions,
+  rowCurrentFileInfo,
   rowDeletable,
+  rowDisplayStage,
   rowHasByteProgress,
-  rowIsTerminal,
+  rowIsActive,
+  rowIsAwaitingDisplay,
+  rowIsExpanded,
+  rowIsTextMessage,
   rowIsTextSession,
   rowNeedsLargeHint,
   rowPercent,
   rowStage,
-  rowStageText
+  rowStageText,
+  rowTextCurrentLine,
+  rowTotalSizeText
 } from '../../viewmodel/TransferCenterViewModel';
 import { SessionStatusBadge } from './SessionStatusBadge';
 import { copyText } from '../../utils/ClipboardUtil';
+
+// 放大卡片动作按钮高度（vp）：较紧凑卡片更易触达，同时保持轻巧
+const EXPANDED_ACTION_BUTTON_HEIGHT: number = 34;
 
 @ComponentV2
 export struct TransferCenterList {
@@ -102,6 +117,15 @@ export struct TransferCenterList {
     }
   }
 
+  /** 放大卡片是否渲染底部动作区：多选模式与无可用动作时不渲染，避免占位留白。 */
+  private hasExpandedActions(row?: SessionRowModel): boolean {
+    if (row === undefined || this.viewModel.selectionMode) {
+      return false;
+    }
+    let actions = rowActions(row);
+    return actions.canConfirm || actions.canDecline || actions.canCancel;
+  }
+
   build() {
     Column() {
       List({ space: DesignTokens.space.tiny, scroller: this.scroller }) {
@@ -128,176 +152,360 @@ export struct TransferCenterList {
                     .hitTestBehavior(HitTestMode.None)
                 }
 
-                Column({ space: DesignTokens.space.mini }) {
-                  // 第一行：传输方向图标 + 文案（读本行数据）
-                  Row({ space: DesignTokens.space.xxs }) {
-                    SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor([$r('app.color.text_secondary')])
-                    Text(ri.item.session.directionLabel)
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.text_secondary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Center)
+                if (rowIsExpanded(ri.item.session)) {
+                  // ── 放大卡片（进行中 / 待确认）：统一结构承载方向、设备、当前文件、进度与底行动作 ──
+                  Column({ space: DesignTokens.space.tiny }) {
+                    // 首行：方向图标底块 + 方向文案；右侧来源协议徽标 + 状态徽标（阶段大类）
+                    Row({ space: DesignTokens.space.tiny }) {
+                      Row() {
+                        SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
+                          .fontSize(DesignTokens.font.bodyL)
+                          .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_orange') :
+                            $r('app.color.accent_blue')])
+                      }
+                      .width(28)
+                      .height(28)
+                      .justifyContent(FlexAlign.Center)
+                      .alignItems(VerticalAlign.Center)
+                      .backgroundColor(rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_bg') :
+                        $r('app.color.accent_blue_bg'))
+                      .borderRadius(DesignTokens.radius.md)
 
-                  // 第二行：设备昵称 + 来源协议徽标 + 状态徽标（终态为结果徽标）
-                  Row({ space: DesignTokens.space.tiny }) {
-                    Text(ri.item.session.peerName.length > 0 ? ri.item.session.peerName :
-                      $r('app.string.session_peer_unknown_device'))
-                      .fontSize(DesignTokens.font.subtitleM)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.text_primary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                    // 来源协议文字徽标（本行来源标签就地内联）
-                    Text(ri.item.session.sourceLabel)
-                      .fontSize(DesignTokens.font.captionM)
-                      .fontColor($r('app.color.ip_blue_text'))
-                      .backgroundColor($r('app.color.accent_blue_bg'))
-                      .padding({
-                        left: DesignTokens.space.tiny,
-                        right: DesignTokens.space.tiny,
-                        top: DesignTokens.space.mini,
-                        bottom: DesignTokens.space.mini
+                      Text(ri.item.session.directionLabel)
+                        .fontSize(DesignTokens.font.bodyM)
+                        .fontColor($r('app.color.text_secondary'))
+                        .maxLines(1)
+                        .layoutWeight(1)
+
+                      // 来源协议文字徽标（与右侧非紧凑状态徽标同字号同内边距，保持两徽标等高）
+                      Text(ri.item.session.sourceLabel)
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.ip_blue_text'))
+                        .backgroundColor($r('app.color.accent_blue_bg'))
+                        .padding({
+                          left: DesignTokens.space.tiny,
+                          right: DesignTokens.space.tiny,
+                          top: DesignTokens.space.mini,
+                          bottom: DesignTokens.space.mini
+                        })
+                        .borderRadius(DesignTokens.radius.sm)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                      // 状态徽标统一显示展示状态（传输中 / 待确认）；
+                      // 本地发起的外发文件在对方确认前尚无传输进度，展示为待确认（见 rowDisplayStage）；
+                      // 离散阶段文案（建立连接 / 协商中 / 正在计算校验和等）由内容区提示胶囊承载，避免同一文案出现两次
+                      SessionStatusBadge({
+                        stage: rowDisplayStage(ri.item.session),
+                        stageText: ''
                       })
-                      .borderRadius(DesignTokens.radius.sm)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    SessionStatusBadge({
-                      stage: rowStage(ri.item.session),
-                      stageText: rowStageText(ri.item.session),
-                      compact: true
-                    })
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Center)
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
 
-                  // 第三行：时间（精确到秒）+ 文件数量
-                  Row({ space: DesignTokens.space.xxs }) {
-                    Text(ri.item.session.timeText)
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.text_secondary'))
-                    Text('·')
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.text_tertiary'))
-                    Text(ri.item.session.fileCountText)
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.text_secondary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Center)
+                    // 设备昵称行：网页传输的 IP 等长名称可换行完整显示（最多两行）；
+                    // 右端展示会话总大小（不新增行，避免挤压底行动作按钮；文本消息与未知大小不显示）
+                    Row({ space: DesignTokens.space.tiny }) {
+                      Text(ri.item.session.peerName.length > 0 ? ri.item.session.peerName :
+                        $r('app.string.session_peer_unknown_device'))
+                        .fontSize(DesignTokens.font.subtitleL)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_primary'))
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .wordBreak(WordBreak.BREAK_ALL)
+                        .layoutWeight(1)
+                      if (rowTotalSizeText(ri.item.session).length > 0) {
+                        Text(rowTotalSizeText(ri.item.session))
+                          .fontSize(DesignTokens.font.bodyS)
+                          .fontColor($r('app.color.text_secondary'))
+                          .maxLines(1)
+                      }
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
 
-                  // 大文件提示行：非终态且总量达阈值（行内确认绕过详情页，故行内同样提示）
-                  if (rowNeedsLargeHint(ri.item.session)) {
-                    Text($r('app.string.large_file_receive_hint'))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.warning_orange'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    // 当前文件行（所有放大卡片统一展示，浅灰底圆角条与卡片白底分层）：
+                    // 文本消息会话显示收发的文本（内容预览优先，无预览回退「文本」标签），其余显示当前/首个文件
+                    if (rowIsTextMessage(ri.item.session)) {
+                      Row({ space: DesignTokens.space.tiny }) {
+                        Image(getFileTypeIconResource(true, '', ''))
+                          .width(DesignTokens.size.iconSm)
+                          .height(DesignTokens.size.iconSm)
+                        Text(rowTextCurrentLine(ri.item.session))
+                          .fontSize(DesignTokens.font.bodyM)
+                          .fontColor($r('app.color.text_primary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
                       .width('100%')
-                      .id('transfer_center_large_file_hint')
-                  }
+                      .padding(DesignTokens.space.tiny)
+                      .backgroundColor($r('app.color.page_background'))
+                      .borderRadius(DesignTokens.radius.md)
+                      .alignItems(VerticalAlign.Center)
+                    } else if (rowCurrentFileInfo(ri.item.session) !== undefined) {
+                      Row({ space: DesignTokens.space.tiny }) {
+                        Image(getFileTypeIconResource(false,
+                          rowCurrentFileInfo(ri.item.session)?.fileName ?? '',
+                          rowCurrentFileInfo(ri.item.session)?.fileType ?? ''))
+                          .width(DesignTokens.size.iconSm)
+                          .height(DesignTokens.size.iconSm)
+                        Text(rowCurrentFileInfo(ri.item.session)?.fileName ?? '')
+                          .fontSize(DesignTokens.font.bodyM)
+                          .fontColor($r('app.color.text_primary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                        if (rowCurrentFileInfo(ri.item.session)?.countLabel !== undefined) {
+                          Text(rowCurrentFileInfo(ri.item.session)?.countLabel ?? '')
+                            .fontSize(DesignTokens.font.bodyS)
+                            .fontColor($r('app.color.text_secondary'))
+                            .maxLines(1)
+                        }
+                      }
+                      .width('100%')
+                      .padding(DesignTokens.space.tiny)
+                      .backgroundColor($r('app.color.page_background'))
+                      .borderRadius(DesignTokens.radius.md)
+                      .alignItems(VerticalAlign.Center)
+                    }
 
-                  // 进行中：有字节进度才展示独立进度行；无字节进度改由阶段文案表达；终态不展示进度。
-                  if (!rowIsTerminal(ri.item.session)) {
-                    if (rowHasByteProgress(ri.item.session)) {
-                      Row({ space: DesignTokens.space.sm }) {
+                    // 大文件提示行：非终态且总量达阈值（行内确认绕过详情页，故行内同样提示）
+                    if (rowNeedsLargeHint(ri.item.session)) {
+                      Text($r('app.string.large_file_receive_hint'))
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.warning_orange'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
+                        .id('transfer_center_large_file_hint')
+                    }
+
+                    // 进行中专属内容区（按真实 stage=active）：离散阶段提示 → 进度区；
+                    // 真实待确认（stage=awaitingConfirmation）不渲染，本地外发展示待确认但实际 active 时仍可展示离散阶段提示
+                    if (rowIsActive(ri.item.session)) {
+                      // 离散阶段提示（适配器提供阶段文案时）：如建立连接 / 协商中 / 正在计算校验和
+                      if (hasDisplayText(rowStageText(ri.item.session))) {
+                        Text(rowStageText(ri.item.session))
+                          .fontSize(DesignTokens.font.bodyS)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.accent_blue'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .padding({
+                            left: DesignTokens.space.tiny,
+                            right: DesignTokens.space.tiny,
+                            top: DesignTokens.space.mini,
+                            bottom: DesignTokens.space.mini
+                          })
+                          .backgroundColor($r('app.color.accent_blue_bg'))
+                          .borderRadius(DesignTokens.radius.sm)
+                      }
+
+                      // 进度区：仅具备字节进度时展示（无字节进度协议不虚构 0%）
+                      if (rowHasByteProgress(ri.item.session)) {
+                        // 进度信息行：左侧大号百分比，右侧实时速度与剩余时间（不可用时不展示陈旧值）
+                        Row({ space: DesignTokens.space.tiny }) {
+                          Text(Math.round(rowPercent(ri.item.session)) + '%')
+                            .fontSize(DesignTokens.font.titleM)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor($r('app.color.accent_blue'))
+                            .maxLines(1)
+                          Blank()
+                          if (this.viewModel.liveSpeedText(ri.item.session).length > 0) {
+                            Text(this.viewModel.liveSpeedText(ri.item.session))
+                              .fontSize(DesignTokens.font.bodyS)
+                              .fontColor($r('app.color.text_secondary'))
+                              .maxLines(1)
+                          }
+                          if (this.viewModel.liveSpeedText(ri.item.session).length > 0 &&
+                            this.viewModel.liveEtaText(ri.item.session).length > 0) {
+                            Text('·')
+                              .fontSize(DesignTokens.font.bodyS)
+                              .fontColor($r('app.color.text_tertiary'))
+                          }
+                          if (this.viewModel.liveEtaText(ri.item.session).length > 0) {
+                            Text($r('app.string.transfer_center_eta',
+                              this.viewModel.liveEtaText(ri.item.session)))
+                              .fontSize(DesignTokens.font.bodyS)
+                              .fontColor($r('app.color.text_secondary'))
+                              .maxLines(1)
+                          }
+                        }
+                        .width('100%')
+                        .alignItems(VerticalAlign.Center)
+
                         Progress({
                           value: rowPercent(ri.item.session),
                           total: 100,
                           type: ProgressType.Linear
                         })
                           .width('100%')
-                          .height(DesignTokens.size.progressBarHeight)
+                          .height(DesignTokens.size.progressBarHeightLarge)
                           .color($r('app.color.accent_blue'))
                           .backgroundColor($r('app.color.border_light'))
-                          .layoutWeight(1)
-                        Text(Math.round(rowPercent(ri.item.session)) + '%')
+                      }
+                    }
+
+                    // 底行：左侧时间，右侧动作按钮（文件数量由上方当前文件行承载，不占用按钮空间）
+                    // 多选模式下动作不渲染，仅保留左侧时间；时间与按钮同行使卡片底边整齐
+                    Row({ space: DesignTokens.space.tiny }) {
+                      Text(ri.item.session.timeText)
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.text_secondary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+
+                      if (this.hasExpandedActions(ri.item.session)) {
+                        if (rowIsTextSession(ri.item.session)) {
+                          // 文本消息会话：待确认时的「关闭」+「复制」；其余阶段仅取消
+                          if (rowActions(ri.item.session).canConfirm) {
+                            Button($r('app.string.close'))
+                              .fontSize(DesignTokens.font.bodyS)
+                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .backgroundColor($r('app.color.page_background'))
+                              .fontColor($r('app.color.text_secondary'))
+                              .onClick(() => {
+                                this.viewModel.confirm(ri.item.session?.sessionId ?? '');
+                              })
+                            Button($r('app.string.copy'))
+                              .fontSize(DesignTokens.font.bodyS)
+                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .onClick(() => {
+                                this.copyTextInRow(ri.item.session?.textPreview ?? '',
+                                  ri.item.session?.sessionId ?? '');
+                              })
+                          } else if (rowActions(ri.item.session).canCancel) {
+                            Button($r('app.string.session_detail_cancel'))
+                              .fontSize(DesignTokens.font.bodyS)
+                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .backgroundColor($r('app.color.page_background'))
+                              .fontColor($r('app.color.danger_red'))
+                              .onClick(() => {
+                                this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
+                              })
+                              .id('transfer_center_session_cancel_btn')
+                          }
+                        } else if (rowActions(ri.item.session).canDecline ||
+                          rowActions(ri.item.session).canConfirm) {
+                          // 待确认文件会话：「接受」+「拒绝」
+                          Button($r('app.string.session_detail_confirm'))
+                            .fontSize(DesignTokens.font.bodyS)
+                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .onClick(() => {
+                              this.viewModel.confirm(ri.item.session?.sessionId ?? '');
+                            })
+                          Button($r('app.string.session_detail_decline'))
+                            .fontSize(DesignTokens.font.bodyS)
+                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .backgroundColor($r('app.color.page_background'))
+                            .fontColor($r('app.color.text_secondary'))
+                            .onClick(() => {
+                              this.viewModel.decline(ri.item.session?.sessionId ?? '');
+                            })
+                        } else if (rowActions(ri.item.session).canCancel) {
+                          // 任意方向进行中（含发送「等待对端接收/确认」）：单键「取消传输」
+                          Button($r('app.string.session_detail_cancel'))
+                            .fontSize(DesignTokens.font.bodyS)
+                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .backgroundColor($r('app.color.page_background'))
+                            .fontColor($r('app.color.danger_red'))
+                            .onClick(() => {
+                              this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
+                            })
+                            .id('transfer_center_session_cancel_btn')
+                        }
+                      }
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                } else {
+                  // ── 紧凑卡片（终态 / 持久化历史）：保持既有三行结构 ──
+                  Column({ space: DesignTokens.space.mini }) {
+                    // 第一行：传输方向图标 + 文案
+                    Row({ space: DesignTokens.space.xxs }) {
+                      SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor([$r('app.color.text_secondary')])
+                      Text(ri.item.session.directionLabel)
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.text_secondary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
+
+                    // 第二行：设备昵称 + 来源协议徽标 + 状态徽标（终态为结果徽标）
+                    Row({ space: DesignTokens.space.tiny }) {
+                      Text(ri.item.session.peerName.length > 0 ? ri.item.session.peerName :
+                        $r('app.string.session_peer_unknown_device'))
+                        .fontSize(DesignTokens.font.subtitleM)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_primary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      Text(ri.item.session.sourceLabel)
+                        .fontSize(DesignTokens.font.captionM)
+                        .fontColor($r('app.color.ip_blue_text'))
+                        .backgroundColor($r('app.color.accent_blue_bg'))
+                        .padding({
+                          left: DesignTokens.space.tiny,
+                          right: DesignTokens.space.tiny,
+                          top: DesignTokens.space.mini,
+                          bottom: DesignTokens.space.mini
+                        })
+                        .borderRadius(DesignTokens.radius.sm)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      SessionStatusBadge({
+                        stage: rowStage(ri.item.session),
+                        stageText: rowStageText(ri.item.session),
+                        compact: true
+                      })
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
+
+                    // 第三行：时间（精确到秒）+ 文件数量；最右端展示会话总大小（文本消息与未知大小不显示）
+                    Row({ space: DesignTokens.space.xxs }) {
+                      Text(ri.item.session.timeText)
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.text_secondary'))
+                      Text('·')
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.text_tertiary'))
+                      Text(ri.item.session.fileCountText)
+                        .fontSize(DesignTokens.font.bodyS)
+                        .fontColor($r('app.color.text_secondary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      if (rowTotalSizeText(ri.item.session).length > 0) {
+                        Text(rowTotalSizeText(ri.item.session))
                           .fontSize(DesignTokens.font.bodyS)
                           .fontColor($r('app.color.text_secondary'))
-                          .width(DesignTokens.space.xl + 6)
-                          .textAlign(TextAlign.End)
+                          .maxLines(1)
                       }
-                      .width('100%')
                     }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
                   }
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-
-                // 列表行动作与详情页共用统一口径：同一时刻只呈现一组动作；
-                // 多选模式下不渲染行内动作，避免与勾选/取消勾选语义并存
-                if (this.viewModel.selectionMode) {
-                  // 多选模式：仅复选框承担交互
-                } else if (rowIsTextSession(ri.item.session)) {
-                  // 文本消息会话：仅待确认时呈现两键「关闭」+「复制」（保持既有语义）
-                  if (rowActions(ri.item.session).canConfirm) {
-                    Row({ space: DesignTokens.space.xxs }) {
-                      // 文本消息：关闭＝直接接受；复制＝写剪贴板成功后接受
-                      Button($r('app.string.close'))
-                        .fontSize(DesignTokens.font.bodyS)
-                        .height(36)
-                        .backgroundColor($r('app.color.page_background'))
-                        .fontColor($r('app.color.text_secondary'))
-                        .onClick(() => {
-                          this.viewModel.confirm(ri.item.session?.sessionId ?? '');
-                        })
-                      Button($r('app.string.copy'))
-                        .fontSize(DesignTokens.font.bodyS)
-                        .height(36)
-                        .onClick(() => {
-                          this.copyTextInRow(ri.item.session?.textPreview ?? '',
-                            ri.item.session?.sessionId ?? '');
-                        })
-                    }
-                  } else if (rowActions(ri.item.session).canCancel) {
-                    Button($r('app.string.session_detail_cancel'))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .height(36)
-                      .backgroundColor($r('app.color.page_background'))
-                      .fontColor($r('app.color.danger_red'))
-                      .onClick(() => {
-                        this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
-                      })
-                      .id('transfer_center_session_cancel_btn')
-                  }
-                } else if (rowActions(ri.item.session).canDecline || rowActions(ri.item.session).canConfirm) {
-                  // 待确认文件会话：两键「确认」+「拒绝」
-                  Row({ space: DesignTokens.space.xxs }) {
-                    Button($r('app.string.session_detail_confirm'))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .height(36)
-                      .onClick(() => {
-                        this.viewModel.confirm(ri.item.session?.sessionId ?? '');
-                      })
-                    Button($r('app.string.session_detail_decline'))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .height(36)
-                      .backgroundColor($r('app.color.page_background'))
-                      .fontColor($r('app.color.text_secondary'))
-                      .onClick(() => {
-                        this.viewModel.decline(ri.item.session?.sessionId ?? '');
-                      })
-                  }
-                } else if (rowActions(ri.item.session).canCancel) {
-                  // 任意方向进行中（含发送「等待对端接收/确认」）：单键「取消」
-                  Button($r('app.string.session_detail_cancel'))
-                    .fontSize(DesignTokens.font.bodyS)
-                    .height(36)
-                    .backgroundColor($r('app.color.page_background'))
-                    .fontColor($r('app.color.danger_red'))
-                    .onClick(() => {
-                      this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
-                    })
-                    .id('transfer_center_session_cancel_btn')
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
                 }
               }
               .width('100%')
@@ -305,7 +513,7 @@ export struct TransferCenterList {
               .backgroundColor($r('app.color.card_background'))
               .borderRadius(DesignTokens.radius.lg)
               .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-              .alignItems(VerticalAlign.Center)
+              .alignItems(rowIsExpanded(ri.item.session) ? VerticalAlign.Top : VerticalAlign.Center)
               .onClick(() => {
                 // 行标识与可勾选判定在行作用域内先行取定：ArkTS 不保留闭包内的判空收窄，
                 // 回调内直接读 ri.item.session 会退化为可选类型

@@ -35,6 +35,9 @@
 - **会话动作口径**：`resolveSessionActions(stage, capabilities, isText)`（`model/transfer/TransferSession.ets`）的任务列表行与详情页共用唯一判定——待确认且 `capabilities.needsConfirm` → 可确认 / 可拒绝；
   非终态且 `capabilities.canCancel` → 可取消（该规则天然覆盖发送任务「等待对端接收/确认」阶段，该阶段 `stage=active`）。
   详情页 `SessionDetailViewModel` 与列表行 `TransferCenterViewModel.rowActions` 均调用该函数，并按同一 if/else 顺序呈现一组动作（文本消息会话以「关闭 / 复制」标签承载确认语义，可用性判定与文件会话一致）
+- **展示状态与动作判定分离**：`displayStageOf(session)`（`model/transfer/TransferSession.ets`）是任务列表徽标与详情页共用的展示口径——本地发起的外发会话（`dataFlow=outbound`、`initiatedBy=local`）在尚未获得对端确认且无传输进度（`peerAccepted` 为假且 `transferStartedAt` / `bytesSent` 均为 0）时按 `awaitingConfirmation`（「待确认」）展示；
+  对端确认时 `peerAccepted` 置真即切回实际阶段（不等待首字节）：LocalSend 发送由桥接层 `sendPrepareAccepted` 事件经 `SendRepository.handleSendPrepareAcceptedTyped` 调用 `markPeerAccepted` 写入，MTA 发送在阶段进入 `TRANSFERRING` 时写入；字节进度作为事件丢失时的兜底；准备态（`isPreparing`，校验和计算）不属于等待对端确认；
+  入站、远程发起的外发（网页下载）与终态/历史不受影响；该口径只影响展示，动作可用性仍按真实 `stage` 判定（外发等待确认时经 `canCancel` 提供取消）
 - **协议键过滤查询**：`listActiveSessionsByProtocolKeys` 按协议键集合返回未终结会话（含待确认、排除终态），供协议总开关关闭前的二次确认弹窗列出将被中断的传输明细；范围口径：LocalSend = `localsend-send`/`localsend-receive`/`web-download`，MTA = `mta-send`/`mta-receive`
 - **条目必须可进入（硬性不变式）**：任务行序列构建后执行可解析性校验（纯函数），凡不能解析为「实时会话或历史记录」的条目一律剔除（零展示）并输出结构化诊断（会话标识〔即条目身份〕/ 是否持有实时会话对象）；列表构建与详情加载同源于「注册表 + 历史」，不引入第三来源
 - **唯一通知入口**：复用 `AppCore` 变更总线（`subscribe`/`notifyChange`）发布 UI 变化；字节进度与批量文件完成合并为最多每 120ms 一次界面刷新（上千文件逐条通知会让主线程反复重建界面），阶段跃迁、文件清单与终态仍即时通知；逐文件进度日志按会话节流。

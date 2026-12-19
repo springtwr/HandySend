@@ -348,6 +348,18 @@ pub async fn send_files(
 
     let file_tokens = &prepare_data["files"];
 
+    // 对端已确认接收（prepare-upload 成功返回会话标识）：立即发关键事件通知 ArkTS，
+    // 使任务在对端确认的瞬间从「待确认」切换为「传输中」，不再等首个字节进度
+    let accepted_tx = lock(state).event_tx.clone();
+    send_event(
+        &accepted_tx,
+        BridgeEvent::SendPrepareAccepted {
+            send_key: cancel_key.clone(),
+            session_id: session_id.clone(),
+        },
+    )
+    .await;
+
     {
         let s = lock(state);
         let mut sid = lock(&s.current_send_session_id);

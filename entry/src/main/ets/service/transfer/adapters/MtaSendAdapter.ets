@@ -58,6 +58,7 @@ import {
   createSession,
   finish,
   getSession,
+  markPeerAccepted,
   querySessions,
   replaceTerminalSessionsForPeer,
   setStageProgress,
@@ -609,6 +610,10 @@ function handleSendState(eventGeneration: number, request: MtaSendRequest | unde
   }
   updateMtaSendProgress(unifiedId, state.progress.sentBytes, state.progress.totalBytes,
     mtaSendStageLabel(state.stage));
+  // 阶段进入实际传输即视为对端已确认：展示状态立即从待确认切为传输中（不等首个字节）
+  if (state.stage === MtaSenderStage.TRANSFERRING) {
+    markPeerAccepted(unifiedId);
+  }
 }
 
 // ── 发送服务生命周期 ──

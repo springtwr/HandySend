@@ -58,6 +58,13 @@ pub enum BridgeEvent {
     CancelReceived { ip: String, session_id: String },
 
     // ── 传输（UploadProgress 可丢弃 try_send，其余关键）──
+    /// 发送端 prepare-upload 已获对端确认（返回接收方会话标识与文件令牌），即将开始上传。
+    /// `send_key` 为 ArkTS 侧会话专属发送键（归属本会话），`session_id` 为接收方协议会话标识。
+    SendPrepareAccepted {
+        send_key: String,
+        session_id: String,
+    },
+
     /// 上传进度（高频瞬态事件，channel 满时丢弃）。
     /// `direction` 为 "recv"（接收）或 "send"（发送）。
     UploadProgress {
@@ -374,6 +381,7 @@ pub const EVENT_PAYLOAD_CONTRACT: &[EventContractEntry] = &[
     ),
     ("prepareUploadAborted", Some(&["sessionId"])),
     ("cancelReceived", Some(&["ip", "sessionId"])),
+    ("sendPrepareAccepted", Some(&["sendKey", "sessionId"])),
     (
         "uploadProgress",
         Some(&["sessionId", "fileId", "direction", "progress", "speed"]),
@@ -499,6 +507,10 @@ mod tests {
             },
             BridgeEvent::CancelReceived {
                 ip: "192.168.1.5".into(),
+                session_id: "s".into(),
+            },
+            BridgeEvent::SendPrepareAccepted {
+                send_key: "sk".into(),
                 session_id: "s".into(),
             },
             BridgeEvent::SessionEnd {
@@ -741,6 +753,10 @@ mod tests {
             },
             BridgeEvent::CancelReceived {
                 ip: "192.168.1.5".into(),
+                session_id: "s".into(),
+            },
+            BridgeEvent::SendPrepareAccepted {
+                send_key: "sk".into(),
                 session_id: "s".into(),
             },
             BridgeEvent::UploadProgress {

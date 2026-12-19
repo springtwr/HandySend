@@ -41,7 +41,9 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 > **注 2**：`SendRepository` 为发送链路的**协议 I/O**：sendToDevice/Multi、文件 staging、
 > `resolveSendProtocol` / `needsPlaintextConfirmation`（优先加密与明文确认判定，可独立测试）、
 > send/recv 共享的 `activeProgress`
-> （进度事件补齐字节用）+ 共享 URIs inbox；会话创建/进度/终态经 `LocalSendSendAdapter`
+> （进度事件补齐字节用）+ 共享 URIs inbox；发送侧 `sendPrepareAccepted` 事件按发送键定位
+> 发起中的发送会话，回填接收方会话标识并调用 `markPeerAccepted` 标记对端已确认；
+> 会话创建/进度/终态经 `LocalSendSendAdapter`
 > 登记到统一注册表（仓库自身的会话表只作发送内部簿记，UI/后台/聚合不读取）；每次发送的
 > 逻辑会话标识唯一（时间戳 + 单调计数），并为其派生会话内唯一的文件标识，
 > `beginLocalSendSession` 返回的统一标识记入会话状态，进度与终态一律按该统一标识归属

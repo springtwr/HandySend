@@ -169,6 +169,8 @@ napi/                    # NAPI 适配层（napi feature 门控，按入口域�
 
 ### 进度追踪
 
+发送端 prepare-upload 成功返回会话标识（对端已确认接收）时，以关键事件推送 `BridgeEvent::SendPrepareAccepted { sendKey, sessionId }`（位于首个 `UploadProgress` 之前）：ArkTS 按 `sendKey` 定位发送会话，提前回填协议会话标识并把展示状态从「待确认」切换为「传输中」，不等待首个字节进度。
+
 发送端上传/接收端保存时以 20ms 节流推送 `BridgeEvent::UploadProgress { sessionId, fileId, direction, progress, speed }`（高频瞬态事件，channel 满时 `try_send` 丢弃，不阻塞关键事件送达）。进度值 `progress` 为 0.0~1.0，`direction` 为 `"send"`/`"recv"`。
 ArkTS 侧从会话文件映射补齐 bytesSent/totalBytes/filePath。
 

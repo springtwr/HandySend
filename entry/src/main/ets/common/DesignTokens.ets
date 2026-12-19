@@ -40,6 +40,8 @@ interface SizeTokens {
   tabBarClearance: number
   // 传输进度条统一高度（各传输页对齐）
   progressBarHeight: number
+  // 任务列表放大卡片（进行中）的进度条高度（vp）
+  progressBarHeightLarge: number
   // 空态面板统一最小高度（含卡片内边距）：使空态高度不随文案行数与窗口宽度变化
   emptyStateMinHeight: number
   // 宽屏常驻侧边栏宽度：固定值，不提供折叠与拖拽调宽
@@ -119,6 +121,7 @@ export const DesignTokens: DesignTokensType = {
     qrCodeSize: 200,
     tabBarClearance: 80,
     progressBarHeight: 4,
+    progressBarHeightLarge: 6,
     emptyStateMinHeight: 120,
     widescreenSideBarWidth: 240,
     widescreenTitleBarHeight: 56,
