@@ -2300,18 +2300,67 @@ async fn test_range_partial_content() {
     .await;
     assert_eq!(preview_status, 206);
     assert_eq!(preview_body.as_bytes(), b"hello");
-    // 覆盖到末尾的分片发终值。
+    // 覆盖到末尾但仍非整包的分片：只回字节，不新建任务也不发任务事件。
     let (status, _, _) =
         http_request_with_headers(addr, "GET", &base, &[("Range", "bytes=10-")]).await;
     assert_eq!(status, 206);
-    let mut saw_done = false;
-    while let Ok(event) = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv()).await {
-        if let Some(ProgressEvent::DownloadFileDone { .. }) = event {
-            saw_done = true;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    while let Ok(event) = progress_rx.try_recv() {
+        assert!(
+            !matches!(
+                event,
+                ProgressEvent::DownloadStarted { .. }
+                    | ProgressEvent::DownloadProgress { .. }
+                    | ProgressEvent::DownloadFileDone { .. }
+                    | ProgressEvent::DownloadEnded { .. }
+            ),
+            "纯 Range 分片不应产生任务事件: {event:?}"
+        );
+    }
+    assert!(
+        state.single_downloads.lock().unwrap().is_empty(),
+        "纯分片结束后协调状态应清理"
+    );
+    // 整包下载：单流完整下载行为不变，只建一个任务并按 Started→FileDone→Ended 收口。
+    let (status, _, body) = http_get(addr, &base).await;
+    assert_eq!(status, 200);
+    assert_eq!(body.as_bytes(), content);
+    let mut events: Vec<ProgressEvent> = Vec::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
+            .await
+            .expect("等待整包下载结束超时")
+            .expect("进度通道关闭");
+        let ended = matches!(event, ProgressEvent::DownloadEnded { .. });
+        events.push(event);
+        if ended {
             break;
         }
     }
-    assert!(saw_done, "到末尾的分片应发文件终值");
+    let started_count = events
+        .iter()
+        .filter(|event| matches!(event, ProgressEvent::DownloadStarted { .. }))
+        .count();
+    let started_pos = events
+        .iter()
+        .position(|event| matches!(event, ProgressEvent::DownloadStarted { .. }))
+        .expect("整包下载应发 Started");
+    let done_pos = events
+        .iter()
+        .position(|event| matches!(event, ProgressEvent::DownloadFileDone { .. }))
+        .expect("整包下载应发 FileDone");
+    let ended_pos = events
+        .iter()
+        .position(|event| matches!(event, ProgressEvent::DownloadEnded { .. }))
+        .expect("整包下载应发 Ended");
+    assert_eq!(started_count, 1);
+    assert!(started_pos < done_pos && done_pos < ended_pos);
+    assert!(matches!(
+        events.last(),
+        Some(ProgressEvent::DownloadEnded { outcome, .. })
+            if *outcome == handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+    ));
+    assert!(state.single_downloads.lock().unwrap().is_empty());
     handle.abort();
 }
 
@@ -2847,6 +2896,450 @@ async fn test_upload_peer_no_upload_sweep() {
         .sweep(std::time::Instant::now());
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].0.token, token);
+    assert!(!state.uploads.lock().unwrap().contains(&token));
+    handle.abort();
+}
+
+/// pending batch 登记时冻结 ZIP 计划：页面刷新 prepare-download 换表后同 batchId 仍按旧计划下发。
+#[tokio::test]
+async fn test_download_batch_plan_frozen_across_prepare_refresh() {
+    let content: Vec<u8> = (0..300u32).map(|index| (index % 251) as u8).collect();
+    let (handle, addr, state, mut progress_rx, _ctx) =
+        spawn_with_files(vec![("f1", "a.bin", content.as_slice())]).await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let (batch_status, _, batch_body) = http_post_bytes(
+        addr,
+        &format!("/web/download-batch?token={token}"),
+        b"{\"files\":[\"f1\"],\"all\":false}",
+        &[("Content-Type", "application/json")],
+    )
+    .await;
+    assert_eq!(batch_status, 200, "批次登记失败: {batch_body}");
+    let batch: serde_json::Value = serde_json::from_str(&batch_body).unwrap();
+    let batch_id = batch["batchId"].as_str().expect("缺 batchId").to_string();
+
+    // 模拟分享表变更后浏览器页面再次 prepare-download 刷新 token 会话快照。
+    {
+        let mut files = state.files.lock().unwrap();
+        let entry = files.files.get_mut("f1").expect("缺少 f1");
+        entry.file.file_name = "renamed.bin".to_string();
+        entry.file.size = 1;
+    }
+    let (refresh_status, _, refresh_body) =
+        http_post(addr, &format!("/web/prepare-download?token={token}")).await;
+    assert_eq!(refresh_status, 200, "刷新快照失败: {refresh_body}");
+    assert!(
+        refresh_body.contains("renamed.bin"),
+        "刷新后会话应看到新元数据"
+    );
+
+    let (status, headers, body) =
+        http_get_bytes(addr, &format!("/web/download-batch?batch={batch_id}")).await;
+    assert_eq!(status, 200, "冻结计划后的批次下载仍应成功");
+    let old_layout = handysend_core::bridge::web::zip_plan::layout(&[
+        handysend_core::bridge::web::zip_plan::SizeEntry {
+            name_len: "a.bin".len(),
+            size: content.len() as u64,
+        },
+    ])
+    .unwrap();
+    assert_eq!(
+        header(&headers, "content-length").and_then(|value| value.parse::<u64>().ok()),
+        Some(old_layout.total_len),
+        "Content-Length 必须与登记时冻结的旧计划一致"
+    );
+    assert_eq!(body.len() as u64, old_layout.total_len);
+    assert!(!String::from_utf8_lossy(&body).contains("renamed.bin"));
+    let old_data_start = old_layout.entries[0].header_start + 30 + "a.bin".len() as u64;
+    assert_eq!(
+        &body[old_data_start as usize..old_data_start as usize + content.len()],
+        content.as_slice(),
+        "ZIP 条目数据应保持登记时冻结的旧大小/内容"
+    );
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
+            .await
+            .expect("等待冻结计划任务结束超时")
+            .expect("进度通道关闭");
+        if let ProgressEvent::DownloadEnded { outcome, .. } = event {
+            assert_eq!(outcome.as_str(), "succeeded");
+            break;
+        }
+    }
+    handle.abort();
+}
+
+/// 纯 Range 分片（无整包/bytes=0-）共同覆盖完整个 ZIP：不得产生没有 Started 的任务事件。
+#[tokio::test]
+async fn test_download_batch_pure_ranges_full_coverage_emit_no_task_events() {
+    let content: Vec<u8> = (0..(4 * 1024 * 1024u32))
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let (handle, addr, state, mut progress_rx, _ctx) =
+        spawn_with_files(vec![("f1", "big.bin", content.as_slice())]).await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let (batch_status, _, batch_body) = http_post_bytes(
+        addr,
+        &format!("/web/download-batch?token={token}"),
+        b"{\"all\":true}",
+        &[("Content-Type", "application/json")],
+    )
+    .await;
+    assert_eq!(batch_status, 200, "批次登记失败: {batch_body}");
+    let batch: serde_json::Value = serde_json::from_str(&batch_body).unwrap();
+    let batch_id = batch["batchId"].as_str().expect("缺 batchId").to_string();
+    let path = format!("/web/download-batch?batch={batch_id}");
+    let (probe_status, probe_headers, _) =
+        http_get_bytes_with_headers(addr, &path, &[("Range", "bytes=0-0")]).await;
+    assert_eq!(probe_status, 206);
+    let total: u64 = header(&probe_headers, "content-range")
+        .and_then(|value| value.rsplit('/').next())
+        .and_then(|value| value.parse().ok())
+        .expect("预检缺 Content-Range");
+    let mid = total / 2;
+    let first_range = format!("bytes=0-{}", mid - 1);
+    let second_range = format!("bytes={}-{}", mid, total - 1);
+    let path_a = path.clone();
+    let path_b = path.clone();
+    let task_a = tokio::spawn(async move {
+        http_get_bytes_with_headers(addr, &path_a, &[("Range", first_range.as_str())]).await
+    });
+    let task_b = tokio::spawn(async move {
+        http_get_bytes_with_headers(addr, &path_b, &[("Range", second_range.as_str())]).await
+    });
+    let (status_a, _, body_a) = task_a.await.expect("Range A 任务失败");
+    let (status_b, _, body_b) = task_b.await.expect("Range B 任务失败");
+    assert_eq!(status_a, 206);
+    assert_eq!(status_b, 206);
+    assert_eq!(body_a.len() as u64 + body_b.len() as u64, total);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    while let Ok(event) = progress_rx.try_recv() {
+        assert!(
+            !matches!(
+                event,
+                ProgressEvent::DownloadStarted { .. }
+                    | ProgressEvent::DownloadProgress { .. }
+                    | ProgressEvent::DownloadFileDone { .. }
+                    | ProgressEvent::DownloadEnded { .. }
+            ),
+            "纯 Range 覆盖完整 ZIP 不得发任务事件: {event:?}"
+        );
+    }
+    assert!(state.zip_batches.lock().unwrap().is_empty());
+    handle.abort();
+}
+
+/// 构建 entries 中途源缺失失败时，前面已 dup 的 fd 必须释放，不能逐次请求泄漏。
+#[tokio::test]
+async fn test_download_batch_missing_source_does_not_leak_duplicated_fds() {
+    use std::os::fd::AsRawFd;
+    let (handle, addr, state, _progress_rx, ctx) =
+        spawn_with_files(vec![("f1", "a.bin", b"aaaa"), ("f2", "b.bin", b"bbbb")]).await;
+    let f1_path = ctx.dir.join("a.bin");
+    let f1_path_string = f1_path.to_string_lossy().into_owned();
+    let held_f1 = std::fs::File::open(&f1_path).expect("打开 a.bin 失败");
+    {
+        let mut files = state.files.lock().unwrap();
+        let entry = files.files.get_mut("f1").expect("缺少 f1");
+        entry.source = FileSource::Fd(held_f1.as_raw_fd());
+    }
+    let token = prepare_download_token(addr).await;
+    let (batch_status, _, batch_body) = http_post_bytes(
+        addr,
+        &format!("/web/download-batch?token={token}"),
+        b"{\"files\":[\"f1\",\"f2\"],\"all\":false}",
+        &[("Content-Type", "application/json")],
+    )
+    .await;
+    assert_eq!(batch_status, 200, "批次登记失败: {batch_body}");
+    let batch: serde_json::Value = serde_json::from_str(&batch_body).unwrap();
+    let batch_id = batch["batchId"].as_str().expect("缺 batchId").to_string();
+    // 移除第二个文件源，使构建 entries 在 f2 处提前返回 410。
+    state.files.lock().unwrap().files.remove("f2");
+    let count_open_fds_for = |target: &str| -> usize {
+        let mut count = 0usize;
+        if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+            for entry in entries.flatten() {
+                if let Ok(link) = std::fs::read_link(entry.path()) {
+                    if link.to_string_lossy() == target {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
+    };
+    let before = count_open_fds_for(&f1_path_string);
+    for _ in 0..20 {
+        let status = http_get_bytes(addr, &format!("/web/download-batch?batch={batch_id}"))
+            .await
+            .0;
+        assert_eq!(status, 410);
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let after = count_open_fds_for(&f1_path_string);
+    assert_eq!(
+        after, before,
+        "构建 entries 失败不应泄漏 dup fd: before={before} after={after}"
+    );
+    drop(held_f1);
+    handle.abort();
+}
+
+/// 单文件下载被浏览器拆成整包探测 + 并发 Range 分片：聚合为同一任务并成功收口。
+#[tokio::test]
+async fn test_single_file_multi_range_streams_share_task_and_succeed() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let content: Vec<u8> = (0..(16 * 1024 * 1024u32))
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let (handle, addr, state, mut progress_rx, _ctx) =
+        spawn_with_files(vec![("f1", "big.bin", content.as_slice())]).await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let path = format!("/web/download?token={token}&fileId=f1");
+
+    // 1) 初始整包 GET 读到响应头/少量字节后断开（浏览器切换多 Range 下载）。
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("回环连接失败");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut buf = [0u8; 256];
+    let first_read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
+        .await
+        .expect("读取响应超时")
+        .expect("读取响应失败");
+    assert!(first_read > 0);
+    drop(stream);
+
+    let mut events: Vec<ProgressEvent> = Vec::new();
+    let mut saw_started = false;
+    let started_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !saw_started && tokio::time::Instant::now() < started_deadline {
+        let remain = started_deadline.saturating_duration_since(tokio::time::Instant::now());
+        let event = tokio::time::timeout(remain, progress_rx.recv())
+            .await
+            .expect("等待单文件 Started 超时")
+            .expect("进度通道关闭");
+        if matches!(event, ProgressEvent::DownloadStarted { .. }) {
+            saw_started = true;
+        }
+        events.push(event);
+    }
+    assert!(saw_started, "整包 GET 应启动单文件任务");
+
+    let collect_events = tokio::spawn(async move {
+        let mut rest: Vec<ProgressEvent> = Vec::new();
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(10), progress_rx.recv())
+                .await
+                .expect("等待单文件结束超时")
+                .expect("进度通道关闭");
+            let ended = matches!(event, ProgressEvent::DownloadEnded { .. });
+            rest.push(event);
+            if ended {
+                break;
+            }
+        }
+        rest
+    });
+
+    let total = content.len();
+    let chunks = 4usize;
+    let mut range_tasks = Vec::new();
+    for index in 0..chunks {
+        let start = total * index / chunks;
+        let end_exclusive = total * (index + 1) / chunks;
+        let range_value = format!("bytes={start}-{}", end_exclusive - 1);
+        let path_for_task = path.clone();
+        range_tasks.push(tokio::spawn(async move {
+            let (status, headers, body) = http_get_bytes_with_headers(
+                addr,
+                &path_for_task,
+                &[("Range", range_value.as_str())],
+            )
+            .await;
+            (status, headers, body, start, end_exclusive)
+        }));
+    }
+    for task in range_tasks {
+        let (status, headers, body, start, end_exclusive) = task.await.expect("Range 请求任务失败");
+        assert_eq!(status, 206);
+        assert_eq!(header(&headers, "content-range").is_some(), true);
+        assert_eq!(&body, &content[start..end_exclusive]);
+    }
+    let tail_events = collect_events.await.expect("事件收集任务失败");
+    events.extend(tail_events);
+
+    let started_count = events
+        .iter()
+        .filter(|event| matches!(event, ProgressEvent::DownloadStarted { .. }))
+        .count();
+    assert_eq!(
+        started_count, 1,
+        "同文件并发 Range 只能产生一个任务 Started"
+    );
+    let done_count = events
+        .iter()
+        .filter(|event| matches!(event, ProgressEvent::DownloadFileDone { .. }))
+        .count();
+    assert_eq!(done_count, 1, "整文件完成事件只能发一次");
+    let ended_succeeded = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ProgressEvent::DownloadEnded { outcome, .. }
+                    if *outcome == handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+            )
+        })
+        .count();
+    let ended_other = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ProgressEvent::DownloadEnded { outcome, .. }
+                    if *outcome != handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+            )
+        })
+        .count();
+    assert_eq!(ended_succeeded, 1);
+    assert_eq!(
+        ended_other, 0,
+        "并发 Range 不得产生取消/失败终态: {events:?}"
+    );
+    let mut last_progress = 0u64;
+    for event in &events {
+        if let ProgressEvent::DownloadProgress {
+            sent_bytes,
+            total_bytes,
+            ..
+        } = event
+        {
+            assert_eq!(*total_bytes, content.len() as u64);
+            assert!(*sent_bytes <= content.len() as u64);
+            assert!(*sent_bytes >= last_progress);
+            last_progress = *sent_bytes;
+        }
+    }
+    assert_eq!(last_progress, content.len() as u64);
+    assert!(state.single_downloads.lock().unwrap().is_empty());
+    assert!(state.active_batches.lock().unwrap().is_empty());
+    handle.abort();
+}
+
+/// 0 字节单文件整包下载：无数据块也能产生 Started→FileDone(0)→Ended(succeeded)。
+#[tokio::test]
+async fn test_single_file_zero_byte_download_emits_success() {
+    let (handle, addr, state, mut progress_rx, _ctx) =
+        spawn_with_files(vec![("f1", "empty.bin", b"")]).await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let (status, _, body) =
+        http_get_bytes(addr, &format!("/web/download?token={token}&fileId=f1")).await;
+    assert_eq!(status, 200);
+    assert!(body.is_empty());
+    let mut events: Vec<ProgressEvent> = Vec::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
+            .await
+            .expect("等待 0 字节下载结束超时")
+            .expect("进度通道关闭");
+        let ended = matches!(event, ProgressEvent::DownloadEnded { .. });
+        events.push(event);
+        if ended {
+            break;
+        }
+    }
+    assert!(matches!(
+        events.first(),
+        Some(ProgressEvent::DownloadStarted { .. })
+    ));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                ProgressEvent::DownloadFileDone { total_bytes: 0, .. }
+            ))
+            .count(),
+        1
+    );
+    assert!(matches!(
+        events.last(),
+        Some(ProgressEvent::DownloadEnded { outcome, .. })
+            if *outcome == handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+    ));
+    assert!(state.single_downloads.lock().unwrap().is_empty());
+    handle.abort();
+}
+
+/// prepare-upload 重复 fileId 直接拒绝，避免 declaredFiles 与条目数不一致。
+#[tokio::test]
+async fn test_upload_prepare_rejects_duplicate_file_id() {
+    let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
+    let body = b"{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":1},{\"id\":\"u1\",\"fileName\":\"b.txt\",\"size\":2}]}";
+    let (status, _, _) = http_post_bytes(addr, "/web/prepare-upload", body, &[]).await;
+    assert_eq!(status, 400);
+    assert!(state.uploads.lock().unwrap().sessions.is_empty());
+    handle.abort();
+}
+
+/// 卡死/断网的上传请求体应在空闲超时后退出并清理临时文件，会话仍可被 sweep 回收。
+#[tokio::test]
+async fn test_stalled_upload_body_times_out_and_cleans_resources() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
+    let token = prepare_upload_accepted(
+        addr,
+        &state,
+        "{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":100}]}",
+    )
+    .await;
+    state.uploads.lock().unwrap().timeouts.idle = Duration::from_millis(150);
+    let dir = state.upload_dir.lock().unwrap().clone();
+    let part_dir = dir.join(".handysend-temp/web");
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("回环连接失败");
+    let request = format!(
+        "POST /web/upload?token={token}&fileId=u1 HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: 100\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    // 只发少量字节后保持连接不结束，等待服务端读超时。
+    stream.write_all(b"abc").await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut raw))
+        .await
+        .expect("上传请求体读超时后应在限定时间内返回响应")
+        .expect("读取响应失败");
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.starts_with("HTTP/1.1 400"), "超时应回 400: {text}");
+    {
+        let uploads = state.uploads.lock().unwrap();
+        let session = uploads.sessions.get(&token).expect("会话应仍待 sweep 回收");
+        assert!(
+            !session.files["u1"].uploading,
+            "超时后应解除 uploading 标记"
+        );
+    }
+    assert!(!part_dir.exists(), "请求体超时后应清理临时文件/空目录");
+    let ended = state
+        .uploads
+        .lock()
+        .unwrap()
+        .sweep(Instant::now() + Duration::from_millis(500));
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].0.token, token);
+    assert_eq!(
+        ended[0].1,
+        handysend_core::bridge::web::session::SessionEndReason::PeerIdle
+    );
     assert!(!state.uploads.lock().unwrap().contains(&token));
     handle.abort();
 }
