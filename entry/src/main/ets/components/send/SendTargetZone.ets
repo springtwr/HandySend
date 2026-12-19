@@ -324,7 +324,7 @@ export struct SendTargetZone {
       EmptyState({
         mainText: this.emptyText(),
         hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
-        hintColor: $r('app.color.warning_orange'),
+        hintColor: $r('app.color.warning_text'),
         links: this.emptyLinks(),
         linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
@@ -377,7 +377,7 @@ export struct SendTargetZone {
           LoadingProgress()
             .width(24)
             .height(24)
-            .color($r('app.color.accent_blue'))
+            .color($r('app.color.brand_solid'))
             .responseRegion({
               x: -12,
               y: -12,

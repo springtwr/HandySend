@@ -111,18 +111,19 @@ export struct ShareLinkPage {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.warning_orange')])
+        .fontColor([$r('app.color.warning_text')])
 
       Text(text)
         .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.warning_orange'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.warning_text'))
         .layoutWeight(1)
     }
     .width('100%')
     .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.warning_bg'))
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
     .borderRadius(DesignTokens.radius.lg)
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
   }
 
   /** 本次挂载的上传免确认开关。 */
@@ -162,7 +163,7 @@ export struct ShareLinkPage {
       .height(DesignTokens.size.thumbSm)
       .fontSize(DesignTokens.font.subtitleM)
       .fontColor($r('app.color.text_on_color'))
-      .backgroundColor($r('app.color.stop_red'))
+      .backgroundColor($r('app.color.danger_solid'))
       .borderRadius(DesignTokens.radius.max)
       .onClick(action)
       .id(id)
@@ -176,7 +177,7 @@ export struct ShareLinkPage {
       .height(DesignTokens.size.thumbSm)
       .fontSize(DesignTokens.font.subtitleM)
       .fontColor($r('app.color.text_on_color'))
-      .backgroundColor($r('app.color.accent_blue'))
+      .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.max)
       .onClick(action)
       .id(id)

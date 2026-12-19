@@ -112,9 +112,9 @@ export struct SendContentZone {
             .fontSize(compact ? ACTION_LABEL_FONT_COMPACT :
               ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
             .borderRadius(DesignTokens.radius.md)
-            .backgroundColor($r('app.color.page_background'))
-            .iconColor($r('app.color.clipboard_button_icon'))
-            .fontColor($r('app.color.clipboard_button_icon'))
+            .backgroundColor($r('app.color.bg_inset'))
+            .iconColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.text_primary'))
             .layoutDirection(SecurityComponentLayoutDirection.VERTICAL)
             .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
               if (result === PasteButtonOnClickResult.SUCCESS) {
@@ -128,7 +128,7 @@ export struct SendContentZone {
         .height('100%')
         .justifyContent(FlexAlign.Center)
         .borderRadius(DesignTokens.radius.md)
-        .backgroundColor($r('app.color.page_background'))
+        .backgroundColor($r('app.color.bg_inset'))
         .id('send_paste')
       }
 
@@ -170,7 +170,7 @@ export struct SendContentZone {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .borderRadius(DesignTokens.radius.md)
-    .backgroundColor($r('app.color.page_background'))
+    .backgroundColor($r('app.color.bg_inset'))
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .onClick(() => {
       action();
@@ -248,8 +248,8 @@ export struct SendContentZone {
         if (ri.item.isLivePhoto === true) {
           Text($r('app.string.live_photo_tag_short'))
             .fontSize(DesignTokens.font.captionM)
-            .fontColor($r('app.color.accent_blue_text'))
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .fontColor($r('app.color.brand_text'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.sm)
             .padding({ left: 2, right: 2, top: 0, bottom: 0 })
             .maxLines(1)
@@ -298,7 +298,7 @@ export struct SendContentZone {
       .height(DesignTokens.size.iconXs)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
-      .backgroundColor($r('app.color.danger_red'))
+      .backgroundColor($r('app.color.danger_solid'))
       .borderRadius(DesignTokens.radius.max)
       .responseRegion({
         x: -16,
@@ -351,7 +351,7 @@ export struct SendContentZone {
         LoadingProgress()
           .width(DesignTokens.size.iconXs)
           .height(DesignTokens.size.iconXs)
-          .color($r('app.color.accent_blue'))
+          .color($r('app.color.brand_solid'))
           .id('send_staging_loading')
       }
       Text(this.viewModel.stagedFolderCount() > 0 ?
@@ -364,7 +364,7 @@ export struct SendContentZone {
         .layoutWeight(1)
       Text($r('app.string.send_add_files'))
         .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.accent_blue'))
+        .fontColor($r('app.color.brand_text'))
         .onClick(() => {
           this.isShowPickerPopup = !this.isShowPickerPopup;
         })

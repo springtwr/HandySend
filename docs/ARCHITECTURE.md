@@ -86,7 +86,7 @@ HandySend/
   系统分享面板的可选数量还受设备/选择器限制，模拟器上为 100。代码侧只在合并超过 500 时防御性截断并提示）
 - 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
-- 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`（与页面背景 `page_background` 同值：base `#F2F3F5` / dark `#121212`）；不配置增强启动页 `startWindow` profile
+- 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`（与页面背景 `page_background` 同值）；不配置增强启动页 `startWindow` profile
 - `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色；PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），使系统标题栏与页面背景一致
 - 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
@@ -463,6 +463,12 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 | 发送页设备区空态（带条件引导）与无来源空态 | `components/send/SendTargetZone.ets` | 是 | 否 |
 | Web 分享页段落内空态 | `pages/ShareLinkPage.ets` | 否 | 否 |
 | 会话详情时间线空态 | `views/transfer/SessionTimeline.ets` | 否 | 否 |
+
+### 8.7 色彩体系
+
+采用 HarmonyOS NEXT 官方系统 Token 色值（宇宙蓝/雪域灰 + 官方 brand、warning、alert、confirm 语义色），浅/深色通过 `base`/`dark` 同名颜色资源成对覆盖；
+品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底），深色 `brand_solid` 保留单一对比切换点；
+语义色按 `success_*`、`warning_*`、`danger_text`/`danger_solid`/`danger_bg` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
 
 ## 9. 状态管理
 

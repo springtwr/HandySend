@@ -168,7 +168,7 @@ export struct PortalPage {
         },
         {
           text: $r('app.string.portal_delete_confirm'),
-          color: $r('app.color.stop_red')
+          color: $r('app.color.danger_text')
         }
       ]
     }).then((result: promptAction.ShowDialogSuccessResponse): void => {
@@ -192,7 +192,7 @@ export struct PortalPage {
         },
         {
           text: $r('app.string.portal_restore_default'),
-          color: $r('app.color.accent_blue')
+          color: $r('app.color.brand_text')
         }
       ]
     }).then((result: promptAction.ShowDialogSuccessResponse): void => {
@@ -223,7 +223,7 @@ export struct PortalPage {
         },
         {
           text: $r('app.string.portal_open_confirm_action'),
-          color: $r('app.color.accent_blue')
+          color: $r('app.color.brand_text')
         }
       ]
     }).then((result: promptAction.ShowDialogSuccessResponse): void => {
@@ -319,7 +319,7 @@ export struct PortalPage {
     Column({ space: DesignTokens.space.xxs }) {
       SymbolGlyph($r('sys.symbol.plus'))
         .fontSize(DesignTokens.font.titleM)
-        .fontColor([$r('app.color.accent_blue')])
+        .fontColor([$r('app.color.brand_text')])
       Text($r('app.string.portal_add'))
         .fontSize(DesignTokens.font.bodyS)
         .fontColor($r('app.color.text_secondary'))
@@ -442,7 +442,7 @@ export struct PortalPage {
       if (this.errorText.length > 0) {
         Text(this.errorText)
           .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.stop_red'))
+          .fontColor($r('app.color.danger_text'))
           .width('100%')
       }
 
@@ -483,7 +483,7 @@ export struct PortalPage {
   helpItem(text: ResourceStr, indent: boolean = false, bold: boolean = false) {
     Row({ space: DesignTokens.space.sm }) {
       Circle({ width: 4, height: 4 })
-        .fill($r('app.color.accent_blue'))
+        .fill($r('app.color.brand_solid'))
         .margin({ top: bold ? 8 : 7 })
       Text(text)
         .fontSize(DesignTokens.font.bodyM)

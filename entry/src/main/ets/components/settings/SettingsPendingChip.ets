@@ -22,7 +22,7 @@ export struct SettingsPendingChip {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.warning_orange')])
+        .fontColor([$r('app.color.warning_text')])
         .accessibilityLevel('no')
 
       Column({ space: DesignTokens.space.mini }) {
@@ -30,7 +30,7 @@ export struct SettingsPendingChip {
           $r('app.string.settings_pending_title', this.reasonCount))
           .fontSize(DesignTokens.font.bodyM)
           .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.warning_orange'))
+          .fontColor($r('app.color.warning_text'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
@@ -59,7 +59,7 @@ export struct SettingsPendingChip {
         LoadingProgress()
           .width(DesignTokens.font.iconInline)
           .height(DesignTokens.font.iconInline)
-          .color($r('app.color.accent_blue'))
+          .color($r('app.color.brand_solid'))
           .id('settings_pending_restarting')
       } else {
         // 卡片内使用短文案，给标题/正文留出宽度；完整“重启服务”见确认弹窗与设置页状态行
@@ -67,7 +67,7 @@ export struct SettingsPendingChip {
           .fontSize(DesignTokens.font.bodyS)
           .height(DesignTokens.size.inlineButton)
           .fontColor($r('app.color.text_on_color'))
-          .backgroundColor($r('app.color.accent_blue'))
+          .backgroundColor($r('app.color.brand_solid'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
             this.onRestart();
@@ -77,11 +77,11 @@ export struct SettingsPendingChip {
     }
     .width('100%')
     .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.warning_bg'))
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
     // 与页面内提示卡一致：使用 16vp 圆角，不做全圆角胶囊
     .borderRadius(DesignTokens.radius.lg)
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-    .shadow({ radius: 12, color: '#33000000', offsetY: 4 })
+    .shadow({ radius: 12, color: $r('app.color.shadow_color'), offsetY: 4 })
     .alignItems(VerticalAlign.Center)
     .id('settings_pending_chip')
   }

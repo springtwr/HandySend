@@ -570,7 +570,7 @@ export struct SessionDetailPage {
           Text($r('app.string.session_file_preview_over_limit'))
             .width('100%')
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.warning_orange'))
+            .fontColor($r('app.color.warning_text'))
         }
         Scroll() {
           Text(this.filePreviewText)
@@ -780,7 +780,7 @@ export struct SessionDetailPage {
           Text(Math.round(this.viewModel.percent()) + '%')
             .fontSize(DesignTokens.font.subtitleM)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.accent_blue'))
+            .fontColor($r('app.color.brand_text'))
             .id('session_detail_overall_percent')
         }
         .width('100%')
@@ -910,7 +910,7 @@ export struct SessionDetailPage {
       if (this.viewModel.previewOverLimit) {
         Text($r('app.string.session_file_preview_over_limit'))
           .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.warning_orange'))
+          .fontColor($r('app.color.warning_text'))
           .width('100%')
           .margin({ bottom: DesignTokens.space.sm })
           .id('session_detail_preview_over_limit')
@@ -937,7 +937,7 @@ export struct SessionDetailPage {
             Button($r('app.string.history_open_directory'))
               .layoutWeight(1)
               .height(DesignTokens.size.thumbSm)
-              .backgroundColor($r('app.color.page_background'))
+              .backgroundColor($r('app.color.bg_inset'))
               .fontColor($r('app.color.text_primary'))
               .borderRadius(DesignTokens.radius.max)
               .onClick(() => {
@@ -947,7 +947,7 @@ export struct SessionDetailPage {
           Button($r('app.string.session_file_open_with_app'))
             .layoutWeight(1)
             .height(DesignTokens.size.thumbSm)
-            .backgroundColor($r('app.color.accent_blue'))
+            .backgroundColor($r('app.color.brand_solid'))
             .fontColor($r('app.color.text_on_color'))
             .borderRadius(DesignTokens.radius.max)
             .onClick(() => {
@@ -962,7 +962,7 @@ export struct SessionDetailPage {
           .width('100%')
           .height(DesignTokens.size.thumbSm)
           .margin({ top: DesignTokens.space.sm })
-          .backgroundColor($r('app.color.accent_blue'))
+          .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
@@ -1062,7 +1062,7 @@ export struct SessionDetailPage {
               if (this.viewModel.needsLargeFileHint()) {
                 Text($r('app.string.large_file_receive_hint'))
                   .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.warning_orange'))
+                  .fontColor($r('app.color.warning_text'))
                   .width('100%')
                   .padding(DesignTokens.space.sm)
                   .backgroundColor($r('app.color.warning_bg'))

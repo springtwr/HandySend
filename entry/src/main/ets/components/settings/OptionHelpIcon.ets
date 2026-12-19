@@ -42,7 +42,7 @@ export struct OptionHelpIcon {
             .height(DesignTokens.size.inlineButton)
             .type(ButtonType.Normal)
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.accent_blue_text'))
+            .fontColor($r('app.color.brand_text'))
             .backgroundColor(Color.Transparent)
             .borderRadius(0)
             .padding({ left: DesignTokens.space.tiny, right: DesignTokens.space.tiny })

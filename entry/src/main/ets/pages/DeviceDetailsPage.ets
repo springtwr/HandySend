@@ -73,8 +73,8 @@ export struct DeviceDetailsPage {
                   Row({ space: DesignTokens.space.tiny }) {
                     Text($r('app.string.mta_source_badge'))
                       .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.ip_blue_text'))
-                      .backgroundColor($r('app.color.accent_blue_bg'))
+                      .fontColor($r('app.color.brand_text'))
+                      .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
                         left: DesignTokens.space.tiny,
                         right: DesignTokens.space.tiny,
@@ -85,8 +85,8 @@ export struct DeviceDetailsPage {
 
                     Text(this.viewModel.mtaBrandBadge)
                       .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.ip_blue_text'))
-                      .backgroundColor($r('app.color.accent_blue_bg'))
+                      .fontColor($r('app.color.brand_text'))
+                      .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
                         left: DesignTokens.space.tiny,
                         right: DesignTokens.space.tiny,
@@ -108,8 +108,8 @@ export struct DeviceDetailsPage {
                 Row({ space: DesignTokens.space.tiny }) {
                   Text(ipShortCode(this.viewModel.deviceIp))
                     .fontSize(DesignTokens.font.bodyS)
-                    .fontColor($r('app.color.ip_blue_text'))
-                    .backgroundColor($r('app.color.accent_blue_bg'))
+                    .fontColor($r('app.color.brand_text'))
+                    .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
                       left: DesignTokens.space.tiny,
                       right: DesignTokens.space.tiny,
@@ -120,8 +120,8 @@ export struct DeviceDetailsPage {
 
                   Text(this.viewModel.deviceModel)
                     .fontSize(DesignTokens.font.bodyS)
-                    .fontColor($r('app.color.ip_blue_text'))
-                    .backgroundColor($r('app.color.accent_blue_bg'))
+                    .fontColor($r('app.color.brand_text'))
+                    .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
                       left: DesignTokens.space.tiny,
                       right: DesignTokens.space.tiny,
@@ -167,7 +167,7 @@ export struct DeviceDetailsPage {
                 Button($r('app.string.verify_device_button'))
                   .width('100%')
                   .height(DesignTokens.size.thumbSm)
-                  .backgroundColor($r('app.color.accent_blue'))
+                  .backgroundColor($r('app.color.brand_solid'))
                   .fontColor($r('app.color.text_on_color'))
                   .borderRadius(DesignTokens.radius.md)
                   .onClick(() => {
@@ -186,13 +186,14 @@ export struct DeviceDetailsPage {
                 .height(DesignTokens.size.thumbSm)
                 .enabled(this.viewModel.canFavoriteDevice)
                 .opacity(this.viewModel.canFavoriteDevice ? 1 : 0.4)
+                // 次要按钮使用品牌浅底 + 品牌文字：浅色页面灰底上能与背景明确区分，且与其它页面的次要操作一致
                 .backgroundColor(
-                  this.viewModel.isFavoriteDevice ? $r('app.color.danger_red') : $r('app.color.page_background'))
+                  this.viewModel.isFavoriteDevice ? $r('app.color.danger_solid') : $r('app.color.brand_soft_bg'))
                 .fontColor(
-                  this.viewModel.isFavoriteDevice ? $r('app.color.text_on_color') : $r('app.color.text_primary'))
+                  this.viewModel.isFavoriteDevice ? $r('app.color.text_on_color') : $r('app.color.brand_text'))
                 .border({
                   width: DesignTokens.component.borderSlim,
-                  color: this.viewModel.isFavoriteDevice ? $r('app.color.danger_red') : $r('app.color.border_light')
+                  color: this.viewModel.isFavoriteDevice ? $r('app.color.danger_solid') : $r('app.color.brand_soft_bg')
                 })
                 .borderRadius(DesignTokens.radius.md)
                 .onClick(() => {

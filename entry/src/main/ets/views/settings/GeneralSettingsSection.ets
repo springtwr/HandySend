@@ -257,8 +257,8 @@ export struct GeneralSettingsSection {
           Text(this.viewModel.notificationGranted ? $r('app.string.permission_status_granted') :
             $r('app.string.permission_status_not_granted'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor(this.viewModel.notificationGranted ? $r('app.color.success_green') :
-              $r('app.color.warning_orange'))
+            .fontColor(this.viewModel.notificationGranted ? $r('app.color.success_text') :
+              $r('app.color.warning_text'))
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .fontSize(DesignTokens.font.subtitleL)
@@ -288,8 +288,8 @@ export struct GeneralSettingsSection {
           Text(this.viewModel.bluetoothGranted ? $r('app.string.permission_status_granted') :
             $r('app.string.permission_status_not_granted'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor(this.viewModel.bluetoothGranted ? $r('app.color.success_green') :
-              $r('app.color.warning_orange'))
+            .fontColor(this.viewModel.bluetoothGranted ? $r('app.color.success_text') :
+              $r('app.color.warning_text'))
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .fontSize(DesignTokens.font.subtitleL)

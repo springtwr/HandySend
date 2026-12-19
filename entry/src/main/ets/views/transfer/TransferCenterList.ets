@@ -160,15 +160,15 @@ export struct TransferCenterList {
                       Row() {
                         SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
                           .fontSize(DesignTokens.font.bodyL)
-                          .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_orange') :
-                            $r('app.color.accent_blue')])
+                          .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_text') :
+                            $r('app.color.brand_solid')])
                       }
                       .width(28)
                       .height(28)
                       .justifyContent(FlexAlign.Center)
                       .alignItems(VerticalAlign.Center)
                       .backgroundColor(rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_bg') :
-                        $r('app.color.accent_blue_bg'))
+                        $r('app.color.brand_soft_bg'))
                       .borderRadius(DesignTokens.radius.md)
 
                       Text(ri.item.session.directionLabel)
@@ -180,8 +180,8 @@ export struct TransferCenterList {
                       // 来源协议文字徽标（与右侧非紧凑状态徽标同字号同内边距，保持两徽标等高）
                       Text(ri.item.session.sourceLabel)
                         .fontSize(DesignTokens.font.bodyS)
-                        .fontColor($r('app.color.ip_blue_text'))
-                        .backgroundColor($r('app.color.accent_blue_bg'))
+                        .fontColor($r('app.color.brand_text'))
+                        .backgroundColor($r('app.color.brand_soft_bg'))
                         .padding({
                           left: DesignTokens.space.tiny,
                           right: DesignTokens.space.tiny,
@@ -241,7 +241,7 @@ export struct TransferCenterList {
                       }
                       .width('100%')
                       .padding(DesignTokens.space.tiny)
-                      .backgroundColor($r('app.color.page_background'))
+                      .backgroundColor($r('app.color.bg_inset'))
                       .borderRadius(DesignTokens.radius.md)
                       .alignItems(VerticalAlign.Center)
                     } else if (rowCurrentFileInfo(ri.item.session) !== undefined) {
@@ -266,7 +266,7 @@ export struct TransferCenterList {
                       }
                       .width('100%')
                       .padding(DesignTokens.space.tiny)
-                      .backgroundColor($r('app.color.page_background'))
+                      .backgroundColor($r('app.color.bg_inset'))
                       .borderRadius(DesignTokens.radius.md)
                       .alignItems(VerticalAlign.Center)
                     }
@@ -275,7 +275,7 @@ export struct TransferCenterList {
                     if (rowNeedsLargeHint(ri.item.session)) {
                       Text($r('app.string.large_file_receive_hint'))
                         .fontSize(DesignTokens.font.bodyS)
-                        .fontColor($r('app.color.warning_orange'))
+                        .fontColor($r('app.color.warning_text'))
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .width('100%')
@@ -290,7 +290,7 @@ export struct TransferCenterList {
                         Text(rowStageText(ri.item.session))
                           .fontSize(DesignTokens.font.bodyS)
                           .fontWeight(FontWeight.Medium)
-                          .fontColor($r('app.color.accent_blue'))
+                          .fontColor($r('app.color.brand_solid'))
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .padding({
@@ -299,7 +299,7 @@ export struct TransferCenterList {
                             top: DesignTokens.space.mini,
                             bottom: DesignTokens.space.mini
                           })
-                          .backgroundColor($r('app.color.accent_blue_bg'))
+                          .backgroundColor($r('app.color.brand_soft_bg'))
                           .borderRadius(DesignTokens.radius.sm)
                       }
 
@@ -310,7 +310,7 @@ export struct TransferCenterList {
                           Text(Math.round(rowPercent(ri.item.session)) + '%')
                             .fontSize(DesignTokens.font.titleM)
                             .fontWeight(FontWeight.Medium)
-                            .fontColor($r('app.color.accent_blue'))
+                            .fontColor($r('app.color.brand_solid'))
                             .maxLines(1)
                           Blank()
                           if (this.viewModel.liveSpeedText(ri.item.session).length > 0) {
@@ -343,7 +343,7 @@ export struct TransferCenterList {
                         })
                           .width('100%')
                           .height(DesignTokens.size.progressBarHeightLarge)
-                          .color($r('app.color.accent_blue'))
+                          .color($r('app.color.brand_solid'))
                           .backgroundColor($r('app.color.border_light'))
                       }
                     }
@@ -366,7 +366,7 @@ export struct TransferCenterList {
                               .fontSize(DesignTokens.font.bodyS)
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-                              .backgroundColor($r('app.color.page_background'))
+                              .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.text_secondary'))
                               .onClick(() => {
                                 this.viewModel.confirm(ri.item.session?.sessionId ?? '');
@@ -384,8 +384,8 @@ export struct TransferCenterList {
                               .fontSize(DesignTokens.font.bodyS)
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-                              .backgroundColor($r('app.color.page_background'))
-                              .fontColor($r('app.color.danger_red'))
+                              .backgroundColor($r('app.color.bg_inset'))
+                              .fontColor($r('app.color.danger_text'))
                               .onClick(() => {
                                 this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                               })
@@ -405,7 +405,7 @@ export struct TransferCenterList {
                             .fontSize(DesignTokens.font.bodyS)
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-                            .backgroundColor($r('app.color.page_background'))
+                            .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.text_secondary'))
                             .onClick(() => {
                               this.viewModel.decline(ri.item.session?.sessionId ?? '');
@@ -416,8 +416,8 @@ export struct TransferCenterList {
                             .fontSize(DesignTokens.font.bodyS)
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-                            .backgroundColor($r('app.color.page_background'))
-                            .fontColor($r('app.color.danger_red'))
+                            .backgroundColor($r('app.color.bg_inset'))
+                            .fontColor($r('app.color.danger_text'))
                             .onClick(() => {
                               this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                             })
@@ -460,8 +460,8 @@ export struct TransferCenterList {
                         .layoutWeight(1)
                       Text(ri.item.session.sourceLabel)
                         .fontSize(DesignTokens.font.captionM)
-                        .fontColor($r('app.color.ip_blue_text'))
-                        .backgroundColor($r('app.color.accent_blue_bg'))
+                        .fontColor($r('app.color.brand_text'))
+                        .backgroundColor($r('app.color.brand_soft_bg'))
                         .padding({
                           left: DesignTokens.space.tiny,
                           right: DesignTokens.space.tiny,

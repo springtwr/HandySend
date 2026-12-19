@@ -148,7 +148,7 @@ export struct WebSettingsSection {
       if (this.portErrorText.length > 0) {
         Text(this.portErrorText)
           .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.stop_red'))
+          .fontColor($r('app.color.danger_text'))
           .width('100%')
           .id('settings_web_port_error')
       }
@@ -327,7 +327,7 @@ export struct WebSettingsSection {
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
                         .fontSize(DesignTokens.font.captionM)
-                        .fontColor($r('app.color.accent_blue'))
+                        .fontColor($r('app.color.brand_text'))
                     }
                   }
                 }
@@ -366,8 +366,8 @@ export struct WebSettingsSection {
           .height(DesignTokens.size.thumbSm)
           .type(ButtonType.Normal)
           .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.accent_blue_text'))
-          .backgroundColor($r('app.color.accent_blue_bg'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
             this.refreshWebInterfaces();
@@ -379,7 +379,7 @@ export struct WebSettingsSection {
           .height(DesignTokens.size.thumbSm)
           .type(ButtonType.Normal)
           .fontSize(DesignTokens.font.bodyM)
-          .backgroundColor($r('app.color.accent_blue'))
+          .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {

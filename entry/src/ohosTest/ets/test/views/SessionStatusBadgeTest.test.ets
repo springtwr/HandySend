@@ -44,7 +44,7 @@ export default function SessionStatusBadgeTest() {
         expect(label.id).assertEqual($r('app.string.file_status_failed').id)
       }
       let color = sessionFileStageColor(SessionFileStage.failed) as Resource
-      expect(color.id).assertEqual($r('app.color.danger_red').id)
+      expect(color.id).assertEqual($r('app.color.danger_text').id)
       let bg = sessionFileStageBgColor(SessionFileStage.failed) as Resource
       expect(bg.id).assertEqual($r('app.color.danger_bg').id)
     })
@@ -59,7 +59,7 @@ export default function SessionStatusBadgeTest() {
       let color = sessionFileStageColor(SessionFileStage.cancelled) as Resource
       expect(color.id).assertEqual($r('app.color.text_secondary').id)
       let bg = sessionFileStageBgColor(SessionFileStage.cancelled) as Resource
-      expect(bg.id).assertEqual($r('app.color.page_background').id)
+      expect(bg.id).assertEqual($r('app.color.bg_inset').id)
     })
 
     it('file_stage_partiallyFailed_hasLabelAndColors', 0, () => {
@@ -70,7 +70,7 @@ export default function SessionStatusBadgeTest() {
         expect(label.id).assertEqual($r('app.string.session_stage_partial').id)
       }
       let color = sessionFileStageColor(SessionFileStage.partiallyFailed) as Resource
-      expect(color.id).assertEqual($r('app.color.warning_orange').id)
+      expect(color.id).assertEqual($r('app.color.warning_text').id)
       let bg = sessionFileStageBgColor(SessionFileStage.partiallyFailed) as Resource
       expect(bg.id).assertEqual($r('app.color.warning_bg').id)
     })

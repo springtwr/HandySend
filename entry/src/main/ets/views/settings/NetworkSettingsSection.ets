@@ -289,7 +289,7 @@ export struct NetworkSettingsSection {
       if (!this.inputDialogValid) {
         Text(this.inputDialogError)
           .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.stop_red'))
+          .fontColor($r('app.color.danger_text'))
           .width('100%')
           .id('settings_input_dialog_error')
       }
@@ -421,7 +421,7 @@ export struct NetworkSettingsSection {
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
                         .fontSize(DesignTokens.font.captionM)
-                        .fontColor($r('app.color.accent_blue'))
+                        .fontColor($r('app.color.brand_text'))
                     }
                   }
                 }
@@ -478,8 +478,8 @@ export struct NetworkSettingsSection {
           .height(DesignTokens.size.thumbSm)
           .type(ButtonType.Normal)
           .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.accent_blue_text'))
-          .backgroundColor($r('app.color.accent_blue_bg'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
             logger.debug('手动刷新接口列表');
@@ -492,7 +492,7 @@ export struct NetworkSettingsSection {
           .height(DesignTokens.size.thumbSm)
           .type(ButtonType.Normal)
           .fontSize(DesignTokens.font.bodyM)
-          .backgroundColor($r('app.color.accent_blue'))
+          .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
@@ -520,33 +520,35 @@ export struct NetworkSettingsSection {
         Row({ space: DesignTokens.space.sm }) {
           SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
             .fontSize(DesignTokens.font.iconInline)
-            .fontColor([$r('app.color.warning_orange')])
+            .fontColor([$r('app.color.warning_text')])
           Text($r('app.string.no_wifi_warning'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.warning_orange'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.warning_text'))
             .layoutWeight(1)
         }
         .width('100%')
         .padding(DesignTokens.space.md)
         .borderRadius(DesignTokens.radius.lg)
-        .backgroundColor($r('app.color.warning_bg'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
+        .backgroundColor($r('app.color.card_background'))
+        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
         .margin({ top: DesignTokens.space.md })
       } else if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
         Row({ space: DesignTokens.space.sm }) {
           SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
             .fontSize(DesignTokens.font.iconInline)
-            .fontColor([$r('app.color.warning_orange')])
+            .fontColor([$r('app.color.warning_text')])
           Text($r('app.string.all_interfaces_disabled_warning'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.warning_orange'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.warning_text'))
             .layoutWeight(1)
         }
         .width('100%')
         .padding(DesignTokens.space.md)
         .borderRadius(DesignTokens.radius.lg)
-        .backgroundColor($r('app.color.warning_bg'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
+        .backgroundColor($r('app.color.card_background'))
+        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
         .margin({ top: DesignTokens.space.md })
       }
 
@@ -558,7 +560,7 @@ export struct NetworkSettingsSection {
             $r('app.string.server_status_running') : $r('app.string.server_status_offline'))
             .fontSize(DesignTokens.font.bodyM)
             .fontColor(this.viewModel.serverReady ?
-              $r('app.color.success_green') : $r('app.color.text_secondary'))
+              $r('app.color.success_text') : $r('app.color.text_secondary'))
             .layoutWeight(1)
             .id('settings_server_status')
 
@@ -574,7 +576,7 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
@@ -586,7 +588,7 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
@@ -598,7 +600,7 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.danger_red'))
+                .backgroundColor($r('app.color.danger_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {

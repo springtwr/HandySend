@@ -14,7 +14,7 @@
  */
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { ThemeControl, window } from '@kit.ArkUI';
 import { deviceInfo, BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import {
@@ -77,6 +77,7 @@ import {
   SHARE_MAX_ITEMS
 } from '../model/ShareInbox';
 import { LogDomains } from '../common/LogDomains';
+import { APP_THEME } from '../common/AppTheme';
 import { initAllPreferences, flushAllPreferences } from '../utils/PreferencesUtil';
 import { flushAllSessionDraftLogs } from '../service/transfer/SessionDraftStore';
 
@@ -341,6 +342,14 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       logger.info('页面内容加载成功');
+      try {
+        // 应用级 ArkUI 主题必须在 loadContent 完成回调内设置：
+        // 让 Toggle / Checkbox / TextInput / 系统弹窗等系统组件跟随应用品牌色与语义色；
+        // 各项引用 app.color 资源，深浅色切换由资源目录自动适配
+        ThemeControl.setDefaultTheme(APP_THEME);
+      } catch (e) {
+        logger.warn('设置应用级主题失败，原因：' + JSON.stringify(e));
+      }
       try {
         // 将窗口背景色与页面背景对齐并最先设置：内容未绘制/页面转场期间状态栏
         // 和导航条避让区会露出窗口背景色，若不设置则为系统默认背景色，造成闪变
@@ -676,7 +685,7 @@ export default class EntryAbility extends UIAbility {
 
   // 将窗口背景色与页面背景色（page_background 资源）对齐。
   // 非沉浸式布局下，状态栏/导航条避让区以及页面转场时露出的区域都使用窗口背景色，
-  // 默认白色会与页面背景（浅色 #F2F3F5 / 深色 #121212）不一致，形成"白块"。
+  // 默认白色会与页面背景（资源 page_background，浅/深主题各异）不一致，形成"白块"。
   // PC/2in1 与平板自由窗口还需同步窗口容器色：系统标题栏底色取容器色、不随窗口背景色变化，
   // 同步后标题栏与页面背景无缝衔接（见 module.json5 的 SET_WINDOW_TRANSPARENT 权限声明）。
   private applyWindowBackgroundColor(colorMode?: ConfigurationConstant.ColorMode): void {

@@ -72,18 +72,18 @@ export struct EmptyState {
               if (this.actionIcon !== undefined) {
                 SymbolGlyph(this.actionIcon)
                   .fontSize(DesignTokens.font.subtitleM)
-                  .fontColor([$r('app.color.ip_blue_text')])
+                  .fontColor([$r('app.color.brand_text')])
               }
               Text(this.actionText)
                 .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.ip_blue_text'))
+                .fontColor($r('app.color.brand_text'))
             }
             .alignItems(VerticalAlign.Center)
             .justifyContent(FlexAlign.Center)
           }
           .height(32)
           .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-          .backgroundColor($r('app.color.accent_blue_bg'))
+          .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.xxs })
           .responseRegion({
@@ -118,7 +118,7 @@ export struct EmptyState {
                   .textAlign(TextAlign.Center)
                 Text(link.url)
                   .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.ip_blue_text'))
+                  .fontColor($r('app.color.brand_text'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                   .wordBreak(WordBreak.BREAK_ALL)

@@ -50,8 +50,8 @@ export struct SessionHeader {
   badge(text: ResourceStr) {
     Text(text)
       .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.ip_blue_text'))
-      .backgroundColor($r('app.color.accent_blue_bg'))
+      .fontColor($r('app.color.brand_text'))
+      .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,

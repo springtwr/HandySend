@@ -113,7 +113,7 @@ export struct CertificateSheet {
             .copyOption(CopyOptions.LocalDevice)
         }
         .width('100%')
-        .backgroundColor($r('app.color.page_background'))
+        .backgroundColor($r('app.color.bg_inset'))
         .borderRadius(DesignTokens.radius.md)
         .padding(DesignTokens.space.sm)
         .margin({ top: DesignTokens.space.xxs })
@@ -143,7 +143,7 @@ export struct CertificateSheet {
           .type(ButtonType.Normal)
           .fontSize(DesignTokens.font.bodyM)
           .backgroundColor($r('app.color.danger_bg'))
-          .fontColor($r('app.color.danger_red'))
+          .fontColor($r('app.color.danger_text'))
           .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.sm })
           .onClick(() => {

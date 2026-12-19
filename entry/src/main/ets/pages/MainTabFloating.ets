@@ -1564,7 +1564,7 @@ struct MainTabFloating {
       .justifyContent(FlexAlign.Center)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
-    .tabBar(new BottomTabBarStyle($r('app.media.ic_tab_send'), $r('app.string.tab_send')))
+    .tabBar(this.tabBarStyle($r('app.media.ic_tab_send'), $r('app.string.tab_send')))
     .id('tab_send')
     // 页签内容不裁剪：允许滚动内容绘制到页签边界之外（标题栏区域），配合滚动容器不裁剪实现内容穿透
     .clip(false)
@@ -1573,6 +1573,14 @@ struct MainTabFloating {
     .onWillHide(() => {
       this.saveTabScroll(0);
     })
+  }
+
+  // 页签栏统一样式：选中色显式取品牌实底，避免 HdsTabs 深色默认选中色偏浅；
+  // 未选中态沿用系统默认，保持与原有图标/文字灰阶一致
+  private tabBarStyle(icon: ResourceStr, label: ResourceStr): BottomTabBarStyle {
+    return new BottomTabBarStyle(icon, label)
+      .labelStyle({ selectedColor: $r('app.color.brand_solid') })
+      .iconStyle({ selectedColor: $r('app.color.brand_solid') });
   }
 
   // 任务页签标签：存在活跃会话时附带数量角标
@@ -1614,7 +1622,7 @@ struct MainTabFloating {
       .justifyContent(FlexAlign.Center)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
-    .tabBar(new BottomTabBarStyle($r('app.media.ic_tab_transfer'), this.transferTabLabel()))
+    .tabBar(this.tabBarStyle($r('app.media.ic_tab_transfer'), this.transferTabLabel()))
     .id('tab_transfer_center')
     .clip(false)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -1650,7 +1658,7 @@ struct MainTabFloating {
       .justifyContent(FlexAlign.Center)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
-    .tabBar(new BottomTabBarStyle($r('app.media.ic_tab_settings'), $r('app.string.tab_settings')))
+    .tabBar(this.tabBarStyle($r('app.media.ic_tab_settings'), $r('app.string.tab_settings')))
     .id('tab_settings')
     .clip(false)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

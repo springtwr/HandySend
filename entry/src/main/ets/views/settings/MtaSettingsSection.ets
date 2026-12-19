@@ -156,7 +156,7 @@ export struct MtaSettingsSection {
                   Text(item.label)
                     .fontSize(DesignTokens.font.bodyM)
                     .fontColor(this.viewModel.mtaAutoConfirmMode === item.value ?
-                      $r('app.color.accent_blue') : $r('app.color.text_primary'))
+                      $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.mtaAutoConfirmMode === item.value ?
                       FontWeight.Bold : FontWeight.Normal)
 
@@ -213,7 +213,7 @@ export struct MtaSettingsSection {
 
                   Text(item.displayNameRes)
                     .fontSize(DesignTokens.font.bodyM)
-                    .fontColor(this.viewModel.mtaSimulatedBrandId === item.canonical ? $r('app.color.accent_blue') :
+                    .fontColor(this.viewModel.mtaSimulatedBrandId === item.canonical ? $r('app.color.brand_text') :
                       $r('app.color.text_primary'))
                     .fontWeight(
                       this.viewModel.mtaSimulatedBrandId === item.canonical ? FontWeight.Bold : FontWeight.Normal)

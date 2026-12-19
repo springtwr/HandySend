@@ -296,7 +296,7 @@ function buildPinDialog(params: PinParams) {
     if (params.errorHint.length > 0) {
       Text(params.errorHint)
         .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.danger_red'))
+        .fontColor($r('app.color.danger_text'))
         .margin({ bottom: DesignTokens.space.sm })
         .id('pin_dialog_error_hint')
     }

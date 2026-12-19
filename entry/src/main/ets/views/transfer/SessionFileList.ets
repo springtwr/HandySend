@@ -277,7 +277,7 @@ export struct SessionFileList {
                 Progress({ value: this.percentOf(ri.item), total: 100, type: ProgressType.Linear })
                   .width('100%')
                   .height(DesignTokens.size.progressBarHeight)
-                  .color($r('app.color.accent_blue'))
+                  .color($r('app.color.brand_solid'))
                   .backgroundColor($r('app.color.border_light'))
                   .layoutWeight(1)
                 Text(Math.round(this.percentOf(ri.item)) + '%')
@@ -312,7 +312,7 @@ export struct SessionFileList {
               // 与文件夹聚合行菜单项同一文案：两处入口打开同一份失败名单弹窗
               Text($r('app.string.session_folder_failed_files'))
                 .fontSize(DesignTokens.font.bodyS)
-                .fontColor($r('app.color.accent_blue'))
+                .fontColor($r('app.color.brand_text'))
             }
             .width('100%')
             .justifyContent(FlexAlign.Center)
@@ -339,7 +339,7 @@ export struct SessionFileList {
         Row() {
           Text($r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles()))
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.accent_blue'))
+            .fontColor($r('app.color.brand_text'))
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)

@@ -571,7 +571,7 @@ export struct ReceiveHistoryPage {
           Text($r('app.string.session_file_preview_over_limit'))
             .width('100%')
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.warning_orange'))
+            .fontColor($r('app.color.warning_text'))
         }
         Scroll() {
           Text(this.fullTextDialogContent)
@@ -648,7 +648,7 @@ export struct ReceiveHistoryPage {
         content: $r('app.string.delete_record'),
         startIcon: $r('sys.symbol.trash')
       })
-        .contentFontColor($r('app.color.danger_red'))
+        .contentFontColor($r('app.color.danger_text'))
         .onClick(() => {
           let name: string = item.fileName.length > 0 ? item.fileName :
             getStringSync(this.getUIContext(), $r('app.string.history_folder_multi_name'));
@@ -687,7 +687,7 @@ export struct ReceiveHistoryPage {
         content: $r('app.string.delete_record'),
         startIcon: $r('sys.symbol.trash')
       })
-        .contentFontColor($r('app.color.danger_red'))
+        .contentFontColor($r('app.color.danger_text'))
         .onClick(() => {
           // 文本消息条目不带文件名：删除确认改用通用文案
           let message: string = item.isMessage ?

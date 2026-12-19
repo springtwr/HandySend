@@ -116,7 +116,7 @@ export struct AppearanceSettingsSection {
                   Text(item.label)
                     .fontSize(DesignTokens.font.bodyM)
                     .fontColor(
-                      this.viewModel.theme === item.value ? $r('app.color.accent_blue') : $r('app.color.text_primary'))
+                      this.viewModel.theme === item.value ? $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.theme === item.value ? FontWeight.Bold : FontWeight.Normal)
                     .layoutWeight(1)
                 }
@@ -165,7 +165,7 @@ export struct AppearanceSettingsSection {
                   Text(item.label)
                     .fontSize(DesignTokens.font.bodyM)
                     .fontColor(
-                      this.viewModel.locale === item.value ? $r('app.color.accent_blue') : $r('app.color.text_primary'))
+                      this.viewModel.locale === item.value ? $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.locale === item.value ? FontWeight.Bold : FontWeight.Normal)
                     .layoutWeight(1)
                 }

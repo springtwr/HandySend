@@ -206,7 +206,7 @@ export struct HttpLogsPage {
           if (this.viewModel.fileError.length > 0) {
             Text($r('app.string.log_file_unavailable'))
               .fontSize(DesignTokens.font.bodyS)
-              .fontColor($r('app.color.danger_red'))
+              .fontColor($r('app.color.danger_text'))
               .width('100%')
               .padding({
                 left: getPageMargin(this.breakpointInfo.widthBreakpoint),
@@ -245,8 +245,8 @@ export struct HttpLogsPage {
 
                       Text('[' + ri.item.level + ']')
                         .fontSize(DesignTokens.font.captionM)
-                        .fontColor(ri.item.level === 'error' ? $r('app.color.danger_red') :
-                          ri.item.level === 'warn' ? $r('app.color.warning_orange') : $r('app.color.text_secondary'))
+                        .fontColor(ri.item.level === 'error' ? $r('app.color.danger_text') :
+                          ri.item.level === 'warn' ? $r('app.color.warning_text') : $r('app.color.text_secondary'))
                         .width('17%')
                         .maxLines(1)
                         .textAlign(TextAlign.Start)
@@ -310,7 +310,7 @@ export struct HttpLogsPage {
                   top: DesignTokens.space.sm,
                   bottom: DesignTokens.space.sm
                 })
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .shadow(ShadowStyle.OUTER_DEFAULT_SM)
                 .margin({ right: DesignTokens.space.lg, bottom: DesignTokens.space.lg })

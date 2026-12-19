@@ -34,10 +34,10 @@ export struct SessionActions {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.xmark'))
           .fontSize(DesignTokens.font.subtitleL)
-          .fontColor([$r('app.color.danger_red')])
+          .fontColor([$r('app.color.danger_text')])
         Text($r('app.string.session_detail_decline'))
           .fontSize(DesignTokens.font.subtitleM)
-          .fontColor($r('app.color.danger_red'))
+          .fontColor($r('app.color.danger_text'))
       }
       .justifyContent(FlexAlign.Center)
     }
@@ -46,7 +46,7 @@ export struct SessionActions {
     .backgroundColor($r('app.color.card_background'))
     .border({
       width: DesignTokens.component.borderSlim,
-      color: $r('app.color.danger_red'),
+      color: $r('app.color.danger_text'),
       style: BorderStyle.Solid
     })
     .borderRadius(DesignTokens.radius.max)
@@ -72,7 +72,7 @@ export struct SessionActions {
     }
     .layoutWeight(1)
     .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.accent_blue'))
+    .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onConfirm();
@@ -119,7 +119,7 @@ export struct SessionActions {
     }
     .layoutWeight(1)
     .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.accent_blue'))
+    .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onCopyText();
@@ -143,7 +143,7 @@ export struct SessionActions {
     }
     .width('60%')
     .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.danger_red'))
+    .backgroundColor($r('app.color.danger_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onCancel();

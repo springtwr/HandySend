@@ -117,7 +117,7 @@ export struct ReceiveSettingsSection {
                 Column({ space: DesignTokens.space.tiny }) {
                   Text(item.label)
                     .fontSize(DesignTokens.font.bodyM)
-                    .fontColor(this.viewModel.autoConfirmMode === item.value ? $r('app.color.accent_blue') :
+                    .fontColor(this.viewModel.autoConfirmMode === item.value ? $r('app.color.brand_text') :
                       $r('app.color.text_primary'))
                     .fontWeight(
                       this.viewModel.autoConfirmMode === item.value ? FontWeight.Bold : FontWeight.Normal)

@@ -18,22 +18,23 @@
 /* ========== HarmonyOS 设计 Token（页面内联兜底，深色模式由 data-theme 切换） ========== */
 :root {
   color-scheme: light;
+  /* 主题色与 App 共用同一套官方色：与 color.json 同名角色取值一致 */
   --harmony-brand: rgba(10, 89, 247, 1);
-  --harmony-warning: rgba(232, 64, 38, 1);
-  --harmony-warning-bg: rgba(232, 64, 38, 0.08);
+  --harmony-brand-text: rgba(10, 89, 247, 1);
+  --harmony-brand-soft-bg: rgba(231, 238, 254, 1);
+  --harmony-warning: rgba(168, 67, 0, 1);
+  --harmony-warning-bg: rgba(252, 233, 222, 1);
   --harmony-font-primary: rgba(0, 0, 0, 0.9);
   --harmony-font-secondary: rgba(0, 0, 0, 0.6);
-  --harmony-font-tertiary: rgba(0, 0, 0, 0.4);
+  --harmony-font-tertiary: rgba(107, 107, 107, 1);
   --harmony-font-on-primary: rgba(255, 255, 255, 1);
   --harmony-background-secondary: rgba(241, 243, 245, 1);
   --harmony-comp-background-primary: rgba(255, 255, 255, 1);
   --harmony-comp-background-secondary: rgba(0, 0, 0, 0.06);
   --harmony-comp-background-tertiary: rgba(0, 0, 0, 0.04);
   --harmony-comp-background-emphasize: rgba(10, 89, 247, 1);
-  --harmony-comp-emphasize-secondary: rgba(10, 89, 247, 0.16);
-  --harmony-comp-emphasize-tertiary: rgba(10, 89, 247, 0.08);
   --harmony-comp-divider: rgba(0, 0, 0, 0.12);
-  --harmony-warning-bg-hover: rgba(232, 64, 38, 0.14);
+  --harmony-warning-bg-hover: rgba(251, 226, 211, 1);
   /* 页面节奏（mobile-scale 档位：16 / 12 / 16） */
   --page-pad: 16px;
   --page-max: 640px;
@@ -72,20 +73,20 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
     --harmony-brand: rgba(49, 122, 247, 1);
-    --harmony-warning: rgba(217, 72, 56, 1);
-    --harmony-warning-bg: rgba(217, 72, 56, 0.16);
+    --harmony-brand-text: rgba(110, 168, 255, 1);
+    --harmony-brand-soft-bg: rgba(35, 52, 78, 1);
+    --harmony-warning: rgba(237, 111, 33, 1);
+    --harmony-warning-bg: rgba(51, 41, 39, 1);
     --harmony-font-primary: rgba(255, 255, 255, 0.9);
     --harmony-font-secondary: rgba(255, 255, 255, 0.6);
-    --harmony-font-tertiary: rgba(255, 255, 255, 0.4);
+    --harmony-font-tertiary: rgba(154, 154, 154, 1);
     --harmony-background-secondary: rgba(25, 26, 28, 1);
     --harmony-comp-background-primary: rgba(32, 34, 36, 1);
     --harmony-comp-background-secondary: rgba(255, 255, 255, 0.08);
     --harmony-comp-background-tertiary: rgba(255, 255, 255, 0.05);
     --harmony-comp-background-emphasize: rgba(49, 122, 247, 1);
-    --harmony-comp-emphasize-secondary: rgba(49, 122, 247, 0.24);
-    --harmony-comp-emphasize-tertiary: rgba(49, 122, 247, 0.12);
     --harmony-comp-divider: rgba(255, 255, 255, 0.12);
-    --harmony-warning-bg-hover: rgba(217, 72, 56, 0.22);
+    --harmony-warning-bg-hover: rgba(53, 42, 39, 1);
     --icon-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
     --segment-track-bg: rgba(255, 255, 255, 0.06);
     --segment-thumb-bg: rgba(255, 255, 255, 0.16);
@@ -316,7 +317,7 @@ body {
 }
 
 .app-menu__check {
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-weight: 700;
   visibility: hidden;
 }
@@ -366,7 +367,8 @@ body {
 
 /* 警告语义：请求失败、网络错误、发送失败/中断、确认超时等 */
 .status-banner[data-tone="warning"] {
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
+  border: 1px solid var(--harmony-warning);
   color: var(--harmony-warning);
 }
 
@@ -469,8 +471,8 @@ button.status-retry {
 }
 
 .segment__item[aria-selected="true"] .segment__count {
-  background: var(--harmony-comp-emphasize-tertiary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 /* ========== 面板容器 ========== */
@@ -515,8 +517,8 @@ button.status-retry {
 }
 
 .btn--tonal {
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 .btn--quiet {
@@ -581,8 +583,8 @@ button.status-retry {
 }
 
 .select-all-pill[aria-pressed="true"] {
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 .download-selected-pill {
@@ -629,8 +631,9 @@ button.status-retry {
 .hint-banner {
   margin: 0 0 12px;
   padding: 12px 16px;
+  border: 1px solid var(--harmony-warning);
   border-radius: 16px;
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
   color: var(--harmony-warning);
   font-size: 14px;
   line-height: 20px;
@@ -641,8 +644,9 @@ button.status-retry {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid var(--harmony-warning);
   border-radius: 16px;
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
   color: var(--harmony-warning);
 }
 
@@ -673,7 +677,7 @@ button.status-retry {
   min-height: 44px;
   padding: 0 16px;
   border: 0;
-  border-top: 0.5px solid var(--harmony-warning-bg-hover);
+  border-top: 0.5px solid var(--harmony-comp-divider);
   border-radius: 0;
   background: transparent;
   color: var(--harmony-warning);
@@ -804,8 +808,8 @@ button.status-retry {
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: var(--harmony-comp-emphasize-tertiary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
@@ -884,7 +888,7 @@ button.status-retry {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -894,7 +898,7 @@ button.status-retry {
 }
 
 .text-preview-action:hover {
-  background: var(--harmony-comp-emphasize-tertiary);
+  background: var(--harmony-brand-soft-bg);
 }
 
 .text-preview-action:active {
@@ -972,8 +976,8 @@ button.status-retry {
   height: 40px;
   padding: 0 20px;
   border-radius: var(--radius-control);
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
@@ -1158,7 +1162,7 @@ button.status-retry {
   border: 2px dashed var(--harmony-brand);
   border-radius: var(--radius-card);
   background: var(--harmony-comp-background-primary);
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-size: 16px;
   font-weight: 500;
   line-height: 24px;

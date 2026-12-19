@@ -683,8 +683,8 @@ export struct SendContent {
       backgroundBlurStyle: BlurStyle.NONE,
       cornerRadius: DesignTokens.radius.lg,
       borderWidth: DesignTokens.component.borderSlim,
-      borderColor: $r('app.color.danger_red'),
-      shadow: { radius: 12, color: '#33000000', offsetY: 4 },
+      borderColor: $r('app.color.danger_text'),
+      shadow: { radius: 12, color: $r('app.color.shadow_color'), offsetY: 4 },
       onDidDisappear: () => {
         if (generation !== this.sendFailureCardGeneration) {
           return;
@@ -780,13 +780,13 @@ export struct SendContent {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.danger_red')])
+        .fontColor([$r('app.color.danger_text')])
 
       Column({ space: DesignTokens.space.mini }) {
         Text(this.sendFailureTitle)
           .fontSize(DesignTokens.font.bodyM)
           .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.danger_red'))
+          .fontColor($r('app.color.danger_text'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
@@ -801,7 +801,7 @@ export struct SendContent {
         if (this.sendFailureSuggestRefresh) {
           Text($r('app.string.send_failure_card_action_refresh'))
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.accent_blue_text'))
+            .fontColor($r('app.color.brand_text'))
             .width('100%')
             .height(DesignTokens.size.inlineButton)
             .textAlign(TextAlign.Start)
@@ -819,7 +819,7 @@ export struct SendContent {
         .fontSize(DesignTokens.font.bodyS)
         .height(DesignTokens.size.inlineButton)
         .fontColor($r('app.color.text_on_color'))
-        .backgroundColor($r('app.color.accent_blue'))
+        .backgroundColor($r('app.color.brand_solid'))
         .borderRadius(DesignTokens.radius.max)
         .onClick(() => {
           this.openFailureTarget();
@@ -974,7 +974,7 @@ export struct SendContent {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.warning_orange')])
+        .fontColor([$r('app.color.warning_text')])
 
       Text(text)
         .fontSize(DesignTokens.font.subtitleM)
@@ -1423,18 +1423,19 @@ export struct SendContent {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
                 .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
+                .fontColor([$r('app.color.warning_text')])
 
               Text($r('app.string.server_offline_warning'))
                 .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.warning_orange'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.warning_text'))
                 .layoutWeight(1)
 
               Button($r('app.string.start_server'))
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .onClick(() => {
                   this.viewModel.startServer().then(() => {
@@ -1446,9 +1447,9 @@ export struct SendContent {
             }
             .width('100%')
             .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.warning_bg'))
+            .backgroundColor($r('app.color.card_background'))
+            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
             .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
             .margin({ top: DesignTokens.space.md })
           }
 
@@ -1457,12 +1458,13 @@ export struct SendContent {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
                 .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
+                .fontColor([$r('app.color.warning_text')])
 
               Column({ space: DesignTokens.space.mini }) {
                 Text($r('app.string.share_truncated_title'))
                   .fontSize(DesignTokens.font.bodyM)
-                  .fontColor($r('app.color.warning_orange'))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.warning_text'))
                   .width('100%')
                 Text($r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
                   this.viewModel.shareTruncatedCount))
@@ -1489,9 +1491,9 @@ export struct SendContent {
             }
             .width('100%')
             .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.warning_bg'))
+            .backgroundColor($r('app.color.card_background'))
+            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
             .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
             .margin({ top: DesignTokens.space.md })
             .alignItems(VerticalAlign.Center)
           }
@@ -1504,7 +1506,7 @@ export struct SendContent {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.info_circle'))
                 .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.accent_blue_text')])
+                .fontColor([$r('app.color.brand_text')])
 
               Text($r('app.string.send_all_protocols_disabled_hint'))
                 .fontSize(DesignTokens.font.bodyM)
@@ -1515,7 +1517,7 @@ export struct SendContent {
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .onClick(() => {
                   this.onOpenSettings();
@@ -1538,7 +1540,7 @@ export struct SendContent {
             }
             .width('100%')
             .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.lg)
             .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
             .margin({ top: DesignTokens.space.md })
@@ -1553,7 +1555,7 @@ export struct SendContent {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.info_circle'))
                 .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.accent_blue_text')])
+                .fontColor([$r('app.color.brand_text')])
 
               Text(this.partialProtocolHintText())
                 .fontSize(DesignTokens.font.bodyM)
@@ -1564,7 +1566,7 @@ export struct SendContent {
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .onClick(() => {
                   this.onOpenSettings();
@@ -1587,7 +1589,7 @@ export struct SendContent {
             }
             .width('100%')
             .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.lg)
             .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
             .margin({ top: DesignTokens.space.md })
@@ -1600,17 +1602,18 @@ export struct SendContent {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
                 .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
+                .fontColor([$r('app.color.warning_text')])
               Text(this.getConnectionWarningText())
                 .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.warning_orange'))
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.warning_text'))
                 .layoutWeight(1)
             }
             .width('100%')
             .padding(DesignTokens.space.md)
             .borderRadius(DesignTokens.radius.lg)
-            .backgroundColor($r('app.color.warning_bg'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
+            .backgroundColor($r('app.color.card_background'))
+            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
             .margin({ top: DesignTokens.space.md })
           }
 

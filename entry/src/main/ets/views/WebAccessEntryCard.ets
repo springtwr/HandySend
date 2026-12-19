@@ -93,11 +93,11 @@ export struct WebAccessEntryCard {
       Row({ space: DesignTokens.space.xxs }) {
         Text($r('app.string.web_access_code_label'))
           .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.text_on_color'))
 
         Text(this.accessCode)
           .fontSize(DesignTokens.font.subtitleL)
-          .fontColor($r('app.color.purple_text'))
+          .fontColor($r('app.color.text_on_color'))
           .fontWeight(FontWeight.Medium)
       }
       .padding({
@@ -106,7 +106,8 @@ export struct WebAccessEntryCard {
         top: DesignTokens.space.mini,
         bottom: DesignTokens.space.mini
       })
-      .backgroundColor($r('app.color.purple_bg'))
+      // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
+      .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.md)
       .onClick(() => {
         this.onCopyAccessCode(this.accessCode);
@@ -124,7 +125,7 @@ export struct WebAccessEntryCard {
           Row({ space: DesignTokens.space.mini }) {
             Text(this.manualUrl())
               .fontSize(DesignTokens.font.bodyS)
-              .fontColor($r('app.color.purple_text'))
+              .fontColor($r('app.color.brand_text'))
               .id('web_access_manual_url')
 
             SymbolGlyph($r('sys.symbol.chevron_down'))
@@ -143,7 +144,7 @@ export struct WebAccessEntryCard {
           // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
           Text($r('app.string.web_address_multi_hint'))
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.warning_orange'))
+            .fontColor($r('app.color.warning_text'))
             .textAlign(TextAlign.Center)
             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
             .id('web_access_address_hint')
@@ -152,7 +153,7 @@ export struct WebAccessEntryCard {
       } else {
         Text(this.manualUrl())
           .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.purple_text'))
+          .fontColor($r('app.color.brand_text'))
           .onClick(() => {
             this.onCopy(this.manualUrl());
           })
@@ -166,9 +167,11 @@ export struct WebAccessEntryCard {
   qrGroup() {
     Column() {
       Column() {
+        // 二维码前景/背板固定黑白两态同值：不随深浅模式变化，避免深色主题 token 导致二维码发白不可扫
         QRCode(this.url)
           .width(this.qrSize)
           .height(this.qrSize)
+          .color($r('app.color.qr_code_foreground'))
           .backgroundColor($r('app.color.qr_code_background'))
       }
       .width(this.qrSize + DesignTokens.space.md * 2)

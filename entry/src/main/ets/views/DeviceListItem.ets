@@ -14,8 +14,8 @@ struct DeviceBadge {
   build() {
     Text(this.text)
       .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.ip_blue_text'))
-      .backgroundColor($r('app.color.accent_blue_bg'))
+      .fontColor($r('app.color.brand_text'))
+      .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,
@@ -104,7 +104,7 @@ export struct DeviceListItem {
           SymbolGlyph(
             this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
             .fontSize(DesignTokens.size.iconSm)
-            .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_red') :
+            .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
               $r('app.color.text_secondary')])
             .responseRegion({
               x: -13,

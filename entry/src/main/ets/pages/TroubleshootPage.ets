@@ -182,7 +182,7 @@ export struct TroubleshootPage {
                           .fontWeight(item.extraTone === 'highlight' ?
                             FontWeight.Medium : FontWeight.Normal)
                           .fontColor(item.extraTone === 'highlight' ?
-                            $r('app.color.accent_blue') : $r('app.color.warning_orange'))
+                            $r('app.color.brand_text') : $r('app.color.warning_text'))
                           .margin({ top: DesignTokens.space.tiny })
                           .width('100%')
                       }

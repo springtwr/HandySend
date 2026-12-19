@@ -263,8 +263,8 @@ export struct LocalDeviceSection {
   networkBadge(type: NetworkType) {
     Text(networkTypeLabel(type))
       .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.ip_blue_text'))
-      .backgroundColor($r('app.color.accent_blue_bg'))
+      .fontColor($r('app.color.brand_text'))
+      .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,
@@ -283,10 +283,10 @@ export struct LocalDeviceSection {
         $r('app.string.network_interface_status_not_enabled') :
         $r('app.string.network_interface_status_disabled')))
       .fontSize(DesignTokens.font.bodyS)
-      .fontColor(this.isInterfaceEnabledForPage(item) ? $r('app.color.success_green') :
+      .fontColor(this.isInterfaceEnabledForPage(item) ? $r('app.color.success_text') :
         $r('app.color.text_tertiary'))
       .backgroundColor(this.isInterfaceEnabledForPage(item) ? $r('app.color.success_bg') :
-        $r('app.color.disabled_bg'))
+        $r('app.color.bg_inset'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,
@@ -371,7 +371,7 @@ export struct LocalDeviceSection {
       .height(DesignTokens.size.iconLg)
       .borderRadius(DesignTokens.radius.max)
       // 半模态背板与卡片背景同色，圆钮改用中性灰背板保证可辨识
-      .backgroundColor($r('app.color.disabled_bg'))
+      .backgroundColor($r('app.color.bg_inset'))
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
 

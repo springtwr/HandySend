@@ -261,7 +261,7 @@ export struct FavoriteDevicesSheet {
 
       Text($r('app.string.multi_select_all'))
         .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.accent_blue'))
+        .fontColor($r('app.color.brand_text'))
         .onClick(() => {
           this.panelViewModel.toggleSelectAll();
         })
@@ -269,7 +269,7 @@ export struct FavoriteDevicesSheet {
 
       Text($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
         .fontSize(DesignTokens.font.bodyM)
-        .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_red') :
+        .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_text') :
           $r('app.color.text_tertiary'))
         .enabled(this.panelViewModel.selectedCount > 0)
         .onClick(() => {
@@ -340,15 +340,15 @@ export struct FavoriteDevicesSheet {
 
         Row({ space: DesignTokens.space.tiny }) {
           this.badge(item.isOnline ? $r('app.string.favorites_online') : $r('app.string.favorites_offline'),
-            item.isOnline ? $r('app.color.success_green') : $r('app.color.text_secondary'),
-            item.isOnline ? $r('app.color.success_bg') : $r('app.color.disabled_bg'))
+            item.isOnline ? $r('app.color.success_text') : $r('app.color.text_secondary'),
+            item.isOnline ? $r('app.color.success_bg') : $r('app.color.bg_inset'))
           if (item.isMta) {
             // 与附近列表同口径：来源徽标 + 品牌徽标（品牌未知回退固定文案）
-            this.badge($r('app.string.mta_source_badge'), $r('app.color.ip_blue_text'),
-              $r('app.color.accent_blue_bg'))
-            this.badge(item.mtaBrandBadge, $r('app.color.ip_blue_text'), $r('app.color.accent_blue_bg'))
+            this.badge($r('app.string.mta_source_badge'), $r('app.color.brand_text'),
+              $r('app.color.brand_soft_bg'))
+            this.badge(item.mtaBrandBadge, $r('app.color.brand_text'), $r('app.color.brand_soft_bg'))
           } else if (item.deviceModel.length > 0) {
-            this.badge(item.deviceModel, $r('app.color.ip_blue_text'), $r('app.color.accent_blue_bg'))
+            this.badge(item.deviceModel, $r('app.color.brand_text'), $r('app.color.brand_soft_bg'))
           }
         }
         .margin({ top: DesignTokens.space.tiny })
@@ -362,7 +362,7 @@ export struct FavoriteDevicesSheet {
           LoadingProgress()
             .width(DesignTokens.size.iconSm)
             .height(DesignTokens.size.iconSm)
-            .color($r('app.color.accent_blue'))
+            .color($r('app.color.brand_solid'))
           Text($r('app.string.favorites_probing'))
             .fontSize(DesignTokens.font.bodyS)
             .fontColor($r('app.color.text_secondary'))
@@ -385,7 +385,7 @@ export struct FavoriteDevicesSheet {
     }
     .width('100%')
     .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.page_background'))
+    .backgroundColor($r('app.color.bg_inset'))
     .borderRadius(DesignTokens.radius.md)
     .alignItems(VerticalAlign.Center)
     .onClick(() => {

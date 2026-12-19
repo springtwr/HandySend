@@ -35,19 +35,19 @@ function badgeText(key: string): ResourceStr {
   return key;
 }
 
-/** 徽标颜色：登录要求用绿/橙，点对点用紫，大文件用蓝，临时有效用次要文字色。 */
+/** 徽标颜色：无需登录用绿，登录要求用橙，点对点用品牌蓝，大文件用主文字色，临时有效用次要文字色。 */
 function badgeColor(key: string): Resource {
   if (key === PORTAL_BADGE_NO_LOGIN) {
-    return $r('app.color.success_green');
+    return $r('app.color.success_text');
   }
   if (key === PORTAL_BADGE_LOGIN) {
-    return $r('app.color.warning_orange');
+    return $r('app.color.warning_text');
   }
   if (key === PORTAL_BADGE_P2P) {
-    return $r('app.color.purple_text');
+    return $r('app.color.brand_text');
   }
   if (key === PORTAL_BADGE_LARGE_FILE) {
-    return $r('app.color.accent_blue');
+    return $r('app.color.text_primary');
   }
   return $r('app.color.text_tertiary');
 }
@@ -144,7 +144,7 @@ export struct PortalSiteCard {
           Text(siteInitial(this.site.name))
             .fontSize(DesignTokens.font.subtitleL)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.accent_blue'))
+            .fontColor($r('app.color.brand_text'))
         }
         .width(DesignTokens.size.iconLg)
         .height(DesignTokens.size.iconLg)

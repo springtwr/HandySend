@@ -53,7 +53,7 @@ export function SendMethodZone(options: SendMethodZoneOptions) {
         .fontColor([$r('app.color.text_primary')])
 
       Circle({ width: DesignTokens.size.badgeDot, height: DesignTokens.size.badgeDot })
-        .fill($r('app.color.success_green'))
+        .fill($r('app.color.success_text'))
         .stroke($r('app.color.page_background'))
         .strokeWidth(DesignTokens.size.badgeRing)
         .offset({ x: DesignTokens.space.tiny, y: -DesignTokens.space.tiny })

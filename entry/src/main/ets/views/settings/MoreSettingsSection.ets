@@ -298,7 +298,7 @@ export struct MoreSettingsSection {
           // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
           .fontColor($r('app.color.text_on_color'))
           .iconColor($r('app.color.text_on_color'))
-          .backgroundColor($r('app.color.accent_blue'))
+          .backgroundColor($r('app.color.brand_solid'))
           .enabled(!this.savingSponsorCode)
           .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
             this.saveWechatSponsorCode(result);
@@ -743,12 +743,12 @@ export struct MoreSettingsSection {
 
           Text('https://gitcode.com/springtwr/HandySend')
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.ip_blue_text'))
+            .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
             .onClick(() => {
               let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -778,12 +778,12 @@ export struct MoreSettingsSection {
 
           Text('https://github.com/localsend/localsend')
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.ip_blue_text'))
+            .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
             .onClick(() => {
               let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -1057,7 +1057,7 @@ export struct MoreSettingsSection {
         Row() {
           Text($r('app.string.restore_defaults'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.danger_red'))
+            .fontColor($r('app.color.danger_text'))
         }
         .width('100%')
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
