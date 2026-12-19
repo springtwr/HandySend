@@ -389,7 +389,7 @@ export struct TransferCenterList {
                               .onClick(() => {
                                 this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                               })
-                              .id('transfer_center_session_cancel_btn')
+                              .id('transfer_center_session_text_cancel_btn')
                           }
                         } else if (rowActions(ri.item.session).canDecline ||
                           rowActions(ri.item.session).canConfirm) {
