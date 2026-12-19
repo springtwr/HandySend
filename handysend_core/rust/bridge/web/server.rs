@@ -17,9 +17,10 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs::File;
 use std::hash::{Hash, Hasher};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::os::fd::FromRawFd;
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1840,14 +1841,14 @@ impl Write for ZipResponseWriter {
     }
 }
 
-/// 打开 ZIP 条目的内容源并定位到起点；fd 源由 File 接管关闭。
+/// 打开 ZIP 条目的内容源；fd 源由 File 接管关闭。
+///
+/// 读取统一走 `FileExt::read_at` 显式偏移：`dup` 副本与原始 fd 共享打开文件
+/// 描述的偏移，不能 seek/顺序 read，否则同批次并发流（重试、分片）会互相改写
+/// 偏移导致交错或提前 EOF。
 fn open_zip_source(source: FileSource) -> anyhow::Result<File> {
     match source {
-        FileSource::Fd(fd) => {
-            let mut file = unsafe { File::from_raw_fd(fd) };
-            file.seek(SeekFrom::Start(0))?;
-            Ok(file)
-        }
+        FileSource::Fd(fd) => Ok(unsafe { File::from_raw_fd(fd) }),
         FileSource::Path(path) => Ok(File::open(path)?),
     }
 }
@@ -1982,7 +1983,7 @@ fn write_zip_stream(
                 error: None,
             };
         }
-        let mut file = match open_zip_source(std::mem::replace(
+        let file = match open_zip_source(std::mem::replace(
             &mut entry.source,
             FileSource::Path(String::new()),
         )) {
@@ -1995,6 +1996,7 @@ fn write_zip_stream(
             }
         };
         let mut remaining = entry.size;
+        let mut offset: u64 = 0;
         let mut sent: u64 = 0;
         let mut throttle = ProgressThrottle::new();
         while remaining > 0 {
@@ -2005,7 +2007,7 @@ fn write_zip_stream(
                 };
             }
             let want = remaining.min(buffer.len() as u64) as usize;
-            let read = match file.read(&mut buffer[..want]) {
+            let read = match file.read_at(&mut buffer[..want], offset) {
                 Ok(value) => value,
                 Err(e) => {
                     return ZipWriteResult {
@@ -2041,6 +2043,7 @@ fn write_zip_stream(
                     error: None,
                 };
             }
+            offset += read as u64;
             remaining -= read as u64;
             sent += read as u64;
             if throttle.allow(Instant::now())
@@ -2063,7 +2066,7 @@ fn write_zip_stream(
         // 声明大小之外还有内容：说明源文件在传输期间变化，无法保证
         // Content-Length 与内容一致，直接失败。
         let mut extra = [0u8; 1];
-        match file.read(&mut extra) {
+        match file.read_at(&mut extra, offset) {
             Ok(0) => {}
             Ok(_) => {
                 return ZipWriteResult {
@@ -3871,5 +3874,127 @@ mod zip_name_tests {
         assert_eq!(unique_zip_name("Photos/a.txt", &mut used), "Photos/a.txt");
         assert_eq!(unique_zip_name("Photos/a.txt", &mut used), "Photos/a_2.txt");
         assert_eq!(unique_zip_name("Other/a.txt", &mut used), "Other/a.txt");
+    }
+}
+
+#[cfg(test)]
+mod zip_stream_tests {
+    use super::*;
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    use std::thread;
+
+    /// 并发 ZIP 流复用同一 fd 源时必须各自按显式偏移读取：
+    /// 不能共享或改写打开文件描述的偏移，否则会交错读错或提前遇到 EOF。
+    #[test]
+    fn concurrent_zip_streams_read_fd_source_independently() {
+        let dir = std::env::temp_dir().join(format!(
+            "handysend-zip-fd-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let content: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let path = dir.join("big.bin");
+        std::fs::write(&path, &content).unwrap();
+        let held = File::open(&path).unwrap();
+        let layout = zip_plan::layout(&[zip_plan::SizeEntry {
+            name_len: "big.bin".len(),
+            size: content.len() as u64,
+        }])
+        .unwrap();
+
+        let spawn_stream = |content_len: u64, total_len: u64| {
+            let source = FileSource::Fd(held.as_raw_fd())
+                .duplicate()
+                .expect("复制 fd 失败");
+            let entries = vec![ZipBatchEntry {
+                file_id: "f".to_string(),
+                entry_name: "big.bin".to_string(),
+                size: content_len,
+                last_modified_ms: None,
+                large: false,
+                source,
+            }];
+            let (tx, rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
+            let handle = thread::spawn(move || {
+                write_zip_stream(
+                    tx,
+                    entries,
+                    false,
+                    BatchEmit {
+                        batch_id: "batch".to_string(),
+                        ip: "127.0.0.1".to_string(),
+                        user_agent: None,
+                        files: Vec::new(),
+                    },
+                    None,
+                    Arc::new(AtomicBool::new(false)),
+                    ZipByteRange {
+                        skip: 0,
+                        limit: total_len,
+                    },
+                )
+            });
+            (rx, handle)
+        };
+
+        // 第一条流先发一块后占满通道阻塞，再启动第二条流并等它发出首块，
+        // 保证两条流重叠读取同一 fd 源。
+        let (mut rx_a, handle_a) = spawn_stream(content.len() as u64, layout.total_len);
+        let first_a = rx_a.blocking_recv();
+        assert!(first_a.is_some(), "首条流应已开始写出");
+        let (mut rx_b, handle_b) = spawn_stream(content.len() as u64, layout.total_len);
+        let first_b = rx_b.blocking_recv();
+        assert!(first_b.is_some(), "第二条流应已开始写出");
+
+        let mut body_a = Vec::new();
+        if let Some(chunk) = first_a {
+            body_a.extend_from_slice(&chunk);
+        }
+        while let Some(chunk) = rx_a.blocking_recv() {
+            body_a.extend_from_slice(&chunk);
+        }
+        let result_a = handle_a.join().unwrap();
+        let mut body_b = Vec::new();
+        if let Some(chunk) = first_b {
+            body_b.extend_from_slice(&chunk);
+        }
+        while let Some(chunk) = rx_b.blocking_recv() {
+            body_b.extend_from_slice(&chunk);
+        }
+        let result_b = handle_b.join().unwrap();
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(
+            result_a.outcome,
+            DownloadOutcome::Succeeded,
+            "首条流失败: {:?}",
+            result_a.error
+        );
+        assert_eq!(
+            result_b.outcome,
+            DownloadOutcome::Succeeded,
+            "第二条流失败: {:?}",
+            result_b.error
+        );
+        assert_eq!(body_a.len() as u64, layout.total_len);
+        assert_eq!(body_b.len() as u64, layout.total_len);
+        for body in [&body_a, &body_b] {
+            let mut archive =
+                zip::ZipArchive::new(std::io::Cursor::new(body.as_slice())).expect("ZIP 无法解析");
+            let mut entry = archive.by_name("big.bin").expect("ZIP 缺少 big.bin");
+            let mut extracted = Vec::new();
+            entry
+                .read_to_end(&mut extracted)
+                .expect("读取 ZIP 条目失败");
+            assert_eq!(extracted, content, "ZIP 条目内容与源文件不一致");
+        }
     }
 }
