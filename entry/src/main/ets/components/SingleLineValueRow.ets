@@ -7,13 +7,20 @@
  * 会话详情页传输详情区块（协议会话 ID / 统一会话标识）等跨页信息行共用本组件。
  */
 
-import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction, uiObserver } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
+import { WidthBreakpointType } from '../common/Breakpoints';
 import { copyText } from '../utils/ClipboardUtil';
 import { SingleValueDialogContent } from './SingleValueDialogContent';
 
+// 标签列与值列的间距：窄屏紧凑，平板/宽屏逐档放宽，避免超长值紧贴项目名
+const LABEL_VALUE_GAP: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(DesignTokens.space.tiny, DesignTokens.space.lg,
+    DesignTokens.space.xl, DesignTokens.space.xl + DesignTokens.space.md);
+
 @ComponentV2
 export struct SingleLineValueRow {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
   @Require @Param label: ResourceStr
   @Require @Param value: string
   /** 是否启用行内长按复制（复制完整值并提示成功 / 失败） */
@@ -22,11 +29,18 @@ export struct SingleLineValueRow {
   @Param valueAlignEnd: boolean = true
   /** 行内字号（默认 bodyS 同详情页辅助信息；需要与主信息行同号时由调用方覆盖） */
   @Param rowFontSize: number = DesignTokens.font.bodyS
+  /** 标签列最小宽度（vp）：同组信息行传同一基准值以对齐标签列、值列占剩余宽度；0 表示按标签自然宽度 */
+  @Param labelWidth: number = 0
   private dialogId: number = -1
 
   /** 行内值对齐方式。 */
   private valueTextAlign(): TextAlign {
     return this.valueAlignEnd ? TextAlign.End : TextAlign.Start;
+  }
+
+  /** 标签列与值列间距：按当前窗口宽度断点取档。 */
+  private labelValueGap(): number {
+    return LABEL_VALUE_GAP.getValue(this.breakpointInfo.widthBreakpoint);
   }
 
   /** 复制完整值并给出成功 / 失败提示（值为空或未启用复制时不触发）。 */
@@ -106,10 +120,15 @@ export struct SingleLineValueRow {
   build() {
     // 值为空：不渲染该行，也不产生任何可点击 / 长按区域
     if (this.value.length > 0) {
-      Row({ space: DesignTokens.space.tiny }) {
+      Row({ space: this.labelValueGap() }) {
+        // 标签列最小宽度取传入的基准值（单行省略，标签更长时按内容撑开），值列占据剩余宽度并右对齐；
+        // 基准由分组标题渲染宽度决定而非值长度，列间余量随窗口宽度断点放大，长值不紧贴项目名。
         Text(this.label)
           .fontSize(this.rowFontSize)
           .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ minWidth: this.labelWidth })
         Text(this.value)
           .fontSize(this.rowFontSize)
           .fontColor($r('app.color.text_primary'))

@@ -377,11 +377,12 @@ export function handleMtaReceiveState(state: ReceiverState): void {
   } else if (stage === ReceiverStage.FAILED) {
     cancelTextSaveTimeout();
     // 部分条目已提交后失败：保留已提交文件并按部分完成收口，避免出现“文件已落盘但无历史”。
+    // 统一写入 partial/failed 错误码供界面本地化映射；原始 lastError 保留用于归档与诊断。
     if (state.endedWithPartialFiles && state.receivedFiles.length > 0) {
       applyReceivedFiles(activeUnifiedId, state);
-      finish(activeUnifiedId, SessionStage.partiallyFailed, state.lastError);
+      finish(activeUnifiedId, SessionStage.partiallyFailed, state.lastError, 'partial');
     } else {
-      finish(activeUnifiedId, SessionStage.failed, state.lastError);
+      finish(activeUnifiedId, SessionStage.failed, state.lastError, 'failed');
     }
     activeUnifiedId = undefined;
   }

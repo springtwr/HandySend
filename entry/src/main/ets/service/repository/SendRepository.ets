@@ -285,7 +285,15 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     }
     return err.kind;
   }
-  // 非状态码错误（reqwest/io/其他/部分失败）
+  // 取消与部分失败是稳定的结局语义，不依赖底层 message 是否携带
+  if (err.kind === 'cancelled') {
+    return localizedText($r('app.string.send_error_cancelled'), 'Transfer cancelled by receiver');
+  }
+  if (err.kind === 'partialFailure') {
+    return localizedText($r('app.string.session_error_reason_finished_with_errors'),
+      'Some files failed to send');
+  }
+  // 非状态码错误（reqwest/io/其他）
   // 如果错误带有用户可读的消息（如 TLS 握手失败），直接使用。
   if (err.message !== undefined && err.message.length > 0) {
     // Reqwest 层超时 / 连接失败（例如接收方从未
@@ -293,9 +301,6 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     // "error sending request for url (...)": "operation timed out"。
     // 将其映射为本地化、可操作的消息，而不是泄露
     // 向用户隐藏实现细节。
-    if (err.kind === 'cancelled') {
-      return localizedText($r('app.string.send_error_cancelled'), 'Transfer cancelled by receiver');
-    }
     if (err.kind === 'reqwest') {
       if (isTimeoutOrConnectionMessage(err.message)) {
         return localizedText($r('app.string.send_error_timeout'),

@@ -109,6 +109,15 @@ export default function SendRepositoryTest() {
       let err: NativeHttpError = makeError('cancelled', undefined, 'cancelled by user')
       let msg: string = sendResultErrorMessage(err)
       expect(msg).assertEqual('Transfer cancelled by receiver')
+      // 取消是稳定结局语义：无底层 message 时同样映射本地化文案
+      let silentCancel: NativeHttpError = makeError('cancelled')
+      expect(sendResultErrorMessage(silentCancel)).assertEqual('Transfer cancelled by receiver')
+    })
+
+    it('sendResultErrorMessage_partialFailure_mapped', 0, () => {
+      let err: NativeHttpError = makeError('partialFailure', undefined, '2 of 3 files failed')
+      // 部分失败不直接展示底层英文拼接消息，统一映射本地化文案
+      expect(sendResultErrorMessage(err)).assertEqual('Some files failed to send')
     })
 
     // ── sendResultErrorMessage：边界 ──

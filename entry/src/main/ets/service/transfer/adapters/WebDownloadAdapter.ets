@@ -198,8 +198,9 @@ export function handleWebDownloadEnded(batchId: string, outcome: string,
   let completed: boolean = session.files.some((file) =>
     file.stage === SessionFileStage.completed ||
     (file.totalBytes > 0 && file.bytesSent >= file.totalBytes));
+  // 统一写入 partial/failed 错误码供界面本地化映射；原始错误文本保留用于归档与诊断。
   finish(sessionId, completed ? SessionStage.partiallyFailed : SessionStage.failed,
-    error !== undefined && error.length > 0 ? error : '网页下载失败');
+    error !== undefined && error.length > 0 ? error : '网页下载失败', completed ? 'partial' : 'failed');
 }
 
 const adapter: SessionAdapter = {

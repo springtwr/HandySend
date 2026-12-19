@@ -195,7 +195,9 @@ export interface SendFailureNotice {
   sessionId: string
   /** 对端设备名 */
   alias: string
-  /** 失败原因（会话记录的本地化错误信息；可能为空，此时浮卡只展示标题） */
+  /** 失败错误码（用于界面错误码映射；空串表示无） */
+  errorCode: string
+  /** 失败原因（会话记录的本地化错误信息；已知错误码映射未命中时用于回退，可能为空） */
   message: string
   /** 是否建议刷新设备列表（仅超时/连接类失败：对端可能已更换网络或 IP） */
   suggestRefresh: boolean
@@ -249,6 +251,7 @@ export function pickNewSendFailure(beforeIds: Array<string>, sessions: Array<Tra
   return {
     sessionId: latest.id,
     alias: latest.peer.displayName,
+    errorCode: latest.errorCode,
     message: latest.errorMessage,
     // 仅超时/连接类失败提示刷新设备列表：对端可能已更换网络或 IP；
     // 拒收、取消、PIN 错误等失败刷新列表无意义

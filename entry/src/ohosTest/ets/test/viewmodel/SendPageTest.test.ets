@@ -206,6 +206,7 @@ export default function SendPageTest() {
       finishLocalSend(timeoutId, false, '接收方未响应', SendSessionStatus.timeout)
       let timeoutNotice = pickNewSendFailure(beforeIds, getAllSessions(), '10.0.0.7')
       expect(timeoutNotice !== undefined ? timeoutNotice.sessionId : '').assertEqual(timeoutId)
+      expect(timeoutNotice !== undefined ? timeoutNotice.errorCode : '').assertEqual(SendSessionStatus.timeout)
       expect(timeoutNotice !== undefined ? timeoutNotice.suggestRefresh : false).assertTrue()
       // MTA 会话不携带对端 IP：空 IP 表示按协议整体取最新一条失败
       let mtaBefore: Array<string> = []
@@ -220,9 +221,10 @@ export default function SendPageTest() {
         totalBytes: 1
       }]
       let mtaId = beginMtaSendSession('mta_task', 'MTA 设备', 'mobile', 'M', '', descriptors)
-      finishMtaSendSession(mtaId, MtaSendTerminal.failed, '组网失败')
+      finishMtaSendSession(mtaId, MtaSendTerminal.failed, '组网失败', 'failed')
       let mtaNotice = pickNewSendFailure(mtaBefore, getAllSessions(), '')
       expect(mtaNotice !== undefined ? mtaNotice.sessionId : '').assertEqual(mtaId)
+      expect(mtaNotice !== undefined ? mtaNotice.errorCode : '').assertEqual('failed')
       expect(mtaNotice !== undefined ? mtaNotice.message : '').assertEqual('组网失败')
       expect(mtaNotice !== undefined ? mtaNotice.suggestRefresh : true).assertFalse()
       resetRegistry()

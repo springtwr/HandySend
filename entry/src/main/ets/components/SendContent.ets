@@ -40,6 +40,7 @@ import { isValidIpAddress } from '../utils/IPValidator';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
 import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
 import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
 
@@ -584,6 +585,15 @@ export struct SendContent {
 
   // ── 失败浮卡：只负责提醒与原因，操作收敛到任务区（详情页或任务列表） ──
 
+  /** 失败浮卡正文：已知错误码映射本地化文案，未知码/空码回退会话 errorMessage。 */
+  private failureMessageText(notice: SendFailureNotice): string {
+    let mapped: Resource | undefined = resolveSessionErrorCodeResource(notice.errorCode);
+    if (mapped !== undefined) {
+      return getStringSync(this.getUIContext(), mapped);
+    }
+    return notice.message;
+  }
+
   /**
    * 展示失败浮卡：已打开时就地更新（多次失败合并为一张卡，按任务数计，不按设备去重）。
    * 单条展示设备名 + 原因；多条不再挑某一台设备，原因一致时展示该原因，不一致时指引去任务页。
@@ -604,14 +614,15 @@ export struct SendContent {
     }
     this.sendFailureCount = this.sendFailureCount + 1;
     let multi: boolean = this.sendFailureCount > 1;
+    let body: string = this.failureMessageText(notice);
     this.sendFailureMulti = multi;
     if (!multi) {
       this.sendFailureUniform = true;
       this.sendFailureSessionId = notice.sessionId;
     } else {
-      this.sendFailureUniform = this.sendFailureUniform && notice.message === this.sendFailureLastMessage;
+      this.sendFailureUniform = this.sendFailureUniform && body === this.sendFailureLastMessage;
     }
-    this.sendFailureLastMessage = notice.message;
+    this.sendFailureLastMessage = body;
     // 仅当多次失败原因一致且本次为网络类失败时才给刷新入口：
     // 混合原因时刷新列表无法解决，仍指引用户去任务页
     this.sendFailureSuggestRefresh = this.sendFailureUniform && notice.suggestRefresh;
@@ -622,9 +633,9 @@ export struct SendContent {
         .replace('%s', notice.alias);
     if (!multi) {
       // 原因为空时只展示标题，不重复「发送失败」这类无信息量的兜底文案
-      this.sendFailureBody = notice.message;
+      this.sendFailureBody = body;
     } else if (this.sendFailureUniform) {
-      this.sendFailureBody = notice.message;
+      this.sendFailureBody = body;
     } else {
       this.sendFailureBody = getStringSync(this.getUIContext(), $r('app.string.send_failure_card_mixed'));
     }

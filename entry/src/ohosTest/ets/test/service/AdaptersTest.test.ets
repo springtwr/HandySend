@@ -977,6 +977,7 @@ export default function AdaptersTest() {
       expect(found !== undefined).assertTrue()
       if (found !== undefined) {
         expect(found.stage).assertEqual(SessionStage.partiallyFailed)
+        expect(found.errorCode).assertEqual('partial')
         expect(found.files.length).assertEqual(1)
         expect(found.files[0].fileName).assertEqual('a.txt')
         expect(found.files[0].path).assertEqual('/storage/Download/com.example/a.txt')
@@ -1449,6 +1450,7 @@ export default function AdaptersTest() {
       let failed = getSession(id)
       if (failed !== undefined) {
         expect(failed.stage).assertEqual(SessionStage.partiallyFailed)
+        expect(failed.errorCode).assertEqual('partial')
       }
       resetRegistry()
     })

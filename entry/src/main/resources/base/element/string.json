@@ -1953,12 +1953,80 @@
       "value": "Peak speed"
     },
     {
-      "name": "session_meta_error_code_label",
-      "value": "Error code"
+      "name": "session_meta_error_reason_label",
+      "value": "Failure reason"
     },
     {
-      "name": "session_meta_error_message_label",
-      "value": "Error"
+      "name": "session_error_reason_timeout",
+      "value": "Device did not respond. Make sure it is online and try again"
+    },
+    {
+      "name": "session_error_reason_busy",
+      "value": "The other device is busy. Try again later"
+    },
+    {
+      "name": "session_error_reason_too_many_attempts",
+      "value": "Too many wrong PIN attempts. Restart the receiving app or switch networks and try again"
+    },
+    {
+      "name": "session_error_reason_pin_required",
+      "value": "The receiver requires a PIN"
+    },
+    {
+      "name": "session_error_reason_finished_with_errors",
+      "value": "Some files failed to send"
+    },
+    {
+      "name": "session_error_reason_declined",
+      "value": "The receiver declined the transfer"
+    },
+    {
+      "name": "session_error_reason_app_killed",
+      "value": "The app was closed and the transfer was interrupted"
+    },
+    {
+      "name": "session_error_reason_app_killed_before_start",
+      "value": "The app was closed before the transfer started"
+    },
+    {
+      "name": "session_error_reason_pending_timeout",
+      "value": "Timed out waiting for confirmation"
+    },
+    {
+      "name": "session_error_reason_text_save_timeout",
+      "value": "Timed out saving the text"
+    },
+    {
+      "name": "session_error_reason_request_lost",
+      "value": "The receive request is no longer valid"
+    },
+    {
+      "name": "session_error_reason_peer_idle",
+      "value": "The other device sent no data for too long"
+    },
+    {
+      "name": "session_error_reason_peer_no_upload",
+      "value": "The other device did not upload any files"
+    },
+    {
+      "name": "session_error_reason_partial",
+      "value": "Some files were not completed"
+    },
+    {
+      "name": "session_error_reason_failed",
+      "value": "Transfer failed. Try again"
+    },
+    {
+      "name": "session_error_reason_no_progress",
+      "value": "No progress for too long. The transfer was interrupted"
+    },
+    {
+      "name": "session_error_reason_transfer_interrupted",
+      "value": "The transfer was interrupted and unfinished files were cleaned up"
+    },
+    {
+      "name": "session_error_reason_upload_session_ended",
+      "value": "The web page was closed. Some files were uploaded"
     },
     {
       "name": "session_meta_local_network_label",

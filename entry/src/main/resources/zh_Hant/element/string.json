@@ -1953,12 +1953,80 @@
       "value": "峰值速度"
     },
     {
-      "name": "session_meta_error_code_label",
-      "value": "錯誤碼"
+      "name": "session_meta_error_reason_label",
+      "value": "失敗原因"
     },
     {
-      "name": "session_meta_error_message_label",
-      "value": "錯誤訊息"
+      "name": "session_error_reason_timeout",
+      "value": "裝置未回應，請確認對方在線後重試"
+    },
+    {
+      "name": "session_error_reason_busy",
+      "value": "對方裝置正忙，請稍後重試"
+    },
+    {
+      "name": "session_error_reason_too_many_attempts",
+      "value": "PIN 錯誤次數過多，請重啟接收端應用或切換網路後重試"
+    },
+    {
+      "name": "session_error_reason_pin_required",
+      "value": "對方要求輸入 PIN 碼"
+    },
+    {
+      "name": "session_error_reason_finished_with_errors",
+      "value": "部分檔案傳送失敗"
+    },
+    {
+      "name": "session_error_reason_declined",
+      "value": "對方拒絕接收"
+    },
+    {
+      "name": "session_error_reason_app_killed",
+      "value": "應用程式被關閉，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_app_killed_before_start",
+      "value": "應用程式在傳輸開始前被關閉"
+    },
+    {
+      "name": "session_error_reason_pending_timeout",
+      "value": "等待確認逾時"
+    },
+    {
+      "name": "session_error_reason_text_save_timeout",
+      "value": "文字儲存逾時"
+    },
+    {
+      "name": "session_error_reason_request_lost",
+      "value": "接收請求已失效"
+    },
+    {
+      "name": "session_error_reason_peer_idle",
+      "value": "對端長時間無資料，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_peer_no_upload",
+      "value": "對方未上傳任何檔案"
+    },
+    {
+      "name": "session_error_reason_partial",
+      "value": "部分檔案未完成"
+    },
+    {
+      "name": "session_error_reason_failed",
+      "value": "傳輸失敗，請重試"
+    },
+    {
+      "name": "session_error_reason_no_progress",
+      "value": "長時間無進展，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_transfer_interrupted",
+      "value": "傳輸中斷，未完成的檔案已清理"
+    },
+    {
+      "name": "session_error_reason_upload_session_ended",
+      "value": "網頁已關閉，部分檔案已上傳"
     },
     {
       "name": "session_meta_local_network_label",
