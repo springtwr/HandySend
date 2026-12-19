@@ -285,10 +285,6 @@
       "value": "覺得好用的話可以到應用市場為便捷快傳評分，助力專案更好發展"
     },
     {
-      "name": "rate_hint",
-      "value": "你的好評就是開發者前進的動力"
-    },
-    {
       "name": "rate_go",
       "value": "去評分"
     },
@@ -330,7 +326,7 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "向你傳送檔案時要求對方輸入 PIN 碼，留空則停用"
+      "value": "向你傳送檔案時要求對方輸入 PIN 碼"
     },
     {
       "name": "receive_pin_placeholder",
@@ -339,10 +335,6 @@
     {
       "name": "receive_directory_label",
       "value": "檔案儲存目錄"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "接收到的檔案預設儲存在「Download/便捷快傳」"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -370,23 +362,15 @@
     },
     {
       "name": "save_to_gallery_label",
-      "value": "儲存到相簿"
+      "value": "儲存到圖庫"
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "接收的檔案包含圖片時會提示儲存到相簿"
+      "value": "未開啟此選項時可透過任務詳情的檔案擴充選單將接收到的圖片儲存到圖庫"
     },
     {
       "name": "send_original_label",
       "value": "傳送原圖"
-    },
-    {
-      "name": "send_original_desc",
-      "value": "關閉後圖片可能會被轉換為相容格式"
-    },
-    {
-      "name": "send_original_help",
-      "value": "詳情"
     },
     {
       "name": "send_original_help_body",
@@ -402,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "點擊裝置傳送後自動進入該任務的詳情頁"
+      "value": "點擊裝置開始傳送任務後自動進入任務詳情"
     },
     {
       "name": "advanced_settings_label",
@@ -453,20 +437,12 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "關閉後將無法與 LocalSend 互傳檔案"
-    },
-    {
       "name": "server_status_running",
       "value": "伺服器執行中"
     },
     {
       "name": "server_status_offline",
       "value": "伺服器離線"
-    },
-    {
-      "name": "server_status_disabled",
-      "value": "伺服器已停用"
     },
     {
       "name": "start_server",
@@ -810,7 +786,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "傳送前計算 SHA-256 雜湊值，接收時驗證檔案完整性"
+      "value": "傳送檔案時為檔案建立校驗碼"
     },
     {
       "name": "appearance_settings",
@@ -863,10 +839,6 @@
     {
       "name": "auto_confirm_on_warning",
       "value": "自動接受所有檔案傳輸請求。請注意，這會讓此網路中的所有人都可以向你傳送檔案"
-    },
-    {
-      "name": "pin_set_label",
-      "value": "設定"
     },
     {
       "name": "send_file_count_total",
@@ -1109,10 +1081,6 @@
       "value": "重新整理"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "優先使用 HTTPS 加密傳輸，對端未啟用時需確認後以明文傳送"
-    },
-    {
       "name": "web_share_https_hint",
       "value": "加密連線使用自簽憑證，可能被瀏覽器或廣告攔截擴充功能攔截，若下載失敗，請關閉加密傳輸或停用相關擴充功能後重試"
     },
@@ -1297,16 +1265,8 @@
       "value": "通知權限"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "用於背景傳輸和臨時保活"
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "裝置探索與連接"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "用於發現附近可互傳檔案的裝置"
     },
     {
       "name": "permission_status_granted",
@@ -1329,20 +1289,8 @@
       "value": "允許接收"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "允許附近的互傳聯盟成員裝置向你傳送檔案"
-    },
-    {
       "name": "mta_enabled_label",
       "value": "互傳聯盟"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "關閉後將無法與附近的互傳聯盟成員裝置互傳檔案"
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "開啟上方的互傳聯盟開關後可接收"
     },
     {
       "name": "mta_settings",
@@ -1354,7 +1302,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "偽裝成指定品牌的裝置傳輸檔案，僅對部分廠商生效"
+      "value": "偽裝成指定品牌的裝置傳輸檔案，僅對部分裝置有效"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1829,10 +1777,6 @@
       "value": "收藏列表"
     },
     {
-      "name": "settings_group_general",
-      "value": "一般"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "本機資訊"
     },
@@ -1878,7 +1822,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "傳送完成後自動清空選取檔案清單"
+      "value": "傳送完成後自動清空選取的檔案列表"
     },
     {
       "name": "stub_source_label",
@@ -2185,10 +2129,6 @@
       "value": "尚未選擇要傳送的檔案"
     },
     {
-      "name": "web_send_desc",
-      "value": "關閉後將無法透過網頁傳輸檔案"
-    },
-    {
       "name": "web_receive_desc",
       "value": "其他人可以透過網頁向你傳送檔案"
     },
@@ -2211,10 +2151,6 @@
     {
       "name": "web_https_label",
       "value": "加密傳輸"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "使用 HTTPS 加密傳輸檔案"
     },
     {
       "name": "web_access_code_label",
@@ -2242,7 +2178,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "預設 53310，被佔用時自動使用臨時連接埠"
+      "value": "被佔用時自動使用臨時連接埠"
     },
     {
       "name": "web_port_invalid",
@@ -2307,10 +2243,6 @@
     {
       "name": "background_receive_label",
       "value": "允許背景接收"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "沒有傳輸任務時，應用將在背景繼續執行5分鐘，期間可接收網頁或 LocalSend 的傳輸請求"
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2619,6 +2551,34 @@
     {
       "name": "share_truncated_message",
       "value": "外部分享最多支援 %d 個檔案或資料夾，其中 %d 個未匯入"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "本機"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "傳輸方式"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "接收與傳送"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "沒有傳輸任務時在背景繼續執行 5 分鐘，期間可接收網頁和 LocalSend 的傳輸請求"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "隨機名稱"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "系統名稱"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "未設定"
     }
   ]
 }

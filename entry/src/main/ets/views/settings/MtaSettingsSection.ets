@@ -15,6 +15,7 @@ import {
   uiObserver
 } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 interface MtaAutoConfirmOption {
   value: string
@@ -41,8 +42,8 @@ const MTA_AUTO_CONFIRM_OPTIONS: Array<MtaAutoConfirmOption> = [
   }
 ];
 
-// 互传联盟（MTA）设置分组：总开关 + 允许接收 + 自动确认请求 + 显示互传提醒 + 模拟品牌选择。
-// 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
+// 互传联盟（MTA）设置分组详情态：允许接收 + 自动确认请求 + 显示互传提醒 + 模拟品牌选择。
+// MTA 总开关已迁至传输方式总览分组；数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
 @ComponentV2
 export struct MtaSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -165,12 +166,7 @@ export struct MtaSettingsSection {
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
-                .padding({
-                  left: DesignTokens.space.lg,
-                  right: DesignTokens.space.lg,
-                  top: DesignTokens.space.md,
-                  bottom: DesignTokens.space.md
-                })
+                .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .onClick(() => {
                   // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
@@ -191,6 +187,7 @@ export struct MtaSettingsSection {
         .scrollBar(getPageScrollBarState())
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -223,12 +220,7 @@ export struct MtaSettingsSection {
                     .layoutWeight(1)
                 }
                 .width('100%')
-                .padding({
-                  left: DesignTokens.space.lg,
-                  right: DesignTokens.space.lg,
-                  top: 14,
-                  bottom: 14
-                })
+                .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
                 .borderRadius(DesignTokens.radius.md)
@@ -250,6 +242,7 @@ export struct MtaSettingsSection {
         .scrollBar(getPageScrollBarState())
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -262,58 +255,31 @@ export struct MtaSettingsSection {
     Column() {
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // 互传联盟总开关（卡片首行）：关闭时停用互传接收与设备发现
-        Row() {
-          Text($r('app.string.mta_enabled_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-
-          Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaEnabled })
-            .onChange((isOn: boolean) => {
-              this.viewModel.setMtaEnabledValue(isOn);
-            })
-            .id('settings_mta_enabled_toggle')
-        }
-        .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .alignItems(VerticalAlign.Center)
-
-        Text($r('app.string.mta_enabled_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
-
         // 允许接收（默认开启）：应用在前台时以互传联盟身份接收附近设备传输；
-        // 总开关关闭时置灰
+        // 互传分组仅在总开关开启时显示，开关无需再按总开关置灰
         Row() {
-          Text($r('app.string.mta_receive_enabled_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.mta_receive_enabled_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_primary'))
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaReceiveEnabled })
-            .enabled(this.viewModel.mtaEnabled)
             .onChange((isOn: boolean) => {
               this.viewModel.setMtaReceiveEnabledValue(isOn);
             })
             .id('settings_mta_receive_toggle')
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
-        Text(this.viewModel.mtaEnabled ? $r('app.string.mta_receive_enabled_desc') :
-          $r('app.string.mta_receive_disabled_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
+        Divider().color($r('app.color.border_light'))
 
-        // 自动确认请求（三选一）：与 LocalSend 同口径；总开关关闭时置灰
+        // 自动确认请求（三选一）：与 LocalSend 同口径；互传分组仅在总开关开启时显示
         Row() {
           Text($r('app.string.auto_confirm_title'))
             .fontSize(DesignTokens.font.bodyM)
@@ -337,17 +303,16 @@ export struct MtaSettingsSection {
           .justifyContent(FlexAlign.End)
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
-        .enabled(this.viewModel.mtaEnabled)
-        .opacity(this.viewModel.mtaEnabled ? 1 : 0.4)
         .onClick(() => {
           this.isShowAutoConfirmSheet = true;
         })
         .id('settings_mta_auto_confirm_entry')
         .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
-          height: SheetSize.MEDIUM,
+          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -359,12 +324,19 @@ export struct MtaSettingsSection {
           showClose: true
         })
 
+        Divider().color($r('app.color.border_light'))
+
         // 显示互传提醒（默认开启）：关闭后发送页不再显示互传相关的蓝牙/WLAN 警告横幅
         Row() {
-          Text($r('app.string.mta_connection_warnings_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.mta_connection_warnings_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_primary'))
+
+            OptionHelpIcon({ text: $r('app.string.mta_connection_warnings_desc') })
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaConnectionWarnings })
             .onChange((isOn: boolean) => {
@@ -373,22 +345,23 @@ export struct MtaSettingsSection {
             .id('settings_mta_connection_warnings_toggle')
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
-        Text($r('app.string.mta_connection_warnings_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
+        Divider().color($r('app.color.border_light'))
 
         // 模拟品牌：显示当前品牌图标 + 本地化显示名，点击打开半屏选择弹窗
         Row() {
-          Text($r('app.string.mta_simulated_brand_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.mta_simulated_brand_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_primary'))
+
+            OptionHelpIcon({ text: $r('app.string.mta_simulated_brand_desc') })
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
 
           Row() {
             Image(resolveMtaBrandIcon(this.viewModel.mtaSimulatedBrandId))
@@ -410,7 +383,7 @@ export struct MtaSettingsSection {
           }
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -418,6 +391,7 @@ export struct MtaSettingsSection {
         })
         .id('settings_mta_simulated_brand_entry')
         .bindSheet($$this.isShowBrandSheet, this.brandSheetBuilder(), {
+          // 9 个品牌项接近 MEDIUM 容量，保留 MEDIUM 供长列表滚动
           height: SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
@@ -429,23 +403,12 @@ export struct MtaSettingsSection {
           },
           showClose: true
         })
-
-        Text($r('app.string.mta_simulated_brand_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
       }
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
   }

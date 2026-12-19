@@ -1,12 +1,13 @@
 import {
   ConfigurationConstant, common
 } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
-  getSheetWidth, isWideWidth
+  getSheetWidth, isWideWidth, isWidescreenSideBarLayout
 } from '../../common/Breakpoints';
 import {
   getLanguageDisplayName
@@ -20,6 +21,7 @@ import {
 import { uiObserver } from '@kit.ArkUI';
 import { DEFAULT_THEME } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 interface ThemeOption {
   value: string
@@ -33,7 +35,7 @@ const THEME_OPTIONS: Array<ThemeOption> = [
   { value: 'dark', label: $r('app.string.theme_dark') }
 ];
 
-// 外观设置分组（主题/语言/滚动隐藏页签，从 SettingsContent 拆出）。
+// 外观设置分组（单卡片）：主题 / 语言 / 滚动隐藏页签；行间使用分隔线，选项说明收进标题后的问号气泡。
 @ComponentV2
 export struct AppearanceSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -69,6 +71,16 @@ export struct AppearanceSettingsSection {
       }
     }
     return THEME_OPTIONS[0].label;
+  }
+
+  // 滚动隐藏页签开关仅对底部浮动页签栏生效：宽屏侧边栏形态壳层隐藏页签栏、滚动联动直接跳过，
+  // 判定口径与 MainTabFloating.useWidescreenSideBar 一致（能力缺失回退浮动页签时仍须显示）
+  private shouldShowHideTabBarSetting(): boolean {
+    if (!canIUse('SystemCapability.UIDesign.HDSPattern.Standard')) {
+      return true;
+    }
+    return !isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
   // 切换主题：仅在新值与当前值不同时生效，避免初始化回灌时重复调用系统 API
@@ -109,12 +121,7 @@ export struct AppearanceSettingsSection {
                     .layoutWeight(1)
                 }
                 .width('100%')
-                .padding({
-                  left: DesignTokens.space.lg,
-                  right: DesignTokens.space.lg,
-                  top: DesignTokens.space.md,
-                  bottom: DesignTokens.space.md
-                })
+                .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
                 .onClick(() => {
@@ -135,6 +142,7 @@ export struct AppearanceSettingsSection {
         .scrollBar(getPageScrollBarState())
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -162,12 +170,7 @@ export struct AppearanceSettingsSection {
                     .layoutWeight(1)
                 }
                 .width('100%')
-                .padding({
-                  left: DesignTokens.space.lg,
-                  right: DesignTokens.space.lg,
-                  top: DesignTokens.space.md,
-                  bottom: DesignTokens.space.md
-                })
+                .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
                 .onClick(() => {
@@ -188,6 +191,7 @@ export struct AppearanceSettingsSection {
         .scrollBar(getPageScrollBarState())
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -224,7 +228,7 @@ export struct AppearanceSettingsSection {
           .justifyContent(FlexAlign.End)
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -232,7 +236,8 @@ export struct AppearanceSettingsSection {
         })
         .id('settings_theme_entry')
         .bindSheet($$this.isShowThemeSheet, this.themeSheetBuilder(), {
-          height: SheetSize.MEDIUM,
+          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -243,6 +248,8 @@ export struct AppearanceSettingsSection {
           },
           showClose: true
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 语言选择入口（半屏弹窗）
         Row() {
@@ -268,7 +275,7 @@ export struct AppearanceSettingsSection {
           .justifyContent(FlexAlign.End)
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -276,7 +283,7 @@ export struct AppearanceSettingsSection {
         })
         .id('settings_language_entry')
         .bindSheet($$this.isShowLanguageSheet, this.languageSheetBuilder(), {
-          height: SheetSize.MEDIUM,
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -289,41 +296,38 @@ export struct AppearanceSettingsSection {
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL
         })
 
-        // 滚动时隐藏页签开关
-        Row() {
-          Text($r('app.string.hide_tab_bar_on_scroll_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
+        if (this.shouldShowHideTabBarSetting()) {
+          Divider().color($r('app.color.border_light'))
+
+          // 滚动时隐藏页签开关
+          Row() {
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.hide_tab_bar_on_scroll_label'))
+                .fontSize(DesignTokens.font.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              OptionHelpIcon({ text: $r('app.string.hide_tab_bar_on_scroll_desc') })
+            }
             .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
-          Toggle({ type: ToggleType.Switch, isOn: this.viewModel.hideTabBarOnScroll })
-            .onChange((isOn: boolean) => {
-              this.viewModel.setHideTabBarOnScrollEnabled(isOn);
-            })
-            .id('settings_hide_tab_bar_toggle')
+            Toggle({ type: ToggleType.Switch, isOn: this.viewModel.hideTabBarOnScroll })
+              .onChange((isOn: boolean) => {
+                this.viewModel.setHideTabBarOnScrollEnabled(isOn);
+              })
+              .id('settings_hide_tab_bar_toggle')
+          }
+          .width('100%')
+          .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .alignItems(VerticalAlign.Center)
         }
-        .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .alignItems(VerticalAlign.Center)
-
-        Text($r('app.string.hide_tab_bar_on_scroll_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
   }

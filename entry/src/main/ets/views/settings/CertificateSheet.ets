@@ -140,9 +140,11 @@ export struct CertificateSheet {
         Button($r('app.string.reset_certificate_button'))
           .width('100%')
           .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.danger_red'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
+          .type(ButtonType.Normal)
+          .fontSize(DesignTokens.font.bodyM)
+          .backgroundColor($r('app.color.danger_bg'))
+          .fontColor($r('app.color.danger_red'))
+          .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.sm })
           .onClick(() => {
             // 弹确认框，确认后才执行证书重置

@@ -5,7 +5,7 @@
  * 每个协议注册自己的设置分组；新增协议无需修改设置页结构。
  */
 
-import { SettingGroupDescriptor } from '../../model/transfer/Registries';
+import { SettingGroupDescriptor, SettingsGroupVisibilityState } from '../../model/transfer/Registries';
 
 const groupMap: Map<string, SettingGroupDescriptor> = new Map();
 const groupOrder: Array<string> = [];
@@ -33,6 +33,19 @@ export function listSettingsGroups(): Array<SettingGroupDescriptor> {
   }
   all.sort((a: SettingGroupDescriptor, b: SettingGroupDescriptor): number => a.order - b.order);
   return all;
+}
+
+/** 过滤当前可见的设置分组（保持原顺序；未声明 visible 的分组始终显示）。 */
+export function filterVisibleSettingsGroups(groups: Array<SettingGroupDescriptor>,
+  state: SettingsGroupVisibilityState): Array<SettingGroupDescriptor> {
+  let visible: Array<SettingGroupDescriptor> = [];
+  for (let i = 0; i < groups.length; i++) {
+    let descriptor: SettingGroupDescriptor = groups[i];
+    if (descriptor.visible === undefined || descriptor.visible(state)) {
+      visible.push(descriptor);
+    }
+  }
+  return visible;
 }
 
 /** 清空注册表（仅测试使用）。 */

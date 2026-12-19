@@ -1,0 +1,98 @@
+/**
+ * OptionHelpIcon.ets — 设置选项说明入口
+ *
+ * 位于选项文字后方，点击后以文字气泡展示原选项描述；支持可选操作按钮，
+ * 通过 bindPopup 自定义内容构建，后续可继续扩展气泡内容；
+ * 长文本说明（如发送原图）不走本组件气泡，仍由调用方打开既有弹窗。
+ */
+import { uiObserver } from '@kit.ArkUI';
+import { DesignTokens } from '../../common/DesignTokens';
+import { WidthBreakpointType } from '../../common/Breakpoints';
+
+// 气泡宽度随窗口宽度断点取值（vp）：宽屏适当加宽，减少长说明折行，同时限制单行长度
+const HELP_POPUP_WIDTH_BY_BREAKPOINT: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(240, 280, 320, 360);
+
+@ComponentV2
+export struct OptionHelpIcon {
+  // 系统宽度断点（用于宽屏气泡宽度适配）
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 气泡内展示的选项描述
+  @Require @Param text: ResourceStr
+  // 气泡内可选操作按钮文案（不传则仅展示文字气泡）
+  @Param actionText: ResourceStr | undefined = undefined
+  // 操作按钮点击回调；执行后自动收起气泡
+  @Event onAction: () => void = () => {
+  }
+  // 操作按钮节点 id（供页面测试/定位使用）
+  @Param actionId: string = 'settings_option_help_action'
+  @Local isShowPopup: boolean = false
+
+  @Builder
+  helpPopupContent() {
+    Column({ space: DesignTokens.space.xxs }) {
+      Text(this.text)
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+
+      if (this.actionText !== undefined) {
+        Row() {
+          Button(this.actionText)
+            .height(DesignTokens.size.inlineButton)
+            .type(ButtonType.Normal)
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.accent_blue_text'))
+            .backgroundColor(Color.Transparent)
+            .borderRadius(0)
+            .padding({ left: DesignTokens.space.tiny, right: DesignTokens.space.tiny })
+            .onClick(() => {
+              this.isShowPopup = false;
+              this.onAction();
+            })
+            .id(this.actionId)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+      }
+    }
+    .width('100%')
+    .padding(DesignTokens.space.sm)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    SymbolGlyph($r('sys.symbol.questionmark_circle'))
+      .fontSize(DesignTokens.font.subtitleM)
+      .fontColor([$r('app.color.text_secondary')])
+      // 图标本体较小，扩大可点击热区到 48vp；不设置 Block，避免阻断祖先 Scroll 命中测试导致无法起手滑动
+      .responseRegion({
+        x: -16,
+        y: -16,
+        width: DesignTokens.size.thumbSm,
+        height: DesignTokens.size.thumbSm
+      })
+      .accessibilityText($r('app.string.portal_help'))
+      .onClick(() => {
+        // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
+        this.isShowPopup = !this.isShowPopup;
+      })
+      .bindPopup(this.isShowPopup, {
+        builder: () => {
+          this.helpPopupContent();
+        },
+        // 向上弹出，避免手指点击问号后遮挡气泡文字
+        placement: Placement.Top,
+        width: HELP_POPUP_WIDTH_BY_BREAKPOINT.getValue(this.breakpointInfo.widthBreakpoint),
+        radius: DesignTokens.radius.lg,
+        popupColor: $r('app.color.card_background'),
+        enableArrow: true,
+        autoCancel: true,
+        offset: { x: 0, y: -4 },
+        // 点空白收起时同步复位，保证再次点击可重新弹出
+        onStateChange: (event: PopupStateChangeParam) => {
+          this.isShowPopup = event.isVisible;
+        }
+      })
+  }
+}

@@ -16,13 +16,15 @@ import {
 import {
   registerSettingsGroup,
   listSettingsGroups,
+  filterVisibleSettingsGroups,
   clearSettingsGroups
 } from '../../../../main/ets/service/transfer/SettingsGroupRegistry'
 import {
   DeviceSourceDescriptor,
   TransferMethodDescriptor,
   TransferMethodGroup,
-  SettingGroupDescriptor
+  SettingGroupDescriptor,
+  SettingsGroupVisibilityState
 } from '../../../../main/ets/model/transfer/Registries'
 import { DiscoveredDevice } from '../../../../main/ets/model/Types'
 
@@ -124,6 +126,39 @@ export default function RegistriesTest() {
       expect(list[1].key).assertEqual('network')
       expect(list[2].key).assertEqual('localsend')
       expect(list[3].key).assertEqual('mta')
+      clearSettingsGroups()
+    })
+
+    it('settings_filterVisibleGroupsByProtocolToggles', 0, () => {
+      clearSettingsGroups()
+      let localSend: SettingGroupDescriptor = group('localsend', 10, true)
+      localSend.visible = (state: SettingsGroupVisibilityState): boolean => state.localSendEnabled
+      let mta: SettingGroupDescriptor = group('mta', 20, true)
+      mta.visible = (state: SettingsGroupVisibilityState): boolean => state.mtaEnabled
+      let web: SettingGroupDescriptor = group('web', 30, true)
+      web.visible = (state: SettingsGroupVisibilityState): boolean => state.webSendAllowed
+      let appearance: SettingGroupDescriptor = group('appearance', 40, false)
+      registerSettingsGroup(localSend)
+      registerSettingsGroup(mta)
+      registerSettingsGroup(web)
+      registerSettingsGroup(appearance)
+
+      let hiddenState: SettingsGroupVisibilityState = {
+        localSendEnabled: false,
+        mtaEnabled: true,
+        webSendAllowed: false
+      }
+      let visible: Array<SettingGroupDescriptor> = filterVisibleSettingsGroups(listSettingsGroups(), hiddenState)
+      expect(visible.length).assertEqual(2)
+      expect(visible[0].key).assertEqual('mta')
+      expect(visible[1].key).assertEqual('appearance')
+
+      let allState: SettingsGroupVisibilityState = {
+        localSendEnabled: true,
+        mtaEnabled: true,
+        webSendAllowed: true
+      }
+      expect(filterVisibleSettingsGroups(listSettingsGroups(), allState).length).assertEqual(4)
       clearSettingsGroups()
     })
   })

@@ -17,6 +17,7 @@ import {
 } from '@kit.ArkUI';
 import { DEFAULT_AUTO_CONFIRM_MODE } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 interface AutoConfirmOption {
   value: string
@@ -44,7 +45,8 @@ const AUTO_CONFIRM_OPTIONS: Array<AutoConfirmOption> = [
   }
 ];
 
-// 接收与分享设置分组（从 SettingsContent 拆出）。
+// LocalSend 接收设置片段（无卡片容器）：自动确认请求与接收 PIN。
+// 作为 LocalSend 卡片内容嵌入；自动确认说明位于选择弹层，PIN 说明以标题后问号气泡展示。
 // 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
 @ComponentV2
 export struct ReceiveSettingsSection {
@@ -126,12 +128,7 @@ export struct ReceiveSettingsSection {
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
-                .padding({
-                  left: DesignTokens.space.lg,
-                  right: DesignTokens.space.lg,
-                  top: DesignTokens.space.md,
-                  bottom: DesignTokens.space.md
-                })
+                .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .onClick(() => {
                   // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
@@ -152,6 +149,7 @@ export struct ReceiveSettingsSection {
         .scrollBar(getPageScrollBarState())
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -292,7 +290,7 @@ export struct ReceiveSettingsSection {
         .justifyContent(FlexAlign.End)
       }
       .width('100%')
-      .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+      .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .onClick(() => {
@@ -300,7 +298,8 @@ export struct ReceiveSettingsSection {
       })
       .id('settings_auto_confirm_entry')
       .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
-        height: SheetSize.MEDIUM,
+        // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
+        height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
         width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
         // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
         preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -312,37 +311,45 @@ export struct ReceiveSettingsSection {
         showClose: true
       })
 
+      Divider().color($r('app.color.border_light'))
+
       // PIN
       Row() {
-        Text($r('app.string.receive_pin_label'))
-          .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
+        Row({ space: DesignTokens.space.xxs }) {
+          Text($r('app.string.receive_pin_label'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
 
-        if (this.viewModel.receivePin.length > 0) {
-          Text('****')
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_tertiary'))
-        } else {
-          Text($r('app.string.pin_set_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_tertiary'))
+          OptionHelpIcon({ text: $r('app.string.receive_pin_desc') })
         }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+
+        Row({ space: DesignTokens.space.xxs }) {
+          if (this.viewModel.receivePin.length > 0) {
+            Text('****')
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_tertiary'))
+          } else {
+            Text($r('app.string.pin_not_set_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .justifyContent(FlexAlign.End)
       }
       .width('100%')
-      .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+      .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .onClick(() => {
         this.openPinInputDialog();
       })
       .id('settings_pin_entry')
-
-      Text($r('app.string.receive_pin_desc'))
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.text_secondary'))
-        .alignSelf(ItemAlign.Start)
-        .margin({ bottom: DesignTokens.space.tiny })
     }
     .width('100%')
   }

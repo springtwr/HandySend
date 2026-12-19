@@ -26,7 +26,8 @@ import { formatSizeDetailed } from '../../utils/FormatUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { CertificateSheet } from './CertificateSheet';
 
-// 更多设置分组（关于/反馈/评价/赞助/缓存/安全信息/诊断日志/恢复默认）。
+// 更多设置分组（单卡片）：关于/评价/反馈/赞助/缓存/安全信息/诊断日志/恢复默认。
+// 行间使用分隔线，入口行收敛为「标题 + 可选右侧值 + chevron」；恢复默认置于卡片底部居中红色文字行。
 // 关于/反馈/评价/赞助/安全信息半屏弹窗直接绑定在本组件，各自独立。
 
 // 反馈收件邮箱：邮箱路径统一写入收件人，避免用户手填出错
@@ -42,10 +43,8 @@ export struct MoreSettingsSection {
   @Local isShowSponsorSheet: boolean = false
   @Local isShowRateSheet: boolean = false
   @Local isShowCertificateSheet: boolean = false
-  // 赞助弹窗内容：false 展示赞助方式列表，true 切换到微信赞赏码
+  // 微信赞赏码是否在赞助弹窗内向下展开
   @Local sponsorShowWechat: boolean = false
-  // 赞助子页平移距离：取弹窗内容区实际宽度，避免不同窗口形态使用固定值
-  @Local private sponsorPageWidth: number = 9999
   // 反馈邮件是否附带诊断日志（每次打开联系开发者弹窗时复位为不附带）
   @Local attachDiagnosticLogs: boolean = false
   // 赞赏码保存进行中：阻止连续点击生成重复图库条目，并避免缓存文件被并发清理
@@ -97,12 +96,7 @@ export struct MoreSettingsSection {
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -129,12 +123,7 @@ export struct MoreSettingsSection {
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -145,6 +134,7 @@ export struct MoreSettingsSection {
         })
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -155,154 +145,172 @@ export struct MoreSettingsSection {
 
   @Builder
   sponsorSheetBuilder(): void {
-    // 两页叠放并左右平移切换：半模态内容区尺寸由宿主决定，平移距离取实际宽度
-    Stack() {
-      this.sponsorOptionsContent()
-      this.wechatSponsorContent()
-    }
-    .width('100%')
-    .height('100%')
-    .clip(true)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      let width: number = typeof newValue.width === 'number' ? newValue.width : 0;
-      if (width > 0) {
-        this.sponsorPageWidth = width;
+    // 宽屏居中弹窗按内容自适应高度；窄屏底部弹窗由 Scroll 承载，展开后可滚动
+    if (isWideWidth(this.breakpointInfo.widthBreakpoint)) {
+      this.sponsorSheetContent()
+    } else {
+      Scroll() {
+        this.sponsorSheetContent()
       }
-    })
+      .width('100%')
+      .height('100%')
+      // 内容从顶部排列，避免内容少时在 MEDIUM 高度内垂直居中产生大片留白
+      .align(Alignment.Top)
+      .scrollBar(getPageScrollBarState())
+      .edgeEffect(EdgeEffect.Spring)
+    }
   }
 
-  /** 赞助方式列表与微信赞赏码的左右平移切换。 */
-  private switchSponsorPage(showWechat: boolean): void {
+  /** 赞助方式与微信赞赏码展开状态切换（同高级设置折叠动画）。 */
+  private setSponsorWechatExpanded(expanded: boolean): void {
     this.getUIContext().animateTo({
-      duration: DesignTokens.animation.durationNormal,
+      duration: 300,
       curve: Curve.FastOutSlowIn
     }, () => {
-      this.sponsorShowWechat = showWechat;
+      this.sponsorShowWechat = expanded;
     });
   }
 
-  /** 赞助方式列表：爱发电外链与微信赞赏码两个入口。 */
+  /** 赞助弹窗内容：说明卡片 + 入口卡片（点击微信赞赏行向下展开赞赏码）。 */
   @Builder
-  sponsorOptionsContent(): void {
-    Scroll() {
+  sponsorSheetContent(): void {
+    Column() {
       Column() {
-        Column() {
-          Text($r('app.string.sponsor_message'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-        }
-        .width('100%')
-        .backgroundColor($r('app.color.card_background'))
-        .borderRadius(DesignTokens.radius.lg)
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
-
-        Button($r('app.string.sponsor_afdian'))
+        Text($r('app.string.sponsor_message'))
+          .fontSize(DesignTokens.font.bodyM)
+          .fontColor($r('app.color.text_primary'))
+          .textAlign(TextAlign.Center)
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.lg })
-          .onClick(() => {
-            let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-            context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
-              // 浏览器可能不可用
-            });
-          })
-          .id('settings_sponsor_afdian_btn')
-
-        Button($r('app.string.sponsor_wechat'))
-          .width('100%')
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.xl })
-          .onClick(() => {
-            this.switchSponsorPage(true);
-          })
-          .id('settings_sponsor_wechat_btn')
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-      .alignItems(HorizontalAlign.Start)
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .padding(DesignTokens.space.lg)
+
+      // 赞助方式入口卡片：与反馈弹窗一致的「图标 + 标题 + 箭头」行，替代大按钮
+      Column() {
+        Row() {
+          Image($r('app.media.ic_more_afdian'))
+            .width(DesignTokens.font.subtitleM)
+            .height(DesignTokens.font.subtitleM)
+
+          Text($r('app.string.sponsor_afdian'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+          context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
+            // 浏览器可能不可用
+          });
+        })
+        .id('settings_sponsor_afdian_btn')
+
+        Divider().color($r('app.color.border_light'))
+
+        Row() {
+          Image($r('app.media.ic_more_wechat'))
+            .width(DesignTokens.font.subtitleM)
+            .height(DesignTokens.font.subtitleM)
+
+          Text($r('app.string.sponsor_wechat'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          // 复用同一箭头并旋转 90°：收起朝右、展开朝下，与高级设置折叠一致
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
+            .rotate({ angle: this.sponsorShowWechat ? 90 : 0 })
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.setSponsorWechatExpanded(!this.sponsorShowWechat);
+        })
+        .id('settings_sponsor_wechat_btn')
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .margin({ top: DesignTokens.space.md })
+
+      if (this.sponsorShowWechat) {
+        this.sponsorWechatContent()
+      }
     }
     .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(getPageScrollBarState())
-    .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.sponsorShowWechat ? -this.sponsorPageWidth : 0 })
+    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 微信赞赏码：收款码 + 扫码提示 + 保存到图库入口。 */
   @Builder
-  wechatSponsorContent(): void {
-    Scroll() {
+  sponsorWechatContent(): void {
+    Column() {
       Column() {
-        Column() {
-          Image($r('app.media.ic_wechat_sponsor'))
-            .width(220)
-            .height(220)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(DesignTokens.radius.md)
-        }
-        .width('100%')
-        .padding(DesignTokens.space.md)
-        .backgroundColor($r('app.color.card_background'))
-        .borderRadius(DesignTokens.radius.lg)
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-
-        Text($r('app.string.sponsor_wechat_hint'))
-          .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_secondary'))
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .margin({ top: DesignTokens.space.md })
-
-        // SaveButton 安全控件：点击即授权，授权后复用 saveMediaToGallery 写入图库
-        // 安全控件不支持 margin，用容器包裹拉开与上方提示的间距
-        Column() {
-          SaveButton({
-            icon: SaveIconStyle.FULL_FILLED,
-            text: SaveDescription.SAVE_TO_GALLERY,
-            buttonType: ButtonType.ROUNDED_RECTANGLE
-          })
-            .width('100%')
-            .height(DesignTokens.size.thumbSm)
-            // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
-            .fontColor($r('app.color.text_on_color'))
-            .iconColor($r('app.color.text_on_color'))
-            .backgroundColor($r('app.color.accent_blue'))
-            .borderRadius(DesignTokens.radius.md)
-            .enabled(!this.savingSponsorCode)
-            .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
-              this.saveWechatSponsorCode(result);
-            })
-            .id('settings_sponsor_wechat_save_btn')
-        }
-        .width('100%')
-        .margin({ top: DesignTokens.space.lg })
+        Image($r('app.media.ic_wechat_sponsor'))
+          .width(220)
+          .height(220)
+          .objectFit(ImageFit.Contain)
+          .borderRadius(DesignTokens.radius.md)
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-      .alignItems(HorizontalAlign.Start)
+      .padding(DesignTokens.space.md)
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+
+      Text($r('app.string.sponsor_wechat_hint'))
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.Center)
+        .width('100%')
+        .margin({ top: DesignTokens.space.md })
+
+      // SaveButton 安全控件：点击即授权，授权后复用 saveMediaToGallery 写入图库
+      // 安全控件不支持 margin，用容器包裹拉开与上方提示的间距
+      Column() {
+        SaveButton({
+          icon: SaveIconStyle.FULL_FILLED,
+          text: SaveDescription.SAVE_TO_GALLERY,
+          buttonType: ButtonType.Capsule
+        })
+          .width('100%')
+          .height(DesignTokens.size.thumbSm)
+          // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
+          .fontColor($r('app.color.text_on_color'))
+          .iconColor($r('app.color.text_on_color'))
+          .backgroundColor($r('app.color.accent_blue'))
+          .enabled(!this.savingSponsorCode)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+            this.saveWechatSponsorCode(result);
+          })
+          .id('settings_sponsor_wechat_save_btn')
+      }
+      .width('100%')
+      .margin({ top: DesignTokens.space.lg })
     }
     .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(getPageScrollBarState())
-    .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.sponsorShowWechat ? 0 : this.sponsorPageWidth })
+    .margin({ top: DesignTokens.space.md })
+    .alignItems(HorizontalAlign.Start)
   }
 
   /**
@@ -461,26 +469,34 @@ export struct MoreSettingsSection {
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
           .width('100%')
-          .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding(DesignTokens.space.lg)
 
-      Button($r('app.string.rate_go'))
+      // 评分入口：与反馈/赞助弹窗一致的「图标 + 标题 + 箭头」卡片行
+      Column() {
+        Row() {
+          Image($r('app.media.ic_more_appgallery'))
+            .width(DesignTokens.font.subtitleM)
+            .height(DesignTokens.font.subtitleM)
+
+          Text($r('app.string.rate_go'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
+        }
         .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .backgroundColor($r('app.color.accent_blue'))
-        .fontColor($r('app.color.text_on_color'))
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.lg, bottom: DesignTokens.space.xl })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
         .onClick(() => {
           let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
           let bundleName = context.abilityInfo.bundleName;
@@ -494,6 +510,13 @@ export struct MoreSettingsSection {
           });
         })
         .id('settings_rate_go_btn')
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
     .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
@@ -683,12 +706,7 @@ export struct MoreSettingsSection {
             .fontWeight(FontWeight.Medium)
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.sm,
-          bottom: DesignTokens.space.sm
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
@@ -705,16 +723,12 @@ export struct MoreSettingsSection {
             .fontWeight(FontWeight.Medium)
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.sm,
-          bottom: DesignTokens.space.sm
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -789,16 +803,11 @@ export struct MoreSettingsSection {
         .width('100%')
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding(DesignTokens.space.md)
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.lg, bottom: DesignTokens.space.xl })
+      .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
     }
     .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
   }
@@ -807,19 +816,31 @@ export struct MoreSettingsSection {
     Column() {
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // 关于（首行：承载卡片上边距）
+        // 关于（右侧展示版本号）
         Row() {
           Text($r('app.string.about_card_label'))
             .fontSize(DesignTokens.font.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
-          SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_secondary')])
+          Row() {
+            Text(this.viewModel.handySendVersion)
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_tertiary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .textAlign(TextAlign.End)
+              .layoutWeight(1)
+              .margin({ right: DesignTokens.space.xxs })
+            SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .fontSize(DesignTokens.font.subtitleL)
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.End)
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -839,36 +860,30 @@ export struct MoreSettingsSection {
           showClose: true
         })
 
+        Divider().color($r('app.color.border_light'))
+
         // 评价
-        Column() {
-          Row() {
-            Text($r('app.string.rate_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+        Row() {
+          Text($r('app.string.rate_label'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
 
-            SymbolGlyph($r('sys.symbol.chevron_forward'))
-              .fontSize(DesignTokens.font.subtitleL)
-              .fontColor([$r('app.color.text_secondary')])
-          }
-          .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .alignItems(VerticalAlign.Center)
-
-          Text($r('app.string.rate_hint'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .fontSize(DesignTokens.font.subtitleL)
+            .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
         .onClick(() => {
           this.isShowRateSheet = true;
         })
         .id('settings_rate_entry')
         .bindSheet($$this.isShowRateSheet, this.rateSheetBuilder(), {
-          height: SheetSize.MEDIUM,
+          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
@@ -878,6 +893,8 @@ export struct MoreSettingsSection {
           },
           showClose: true
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 反馈
         Row() {
@@ -899,7 +916,8 @@ export struct MoreSettingsSection {
         })
         .id('settings_feedback_entry')
         .bindSheet($$this.isShowFeedbackSheet, this.feedbackSheetBuilder(), {
-          height: SheetSize.MEDIUM,
+          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -910,6 +928,8 @@ export struct MoreSettingsSection {
           },
           showClose: true
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 赞助
         Row() {
@@ -933,8 +953,9 @@ export struct MoreSettingsSection {
         })
         .id('settings_sponsor_entry')
         .bindSheet($$this.isShowSponsorSheet, this.sponsorSheetBuilder(), {
-          // 两种赞助方式视图共用同一弹窗高度，切换时高度保持不变
-          height: SheetSize.MEDIUM,
+          // 宽屏居中按内容自适应（展开时随内容增高）；窄屏底部收起用 MEDIUM、展开用 LARGE 并支持滚动
+          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT :
+            (this.sponsorShowWechat ? SheetSize.LARGE : SheetSize.MEDIUM),
           width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
           preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
@@ -944,9 +965,9 @@ export struct MoreSettingsSection {
           },
           showClose: true,
           onWillDismiss: (dismissSheetAction: DismissSheetAction) => {
-            // 微信赞赏页时系统返回先退回赞助方式列表，不关闭半模态
+            // 微信赞赏展开时系统返回先收起展开区，不关闭半模态
             if (dismissSheetAction.reason === DismissReason.PRESS_BACK && this.sponsorShowWechat) {
-              this.switchSponsorPage(false);
+              this.setSponsorWechatExpanded(false);
               return;
             }
             dismissSheetAction.dismiss();
@@ -955,6 +976,8 @@ export struct MoreSettingsSection {
             // 不调用 springBack：取消下拉回弹，使下拉直接进入关闭流程
           }
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 缓存（右侧展示当前缓存大小；只清理临时文件）
         Row() {
@@ -982,6 +1005,8 @@ export struct MoreSettingsSection {
         })
         .id('settings_clear_cache_entry')
 
+        Divider().color($r('app.color.border_light'))
+
         // 安全信息（点击弹出证书半屏弹窗）
         Row() {
           Text($r('app.string.security_info_title'))
@@ -1004,6 +1029,8 @@ export struct MoreSettingsSection {
         .bindSheet($$this.isShowCertificateSheet, this.certificateSheetBuilder(),
           this.buildCertificateSheetOptions(this.breakpointInfo.widthBreakpoint))
 
+        Divider().color($r('app.color.border_light'))
+
         // 诊断日志（带箭头的导航入口行）
         Row() {
           Text($r('app.string.diagnostic_logs_title'))
@@ -1024,43 +1051,43 @@ export struct MoreSettingsSection {
         })
         .id('settings_diagnostic_logs_entry')
 
-        // 恢复默认（危险操作，需确认）
-        Button($r('app.string.restore_defaults'))
-          .width('100%')
-          .backgroundColor($r('app.color.danger_red'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.md })
-          .onClick(() => {
-            this.getUIContext().showAlertDialog({
-              title: $r('app.string.restore_defaults'),
-              message: $r('app.string.restore_defaults_confirm'),
-              primaryButton: {
-                value: $r('app.string.dialog_cancel'),
-                action: () => {
-                }
-              },
-              secondaryButton: {
-                value: $r('app.string.dialog_confirm'),
-                action: () => {
-                  this.viewModel.restoreDefaults();
-                }
+        Divider().color($r('app.color.border_light'))
+
+        // 恢复默认（危险操作，需确认；卡片底部居中红色文字行）
+        Row() {
+          Text($r('app.string.restore_defaults'))
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.danger_red'))
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.getUIContext().showAlertDialog({
+            title: $r('app.string.restore_defaults'),
+            message: $r('app.string.restore_defaults_confirm'),
+            primaryButton: {
+              value: $r('app.string.dialog_cancel'),
+              action: () => {
               }
-            });
-          })
-          .id('settings_restore_defaults_btn')
+            },
+            secondaryButton: {
+              value: $r('app.string.dialog_confirm'),
+              action: () => {
+                this.viewModel.restoreDefaults();
+              }
+            }
+          });
+        })
+        .id('settings_restore_defaults_btn')
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
   }

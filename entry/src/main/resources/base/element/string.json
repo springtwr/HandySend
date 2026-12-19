@@ -285,10 +285,6 @@
       "value": "If you find it useful, rate HandySend on AppGallery to help the project grow"
     },
     {
-      "name": "rate_hint",
-      "value": "Your review keeps the developer going"
-    },
-    {
       "name": "rate_go",
       "value": "Rate Now"
     },
@@ -330,7 +326,7 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "Require the sender to enter a PIN when sending files to you. Leave empty to disable"
+      "value": "Requires the sender to enter a PIN when sending files to you"
     },
     {
       "name": "receive_pin_placeholder",
@@ -339,10 +335,6 @@
     {
       "name": "receive_directory_label",
       "value": "File save location"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "Received files are saved in \"Download/HandySend\" by default"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -374,19 +366,11 @@
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "Prompt to save to gallery when received files contain images"
+      "value": "When this option is off, received images can be saved to the gallery from the file actions menu in task details"
     },
     {
       "name": "send_original_label",
       "value": "Send original"
-    },
-    {
-      "name": "send_original_desc",
-      "value": "When off, images may be converted to compatible formats"
-    },
-    {
-      "name": "send_original_help",
-      "value": "Details"
     },
     {
       "name": "send_original_help_body",
@@ -402,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "Open the task detail page automatically after sending to a device"
+      "value": "Automatically open the task detail page after starting a send to a device"
     },
     {
       "name": "advanced_settings_label",
@@ -453,20 +437,12 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "Turning it off disables file transfer with LocalSend."
-    },
-    {
       "name": "server_status_running",
       "value": "Server running"
     },
     {
       "name": "server_status_offline",
       "value": "Server offline"
-    },
-    {
-      "name": "server_status_disabled",
-      "value": "Server disabled"
     },
     {
       "name": "start_server",
@@ -810,7 +786,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "Calculate SHA-256 hash before sending and verify file integrity on receiving"
+      "value": "Create a checksum for files when sending"
     },
     {
       "name": "appearance_settings",
@@ -863,10 +839,6 @@
     {
       "name": "auto_confirm_on_warning",
       "value": "Auto-accepting all file transfer requests. Note that this allows anyone on this network to send you files"
-    },
-    {
-      "name": "pin_set_label",
-      "value": "Set"
     },
     {
       "name": "send_file_count_total",
@@ -1109,10 +1081,6 @@
       "value": "Refresh"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "Prefer HTTPS, and confirm before sending in plain text if the receiver has encryption disabled"
-    },
-    {
       "name": "web_share_https_hint",
       "value": "The encrypted connection uses a self-signed certificate and may be blocked by browsers or ad blockers. If downloads fail, turn off encrypted transfer or disable related extensions and try again."
     },
@@ -1297,16 +1265,8 @@
       "value": "Notifications"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "Used for background transfers and temporary keep-alive."
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "Device discovery and connection"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "Find nearby devices for file sharing"
     },
     {
       "name": "permission_status_granted",
@@ -1329,20 +1289,8 @@
       "value": "Allow receiving"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "Allow nearby MTA devices to send files to you."
-    },
-    {
       "name": "mta_enabled_label",
       "value": "MTA"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "Turning it off disables file transfer with nearby MTA devices."
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "Turn on the MTA switch above to receive over MTA"
     },
     {
       "name": "mta_settings",
@@ -1354,7 +1302,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "Pretend to be the selected brand when transferring files; only effective for some vendors."
+      "value": "Pretend to be the selected brand when transferring files; only effective for some devices"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1829,10 +1777,6 @@
       "value": "Favorite List"
     },
     {
-      "name": "settings_group_general",
-      "value": "General"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "This device"
     },
@@ -1878,7 +1822,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "Clear the selected file list automatically after the transfer completes"
+      "value": "Automatically clear the selected file list after sending completes"
     },
     {
       "name": "stub_source_label",
@@ -2185,10 +2129,6 @@
       "value": "No file selected to send."
     },
     {
-      "name": "web_send_desc",
-      "value": "Turning it off disables file transfer over the web."
-    },
-    {
       "name": "web_receive_desc",
       "value": "Others can send files to this device from the web page."
     },
@@ -2211,10 +2151,6 @@
     {
       "name": "web_https_label",
       "value": "Encrypted transfer"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "Use HTTPS to encrypt file transfers"
     },
     {
       "name": "web_access_code_label",
@@ -2242,7 +2178,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "Default 53310; a temporary port is used when it is occupied"
+      "value": "Automatically uses a temporary port when the port is occupied"
     },
     {
       "name": "web_port_invalid",
@@ -2307,10 +2243,6 @@
     {
       "name": "background_receive_label",
       "value": "Allow background receiving"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "Without a transfer, the app keeps running in the background for 5 minutes to receive web or LocalSend requests."
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2619,6 +2551,34 @@
     {
       "name": "share_truncated_message",
       "value": "External sharing supports up to %d files or folders; %d were not imported"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "This device"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "Transfer methods"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "Receive & send"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "Without an active transfer, keeps running in the background for 5 minutes to receive web and LocalSend requests"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "Random name"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "System name"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "Not set"
     }
   ]
 }

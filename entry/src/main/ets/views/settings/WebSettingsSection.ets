@@ -15,12 +15,13 @@ import {
 } from '@kit.ArkUI';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 /**
- * WebSettingsSection.ets — 网页传输设置分组：发送 / 接收两个允许开关，
- * 以及网页独立的加密传输、网络接口与端口；访问码在分享面板展示。
+ * WebSettingsSection.ets — 网页传输设置分组详情态：允许上传 + 高级设置折叠
+ * （网页独立的加密传输、端口与网络接口）；访问码在分享面板展示。
  *
- * 两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
+ * 网页传输总开关已迁至传输方式总览分组；两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
  * 加密/密码/端口变更需要重启网页服务，有活跃网页会话时先二次确认；
  * 接口筛选只影响地址展示，不重启服务。
  * 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
@@ -340,12 +341,7 @@ export struct WebSettingsSection {
                   .id('settings_web_interface_toggle')
               }
               .width('100%')
-              .padding({
-                left: DesignTokens.space.lg,
-                right: DesignTokens.space.lg,
-                top: DesignTokens.space.md,
-                bottom: DesignTokens.space.md
-              })
+              .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
               .alignItems(VerticalAlign.Center)
 
@@ -357,46 +353,50 @@ export struct WebSettingsSection {
           }, (netIf: NetworkInterface) => netIf.name + netIf.ip)
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .backgroundColor($r('app.color.card_background'))
         .borderRadius(DesignTokens.radius.lg)
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
       }
 
-      // 刷新按钮（次要操作，与卡片风格一致）
-      Button($r('app.string.refresh'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.card_background'))
-        .fontColor($r('app.color.accent_blue_text'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          this.refreshWebInterfaces();
-        })
-        .id('settings_web_interface_refresh_btn')
+      // 底部操作区：次要操作「刷新」与主操作「保存」并排胶囊按钮
+      Row({ space: DesignTokens.space.sm }) {
+        Button($r('app.string.refresh'))
+          .layoutWeight(1)
+          .height(DesignTokens.size.thumbSm)
+          .type(ButtonType.Normal)
+          .fontSize(DesignTokens.font.bodyM)
+          .fontColor($r('app.color.accent_blue_text'))
+          .backgroundColor($r('app.color.accent_blue_bg'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            this.refreshWebInterfaces();
+          })
+          .id('settings_web_interface_refresh_btn')
 
-      Button($r('app.string.save'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.accent_blue'))
-        .fontColor($r('app.color.text_on_color'))
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          if (this.sheetInterfaces.length > 0 && this.enabledInterfaceCount() === 0) {
-            this.getUIContext().getPromptAction().showToast({
-              message: $r('app.string.web_interface_none'),
-              duration: 2000
-            });
-            return;
-          }
-          this.viewModel.setWebInterfacesValue(this.localWhitelist, this.localBlacklist);
-          this.isShowInterfaceSheet = false;
-        })
-        .id('settings_web_interface_save_btn')
+        Button($r('app.string.save'))
+          .layoutWeight(1)
+          .height(DesignTokens.size.thumbSm)
+          .type(ButtonType.Normal)
+          .fontSize(DesignTokens.font.bodyM)
+          .backgroundColor($r('app.color.accent_blue'))
+          .fontColor($r('app.color.text_on_color'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            if (this.sheetInterfaces.length > 0 && this.enabledInterfaceCount() === 0) {
+              this.getUIContext().getPromptAction().showToast({
+                message: $r('app.string.web_interface_none'),
+                duration: 2000
+              });
+              return;
+            }
+            this.viewModel.setWebInterfacesValue(this.localWhitelist, this.localBlacklist);
+            this.isShowInterfaceSheet = false;
+          })
+          .id('settings_web_interface_save_btn')
+      }
+      .width('100%')
+      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
     .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
@@ -417,54 +417,28 @@ export struct WebSettingsSection {
     Column() {
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // 网页传输总开关：关闭时停止服务并撤下已挂载的分享文件（进行中会话先确认）
+        // 允许对方上传：网页传输分组仅在总开关开启时显示，开关无需再按总开关置灰
         Row() {
-          Text($r('app.string.web_send_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-
-          Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webSendAllowed })
-            .onChange((isOn: boolean) => {
-              this.viewModel.setWebSendAllowedValue(isOn);
-            })
-            .id('settings_web_send_toggle')
-        }
-        .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .alignItems(VerticalAlign.Center)
-
-        Text($r('app.string.web_send_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
-
-        // 允许对方上传：仅在网页传输总开关开启时可用
-        Row() {
-          Text($r('app.string.web_receive_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor(this.viewModel.webSendAllowed ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
-            .layoutWeight(1)
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.web_receive_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_primary'))
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webReceiveAllowed })
-            .enabled(this.viewModel.webSendAllowed)
             .onChange((isOn: boolean) => {
               this.viewModel.setWebReceiveAllowedValue(isOn);
             })
             .id('settings_web_receive_toggle')
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
-        Text($r('app.string.web_receive_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
+        Divider().color($r('app.color.border_light'))
 
         // 高级设置（可展开列表：点击标题行展开/收起）
         Row() {
@@ -473,12 +447,14 @@ export struct WebSettingsSection {
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
-          SymbolGlyph(this.isAdvancedExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_forward'))
+          // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
             .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([$r('app.color.text_secondary')])
+            .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -489,6 +465,8 @@ export struct WebSettingsSection {
         .id('settings_web_advanced_entry')
 
         if (this.isAdvancedExpanded) {
+          Divider().color($r('app.color.border_light'))
+
           // 加密传输：独立于 LocalSend 的加密传输
           Row() {
             Text($r('app.string.web_https_label'))
@@ -503,22 +481,27 @@ export struct WebSettingsSection {
               .id('settings_web_https_toggle')
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
 
-          Text($r('app.string.web_https_desc'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
           // 端口：默认 53310，可自定义；被占用时回退临时端口并提示
           Row() {
-            Text($r('app.string.web_port_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.web_port_label'))
+                .fontSize(DesignTokens.font.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              OptionHelpIcon({ text: this.portDescText() })
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             Row({ space: DesignTokens.space.xxs }) {
               Text(String(this.viewModel.webPort))
@@ -531,7 +514,11 @@ export struct WebSettingsSection {
             .justifyContent(FlexAlign.End)
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -539,14 +526,9 @@ export struct WebSettingsSection {
           })
           .id('settings_web_port_entry')
 
-          Text(this.portDescText())
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor(this.viewModel.webPortFallback ? $r('app.color.warning_orange') :
-              $r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
-          // 网络接口：多选，只影响地址展示
+          // 网络接口：多选，只影响地址展示（说明在弹层标题副标题内展示）
           Row() {
             Text($r('app.string.web_interface_label'))
               .fontSize(DesignTokens.font.bodyM)
@@ -558,7 +540,11 @@ export struct WebSettingsSection {
               .fontColor([$r('app.color.text_secondary')])
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -568,20 +554,15 @@ export struct WebSettingsSection {
         }
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
     .bindSheet($$this.isShowInterfaceSheet, this.interfaceSheetBuilder(), {
-      height: SheetSize.FIT_CONTENT,
+      // 2~3 个接口在手机底部用 MEDIUM（60% 窗高）避免弹层过矮；宽屏居中按内容自适应，无大块留白
+      height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
       width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
       preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,

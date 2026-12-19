@@ -285,10 +285,6 @@
       "value": "觉得好用的话可以到应用市场为便捷快传评分，助力项目更好的发展"
     },
     {
-      "name": "rate_hint",
-      "value": "你的好评就是开发者前进的动力"
-    },
-    {
       "name": "rate_go",
       "value": "去评分"
     },
@@ -330,7 +326,7 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "向你发送文件时要求对方输入 PIN 码，留空则禁用"
+      "value": "向你发送文件时要求对方输入 PIN 码"
     },
     {
       "name": "receive_pin_placeholder",
@@ -339,10 +335,6 @@
     {
       "name": "receive_directory_label",
       "value": "文件保存目录"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "接收到的文件默认保存在「Download/便捷快传」"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -370,23 +362,15 @@
     },
     {
       "name": "save_to_gallery_label",
-      "value": "保存到相册"
+      "value": "保存到图库"
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "接收的文件包含图片时会提示保存到相册"
+      "value": "未开启此选项时可通过任务详情的文件扩展菜单将接收到的图片保存到图库"
     },
     {
       "name": "send_original_label",
       "value": "发送原图"
-    },
-    {
-      "name": "send_original_desc",
-      "value": "关闭后图片可能会被转换为兼容格式"
-    },
-    {
-      "name": "send_original_help",
-      "value": "详情"
     },
     {
       "name": "send_original_help_body",
@@ -402,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "点击设备发送后自动进入该任务的详情页"
+      "value": "点击设备开始发送任务后自动进入任务详情"
     },
     {
       "name": "advanced_settings_label",
@@ -453,20 +437,12 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "关闭后将无法与 LocalSend 互传文件"
-    },
-    {
       "name": "server_status_running",
       "value": "服务器运行中"
     },
     {
       "name": "server_status_offline",
       "value": "服务器离线"
-    },
-    {
-      "name": "server_status_disabled",
-      "value": "服务器已禁用"
     },
     {
       "name": "start_server",
@@ -810,7 +786,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "发送前计算 SHA-256 哈希值"
+      "value": "发送文件时为文件创建校验和"
     },
     {
       "name": "appearance_settings",
@@ -863,10 +839,6 @@
     {
       "name": "auto_confirm_on_warning",
       "value": "自动接受所有文件传输请求。请注意，这会让此网络中的所有人都可以向你发送文件"
-    },
-    {
-      "name": "pin_set_label",
-      "value": "设置"
     },
     {
       "name": "send_file_count_total",
@@ -1109,10 +1081,6 @@
       "value": "刷新"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "优先使用 HTTPS 加密传输，对端未启用时需确认后以明文发送"
-    },
-    {
       "name": "web_share_https_hint",
       "value": "加密连接使用自签名证书，可能被浏览器或广告拦截扩展拦截，若下载失败，请关闭加密传输或禁用相关扩展后重试"
     },
@@ -1297,16 +1265,8 @@
       "value": "通知权限"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "用于后台传输和临时保活"
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "设备发现和连接"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "用于发现附近可互传文件的设备"
     },
     {
       "name": "permission_status_granted",
@@ -1329,20 +1289,8 @@
       "value": "允许接收"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "允许附近的互传联盟成员设备向你发送文件"
-    },
-    {
       "name": "mta_enabled_label",
       "value": "互传联盟"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "关闭后将无法与附近的互传联盟成员设备互传文件"
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "开启上方的互传联盟开关后可接收"
     },
     {
       "name": "mta_settings",
@@ -1354,7 +1302,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "伪装成指定品牌的设备传输文件，仅对部分厂商生效"
+      "value": "伪装成指定品牌的设备传输文件，仅对部分设备有效"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1829,10 +1777,6 @@
       "value": "收藏列表"
     },
     {
-      "name": "settings_group_general",
-      "value": "通用"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "本机信息"
     },
@@ -1878,7 +1822,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "发送完成后自动清空选择文件列表"
+      "value": "发送完成后自动清空选中的文件列表"
     },
     {
       "name": "stub_source_label",
@@ -2185,10 +2129,6 @@
       "value": "尚未选择要发送的文件"
     },
     {
-      "name": "web_send_desc",
-      "value": "关闭后将无法通过网页传输文件"
-    },
-    {
       "name": "web_receive_desc",
       "value": "其他人可以通过网页向你发送文件"
     },
@@ -2211,10 +2151,6 @@
     {
       "name": "web_https_label",
       "value": "加密传输"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "使用 HTTPS 加密传输文件"
     },
     {
       "name": "web_access_code_label",
@@ -2242,7 +2178,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "默认 53310，被占用时自动使用临时端口"
+      "value": "被占用时自动使用临时端口"
     },
     {
       "name": "web_port_invalid",
@@ -2307,10 +2243,6 @@
     {
       "name": "background_receive_label",
       "value": "允许后台接收"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "没有传输任务时，应用将在后台继续运行5分钟，期间可接收网页或 LocalSend 的传输请求"
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2619,6 +2551,34 @@
     {
       "name": "share_truncated_message",
       "value": "外部分享最多支持 %d 个文件或文件夹，其中 %d 个未导入"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "本机"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "传输方式"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "接收与发送"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "没有传输任务时在后台继续运行5分钟，期间可接收网页和 LocalSend 的传输请求"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "随机名称"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "系统名称"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "未设置"
     }
   ]
 }

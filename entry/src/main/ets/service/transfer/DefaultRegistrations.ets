@@ -8,6 +8,7 @@
 import {
   DeviceSourceDescriptor,
   SettingGroupDescriptor,
+  SettingsGroupVisibilityState,
   TransferMethodDescriptor,
   TransferMethodGroup
 } from '../../model/transfer/Registries';
@@ -169,52 +170,71 @@ export function registerDefaultMethods(): void {
 
 /**
  * 注册默认设置分组：按使用频率顺序排列——
- * 通用（接收与发送）→ LocalSend → 互传联盟（MTA）→ 外观 → 更多。
+ * 本机 → 传输方式 → 接收与发送 → LocalSend → 互传联盟（MTA）→ 网页传输 → 外观 → 更多。
  * 通用组与协议组共用同一 order 序列（见 SettingsGroupRegistry.listSettingsGroups）。
  */
 export function registerDefaultSettingsGroups(): void {
-  let general: SettingGroupDescriptor = {
-    key: 'general',
-    title: $r('app.string.settings_group_general'),
+  let base: SettingGroupDescriptor = {
+    key: 'base',
+    title: $r('app.string.settings_group_base'),
     order: 10,
     protocol: false,
-    sectionKey: 'general',
-    // 首个分组不渲染分组标题：其卡片直接作为设置页内容区的首元素，与另两个主页顶部对齐
-    showTitle: false
+    sectionKey: 'base'
+  };
+  registerSettingsGroup(base);
+
+  let transferModes: SettingGroupDescriptor = {
+    key: 'transfer_modes',
+    title: $r('app.string.settings_group_transfer_modes'),
+    order: 20,
+    protocol: false,
+    sectionKey: 'transfer_modes'
+  };
+  registerSettingsGroup(transferModes);
+
+  let general: SettingGroupDescriptor = {
+    key: 'general',
+    title: $r('app.string.settings_group_receive_send'),
+    order: 30,
+    protocol: false,
+    sectionKey: 'general'
   };
   registerSettingsGroup(general);
 
   let localSend: SettingGroupDescriptor = {
     key: 'localsend',
     title: $r('app.string.settings_source_localsend'),
-    order: 30,
+    order: 40,
     protocol: true,
-    sectionKey: 'localsend'
+    sectionKey: 'localsend',
+    visible: (state: SettingsGroupVisibilityState): boolean => state.localSendEnabled
   };
   registerSettingsGroup(localSend);
 
   let mta: SettingGroupDescriptor = {
     key: 'mta',
     title: $r('app.string.mta_settings'),
-    order: 40,
+    order: 50,
     protocol: true,
-    sectionKey: 'mta'
+    sectionKey: 'mta',
+    visible: (state: SettingsGroupVisibilityState): boolean => state.mtaEnabled
   };
   registerSettingsGroup(mta);
 
   let web: SettingGroupDescriptor = {
     key: 'web',
     title: $r('app.string.web_settings'),
-    order: 45,
+    order: 55,
     protocol: true,
-    sectionKey: 'web'
+    sectionKey: 'web',
+    visible: (state: SettingsGroupVisibilityState): boolean => state.webSendAllowed
   };
   registerSettingsGroup(web);
 
   let appearance: SettingGroupDescriptor = {
     key: 'appearance',
     title: $r('app.string.appearance_settings'),
-    order: 50,
+    order: 60,
     protocol: false,
     sectionKey: 'appearance'
   };
@@ -223,7 +243,7 @@ export function registerDefaultSettingsGroups(): void {
   let more: SettingGroupDescriptor = {
     key: 'more',
     title: $r('app.string.more_settings'),
-    order: 60,
+    order: 70,
     protocol: false,
     sectionKey: 'more'
   };

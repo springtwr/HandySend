@@ -239,7 +239,8 @@ LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进�
 
 集中通知授权与蓝牙权限（`ohos.permission.ACCESS_BLUETOOTH`，user_grant，系统设置中归入「设备发现和连接」权限组）的查询、首次申请与权限引导，供启动流程与设置页共用：
 
-- **查询**：`isNotificationPermissionGranted`（`isNotificationEnabledSync`）与 `isBluetoothPermissionGranted`（`checkAccessTokenSync`）；设置页「通用」分组据此展示授权状态，便于定位「缺权限导致功能异常」
+- **查询**：`isNotificationPermissionGranted`（`isNotificationEnabledSync`）与 `isBluetoothPermissionGranted`（`checkAccessTokenSync`）；
+  设置页「接收与发送」分组据此展示授权状态，便于定位「缺权限导致功能异常」
 - **申请**：`requestNotificationPermission`（`requestEnableNotification`）与 `requestBluetoothPermission`（`requestPermissionsFromUser`）；两个接口仅首次调用弹窗，已授权或用户已拒绝后再次调用静默返回
 - **引导**：`guideToNotificationSettings`（`openNotificationSettingsWithResult`，用户设置完成后才返回，便于调用方刷新状态；
   低版本回退 `openNotificationSettings`）、`guideToBluetoothPermissionSetting`（`requestPermissionOnSetting`，仅受理用户已撤销的权限，用于被拒后重新开启）与 `guideToAppPermissionSettings`（`startAbility` 跳转系统设置的本应用详情页，已授予权限的撤销入口）
@@ -413,9 +414,11 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 ### 8.4 设置页
 
-设置页按「通用（接收与发送）→ LocalSend → 互传联盟（MTA）→ 网页传输 → 外观 → 更多」的使用频率顺序装配分组，首个分组不渲染分组标题；本机信息经发送页标题栏入口以半模态呈现，不作为设置分组。
+设置页按「本机 → 传输方式 → 接收与发送 → LocalSend → 互传联盟（MTA）→ 网页传输 → 外观 → 更多」的使用频率顺序装配分组，可见的默认分组均渲染分组标题（动态注册分组仍可通过 `showTitle` 关闭标题渲染）；
+「传输方式」分组集中提供 LocalSend / 互传 / 网页传输三个协议总开关，各协议分组为该开关下的详情设置，对应总开关关闭时该协议分组隐藏（总览开关保留）。
+本机信息经发送页标题栏入口以半模态呈现，不作为设置分组。
 
-分组注册表与分区组件内容、本机信息面板与半屏弹窗见 [architecture/settings-ui.md](architecture/settings-ui.md)。
+分组注册表与分区组件内容、协议分组可见性过滤、本机信息面板与半屏弹窗见 [architecture/settings-ui.md](architecture/settings-ui.md)。
 
 ### 8.5 文件类型图标
 
@@ -504,7 +507,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
 除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.11）查询。后台传输的实况进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
-通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「通用」分组：未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，点击改为跳转系统设置的本应用详情页，返回应用时重新回查状态。
+通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「接收与发送」分组：
+未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，
+点击改为跳转系统设置的本应用详情页，返回应用时重新回查状态。
 
 注册的 skill：主屏启动 (`ohos.want.action.home`) + 系统分享接收 (`ohos.want.action.sendData/sendMultipleData`)
 

@@ -426,7 +426,11 @@ export { registerSource, getSource, listSources, filterEnabledDeviceSources } fr
 
 export { registerMethod, getMethod, listMethods, listMethodsByGroup } from './transfer/TransferMethodRegistry';
 
-export { registerSettingsGroup, listSettingsGroups } from './transfer/SettingsGroupRegistry';
+export {
+  registerSettingsGroup,
+  listSettingsGroups,
+  filterVisibleSettingsGroups
+} from './transfer/SettingsGroupRegistry';
 
 // 协议适配器契约与注册表
 export { registerAdapter, getAdapter } from './transfer/adapters/SessionAdapter';

@@ -20,11 +20,13 @@ import { isValidMulticastGroup } from '../../utils/IPValidator';
 import { ReceiveSettingsSection } from './ReceiveSettingsSection';
 import { AlertDialogV2, CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网络设置');
 
-// LocalSend 协议设置分组（单卡片）：服务器状态 → 自动确认请求 → 接收 PIN 码 →
-// 网页下载免确认 → 高级设置（加密传输/创建校验和/端口/组播组/发现超时/网络接口）。
+// LocalSend 协议设置分组（单卡片详情态）：服务器状态 → 自动确认请求 → 接收 PIN 码 →
+// 高级设置折叠（加密传输/创建校验和/端口/组播组/发现超时/网络接口）。
+// LocalSend 总开关已迁至传输方式总览分组；网络警告横幅仍位于本卡片上方。
 // 接口排序/比较、白名单编辑、脏状态检测等业务逻辑已下沉至 networkSettingsViewModel。
 @ComponentV2
 export struct NetworkSettingsSection {
@@ -375,7 +377,7 @@ export struct NetworkSettingsSection {
     return networkSettingsViewModel.isInterfaceListEmpty(this.localInterfaces);
   }
 
-  // 网络接口半屏弹窗：接口列表卡片 + Toggle 开关 + 保存按钮
+  // 网络接口半屏弹窗：接口列表卡片 + Toggle 开关 + 底部刷新/保存操作
   @Builder
   networkInterfaceSheetBuilder(): void {
     Column() {
@@ -451,12 +453,7 @@ export struct NetworkSettingsSection {
                   .id('settings_interface_toggle')
               }
               .width('100%')
-              .padding({
-                left: DesignTokens.space.lg,
-                right: DesignTokens.space.lg,
-                top: DesignTokens.space.md,
-                bottom: DesignTokens.space.md
-              })
+              .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
               .alignItems(VerticalAlign.Center)
 
@@ -468,45 +465,48 @@ export struct NetworkSettingsSection {
           }, (netIf: NetworkInterface) => netIf.ip + netIf.name)
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .backgroundColor($r('app.color.card_background'))
         .borderRadius(DesignTokens.radius.lg)
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
       }
 
-      // 刷新按钮（次要操作，与卡片风格一致）
-      Button($r('app.string.refresh'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.card_background'))
-        .fontColor($r('app.color.accent_blue_text'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          logger.debug('手动刷新接口列表');
-          this.refreshSheetInterfaces();
-        })
-        .id('settings_interface_refresh_btn')
+      // 底部操作区：次要操作「刷新」与主操作「保存」并排胶囊按钮
+      Row({ space: DesignTokens.space.sm }) {
+        Button($r('app.string.refresh'))
+          .layoutWeight(1)
+          .height(DesignTokens.size.thumbSm)
+          .type(ButtonType.Normal)
+          .fontSize(DesignTokens.font.bodyM)
+          .fontColor($r('app.color.accent_blue_text'))
+          .backgroundColor($r('app.color.accent_blue_bg'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            logger.debug('手动刷新接口列表');
+            this.refreshSheetInterfaces();
+          })
+          .id('settings_interface_refresh_btn')
 
-      // 保存按钮
-      Button($r('app.string.save'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.accent_blue'))
-        .fontColor($r('app.color.text_on_color'))
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          // 白名单/黑名单存储接口名（如 wlan0,eth0），而非精确 IP
-          // 保存后自动重启 discovery，无需手动重启服务器
-          logger.debug(
-            '白名单：[' + this.localWhitelist.join(', ') + '] 黑名单：[' + this.localBlacklist.join(', ') + ']');
-          this.viewModel.saveNetworkListsAndApply(this.localWhitelist.join(','), this.localBlacklist.join(','));
-          this.isShowNetworkInterfaceSheet = false;
-        })
-        .id('settings_interface_save_btn')
+        Button($r('app.string.save'))
+          .layoutWeight(1)
+          .height(DesignTokens.size.thumbSm)
+          .type(ButtonType.Normal)
+          .fontSize(DesignTokens.font.bodyM)
+          .backgroundColor($r('app.color.accent_blue'))
+          .fontColor($r('app.color.text_on_color'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            // 白名单/黑名单存储接口名（如 wlan0,eth0），而非精确 IP
+            // 保存后自动重启 discovery，无需手动重启服务器
+            logger.debug(
+              '白名单：[' + this.localWhitelist.join(', ') + '] 黑名单：[' + this.localBlacklist.join(', ') + ']');
+            this.viewModel.saveNetworkListsAndApply(this.localWhitelist.join(','), this.localBlacklist.join(','));
+            this.isShowNetworkInterfaceSheet = false;
+          })
+          .id('settings_interface_save_btn')
+      }
+      .width('100%')
+      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
     .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
@@ -514,9 +514,9 @@ export struct NetworkSettingsSection {
 
   build() {
     Column() {
-      // 网络警告横幅（LocalSend 总开关开启、服务器运行中时显示）
-      // 没有网络连接优先级高于接口关闭；LocalSend 总开关显式联动，与发送页同口径
-      if (this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady) {
+      // 网络警告横幅（服务器运行中时显示；LocalSend 总开关关闭时分组已隐藏）
+      // 没有网络连接优先级高于接口关闭
+      if (this.viewModel.noWifiWarning && this.viewModel.serverReady) {
         Row({ space: DesignTokens.space.sm }) {
           SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
             .fontSize(DesignTokens.font.iconInline)
@@ -532,8 +532,7 @@ export struct NetworkSettingsSection {
         .backgroundColor($r('app.color.warning_bg'))
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
         .margin({ top: DesignTokens.space.md })
-      } else if (this.viewModel.localSendEnabled && this.viewModel.allInterfacesDisabled &&
-        this.viewModel.serverReady) {
+      } else if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
         Row({ space: DesignTokens.space.sm }) {
           SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
             .fontSize(DesignTokens.font.iconInline)
@@ -553,50 +552,23 @@ export struct NetworkSettingsSection {
 
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // LocalSend 总开关（卡片首行）：关闭时停用服务器、设备发现与网页分享
+        // 服务器状态：运行中 / 离线（LocalSend 总开关关闭时整个分组隐藏，无「已禁用」态）
         Row() {
-          Text($r('app.string.localsend_enabled_label'))
+          Text(this.viewModel.serverReady ?
+            $r('app.string.server_status_running') : $r('app.string.server_status_offline'))
             .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-
-          Toggle({ type: ToggleType.Switch, isOn: this.viewModel.localSendEnabled })
-            .onChange((isOn: boolean) => {
-              this.viewModel.setLocalSendEnabledValue(isOn);
-            })
-            .id('settings_localsend_enabled_toggle')
-        }
-        .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .alignItems(VerticalAlign.Center)
-
-        Text($r('app.string.localsend_enabled_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
-
-        // 服务器状态（顶层第一项）
-        Row() {
-          if (this.serverActionBusy()) {
-            LoadingProgress()
-              .width(DesignTokens.size.iconXs)
-              .height(DesignTokens.size.iconXs)
-              .color($r('app.color.text_secondary'))
-              .margin({ right: DesignTokens.space.tiny })
-          }
-          // 服务器状态：LocalSend 总开关关闭时显示「已禁用」
-          Text(!this.viewModel.localSendEnabled ? $r('app.string.server_status_disabled') :
-            (this.viewModel.serverReady ? $r('app.string.server_status_running') :
-              $r('app.string.server_status_offline')))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor(this.viewModel.serverReady && this.viewModel.localSendEnabled ?
+            .fontColor(this.viewModel.serverReady ?
               $r('app.color.success_green') : $r('app.color.text_secondary'))
             .layoutWeight(1)
             .id('settings_server_status')
 
           Row({ space: DesignTokens.space.tiny }) {
+            if (this.serverActionBusy()) {
+              LoadingProgress()
+                .width(DesignTokens.size.iconXs)
+                .height(DesignTokens.size.iconXs)
+                .color($r('app.color.text_secondary'))
+            }
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
                 .fontSize(DesignTokens.font.bodyS)
@@ -604,30 +576,31 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.accent_blue'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.startServer());
                 })
                 .id('settings_server_start_btn')
             } else {
-              Button($r('app.string.restart_server'))
+              Button($r('app.string.restart_server_short'))
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.accent_blue'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.restartServer());
                 })
                 .id('settings_server_restart_btn')
+
               Button($r('app.string.stop_server'))
                 .fontSize(DesignTokens.font.bodyS)
                 .height(DesignTokens.size.inlineButton)
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_red'))
                 .borderRadius(DesignTokens.radius.max)
-                .enabled(!this.serverActionBusy() && this.viewModel.localSendEnabled)
+                .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.stopServer());
                 })
@@ -636,12 +609,16 @@ export struct NetworkSettingsSection {
           }
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
+        Divider().color($r('app.color.border_light'))
+
         // 请求确认（自动确认请求三选一 + 接收 PIN 码）
         ReceiveSettingsSection({ viewModel: this.viewModel })
+
+        Divider().color($r('app.color.border_light'))
 
         // 高级设置（可展开列表：点击标题行展开/收起）
         Row() {
@@ -650,12 +627,14 @@ export struct NetworkSettingsSection {
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
-          SymbolGlyph(this.isAdvancedExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_forward'))
+          // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
             .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([$r('app.color.text_secondary')])
+            .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -667,6 +646,8 @@ export struct NetworkSettingsSection {
 
         // 高级设置项（展开时显示）
         if (this.isAdvancedExpanded) {
+          Divider().color($r('app.color.border_light'))
+
           // 加密传输（高级设置首项，关闭时保留确认弹窗）
           Row() {
             Text($r('app.string.encrypted_transfer'))
@@ -678,7 +659,11 @@ export struct NetworkSettingsSection {
               .hitTestBehavior(HitTestMode.None)
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -692,18 +677,19 @@ export struct NetworkSettingsSection {
           })
           .id('settings_encryption_entry')
 
-          Text($r('app.string.encrypted_transfer_desc'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
-          // 创建校验和（发送前计算 SHA-256，创建与校验联动，单一开关）
+          // 创建校验和（发送前计算校验和，创建与校验联动，单一开关）
           Row() {
-            Text($r('app.string.create_checksums_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.create_checksums_label'))
+                .fontSize(DesignTokens.font.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              OptionHelpIcon({ text: $r('app.string.checksum_create_desc') })
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.createChecksums })
               .onChange((isOn: boolean) => {
@@ -712,29 +698,40 @@ export struct NetworkSettingsSection {
               .id('settings_checksums_toggle')
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
 
-          Text($r('app.string.checksum_create_desc'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
           // 端口
           Row() {
-            Text($r('app.string.port_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.port_label'))
+                .fontSize(DesignTokens.font.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              if (this.viewModel.port !== DEFAULT_PORT) {
+                OptionHelpIcon({ text: $r('app.string.port_warning') })
+              }
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             Text(this.viewModel.port.toString())
               .fontSize(DesignTokens.font.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -748,27 +745,32 @@ export struct NetworkSettingsSection {
           })
           .id('settings_port_entry')
 
-          if (this.viewModel.port !== DEFAULT_PORT) {
-            Text($r('app.string.port_warning'))
-              .fontSize(DesignTokens.font.captionM)
-              .fontColor($r('app.color.warning_orange'))
-              .alignSelf(ItemAlign.Start)
-              .margin({ bottom: DesignTokens.space.tiny })
-          }
+          Divider().color($r('app.color.border_light'))
 
           // 组播组
           Row() {
-            Text($r('app.string.multicast_group_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.multicast_group_label'))
+                .fontSize(DesignTokens.font.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              if (this.viewModel.multicastGroup !== DEFAULT_MULTICAST_GROUP) {
+                OptionHelpIcon({ text: $r('app.string.multicast_warning') })
+              }
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             Text(this.viewModel.multicastGroup)
               .fontSize(DesignTokens.font.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -782,13 +784,7 @@ export struct NetworkSettingsSection {
           })
           .id('settings_multicast_entry')
 
-          if (this.viewModel.multicastGroup !== DEFAULT_MULTICAST_GROUP) {
-            Text($r('app.string.multicast_warning'))
-              .fontSize(DesignTokens.font.captionM)
-              .fontColor($r('app.color.warning_orange'))
-              .alignSelf(ItemAlign.Start)
-              .margin({ bottom: DesignTokens.space.tiny })
-          }
+          Divider().color($r('app.color.border_light'))
 
           // 发现超时
           Row() {
@@ -802,7 +798,11 @@ export struct NetworkSettingsSection {
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -817,6 +817,8 @@ export struct NetworkSettingsSection {
           })
           .id('settings_discovery_timeout_entry')
 
+          Divider().color($r('app.color.border_light'))
+
           // 网络接口（点击弹出半屏弹窗）
           Row() {
             Text($r('app.string.network_interface_label'))
@@ -829,7 +831,11 @@ export struct NetworkSettingsSection {
               .fontColor([$r('app.color.text_secondary')])
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
@@ -855,7 +861,8 @@ export struct NetworkSettingsSection {
           })
           .id('settings_network_interface_entry')
           .bindSheet($$this.isShowNetworkInterfaceSheet, this.networkInterfaceSheetBuilder(), {
-            height: SheetSize.FIT_CONTENT,
+            // 2~3 个接口在手机底部用 MEDIUM（60% 窗高）避免弹层过矮；宽屏居中按内容自适应，无大块留白
+            height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
             width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
             // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
             preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
@@ -889,16 +896,10 @@ export struct NetworkSettingsSection {
         }
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
   }
