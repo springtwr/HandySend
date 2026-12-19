@@ -89,6 +89,9 @@ const LEAVE_GRACE: Duration = Duration::from_secs(15);
 const RETAIN_GRACE: Duration = Duration::from_secs(30);
 /// 待下载批次有效期：浏览器可能在确认/续传之间间隔较久；仅保存标识，不持有 fd。
 const PENDING_BATCH_TTL: Duration = Duration::from_secs(5 * 60);
+/// ZIP 下载批次空闲宽限：浏览器并行 Range 下载会先断开/重做探测流，
+/// 单流中断后在宽限内仍无活动流才把批次收口为取消，避免中途误取消任务。
+const BATCH_IDLE_GRACE: Duration = Duration::from_secs(4);
 /// 内容下发读块（与旧 fd 内容源同量级）。
 const READ_BUF_SIZE: usize = 512 * 1024;
 /// 进度通道容量（块）。
@@ -136,27 +139,27 @@ pub enum ProgressEvent {
         user_agent: Option<String>,
         file_count: usize,
     },
-    /// 整包下载流开始（无 Range 或 `bytes=0-` 时发；分片 Range 不建任务）。
+    /// 下载任务开始（首次整包/`bytes=0-` 流启动；同批次并发 Range 分片并入该任务）。
     DownloadStarted {
         batch_id: String,
         ip: String,
         user_agent: Option<String>,
         files: Vec<AdapterFileDto>,
     },
-    /// 单文件下载进度（zip 内逐条目，单文件即该文件）。
+    /// 单文件下载进度（按同批次各流已交付 ZIP 字节覆盖聚合，单调上报）。
     DownloadProgress {
         batch_id: String,
         file_id: String,
         sent_bytes: u64,
         total_bytes: u64,
     },
-    /// 单文件下载完成。
+    /// 单文件完成（同批次各流覆盖完该条目数据区）。
     DownloadFileDone {
         batch_id: String,
         file_id: String,
         total_bytes: u64,
     },
-    /// 整包下载流结束（无 Range 或 `bytes=0-` 时发；分片 Range 不发任务事件）。
+    /// 下载任务终态（整包覆盖完成、应用取消或所有流结束后空闲宽限到期各发一次）。
     DownloadEnded {
         batch_id: String,
         outcome: DownloadOutcome,
@@ -295,6 +298,514 @@ pub struct PendingZipBatch {
     pub expires_at: Instant,
 }
 
+/// ZIP 条目在完整 ZIP 字节流中的数据区间（用于把已交付字节映射为文件进度）。
+#[derive(Debug)]
+struct BatchFileSpan {
+    /// 文件标识。
+    file_id: String,
+    /// 文件内容声明大小。
+    total_bytes: u64,
+    /// 条目文件数据在完整 ZIP 流中的半开区间起点（紧随本地文件头之后）。
+    data_start: u64,
+    /// ZIP 数据区间终点。
+    data_end: u64,
+    /// 已交付到响应体的数据字节数（按 ZIP 区间合并去重累加）。
+    delivered: u64,
+    /// 数据区间是否已完整交付。
+    complete: bool,
+    /// 最近一次上报给应用的文件已传字节。
+    reported_sent: u64,
+    /// 是否已上报文件完成事件。
+    reported_done: bool,
+    /// 该文件上次进度事件时刻（20ms 节流）。
+    last_report_at: Option<Instant>,
+}
+
+/// 一条新 ZIP 响应流注册时的批次计划信息（仅首个流创建批次状态时使用）。
+#[derive(Debug)]
+struct BatchStreamPlan {
+    batch_id: String,
+    total_len: u64,
+    ip: String,
+    user_agent: Option<String>,
+    files: Vec<AdapterFileDto>,
+    spans: Vec<BatchFileSpan>,
+}
+
+/// 批次流结束后的收尾动作。
+enum BatchStreamEnd {
+    /// 仍有活动流或已终态但无需清表。
+    None,
+    /// 无活动流且批次已终态/未启动，可从活动表移除。
+    Remove,
+    /// 任务已启动但无活动流：等待该代空闲宽限后收口。
+    Idle(u64),
+}
+
+/// 同一 ZIP 下载批次的共享协调状态。
+///
+/// 浏览器（Edge/Chromium 下载管理器）常把一个大 ZIP 拆成多个并发 Range 流，
+/// 并主动断开探测/被替代的流；任务不能因单个流断开就取消。本状态汇总同批次
+/// 所有流的字节交付覆盖，按 ZIP 覆盖进度驱动进度/文件完成/终态，并共享取消标志。
+#[derive(Debug)]
+pub struct BatchDownload {
+    batch_id: String,
+    total_len: u64,
+    event_tx: Option<mpsc::Sender<ProgressEvent>>,
+    /// 同批次全部流共享的取消标志（应用取消/停止服务置位）。
+    cancel: Arc<AtomicBool>,
+    /// 空闲宽限或取消时唤醒等待中的空闲收口任务。
+    cancel_notify: Notify,
+    inner: Mutex<BatchDownloadInner>,
+}
+
+#[derive(Debug)]
+struct BatchDownloadInner {
+    ip: String,
+    user_agent: Option<String>,
+    files: Vec<AdapterFileDto>,
+    spans: Vec<BatchFileSpan>,
+    /// 已交付的 ZIP 字节区间（半开，已合并、互不重叠且有序）。
+    coverage: Vec<(u64, u64)>,
+    /// 已交付 ZIP 字节总数（区间并集长度）。
+    covered_bytes: u64,
+    /// 当前活动流数量（含 Range 分片流）。
+    active_streams: usize,
+    /// 是否已发出 DownloadStarted（整包/bytes=0- 流才会启动任务）。
+    started: bool,
+    /// 批次是否已发 DownloadEnded。
+    ended: bool,
+    /// 应用是否主动取消该批次。
+    cancelled: bool,
+    /// 服务端错误导致的失败原因（非客户端断开）。
+    failure: Option<String>,
+    /// 最近一条流的错误信息（空闲取消终态用于诊断）。
+    last_stream_error: Option<String>,
+    /// 空闲回收代次：新流注册/流结束重新计时，定时任务据此避免误收口。
+    idle_generation: u64,
+}
+
+impl BatchDownloadInner {
+    /// 把新增覆盖区间应用到条目数据区间，返回发生变化的条目索引。
+    fn apply_coverage_to_spans(&mut self, new_parts: &[(u64, u64)]) -> Vec<usize> {
+        let mut changed: Vec<usize> = Vec::new();
+        for &(new_start, new_end) in new_parts {
+            if new_start >= new_end {
+                continue;
+            }
+            let first = self.spans.partition_point(|span| {
+                if span.total_bytes == 0 {
+                    span.data_start < new_start
+                } else {
+                    span.data_end <= new_start
+                }
+            });
+            let mut index = first;
+            while index < self.spans.len() {
+                let span = &mut self.spans[index];
+                if span.data_start >= new_end {
+                    break;
+                }
+                if span.total_bytes == 0 {
+                    if new_start <= span.data_start && span.data_start < new_end && !span.complete {
+                        span.complete = true;
+                        changed.push(index);
+                    }
+                } else {
+                    let overlap_start = new_start.max(span.data_start);
+                    let overlap_end = new_end.min(span.data_end);
+                    if overlap_start < overlap_end {
+                        span.delivered = span
+                            .delivered
+                            .saturating_add(overlap_end - overlap_start)
+                            .min(span.total_bytes);
+                        if span.delivered >= span.total_bytes {
+                            span.complete = true;
+                        }
+                        changed.push(index);
+                    }
+                }
+                index += 1;
+            }
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        changed
+    }
+
+    /// 按当前覆盖状态生成条目进度/完成事件；`indices` 为 None 时扫描全部条目。
+    fn collect_span_events(
+        spans: &mut [BatchFileSpan],
+        indices: Option<&[usize]>,
+        batch_id: &str,
+        now: Instant,
+    ) -> Vec<ProgressEvent> {
+        let mut events: Vec<ProgressEvent> = Vec::new();
+        let all_indices: Vec<usize>;
+        let iter: &[usize] = match indices {
+            Some(list) => list,
+            None => {
+                all_indices = (0..spans.len()).collect();
+                &all_indices
+            }
+        };
+        for &index in iter {
+            let Some(span) = spans.get_mut(index) else {
+                continue;
+            };
+            if span.total_bytes > 0 && span.delivered > span.reported_sent {
+                let first_or_final = span.reported_sent == 0 || span.complete;
+                let interval_ready = span
+                    .last_report_at
+                    .map(|last| now.duration_since(last) >= ProgressThrottle::MIN_INTERVAL)
+                    .unwrap_or(true);
+                if first_or_final || interval_ready {
+                    span.reported_sent = span.delivered;
+                    span.last_report_at = Some(now);
+                    events.push(ProgressEvent::DownloadProgress {
+                        batch_id: batch_id.to_string(),
+                        file_id: span.file_id.clone(),
+                        sent_bytes: span.delivered,
+                        total_bytes: span.total_bytes,
+                    });
+                }
+            }
+            if span.complete && !span.reported_done {
+                if span.total_bytes > 0 && span.reported_sent < span.total_bytes {
+                    span.reported_sent = span.total_bytes;
+                    span.last_report_at = Some(now);
+                    events.push(ProgressEvent::DownloadProgress {
+                        batch_id: batch_id.to_string(),
+                        file_id: span.file_id.clone(),
+                        sent_bytes: span.total_bytes,
+                        total_bytes: span.total_bytes,
+                    });
+                }
+                span.reported_done = true;
+                events.push(ProgressEvent::DownloadFileDone {
+                    batch_id: batch_id.to_string(),
+                    file_id: span.file_id.clone(),
+                    total_bytes: span.total_bytes,
+                });
+            }
+        }
+        events
+    }
+}
+
+impl BatchDownload {
+    fn new(plan: BatchStreamPlan, event_tx: Option<mpsc::Sender<ProgressEvent>>) -> Self {
+        Self {
+            batch_id: plan.batch_id,
+            total_len: plan.total_len,
+            event_tx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Notify::new(),
+            inner: Mutex::new(BatchDownloadInner {
+                ip: plan.ip,
+                user_agent: plan.user_agent,
+                files: plan.files,
+                spans: plan.spans,
+                coverage: Vec::new(),
+                covered_bytes: 0,
+                active_streams: 0,
+                started: false,
+                ended: false,
+                cancelled: false,
+                failure: None,
+                last_stream_error: None,
+                idle_generation: 0,
+            }),
+        }
+    }
+
+    /// 是否可被同批次新流复用（未终态且未主动取消）。
+    fn can_reuse(&self) -> bool {
+        let inner = lock(&self.inner);
+        !inner.ended && !inner.cancelled
+    }
+
+    /// 登记一条新流：递增活动流数并使旧空闲计时失效。
+    fn register_stream(&self) {
+        let mut inner = lock(&self.inner);
+        inner.active_streams = inner.active_streams.saturating_add(1);
+        inner.idle_generation = inner.idle_generation.wrapping_add(1);
+    }
+
+    fn send_events(&self, events: Vec<ProgressEvent>) {
+        if let Some(tx) = &self.event_tx {
+            for event in events {
+                let _ = tx.blocking_send(event);
+            }
+        }
+    }
+
+    /// 首次整包流启动任务：只发一次 DownloadStarted，并补发已交付分片的进度。
+    fn start_if_needed(&self) {
+        let mut inner = lock(&self.inner);
+        if inner.ended || inner.started || inner.cancelled {
+            return;
+        }
+        inner.started = true;
+        let now = Instant::now();
+        let mut events: Vec<ProgressEvent> = Vec::new();
+        events.push(ProgressEvent::DownloadStarted {
+            batch_id: self.batch_id.clone(),
+            ip: inner.ip.clone(),
+            user_agent: inner.user_agent.clone(),
+            files: inner.files.clone(),
+        });
+        events.extend(BatchDownloadInner::collect_span_events(
+            &mut inner.spans,
+            None,
+            &self.batch_id,
+            now,
+        ));
+        if self.total_len > 0 && inner.covered_bytes >= self.total_len {
+            inner.ended = true;
+            events.push(ProgressEvent::DownloadEnded {
+                batch_id: self.batch_id.clone(),
+                outcome: DownloadOutcome::Succeeded,
+                error: None,
+            });
+        }
+        self.send_events(events);
+    }
+
+    /// 记录 ZIP 响应流已交付的字节区间（按 ZIP 全局偏移）。
+    fn note_delivered(&self, offset: u64, len: u64) {
+        if len == 0 {
+            return;
+        }
+        let mut inner = lock(&self.inner);
+        if inner.ended {
+            return;
+        }
+        let end = offset.saturating_add(len);
+        let start_clamped = offset.min(self.total_len);
+        let end_clamped = end.min(self.total_len);
+        if start_clamped >= end_clamped {
+            return;
+        }
+        let mut new_covered = inner.covered_bytes;
+        let new_parts = coverage_add(
+            &mut inner.coverage,
+            &mut new_covered,
+            start_clamped,
+            end_clamped,
+        );
+        inner.covered_bytes = new_covered;
+        if new_parts.is_empty() {
+            return;
+        }
+        let changed = inner.apply_coverage_to_spans(&new_parts);
+        if inner.started && !inner.ended && !inner.cancelled {
+            let now = Instant::now();
+            let events = BatchDownloadInner::collect_span_events(
+                &mut inner.spans,
+                Some(&changed),
+                &self.batch_id,
+                now,
+            );
+            self.send_events(events);
+            self.maybe_finish_success(&mut inner);
+        }
+    }
+
+    /// 覆盖完整 `[0,total_len)` 时收口为成功；剩余未报完成的条目补齐事件。
+    fn maybe_finish_success(&self, inner: &mut BatchDownloadInner) {
+        if inner.ended || inner.cancelled {
+            return;
+        }
+        if self.total_len == 0 || inner.covered_bytes < self.total_len {
+            return;
+        }
+        inner.ended = true;
+        let now = Instant::now();
+        let mut events =
+            BatchDownloadInner::collect_span_events(&mut inner.spans, None, &self.batch_id, now);
+        events.push(ProgressEvent::DownloadEnded {
+            batch_id: self.batch_id.clone(),
+            outcome: DownloadOutcome::Succeeded,
+            error: None,
+        });
+        self.send_events(events);
+    }
+
+    /// 流结束收尾：返回活动表/空闲定时任务动作；事件均在持锁下按序发出。
+    fn finish_stream(&self, outcome: DownloadOutcome, error: Option<String>) -> BatchStreamEnd {
+        let mut inner = lock(&self.inner);
+        inner.active_streams = inner.active_streams.saturating_sub(1);
+        if outcome == DownloadOutcome::Failed {
+            if inner.failure.is_none() {
+                inner.failure = error.clone();
+            }
+        } else if let Some(err) = error {
+            inner.last_stream_error = Some(err);
+        }
+        if inner.ended {
+            return if inner.active_streams == 0 {
+                BatchStreamEnd::Remove
+            } else {
+                BatchStreamEnd::None
+            };
+        }
+        if self.total_len > 0 && inner.covered_bytes >= self.total_len && !inner.cancelled {
+            let now = Instant::now();
+            inner.ended = true;
+            let mut events = BatchDownloadInner::collect_span_events(
+                &mut inner.spans,
+                None,
+                &self.batch_id,
+                now,
+            );
+            events.push(ProgressEvent::DownloadEnded {
+                batch_id: self.batch_id.clone(),
+                outcome: DownloadOutcome::Succeeded,
+                error: None,
+            });
+            self.send_events(events);
+            return if inner.active_streams == 0 {
+                BatchStreamEnd::Remove
+            } else {
+                BatchStreamEnd::None
+            };
+        }
+        if inner.cancelled {
+            inner.ended = true;
+            let mut events: Vec<ProgressEvent> = Vec::new();
+            if inner.started {
+                events.push(ProgressEvent::DownloadEnded {
+                    batch_id: self.batch_id.clone(),
+                    outcome: DownloadOutcome::Cancelled,
+                    error: Some("下载已取消".to_string()),
+                });
+            }
+            self.send_events(events);
+            return if inner.active_streams == 0 {
+                BatchStreamEnd::Remove
+            } else {
+                BatchStreamEnd::None
+            };
+        }
+        if inner.active_streams == 0 {
+            if !inner.started {
+                inner.ended = true;
+                return BatchStreamEnd::Remove;
+            }
+            if let Some(failure) = inner.failure.clone() {
+                inner.ended = true;
+                self.send_events(vec![ProgressEvent::DownloadEnded {
+                    batch_id: self.batch_id.clone(),
+                    outcome: DownloadOutcome::Failed,
+                    error: Some(failure),
+                }]);
+                return BatchStreamEnd::Remove;
+            }
+            inner.idle_generation = inner.idle_generation.wrapping_add(1);
+            return BatchStreamEnd::Idle(inner.idle_generation);
+        }
+        BatchStreamEnd::None
+    }
+
+    /// 空闲宽限到期：仍无活动流则收口为取消/失败并返回是否应移除活动表项。
+    fn expire_idle(&self, generation: u64) -> bool {
+        let mut inner = lock(&self.inner);
+        if inner.idle_generation != generation
+            || inner.ended
+            || inner.active_streams != 0
+            || !inner.started
+        {
+            return false;
+        }
+        inner.ended = true;
+        let (outcome, error) = if inner.cancelled {
+            (DownloadOutcome::Cancelled, Some("下载已取消".to_string()))
+        } else if let Some(failure) = inner.failure.clone() {
+            (DownloadOutcome::Failed, Some(failure))
+        } else {
+            (
+                DownloadOutcome::Cancelled,
+                inner
+                    .last_stream_error
+                    .clone()
+                    .or_else(|| Some("客户端已断开".to_string())),
+            )
+        };
+        self.send_events(vec![ProgressEvent::DownloadEnded {
+            batch_id: self.batch_id.clone(),
+            outcome,
+            error,
+        }]);
+        true
+    }
+
+    /// 应用取消：置位全部同批次流的共享取消标志并唤醒空闲收口任务。
+    pub(crate) fn cancel(&self) {
+        let mut inner = lock(&self.inner);
+        if inner.ended || inner.cancelled {
+            return;
+        }
+        inner.cancelled = true;
+        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_one();
+    }
+}
+
+/// 半开区间并集增量合并：返回本次新增覆盖的子区间（互不重叠、有序）。
+fn coverage_add(
+    coverage: &mut Vec<(u64, u64)>,
+    covered_bytes: &mut u64,
+    start: u64,
+    end: u64,
+) -> Vec<(u64, u64)> {
+    if start >= end {
+        return Vec::new();
+    }
+    let mut pieces: Vec<(u64, u64)> = vec![(start, end)];
+    for &(existing_start, existing_end) in coverage.iter() {
+        if pieces.is_empty() {
+            break;
+        }
+        let mut next: Vec<(u64, u64)> = Vec::new();
+        for (piece_start, piece_end) in pieces {
+            if existing_end <= piece_start || existing_start >= piece_end {
+                next.push((piece_start, piece_end));
+                continue;
+            }
+            if piece_start < existing_start {
+                next.push((piece_start, existing_start));
+            }
+            if piece_end > existing_end {
+                next.push((existing_end, piece_end));
+            }
+        }
+        pieces = next;
+    }
+    if pieces.is_empty() {
+        return Vec::new();
+    }
+    for &(piece_start, piece_end) in pieces.iter() {
+        *covered_bytes = covered_bytes.saturating_add(piece_end - piece_start);
+    }
+    coverage.extend_from_slice(&pieces);
+    coverage.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::with_capacity(coverage.len());
+    for (interval_start, interval_end) in coverage.drain(..) {
+        if let Some(last) = merged.last_mut() {
+            if interval_start <= last.1 {
+                if interval_end > last.1 {
+                    last.1 = interval_end;
+                }
+                continue;
+            }
+        }
+        merged.push((interval_start, interval_end));
+    }
+    *coverage = merged;
+    pieces
+}
+
 /// 服务共享状态（调用方持锁；`caps` 展示字段由生产方维护，
 /// `has_download`/`file_revision` 在 `/caps` 应答时以文件表为准）。
 #[derive(Clone, Debug, Default)]
@@ -339,6 +850,8 @@ pub struct WebServiceState {
     pub pending_batches: Arc<Mutex<HashMap<String, PendingZipBatch>>>,
     /// 活动下载批次的取消标志（应用取消时置位）。
     pub active_batches: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    /// ZIP 下载批次协调状态（同批次并发/重试 Range 流共享，按字节覆盖统一收口）。
+    pub zip_batches: Arc<Mutex<HashMap<String, Arc<BatchDownload>>>>,
     /// 上传页关闭宽限：token → 到期时刻；上传进度会移除。
     pub closing: Arc<Mutex<HashMap<String, Instant>>>,
     /// 能力快照变更广播（上传入口开关等；SSE 通知页面刷新 caps）。
@@ -442,6 +955,13 @@ impl WebServiceState {
         };
         for (_, cancel) in active {
             cancel.store(true, Ordering::SeqCst);
+        }
+        let active_zip = {
+            let mut batches = lock(&self.zip_batches);
+            std::mem::take(&mut *batches)
+        };
+        for (_, batch) in active_zip {
+            batch.cancel();
         }
         let uploads = {
             let mut store = lock(&self.uploads);
@@ -787,6 +1307,23 @@ impl WebServiceState {
             }
         }
         None
+    }
+
+    /// 登记一条 ZIP 下载流：同批次未终态状态由所有并发/重试流共享；
+    /// 已终态（或已取消）的旧批次被新尝试替换，旧流继续持有旧状态自动收尾。
+    fn register_zip_stream(&self, plan: BatchStreamPlan) -> Arc<BatchDownload> {
+        let batch_id = plan.batch_id.clone();
+        let mut batches = lock(&self.zip_batches);
+        if let Some(existing) = batches.get(&batch_id).cloned() {
+            if existing.can_reuse() {
+                existing.register_stream();
+                return existing;
+            }
+        }
+        let tracker = Arc::new(BatchDownload::new(plan, self.progress_tx.clone()));
+        tracker.register_stream();
+        batches.insert(batch_id, Arc::clone(&tracker));
+        tracker
     }
 
     /// 刷新上传会话的活动时刻（字节进度）。
@@ -1789,6 +2326,10 @@ struct ZipResponseWriter {
     limit_bytes: u64,
     /// 请求的字节范围已全部写出。
     range_done: Arc<AtomicBool>,
+    /// 下一个写出字节在完整 ZIP 流中的逻辑偏移。
+    logical_offset: u64,
+    /// 批次协调状态：按 ZIP 逻辑偏移记录已交付字节，驱动任务进度与终态。
+    tracker: Option<Arc<BatchDownload>>,
 }
 
 /// 一个待写出的 ZIP 条目：名称、声明大小、源与 Zip64 标记。
@@ -1798,6 +2339,9 @@ struct ZipBatchEntry {
     size: u64,
     last_modified_ms: Option<u64>,
     large: bool,
+    /// 条目数据在完整 ZIP 流中的起止偏移（半开区间；供纯数据 Range 直读）。
+    data_start: u64,
+    data_end: u64,
     source: FileSource,
 }
 
@@ -1823,15 +2367,20 @@ impl Write for ZipResponseWriter {
             return Ok(buf.len());
         }
         let send_len = self.limit_bytes.min(data.len() as u64) as usize;
+        let send_offset = self.logical_offset;
         self.tx
             .blocking_send(Bytes::copy_from_slice(&data[..send_len]))
             .map_err(|_| {
                 self.client_gone.store(true, Ordering::Relaxed);
                 std::io::Error::new(std::io::ErrorKind::BrokenPipe, "客户端已断开")
             })?;
+        self.logical_offset = send_offset.saturating_add(send_len as u64);
         self.limit_bytes -= send_len as u64;
         if self.limit_bytes == 0 {
             self.range_done.store(true, Ordering::Relaxed);
+        }
+        if let Some(tracker) = &self.tracker {
+            tracker.note_delivered(send_offset, send_len as u64);
         }
         Ok(buf.len())
     }
@@ -1889,13 +2438,6 @@ fn unique_zip_name(name: &str, used: &mut HashMap<String, usize>) -> String {
     format!("{stem}_{count}{ext}")
 }
 
-fn emit_blocking(tx: &Option<mpsc::Sender<ProgressEvent>>, event: ProgressEvent) -> bool {
-    match tx {
-        Some(tx) => tx.blocking_send(event).is_ok(),
-        None => true,
-    }
-}
-
 /// 分片写出范围：跳过 ZIP 前缀 `skip` 字节，最多写出 `limit` 字节。
 #[derive(Clone, Copy, Debug)]
 struct ZipByteRange {
@@ -1914,6 +2456,85 @@ impl Drop for RemainingZipEntries {
     }
 }
 
+/// 纯数据 Range 快速路径：请求区间完全落在单个 Stored 条目的数据区时，
+/// 直接从源文件对应偏移读出并下发，不再从 ZIP 头重放整个前缀。
+///
+/// ZIP 使用 Stored（未压缩）且数据描述符/中央目录不落在该区间内，
+/// 因此源文件切片与完整 ZIP 流对应字节逐字节一致。
+fn write_zip_data_slice(
+    tx: mpsc::Sender<Bytes>,
+    mut files: Vec<ZipBatchEntry>,
+    index: usize,
+    byte_range: ZipByteRange,
+    cancel: Arc<AtomicBool>,
+    tracker: Option<Arc<BatchDownload>>,
+) -> ZipWriteResult {
+    let entry = files.swap_remove(index);
+    for other in files {
+        other.source.close();
+    }
+    let file = match open_zip_source(entry.source) {
+        Ok(value) => value,
+        Err(e) => {
+            return ZipWriteResult {
+                outcome: DownloadOutcome::Failed,
+                error: Some(format!("打开源文件失败: {e}")),
+            };
+        }
+    };
+    let mut offset = byte_range.skip.saturating_sub(entry.data_start);
+    let mut delivered_offset = byte_range.skip;
+    let mut remaining = byte_range.limit;
+    let mut buffer = vec![0u8; 64 * 1024];
+    while remaining > 0 {
+        if cancel.load(Ordering::Relaxed) {
+            return ZipWriteResult {
+                outcome: DownloadOutcome::Cancelled,
+                error: Some("下载已取消".to_string()),
+            };
+        }
+        let want = remaining.min(buffer.len() as u64) as usize;
+        let read = match file.read_at(&mut buffer[..want], offset) {
+            Ok(value) => value,
+            Err(e) => {
+                return ZipWriteResult {
+                    outcome: DownloadOutcome::Failed,
+                    error: Some(format!("读取源文件失败: {e}")),
+                };
+            }
+        };
+        if read == 0 {
+            return ZipWriteResult {
+                outcome: DownloadOutcome::Failed,
+                error: Some(format!(
+                    "zip 源文件长度不足 file={} 声明={} 剩余={}",
+                    entry.file_id, entry.size, remaining
+                )),
+            };
+        }
+        if tx
+            .blocking_send(Bytes::copy_from_slice(&buffer[..read]))
+            .is_err()
+        {
+            return ZipWriteResult {
+                outcome: DownloadOutcome::Cancelled,
+                error: Some("写出 zip 失败: 客户端已断开".to_string()),
+            };
+        }
+        offset += read as u64;
+        let chunk_offset = delivered_offset;
+        delivered_offset += read as u64;
+        remaining -= read as u64;
+        if let Some(tracker) = &tracker {
+            tracker.note_delivered(chunk_offset, read as u64);
+        }
+    }
+    ZipWriteResult {
+        outcome: DownloadOutcome::Succeeded,
+        error: None,
+    }
+}
+
 /// 阻塞写出流式 ZIP：数据边读边送响应体，不预打包、不落临时文件。
 ///
 /// 条目名称、大小与 `large` 标记由调用方预先布局；本函数只按布局写出，
@@ -1922,11 +2543,19 @@ fn write_zip_stream(
     tx: mpsc::Sender<Bytes>,
     files: Vec<ZipBatchEntry>,
     force_zip64: bool,
-    batch: BatchEmit,
-    progress_tx: Option<mpsc::Sender<ProgressEvent>>,
+    tracker: Option<Arc<BatchDownload>>,
     cancel: Arc<AtomicBool>,
     byte_range: ZipByteRange,
 ) -> ZipWriteResult {
+    // Range 完全落在单个条目的数据区时直接读源切片，避免从 ZIP 头重放前缀。
+    if byte_range.limit > 0 {
+        let range_end = byte_range.skip.saturating_add(byte_range.limit);
+        if let Some(index) = files.iter().position(|entry| {
+            entry.size > 0 && byte_range.skip >= entry.data_start && range_end <= entry.data_end
+        }) {
+            return write_zip_data_slice(tx, files, index, byte_range, cancel, tracker);
+        }
+    }
     let client_gone = Arc::new(AtomicBool::new(false));
     let range_done = Arc::new(AtomicBool::new(false));
     let mut zip = ZipWriter::new_stream(ZipResponseWriter {
@@ -1935,26 +2564,14 @@ fn write_zip_stream(
         skip_bytes: byte_range.skip,
         limit_bytes: byte_range.limit,
         range_done: Arc::clone(&range_done),
+        logical_offset: byte_range.skip,
+        tracker,
     });
     let mut remaining_entries = RemainingZipEntries(files.into_iter());
     if force_zip64 {
         // 恰好 4GB 边界时 zip crate 的 `>` 判断会漏掉 Zip64 EOCD；
         // 空 extensible data sector 会强制它写出完整 Zip64 尾部。
         zip.set_raw_zip64_extensible_data_sector(Box::new([]));
-    }
-    if !emit_blocking(
-        &progress_tx,
-        ProgressEvent::DownloadStarted {
-            batch_id: batch.batch_id.clone(),
-            ip: batch.ip.clone(),
-            user_agent: batch.user_agent.clone(),
-            files: batch.files.clone(),
-        },
-    ) {
-        return ZipWriteResult {
-            outcome: DownloadOutcome::Cancelled,
-            error: Some("进度通道已关闭".to_string()),
-        };
     }
     let mut buffer = vec![0u8; 64 * 1024];
     for mut entry in remaining_entries.0.by_ref() {
@@ -1971,9 +2588,20 @@ fn write_zip_stream(
             .last_modified_time(zip_plan::entry_date_time(entry.last_modified_ms));
         if let Err(e) = zip.start_file(&entry.entry_name, options) {
             entry.source.close();
+            let cancelled = cancel.load(Ordering::Relaxed) || client_gone.load(Ordering::Relaxed);
             return ZipWriteResult {
-                outcome: DownloadOutcome::Failed,
-                error: Some(format!("创建 zip 条目失败: {e}")),
+                outcome: if cancelled {
+                    DownloadOutcome::Cancelled
+                } else {
+                    DownloadOutcome::Failed
+                },
+                error: Some(if cancel.load(Ordering::Relaxed) {
+                    "下载已取消".to_string()
+                } else if client_gone.load(Ordering::Relaxed) {
+                    "写出 zip 失败: 客户端已断开".to_string()
+                } else {
+                    format!("创建 zip 条目失败: {e}")
+                }),
             };
         }
         if range_done.load(Ordering::Relaxed) {
@@ -1997,8 +2625,6 @@ fn write_zip_stream(
         };
         let mut remaining = entry.size;
         let mut offset: u64 = 0;
-        let mut sent: u64 = 0;
-        let mut throttle = ProgressThrottle::new();
         while remaining > 0 {
             if cancel.load(Ordering::Relaxed) || client_gone.load(Ordering::Relaxed) {
                 return ZipWriteResult {
@@ -2045,23 +2671,6 @@ fn write_zip_stream(
             }
             offset += read as u64;
             remaining -= read as u64;
-            sent += read as u64;
-            if throttle.allow(Instant::now())
-                && !emit_blocking(
-                    &progress_tx,
-                    ProgressEvent::DownloadProgress {
-                        batch_id: batch.batch_id.clone(),
-                        file_id: entry.file_id.clone(),
-                        sent_bytes: sent,
-                        total_bytes: entry.size,
-                    },
-                )
-            {
-                return ZipWriteResult {
-                    outcome: DownloadOutcome::Cancelled,
-                    error: Some("进度通道已关闭".to_string()),
-                };
-            }
         }
         // 声明大小之外还有内容：说明源文件在传输期间变化，无法保证
         // Content-Length 与内容一致，直接失败。
@@ -2083,19 +2692,6 @@ fn write_zip_stream(
                     error: Some(format!("校验源文件长度失败: {e}")),
                 };
             }
-        }
-        if !emit_blocking(
-            &progress_tx,
-            ProgressEvent::DownloadFileDone {
-                batch_id: batch.batch_id.clone(),
-                file_id: entry.file_id.clone(),
-                total_bytes: entry.size,
-            },
-        ) {
-            return ZipWriteResult {
-                outcome: DownloadOutcome::Cancelled,
-                error: Some("进度通道已关闭".to_string()),
-            };
         }
     }
     if let Err(e) = zip.finish() {
@@ -2299,7 +2895,7 @@ async fn download_batch(
     };
     // 先只规划条目元数据与 ZIP 总长（不打开内容源）：浏览器预检只需要响应头，
     // 不应因探测而打开全部文件或创建下载任务。
-    let (planned, total_len, force_zip64, batch_files) = {
+    let (planned, total_len, force_zip64, batch_files, spans) = {
         if offered.is_empty() {
             log::debug!("下载批次无可下发文件 batch={}", batch_id);
             return download_error_response(req, StatusCode::GONE, updated_message);
@@ -2336,7 +2932,36 @@ async fn download_batch(
                 );
             }
         };
-        (planned, layout.total_len, layout.force_zip64, batch_files)
+        // 条目数据在完整 ZIP 流中的区间：本地头 = 固定头 30 + 文件名 + Zip64 extra(20)。
+        let mut spans: Vec<BatchFileSpan> = Vec::with_capacity(planned.len());
+        for (index, item) in planned.iter().enumerate() {
+            let (file_id, entry_name, size, _last_modified_ms, large) = item;
+            let local_header_len =
+                30u64 + entry_name.len() as u64 + if *large { 20u64 } else { 0u64 };
+            let data_start = layout
+                .entries
+                .get(index)
+                .map(|entry| entry.header_start.saturating_add(local_header_len))
+                .unwrap_or(0);
+            spans.push(BatchFileSpan {
+                file_id: file_id.clone(),
+                total_bytes: *size,
+                data_start,
+                data_end: data_start.saturating_add(*size),
+                delivered: 0,
+                complete: false,
+                reported_sent: 0,
+                reported_done: false,
+                last_report_at: None,
+            });
+        }
+        (
+            planned,
+            layout.total_len,
+            layout.force_zip64,
+            batch_files,
+            spans,
+        )
     };
     let range_header = req
         .headers()
@@ -2362,8 +2987,9 @@ async fn download_batch(
         return zip_range_error_response(total_len);
     }
     // 整包与 `bytes=0-` 视为一次完整下载：发任务事件；分片（浏览器探测或断点续传）
-    // 只回对应字节，不建任务。批次无论成败都保留到 TTL 结束，浏览器可重试。
-    let (status, range_start, range_end, emit_events) = match range {
+    // 只回对应字节，不建任务，但会登记进同批次的活动流并贡献已交付字节覆盖。
+    // 批次无论成败都保留到 TTL 结束，浏览器可重试。
+    let (status, range_start, range_end, full_stream) = match range {
         RangeRequest::Full => (StatusCode::OK, 0u64, total_len.saturating_sub(1), true),
         RangeRequest::Partial { start, end } => {
             let full = start == 0 && end + 1 == total_len;
@@ -2377,35 +3003,36 @@ async fn download_batch(
         range_end.saturating_sub(range_start) + 1
     };
     let mut entries: Vec<ZipBatchEntry> = Vec::with_capacity(planned.len());
-    for (file_id, entry_name, size, last_modified_ms, large) in planned {
+    for (index, (file_id, entry_name, size, last_modified_ms, large)) in
+        planned.into_iter().enumerate()
+    {
         let Some(source) = state.locate_source(&file_id, now) else {
             log::debug!("批次内容源已不可用 file={} batch={}", file_id, batch_id);
             return download_error_response(req, StatusCode::GONE, updated_message);
         };
+        let data_start = spans.get(index).map(|span| span.data_start).unwrap_or(0);
+        let data_end = spans.get(index).map(|span| span.data_end).unwrap_or(0);
         entries.push(ZipBatchEntry {
             file_id,
             entry_name,
             size,
             last_modified_ms,
             large,
+            data_start,
+            data_end,
             source,
         });
     }
-    let batch = BatchEmit {
+    let plan = BatchStreamPlan {
         batch_id: batch_id.clone(),
+        total_len,
         ip: peer.ip().to_string(),
         user_agent,
         files: batch_files,
+        spans,
     };
-    let cancel = Arc::new(AtomicBool::new(false));
-    lock(&state.active_batches).insert(batch_id.clone(), Arc::clone(&cancel));
-    // 同一批次可能因浏览器重试存在多个流；仅允许本流移除自己登记的取消入口。
-    let cancel_for_unregister = Arc::clone(&cancel);
-    let progress_tx = if emit_events {
-        state.progress_tx.clone()
-    } else {
-        None
-    };
+    let tracker = state.register_zip_stream(plan);
+    let cancel = Arc::clone(&tracker.cancel);
     let (body_tx, body_rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
     // 响应体流超时后丢弃接收端，让阻塞写线程的 blocking_send 失败退出。
     let body = http_body_util::StreamBody::new(futures_util::stream::unfold(
@@ -2418,59 +3045,73 @@ async fn download_batch(
         },
     ));
     let serve_state = Arc::clone(&state);
-    let batch_for_events = batch.clone();
+    let batch_id_for_log = batch_id.clone();
+    let tracker_for_task = Arc::clone(&tracker);
     tokio::spawn(async move {
+        let tracker_for_write = Arc::clone(&tracker_for_task);
+        let cancel_for_write = Arc::clone(&cancel);
         let result = tokio::task::spawn_blocking(move || {
-            write_zip_stream(
+            if full_stream {
+                tracker_for_write.start_if_needed();
+            }
+            let write_result = write_zip_stream(
                 body_tx,
                 entries,
                 force_zip64,
-                batch,
-                progress_tx,
-                Arc::clone(&cancel),
+                Some(Arc::clone(&tracker_for_write)),
+                cancel_for_write,
                 ZipByteRange {
                     skip: range_start,
                     limit: limit_bytes,
                 },
-            )
+            );
+            let outcome = write_result.outcome;
+            let error = write_result.error.clone();
+            let end_action = tracker_for_write.finish_stream(outcome, error.clone());
+            (outcome, error, end_action)
         })
         .await;
-        let (outcome, error) = match result {
-            Ok(ZipWriteResult { outcome, error }) => (outcome, error),
-            Err(e) => (DownloadOutcome::Failed, Some(format!("zip 任务失败: {e}"))),
+        let (outcome, error, end_action) = match result {
+            Ok(value) => value,
+            Err(e) => {
+                let fallback_error = Some(format!("zip 任务失败: {e}"));
+                let tracker_for_fallback = Arc::clone(&tracker_for_task);
+                let fallback_error_for_task = fallback_error.clone();
+                let fallback_end = tokio::task::spawn_blocking(move || {
+                    tracker_for_fallback
+                        .finish_stream(DownloadOutcome::Failed, fallback_error_for_task)
+                })
+                .await
+                .unwrap_or(BatchStreamEnd::None);
+                (DownloadOutcome::Failed, fallback_error, fallback_end)
+            }
         };
         match outcome {
             DownloadOutcome::Failed => log::error!(
                 "zip 下发失败 batch={} error={}",
-                batch_for_events.batch_id,
+                batch_id_for_log,
                 error.as_deref().unwrap_or("")
             ),
             DownloadOutcome::Cancelled => log::debug!(
                 "zip 下发中断 batch={} error={}",
-                batch_for_events.batch_id,
+                batch_id_for_log,
                 error.as_deref().unwrap_or("")
             ),
             DownloadOutcome::Succeeded => {}
         }
-        if emit_events {
-            let tx = serve_state.progress_tx.clone();
-            if let Some(tx) = tx {
-                let _ = tx
-                    .send(ProgressEvent::DownloadEnded {
-                        batch_id: batch_for_events.batch_id.clone(),
-                        outcome,
-                        error,
-                    })
-                    .await;
+        match end_action {
+            BatchStreamEnd::Remove => {
+                remove_zip_batch_if_same(&serve_state, &batch_id_for_log, &tracker_for_task);
             }
-        }
-        let mut actives = lock(&serve_state.active_batches);
-        let owns_entry: bool = match actives.get(&batch_for_events.batch_id) {
-            Some(current) => Arc::ptr_eq(current, &cancel_for_unregister),
-            None => false,
-        };
-        if owns_entry {
-            actives.remove(&batch_for_events.batch_id);
+            BatchStreamEnd::Idle(generation) => {
+                schedule_zip_batch_idle(
+                    serve_state,
+                    batch_id_for_log,
+                    tracker_for_task,
+                    generation,
+                );
+            }
+            BatchStreamEnd::None => {}
         }
     });
     let zip_name = zip_plan::zip_file_name();
@@ -2506,6 +3147,41 @@ async fn download_batch(
         hyper::header::HeaderValue::from_static("no-store"),
     );
     response
+}
+
+/// 仅当活动表仍指向当前批次状态时移除，避免旧流误删同批次新尝试。
+fn remove_zip_batch_if_same(state: &WebServiceState, batch_id: &str, tracker: &Arc<BatchDownload>) {
+    let mut batches = lock(&state.zip_batches);
+    let owns_entry = batches
+        .get(batch_id)
+        .is_some_and(|current| Arc::ptr_eq(current, tracker));
+    if owns_entry {
+        batches.remove(batch_id);
+    }
+}
+
+/// 批次进入空闲宽限：仍无新流且已启动则收口取消/失败；有新流或被取消会唤醒/失效。
+fn schedule_zip_batch_idle(
+    state: Arc<WebServiceState>,
+    batch_id: String,
+    tracker: Arc<BatchDownload>,
+    generation: u64,
+) {
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = tokio::time::sleep(BATCH_IDLE_GRACE) => {}
+            _ = tracker.cancel_notify.notified() => {}
+        }
+        let tracker_for_expire = Arc::clone(&tracker);
+        let state_for_cleanup = Arc::clone(&state);
+        let expired =
+            tokio::task::spawn_blocking(move || tracker_for_expire.expire_idle(generation))
+                .await
+                .unwrap_or(false);
+        if expired {
+            remove_zip_batch_if_same(&state_for_cleanup, &batch_id, &tracker);
+        }
+    });
 }
 
 /// ZIP 前导字节（首个本地文件头魔数），供浏览器下载预检的 Range 请求直接应答。
@@ -3913,12 +4589,16 @@ mod zip_stream_tests {
             let source = FileSource::Fd(held.as_raw_fd())
                 .duplicate()
                 .expect("复制 fd 失败");
+            let data_start = 30u64 + "big.bin".len() as u64;
+            let data_end = data_start + content_len;
             let entries = vec![ZipBatchEntry {
                 file_id: "f".to_string(),
                 entry_name: "big.bin".to_string(),
                 size: content_len,
                 last_modified_ms: None,
                 large: false,
+                data_start,
+                data_end,
                 source,
             }];
             let (tx, rx) = mpsc::channel::<Bytes>(BODY_CHANNEL_CAPACITY);
@@ -3927,12 +4607,6 @@ mod zip_stream_tests {
                     tx,
                     entries,
                     false,
-                    BatchEmit {
-                        batch_id: "batch".to_string(),
-                        ip: "127.0.0.1".to_string(),
-                        user_agent: None,
-                        files: Vec::new(),
-                    },
                     None,
                     Arc::new(AtomicBool::new(false)),
                     ZipByteRange {
@@ -3996,5 +4670,209 @@ mod zip_stream_tests {
                 .expect("读取 ZIP 条目失败");
             assert_eq!(extracted, content, "ZIP 条目内容与源文件不一致");
         }
+    }
+}
+
+#[cfg(test)]
+mod batch_download_tests {
+    use super::*;
+
+    fn plan_with_files(
+        batch_id: &str,
+        total_len: u64,
+        files: Vec<(&str, &str, u64, u64, u64)>,
+    ) -> BatchStreamPlan {
+        let mut batch_files: Vec<AdapterFileDto> = Vec::new();
+        let mut spans: Vec<BatchFileSpan> = Vec::new();
+        for (file_id, file_name, size, data_start, data_end) in files {
+            batch_files.push(AdapterFileDto {
+                id: file_id.to_string(),
+                file_name: file_name.to_string(),
+                size,
+                file_type: "application/octet-stream".to_string(),
+                preview: None,
+                sha256: None,
+            });
+            spans.push(BatchFileSpan {
+                file_id: file_id.to_string(),
+                total_bytes: size,
+                data_start,
+                data_end,
+                delivered: 0,
+                complete: false,
+                reported_sent: 0,
+                reported_done: false,
+                last_report_at: None,
+            });
+        }
+        BatchStreamPlan {
+            batch_id: batch_id.to_string(),
+            total_len,
+            ip: "127.0.0.1".to_string(),
+            user_agent: None,
+            files: batch_files,
+            spans,
+        }
+    }
+
+    fn drain_events(rx: &mut mpsc::Receiver<ProgressEvent>) -> Vec<ProgressEvent> {
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        events
+    }
+
+    fn count_started(events: &[ProgressEvent]) -> usize {
+        events
+            .iter()
+            .filter(|event| matches!(event, ProgressEvent::DownloadStarted { .. }))
+            .count()
+    }
+
+    fn count_ended(events: &[ProgressEvent], outcome: DownloadOutcome) -> usize {
+        events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ProgressEvent::DownloadEnded { outcome: actual, .. } if *actual == outcome
+                )
+            })
+            .count()
+    }
+
+    fn count_file_done(events: &[ProgressEvent], file_id: &str) -> usize {
+        events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ProgressEvent::DownloadFileDone { file_id: actual, .. } if actual == file_id
+                )
+            })
+            .count()
+    }
+
+    /// 浏览器多 Range 流：单条流断开（客户端已断开）不影响同批次其他流；
+    /// 覆盖完整 ZIP 后只收口一次成功，Started/FileDone/Ended 不重复。
+    #[test]
+    fn range_streams_share_batch_and_single_stream_abort_does_not_cancel() {
+        let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
+        let tracker = BatchDownload::new(
+            plan_with_files(
+                "batch-range",
+                1000,
+                vec![
+                    ("f1", "a.bin", 300, 100, 400),
+                    ("f2", "b.bin", 200, 450, 650),
+                ],
+            ),
+            Some(tx),
+        );
+        tracker.register_stream(); // 分片流 A
+        tracker.register_stream(); // 整包/Range 流 B
+        tracker.start_if_needed();
+        tracker.start_if_needed();
+        let started = drain_events(&mut rx);
+        assert_eq!(count_started(&started), 1, "同批次只能发一次 Started");
+        assert_eq!(count_ended(&started, DownloadOutcome::Succeeded), 0);
+
+        tracker.note_delivered(0, 400);
+        let prefix_events = drain_events(&mut rx);
+        assert_eq!(count_file_done(&prefix_events, "f1"), 1);
+        assert_eq!(count_ended(&prefix_events, DownloadOutcome::Cancelled), 0);
+
+        // A 提前断开，但 B 仍在活动：不得把任务收口为取消/失败。
+        let action = tracker.finish_stream(
+            DownloadOutcome::Cancelled,
+            Some("写出 zip 失败: 客户端已断开".to_string()),
+        );
+        assert!(
+            matches!(action, BatchStreamEnd::None),
+            "仍有活动流时不能移除或空闲收口"
+        );
+        let after_abort = drain_events(&mut rx);
+        assert_eq!(count_ended(&after_abort, DownloadOutcome::Cancelled), 0);
+        assert_eq!(count_ended(&after_abort, DownloadOutcome::Failed), 0);
+
+        // B 补齐剩余 ZIP 区间：只收口一次成功。
+        tracker.note_delivered(400, 600);
+        let completed = drain_events(&mut rx);
+        assert_eq!(count_file_done(&completed, "f2"), 1);
+        assert_eq!(count_ended(&completed, DownloadOutcome::Succeeded), 1);
+        assert_eq!(count_ended(&completed, DownloadOutcome::Cancelled), 0);
+        assert_eq!(count_ended(&completed, DownloadOutcome::Failed), 0);
+
+        let finish = tracker.finish_stream(DownloadOutcome::Cancelled, None);
+        assert!(matches!(finish, BatchStreamEnd::Remove));
+        assert!(drain_events(&mut rx).is_empty(), "终态后不得重复发 Ended");
+    }
+
+    /// 应用取消：同批次全部流共享取消标志，但任务终态只发一次取消事件。
+    #[test]
+    fn cancel_marks_batch_terminal_once_for_all_streams() {
+        let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
+        let tracker = BatchDownload::new(
+            plan_with_files("batch-cancel", 100, vec![("f1", "a.bin", 50, 10, 60)]),
+            Some(tx),
+        );
+        tracker.register_stream();
+        tracker.register_stream();
+        tracker.start_if_needed();
+        let _ = drain_events(&mut rx);
+
+        tracker.cancel();
+        assert!(tracker.cancel.load(Ordering::SeqCst), "共享取消标志应置位");
+        let action = tracker.finish_stream(DownloadOutcome::Cancelled, None);
+        assert!(matches!(action, BatchStreamEnd::None));
+        let ended = drain_events(&mut rx);
+        assert_eq!(count_ended(&ended, DownloadOutcome::Cancelled), 1);
+        assert_eq!(count_ended(&ended, DownloadOutcome::Succeeded), 0);
+
+        let action = tracker.finish_stream(DownloadOutcome::Cancelled, None);
+        assert!(matches!(action, BatchStreamEnd::Remove));
+        assert!(drain_events(&mut rx).is_empty(), "取消终态只能发一次");
+    }
+
+    /// 空闲宽限按代次判定：宽限内新流注册会保活任务，最终无流才收口取消。
+    #[test]
+    fn idle_generation_invalidated_by_new_stream_then_cancels() {
+        let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
+        let tracker = BatchDownload::new(
+            plan_with_files("batch-idle", 100, vec![("f1", "a.bin", 50, 10, 60)]),
+            Some(tx),
+        );
+        tracker.register_stream();
+        tracker.start_if_needed();
+        let _ = drain_events(&mut rx);
+
+        let action = tracker.finish_stream(
+            DownloadOutcome::Cancelled,
+            Some("写出 zip 失败: 客户端已断开".to_string()),
+        );
+        let first_generation = match action {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("最后一个流结束后应进入空闲宽限"),
+        };
+        assert!(tracker.can_reuse(), "空闲宽限内应允许同批次新流复用");
+
+        // 宽限内新 Range 流注册：旧代次定时器失效。
+        tracker.register_stream();
+        assert!(!tracker.expire_idle(first_generation));
+        assert!(drain_events(&mut rx).is_empty());
+
+        let action = tracker.finish_stream(
+            DownloadOutcome::Cancelled,
+            Some("写出 zip 失败: 客户端已断开".to_string()),
+        );
+        let second_generation = match action {
+            BatchStreamEnd::Idle(generation) => generation,
+            _ => panic!("新流结束应重新计时"),
+        };
+        assert_ne!(first_generation, second_generation);
+        assert!(tracker.expire_idle(second_generation));
+        let events = drain_events(&mut rx);
+        assert_eq!(count_ended(&events, DownloadOutcome::Cancelled), 1);
     }
 }

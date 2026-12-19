@@ -1152,6 +1152,335 @@ async fn test_download_batch_repeat_after_success() {
     handle.abort();
 }
 
+/// 复现浏览器下载管理器行为：先发整包 GET 后立即断开，随后用多个并发 Range 分片覆盖整个 ZIP。
+/// 单流断开不得取消任务；所有分片共同覆盖完整 ZIP 后只收口一次成功，进度按文件单调到满。
+#[tokio::test]
+async fn test_download_batch_multi_range_streams_keep_task_and_succeed() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let content_a = vec![b'a'; 32 * 1024 * 1024];
+    let content_b: Vec<u8> = (0..(96 * 1024)).map(|i| (i % 251) as u8).collect();
+    let content_c = vec![b'c'; 2 * 1024 * 1024];
+    let (handle, addr, state, mut progress_rx, _ctx) = spawn_with_files(vec![
+        ("f1", "a.bin", content_a.as_slice()),
+        ("f2", "b.bin", content_b.as_slice()),
+        ("f3", "c.bin", content_c.as_slice()),
+    ])
+    .await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let (batch_status, _, batch_body) = http_post_bytes(
+        addr,
+        &format!("/web/download-batch?token={token}"),
+        b"{\"all\":true}",
+        &[("Content-Type", "application/json")],
+    )
+    .await;
+    assert_eq!(batch_status, 200, "批次登记失败: {batch_body}");
+    let batch: serde_json::Value = serde_json::from_str(&batch_body).unwrap();
+    let batch_id = batch["batchId"].as_str().expect("缺 batchId").to_string();
+    let path = format!("/web/download-batch?batch={batch_id}");
+    let (probe_status, probe_headers, _) =
+        http_get_bytes_with_headers(addr, &path, &[("Range", "bytes=0-0")]).await;
+    assert_eq!(probe_status, 206);
+    let total_len: u64 = header(&probe_headers, "content-range")
+        .and_then(|value| value.rsplit('/').next())
+        .and_then(|value| value.parse().ok())
+        .expect("预检缺 Content-Range");
+
+    // 1) 初始整包 GET 读到响应头/少量字节后立即断开（浏览器探测/切换多 Range 下载）。
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("回环连接失败");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("请求写入失败");
+    let mut buf = vec![0u8; 256];
+    let first_read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
+        .await
+        .expect("读取响应超时")
+        .expect("读取响应失败");
+    assert!(first_read > 0, "应收到响应头/首块字节");
+    drop(stream);
+
+    let mut events: Vec<ProgressEvent> = Vec::new();
+    let wait_started_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut saw_started = false;
+    while !saw_started && tokio::time::Instant::now() < wait_started_deadline {
+        let remain = wait_started_deadline.saturating_duration_since(tokio::time::Instant::now());
+        let Some(event) = tokio::time::timeout(remain, progress_rx.recv())
+            .await
+            .expect("等待 DownloadStarted 超时")
+        else {
+            panic!("进度通道提前关闭");
+        };
+        if matches!(event, ProgressEvent::DownloadStarted { .. }) {
+            saw_started = true;
+        }
+        events.push(event);
+    }
+    assert!(saw_started, "整包 GET 应启动下载任务");
+
+    // 空闲宽限内不得因单流断开立即发取消终态；等待期间继续排空可能到达的进度事件。
+    let quiet_deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= quiet_deadline {
+            break;
+        }
+        match tokio::time::timeout(quiet_deadline - now, progress_rx.recv()).await {
+            Ok(Some(ProgressEvent::DownloadEnded { outcome, error, .. })) => {
+                panic!("单流断开不应立即收口任务: outcome={outcome:?} error={error:?}")
+            }
+            Ok(Some(event)) => events.push(event),
+            Ok(None) => panic!("进度通道提前关闭"),
+            Err(_) => break,
+        }
+    }
+
+    // 后续 Range 流在宽限内到达并共同覆盖整个 ZIP。
+    let collect_events = tokio::spawn(async move {
+        let mut rest: Vec<ProgressEvent> = Vec::new();
+        loop {
+            let Some(event) = tokio::time::timeout(Duration::from_secs(10), progress_rx.recv())
+                .await
+                .expect("等待下载结束超时")
+            else {
+                panic!("进度通道在终态前关闭");
+            };
+            let ended = matches!(event, ProgressEvent::DownloadEnded { .. });
+            rest.push(event);
+            if ended {
+                break;
+            }
+        }
+        rest
+    });
+
+    let chunk_count = 8u64;
+    let mut range_tasks = Vec::new();
+    for index in 0..chunk_count {
+        let start = total_len * index / chunk_count;
+        let end_exclusive = total_len * (index + 1) / chunk_count;
+        let range_value = format!("bytes={}-{}", start, end_exclusive - 1);
+        let path_for_task = path.clone();
+        range_tasks.push(tokio::spawn(async move {
+            let (status, headers, body) = http_get_bytes_with_headers(
+                addr,
+                &path_for_task,
+                &[("Range", range_value.as_str())],
+            )
+            .await;
+            (status, headers, body, start, end_exclusive)
+        }));
+    }
+    for task in range_tasks {
+        let (status, headers, body, start, end_exclusive) = task.await.expect("Range 请求任务失败");
+        assert_eq!(status, 206, "Range 请求应回 206");
+        assert_eq!(
+            body.len() as u64,
+            end_exclusive - start,
+            "Range 区间 {start}-{} 返回长度不符",
+            end_exclusive - 1
+        );
+        assert!(header(&headers, "content-range").is_some());
+    }
+    let tail_events = collect_events.await.expect("事件收集任务失败");
+    events.extend(tail_events);
+
+    let started_count = events
+        .iter()
+        .filter(|event| matches!(event, ProgressEvent::DownloadStarted { .. }))
+        .count();
+    assert_eq!(started_count, 1, "同一批次并发 Range 只能产生一个任务");
+    let ended_succeeded = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ProgressEvent::DownloadEnded { outcome, .. }
+                    if *outcome == handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+            )
+        })
+        .count();
+    let ended_not_succeeded = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ProgressEvent::DownloadEnded { outcome, .. }
+                    if *outcome != handysend_core::bridge::web::server::DownloadOutcome::Succeeded
+            )
+        })
+        .count();
+    assert_eq!(ended_succeeded, 1, "覆盖完整 ZIP 后应只成功收口一次");
+    assert_eq!(
+        ended_not_succeeded, 0,
+        "多 Range 下载不得出现取消/失败终态: {events:?}"
+    );
+
+    for (file_id, total_bytes) in [
+        ("f1", content_a.len() as u64),
+        ("f2", content_b.len() as u64),
+        ("f3", content_c.len() as u64),
+    ] {
+        let done_count = events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ProgressEvent::DownloadFileDone { file_id: id, .. } if id == file_id
+                )
+            })
+            .count();
+        assert_eq!(done_count, 1, "文件 {file_id} 应完成一次");
+        let mut last_sent = 0u64;
+        for event in &events {
+            if let ProgressEvent::DownloadProgress {
+                file_id: id,
+                sent_bytes,
+                total_bytes: total,
+                ..
+            } = event
+            {
+                if id == file_id {
+                    assert_eq!(*total, total_bytes);
+                    assert!(*sent_bytes <= total_bytes, "进度不得超过总大小");
+                    assert!(*sent_bytes >= last_sent, "单文件进度不得回退: {file_id}");
+                    last_sent = *sent_bytes;
+                }
+            }
+        }
+        assert_eq!(last_sent, total_bytes, "文件 {file_id} 最终进度应到满");
+    }
+    assert_eq!(
+        state.pending_batches.lock().unwrap().len(),
+        1,
+        "成功后批次仍应保留到 TTL"
+    );
+    handle.abort();
+}
+
+/// 纯数据 Range 快速路径与完整 ZIP 生成路线逐字节一致，且跨头分片回退同样一致。
+#[tokio::test]
+async fn test_download_batch_range_data_slice_matches_full_zip() {
+    let content_a: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let content_b = vec![0x3cu8; 180_000];
+    let (handle, addr, _state, mut progress_rx, _ctx) = spawn_with_files(vec![
+        ("f1", "a.bin", content_a.as_slice()),
+        ("f2", "b.bin", content_b.as_slice()),
+    ])
+    .await;
+    let token = prepare_download_token(addr).await;
+    while progress_rx.try_recv().is_ok() {}
+    let (batch_status, _, batch_body) = http_post_bytes(
+        addr,
+        &format!("/web/download-batch?token={token}"),
+        b"{\"all\":true}",
+        &[("Content-Type", "application/json")],
+    )
+    .await;
+    assert_eq!(batch_status, 200, "批次登记失败: {batch_body}");
+    let batch: serde_json::Value = serde_json::from_str(&batch_body).unwrap();
+    let batch_id = batch["batchId"].as_str().expect("缺 batchId").to_string();
+    let path = format!("/web/download-batch?batch={batch_id}");
+
+    let (full_status, _, full_zip) = http_get_bytes(addr, &path).await;
+    assert_eq!(full_status, 200);
+    // 等待整包任务成功收口，后续 Range 复用同批次但不新建任务。
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
+            .await
+            .expect("等待整包结束超时")
+            .expect("进度通道关闭");
+        if matches!(event, ProgressEvent::DownloadEnded { .. }) {
+            break;
+        }
+    }
+    let layout = handysend_core::bridge::web::zip_plan::layout(&[
+        handysend_core::bridge::web::zip_plan::SizeEntry {
+            name_len: "a.bin".len(),
+            size: content_a.len() as u64,
+        },
+        handysend_core::bridge::web::zip_plan::SizeEntry {
+            name_len: "b.bin".len(),
+            size: content_b.len() as u64,
+        },
+    ])
+    .unwrap();
+    assert_eq!(
+        full_zip.len() as u64,
+        layout.total_len,
+        "ZIP 实际长度应与布局一致"
+    );
+    let data_start = layout.entries[0].header_start + 30 + "a.bin".len() as u64;
+
+    // 完全落在首个大文件数据区内的 Range：走源文件显式偏移直读快速路径。
+    let start = data_start + 1234;
+    let end_exclusive = start + 70_000;
+    let range_value = format!("bytes={start}-{}", end_exclusive - 1);
+    let (status, headers, body) =
+        http_get_bytes_with_headers(addr, &path, &[("Range", range_value.as_str())]).await;
+    assert_eq!(status, 206);
+    assert_eq!(
+        header(&headers, "content-range"),
+        Some(
+            format!(
+                "bytes {start}-{}/{total}",
+                end_exclusive - 1,
+                total = full_zip.len()
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        body.as_slice(),
+        &full_zip[start as usize..end_exclusive as usize],
+        "纯数据 Range 输出必须与完整 ZIP 对应切片逐字节一致"
+    );
+
+    // 第二个条目的数据区同样走纯数据直读，验证跨条目偏移计算。
+    let second_data_start = layout.entries[1].header_start + 30 + "b.bin".len() as u64;
+    let second_start = second_data_start + 100;
+    let second_end_exclusive = second_start + 20_000;
+    let second_value = format!("bytes={second_start}-{}", second_end_exclusive - 1);
+    let (status, _, body) =
+        http_get_bytes_with_headers(addr, &path, &[("Range", second_value.as_str())]).await;
+    assert_eq!(status, 206);
+    assert_eq!(
+        body.as_slice(),
+        &full_zip[second_start as usize..second_end_exclusive as usize],
+        "第二条目纯数据 Range 输出应与完整 ZIP 一致"
+    );
+
+    // 跨本地文件头的 Range：回退完整 ZIP 生成路径，但区间字节仍需与完整 ZIP 一致。
+    let cross_start = data_start - 20;
+    let cross_end_exclusive = data_start + 10_000;
+    let cross_value = format!("bytes={cross_start}-{}", cross_end_exclusive - 1);
+    let (status, _, body) =
+        http_get_bytes_with_headers(addr, &path, &[("Range", cross_value.as_str())]).await;
+    assert_eq!(status, 206);
+    assert_eq!(
+        body.as_slice(),
+        &full_zip[cross_start as usize..cross_end_exclusive as usize],
+        "跨头 Range 回退路径输出必须与完整 ZIP 一致"
+    );
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    while let Ok(event) = progress_rx.try_recv() {
+        assert!(
+            !matches!(
+                event,
+                ProgressEvent::DownloadStarted { .. } | ProgressEvent::DownloadEnded { .. }
+            ),
+            "已完成批次上的分片复用不应再产生任务终态: {event:?}"
+        );
+    }
+    handle.abort();
+}
+
 /// 登录成功后 Cookie 放行 caps / 单页 / 建会话，且建会话不再需要 PIN 参数。
 #[tokio::test]
 async fn test_pin_gate() {
