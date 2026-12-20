@@ -19,6 +19,7 @@ import {
   scanFolderUri
 } from '../service/repository/FolderScan';
 import { isFolderSelectionSupported } from '../utils/FolderSelection';
+import { applyGalleryCompatibleOptions } from '../utils/GallerySelectOptions';
 import { DeviceItemViewModel } from './DeviceItemViewModel';
 import {
   getDiscoveredDevices,
@@ -118,10 +119,6 @@ import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendViewModel', '发送页');
 
-/** 高分辨率资产声明的起始 API：低版本不访问该字段，避免运行时异常。 */
-const ASSET_COMPATIBLE_CAPABILITY_MIN_API: number = 24;
-/** preferredCompatibleMode 与 supportedMimeType 的起始 API。 */
-const PREFERRED_COMPATIBLE_MODE_MIN_API: number = 26;
 /** 动态照片徽标状态（isMovingPhotoBadgeShown）的起始 API。 */
 const MOVING_PHOTO_BADGE_MIN_API: number = 22;
 /** 图库元数据查询并发上限：媒体库查询不宜过高，避免挤占文件服务。 */
@@ -928,24 +925,12 @@ export class SendViewModel {
       deviceInfo.apiAvailable(MOVING_PHOTO_BADGE_MIN_API)) {
       options.isMovingPhotoBadgeShown = true;
     }
-    // 「发送原图」开关决定选择器是否提供原图选项：
-    // - 开启：显示原图按钮，并在 API 24+ 声明高分辨率、API 26+ 声明 HEIF 与 CURRENT；
-    // - 关闭：隐藏原图按钮，只声明标准分辨率，由系统按兼容格式处理。
-    // 高分辨率与当前格式分别从 API 24、26 开始提供，低版本不能访问对应字段/枚举。
-    options.isOriginalSupported = sendOriginal;
-    if (deviceInfo.sdkApiVersion >= ASSET_COMPATIBLE_CAPABILITY_MIN_API &&
-      deviceInfo.apiAvailable(ASSET_COMPATIBLE_CAPABILITY_MIN_API)) {
-      let capability: photoAccessHelper.AssetCompatibleCapability = {
-        supportedHighResolution: sendOriginal
-      };
-      if (sendOriginal && deviceInfo.sdkApiVersion >= PREFERRED_COMPATIBLE_MODE_MIN_API &&
-        deviceInfo.apiAvailable(PREFERRED_COMPATIBLE_MODE_MIN_API)) {
-        // API 26+ 同时声明 HEIF 能力，与 CURRENT 组合避免系统把 HEIC 转成 JPEG。
-        capability.supportedMimeType = ['image/heic'];
-        options.preferredCompatibleMode = photoAccessHelper.PreferredCompatibleMode.CURRENT;
-      }
-      options.assetCompatibleCapability = capability;
-    }
+    // 「发送原图」开关决定选择器是否提供原图选项及兼容能力声明：
+    // 版本分支、能力字段与官方运行时兼容判断统一由 applyGalleryCompatibleOptions 配置。
+    applyGalleryCompatibleOptions(options, {
+      sdkApiVersion: deviceInfo.sdkApiVersion,
+      sendOriginal: sendOriginal
+    });
     try {
       let startMs: number = Date.now();
       let result = await photoPicker.select(options);

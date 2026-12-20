@@ -71,6 +71,7 @@ import FingerprintIconsTest from './utils/FingerprintIconsTest.test'
 import FilePreviewPolicyTest from './utils/FilePreviewPolicyTest.test'
 import FileLocationUtilTest from './utils/FileLocationUtilTest.test'
 import FolderSelectionTest from './utils/FolderSelectionTest.test'
+import GallerySelectOptionsTest from './utils/GallerySelectOptionsTest.test'
 import TransferLimitsTest from './utils/TransferLimitsTest.test'
 import GallerySavePolicyTest from './utils/GallerySavePolicyTest.test'
 import TextAlignUtilTest from './utils/TextAlignUtilTest.test'
@@ -197,6 +198,7 @@ export default function testsuite() {
   FilePreviewPolicyTest()
   FileLocationUtilTest()
   FolderSelectionTest()
+  GallerySelectOptionsTest()
   TransferLimitsTest()
   GallerySavePolicyTest()
   TextAlignUtilTest()

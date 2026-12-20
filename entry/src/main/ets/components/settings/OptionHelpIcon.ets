@@ -3,7 +3,7 @@
  *
  * 位于选项文字后方，点击后以文字气泡展示原选项描述；支持可选操作按钮，
  * 通过 bindPopup 自定义内容构建，后续可继续扩展气泡内容；
- * 长文本说明（如发送原图）不走本组件气泡，仍由调用方打开既有弹窗。
+ * 发送原图说明不走本组件气泡，仍由调用方打开既有弹窗。
  */
 import { uiObserver } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';

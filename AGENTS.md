@@ -85,6 +85,7 @@ HandySend（便捷快传）— 基于 LocalSend 协议的 HarmonyOS 局域网文
   `@ohos.file.fs` 直接 open/read，不要一律换算成本机路径后再访问
 - 文件属性类接口（如 `fs.stat`）的参数是应用沙箱路径；选择器来源 URI 的换算路径本应用通常无直接访问权，
   此类校验须按输入形式优先路由、失败回退另一种方式，不要只按一种形式静默判定
+- API 能力判断用 `deviceInfo.apiAvailable(...)`：API 26 以下传整数版本号，API 26 及以上传字符串版本号（如 `'26.0.0'`），并先用 `sdkApiVersion` 前置短路。
 
 ## 项目约定
 
