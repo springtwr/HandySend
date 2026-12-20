@@ -20,7 +20,7 @@ export struct EmptyState {
   @Require @Param mainText: ResourceStr
   /** 副提示文案（可缺省，缺省时不渲染副提示） */
   @Param hintText: ResourceStr | undefined = undefined
-  /** 副提示语义色（可缺省，缺省取三级文字色） */
+  /** 副提示语义色（可缺省，缺省取二级文字色） */
   @Param hintColor: ResourceColor | undefined = undefined
   /** 操作入口文案（可缺省，缺省时不渲染操作入口） */
   @Param actionText: ResourceStr | undefined = undefined
@@ -51,15 +51,16 @@ export struct EmptyState {
     Column() {
       Column({ space: DesignTokens.space.tiny }) {
         Text(this.mainText)
-          .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_secondary'))
+          .fontSize(DesignTokens.font.subtitleM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
           .width('100%')
           .textAlign(TextAlign.Center)
 
         if (this.hintText !== undefined) {
           Text(this.hintText)
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor(this.hintColor ?? $r('app.color.text_tertiary'))
+            .fontColor(this.hintColor ?? $r('app.color.text_secondary'))
             .width('100%')
             .textAlign(TextAlign.Center)
         }
@@ -104,7 +105,7 @@ export struct EmptyState {
             if (this.linksHint !== undefined) {
               Text(this.linksHint)
                 .fontSize(DesignTokens.font.bodyS)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.text_tertiary'))
                 .width('100%')
                 .textAlign(TextAlign.Center)
             }
@@ -125,8 +126,8 @@ export struct EmptyState {
               }
               .width('100%')
               .alignItems(HorizontalAlign.Center)
-              // 上下留出内边距，扩大点击范围
-              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+              // 底部留少量内边距扩大点按范围；顶部不额外留白，使地址标签与上方文案的间距同主/副提示间距
+              .padding({ bottom: DesignTokens.space.xxs })
               .onClick(() => {
                 this.onLinkClick(link.url);
               })
@@ -134,7 +135,6 @@ export struct EmptyState {
             }, (link: EmptyStateLink) => link.url)
           }
           .width('100%')
-          .margin({ top: DesignTokens.space.tiny })
         }
       }
       .width('100%')

@@ -69,10 +69,6 @@
       "value": "Text"
     },
     {
-      "name": "nearby_devices_subtitle",
-      "value": "Please make sure the target is connected to the same Wi-Fi network"
-    },
-    {
       "name": "auto_confirm_title",
       "value": "Auto confirm requests"
     },
@@ -858,11 +854,15 @@
     },
     {
       "name": "send_no_source_title",
-      "value": "No nearby devices yet"
+      "value": "No devices found"
     },
     {
       "name": "send_no_source_subtitle",
-      "value": "Make sure network and Bluetooth are on"
+      "value": "Turn on Bluetooth and WLAN on this device\nInstall LocalSend and use the same network\nKeep MTA devices nearby with sharing on"
+    },
+    {
+      "name": "send_no_source_disabled_hint",
+      "value": "Turn on LocalSend or MTA\nto discover nearby devices"
     },
     {
       "name": "server_offline_warning",
@@ -1122,7 +1122,7 @@
     },
     {
       "name": "no_devices_found",
-      "value": "No devices found. Make sure the target device has LocalSend installed and open."
+      "value": "No LocalSend devices found"
     },
     {
       "name": "web_access_auto_accept_upload_label",
@@ -1358,7 +1358,7 @@
     },
     {
       "name": "mta_devices_empty",
-      "value": "No MTA devices found. Make sure Bluetooth and Wi-Fi (no connection needed) are on."
+      "value": "No MTA devices found"
     },
     {
       "name": "mta_bluetooth_off",
@@ -1385,8 +1385,8 @@
       "value": "Bluetooth and WLAN are both off. MTA cannot be used. Turn them on and try again."
     },
     {
-      "name": "nearby_devices_subtitle_mta",
-      "value": "Make sure the target device is nearby and sharing is enabled."
+      "name": "mta_devices_empty_hint",
+      "value": "Turn on Bluetooth and WLAN on this device\n(no network connection needed)\nEnable sharing on a nearby MTA device"
     },
     {
       "name": "brand_name_xiaomi",
@@ -1798,19 +1798,11 @@
     },
     {
       "name": "discovery_empty_hint_localsend",
-      "value": "Make sure devices are on the same network"
-    },
-    {
-      "name": "localsend_client_install_hint",
-      "value": "If devices on other systems need a client, install LocalSend"
+      "value": "Open LocalSend on the target device\nKeep both devices on the same network"
     },
     {
       "name": "localsend_download_address",
-      "value": "Download address"
-    },
-    {
-      "name": "send_no_source_links_hint",
-      "value": "If the target phone supports MTA (Mutual Transfer Alliance), turn on its share feature\n\nIf devices on other systems need a client, install LocalSend"
+      "value": "Download LocalSend"
     },
     {
       "name": "settings_source_localsend",

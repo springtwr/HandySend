@@ -69,10 +69,6 @@
       "value": "文本"
     },
     {
-      "name": "nearby_devices_subtitle",
-      "value": "请确保与目标连接到同一个 Wi-Fi 网络"
-    },
-    {
       "name": "auto_confirm_title",
       "value": "自动确认请求"
     },
@@ -858,11 +854,15 @@
     },
     {
       "name": "send_no_source_title",
-      "value": "暂未发现附近设备"
+      "value": "未发现设备"
     },
     {
       "name": "send_no_source_subtitle",
-      "value": "请确认网络与蓝牙已开启"
+      "value": "请确认本机蓝牙与 WLAN 已开启\n目标设备已打开 LocalSend 并处于同一网络\n互传设备需在附近并已开启分享功能"
+    },
+    {
+      "name": "send_no_source_disabled_hint",
+      "value": "请开启 LocalSend 或互传联盟以发现附近设备"
     },
     {
       "name": "server_offline_warning",
@@ -1122,7 +1122,7 @@
     },
     {
       "name": "no_devices_found",
-      "value": "未发现设备，请确保目标设备已安装并打开 LocalSend"
+      "value": "未发现 LocalSend 设备"
     },
     {
       "name": "web_access_auto_accept_upload_label",
@@ -1358,7 +1358,7 @@
     },
     {
       "name": "mta_devices_empty",
-      "value": "未发现互传设备，请确保本机已开启蓝牙和 WLAN（无需连接网络）"
+      "value": "未发现互传设备"
     },
     {
       "name": "mta_bluetooth_off",
@@ -1385,8 +1385,8 @@
       "value": "蓝牙与 WLAN 均未开启，互传无法使用，请开启后重试"
     },
     {
-      "name": "nearby_devices_subtitle_mta",
-      "value": "请确保目标设备在附近并已开启分享功能"
+      "name": "mta_devices_empty_hint",
+      "value": "请确保本机已开启蓝牙和 WLAN（无需连接网络）\n目标设备需在附近并已开启分享功能"
     },
     {
       "name": "brand_name_xiaomi",
@@ -1798,19 +1798,11 @@
     },
     {
       "name": "discovery_empty_hint_localsend",
-      "value": "请确认设备处于同一网络"
-    },
-    {
-      "name": "localsend_client_install_hint",
-      "value": "其他系统设备如需使用客户端，可安装 LocalSend"
+      "value": "请确保目标设备已安装并打开 LocalSend，\n且与本机处于同一网络"
     },
     {
       "name": "localsend_download_address",
-      "value": "下载地址"
-    },
-    {
-      "name": "send_no_source_links_hint",
-      "value": "若目标手机支持互传联盟，可打开手机的互传功能\n\n其他系统设备如需使用客户端，可安装 LocalSend"
+      "value": "下载 LocalSend"
     },
     {
       "name": "settings_source_localsend",

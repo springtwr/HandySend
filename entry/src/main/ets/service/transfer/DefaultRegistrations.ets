@@ -39,9 +39,6 @@ function dispatch(key: string): void {
 
 // ── 设备来源 ──
 
-/** LocalSend 下载说明：提示其他系统安装客户端。 */
-const LOCALSEND_DOWNLOAD_HINT: ResourceStr = $r('app.string.localsend_client_install_hint');
-
 /** LocalSend 下载入口：国内加速地址（下载页内同时声明可访问时优先从官方地址下载）。 */
 export const LOCALSEND_DOWNLOAD_LINKS: Array<EmptyStateLink> = [
   {
@@ -72,7 +69,6 @@ export function registerDefaultSources(): void {
   let localSend: DeviceSourceDescriptor = {
     key: 'localsend',
     label: $r('app.string.discovery_source_localsend'),
-    subtitle: $r('app.string.nearby_devices_subtitle'),
     icon: $r('app.media.ic_tab_send'),
     order: 10,
     favoritable: true,
@@ -81,9 +77,8 @@ export function registerDefaultSources(): void {
     emptyState: {
       text: $r('app.string.no_devices_found'),
       hint: $r('app.string.discovery_empty_hint_localsend'),
-      hintVisible: (): boolean => false,
-      links: LOCALSEND_DOWNLOAD_LINKS,
-      linksHint: LOCALSEND_DOWNLOAD_HINT
+      hintVisible: (): boolean => true,
+      links: LOCALSEND_DOWNLOAD_LINKS
     },
     discoveryProvider: localSendDevices
   };
@@ -92,7 +87,6 @@ export function registerDefaultSources(): void {
   let mta: DeviceSourceDescriptor = {
     key: 'mta',
     label: $r('app.string.discovery_source_mta'),
-    subtitle: $r('app.string.nearby_devices_subtitle_mta'),
     icon: $r('app.media.ic_tab_receive'),
     order: 20,
     favoritable: false,
@@ -100,13 +94,13 @@ export function registerDefaultSources(): void {
     enabled: (): boolean => getMtaEnabled(),
     emptyState: {
       text: $r('app.string.mta_devices_empty'),
-      // 仅在「确认关闭」时切换为开启蓝牙提示；不可确定/已开启均按普通空态展示
-      dynamicText: (): ResourceStr => {
+      // 仅在「确认关闭」时切换为开启蓝牙提示；不可确定/已开启均展示常驻原因提示
+      dynamicHint: (): ResourceStr => {
         return getMtaBluetoothStatus() === MtaBluetoothStatus.DISABLED ?
-          $r('app.string.mta_bluetooth_off') : $r('app.string.mta_devices_empty');
+          $r('app.string.mta_bluetooth_off') : $r('app.string.mta_devices_empty_hint');
       },
-      hint: $r('app.string.mta_bluetooth_off'),
-      hintVisible: (): boolean => false
+      hint: $r('app.string.mta_devices_empty_hint'),
+      hintVisible: (): boolean => true
     },
     discoveryProvider: mtaDevices
   };
@@ -117,7 +111,6 @@ export function registerDefaultSources(): void {
   let web: DeviceSourceDescriptor = {
     key: 'web',
     label: $r('app.string.discovery_source_web'),
-    subtitle: $r('app.string.nearby_devices_subtitle'),
     icon: $r('app.media.ic_tab_send'),
     order: 30,
     favoritable: false,

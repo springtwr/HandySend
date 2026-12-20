@@ -49,7 +49,7 @@ export struct SendTargetZone {
   // 已构建选项对应的来源键签名（变化时才重建集合）
   private sourceKeySignature: string = ''
   // 当前可见来源集合（响应式镜像）：来源键集合变化时整体替换。
-  // 副标题、空态文案与标签栏显隐都按可见来源派生；若每次渲染都读协议开关的实时值，
+  // 空态文案与标签栏显隐都按可见来源派生；若每次渲染都读协议开关的实时值，
   // ArkUI 无法感知开关变化，开关重开后仍可能保留上一来源的文案。
   @Local private visibleSourcesValue: Array<DeviceSourceDescriptor> = []
 
@@ -77,7 +77,7 @@ export struct SendTargetZone {
       return;
     }
     this.sourceKeySignature = signature;
-    // 先替换可见来源镜像，使副标题/空态文案在开关变化后随新集合重新求值
+    // 先替换可见来源镜像，使空态文案在开关变化后随新集合重新求值
     this.visibleSourcesValue = sources;
     let options: Array<SegmentButtonV2ItemOptions> = [];
     for (let i = 0; i < sources.length; i++) {
@@ -172,23 +172,13 @@ export struct SendTargetZone {
     return sources.length === 0 || (sources.length >= 2 && !this.hasAnyDevice());
   }
 
-  /** 副标题：有设备时随当前来源切换；回退总空态时用总空态文案。 */
-  private currentSubtitle(): ResourceStr {
-    if (this.showCombinedEmptyState()) {
-      return $r('app.string.send_no_source_subtitle');
-    }
-    let descriptor = this.currentSource();
-    return descriptor !== undefined ? descriptor.subtitle : $r('app.string.send_no_source_subtitle');
-  }
-
-  /** 空态文案：来源描述符提供，缺失时回退默认空态。 */
+  /** 空态主文案：来源描述符提供，缺失时回退默认空态。 */
   private emptyText(): ResourceStr {
     let descriptor = this.currentSource();
     if (descriptor === undefined) {
       return $r('app.string.no_devices_found');
     }
-    return descriptor.emptyState.dynamicText !== undefined ? descriptor.emptyState.dynamicText() :
-      descriptor.emptyState.text;
+    return descriptor.emptyState.text;
   }
 
   /** 空态条件化引导是否展示。 */
@@ -199,23 +189,24 @@ export struct SendTargetZone {
 
   private emptyHint(): ResourceStr {
     let descriptor = this.currentSource();
-    return descriptor !== undefined ? descriptor.emptyState.hint : '';
+    if (descriptor === undefined) {
+      return '';
+    }
+    return descriptor.emptyState.dynamicHint !== undefined ?
+      descriptor.emptyState.dynamicHint() : descriptor.emptyState.hint;
   }
 
-  /** 空态附带的地址入口：总空态固定给 LocalSend 下载地址，来源空态取描述符配置。 */
+  /** 空态附带的地址入口：总空态仅在已启用设备来源（多来源全空）时给 LocalSend 下载；来源空态取描述符配置。 */
   private emptyLinks(): Array<EmptyStateLink> | undefined {
     if (this.showCombinedEmptyState()) {
-      return LOCALSEND_DOWNLOAD_LINKS;
+      return this.visibleSources().length > 0 ? LOCALSEND_DOWNLOAD_LINKS : undefined;
     }
     let descriptor = this.currentSource();
     return descriptor !== undefined ? descriptor.emptyState.links : undefined;
   }
 
-  /** 地址区上方的说明文案（与 emptyLinks 同口径）：总空态先提示互传联盟，再提示安装 LocalSend。 */
+  /** 地址区上方的说明文案：来源描述符提供。 */
   private emptyLinksHint(): ResourceStr | undefined {
-    if (this.showCombinedEmptyState()) {
-      return $r('app.string.send_no_source_links_hint');
-    }
     let descriptor = this.currentSource();
     return descriptor !== undefined ? descriptor.emptyState.linksHint : undefined;
   }
@@ -306,13 +297,16 @@ export struct SendTargetZone {
       // 网页传输不依赖设备发现，始终给出入口——总开关关闭时进入页面即可开启
       EmptyState({
         mainText: $r('app.string.send_no_source_title'),
+        // 已启用设备来源全空：列出本机与两类设备的可能原因；
+        // 无任何已启用设备来源：仅指引开启 LocalSend 或互传联盟，与顶部禁用提示同义/互补
+        hintText: this.visibleSources().length > 0 ?
+          $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
         actionText: $r('app.string.discovery_source_web'),
         actionIcon: $r('sys.symbol.worldclock'),
         onAction: () => {
           this.onOpenWeb();
         },
         links: this.emptyLinks(),
-        linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
           this.openEmptyStateLink(url);
         },
@@ -320,11 +314,9 @@ export struct SendTargetZone {
       })
         .id('send_no_source')
     } else {
-      // 条件引导提示沿用警示语义色
       EmptyState({
         mainText: this.emptyText(),
         hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
-        hintColor: $r('app.color.warning_text'),
         links: this.emptyLinks(),
         linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
@@ -354,10 +346,6 @@ export struct SendTargetZone {
             .fontSize(DesignTokens.font.titleS)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text(this.currentSubtitle())
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .margin({ top: DesignTokens.space.tiny })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)

@@ -11,8 +11,8 @@ import { DiscoveredDevice, EmptyStateLink } from '../Types';
 /** 来源空态描述（含条件化引导，如蓝牙/WLAN 未开时引导开启）。 */
 export interface SourceEmptyStateDescriptor {
   text: ResourceStr
-  // 动态空态文案（可选）：设置后优先于 text（如互传蓝牙关闭时切换为开启蓝牙提示）
-  dynamicText?: () => ResourceStr
+  // 动态副提示（可选）：设置后优先于 hint（如互传蓝牙关闭时切换为开启蓝牙提示）
+  dynamicHint?: () => ResourceStr
   hint: ResourceStr
   // 引导是否展示（条件化：如蓝牙未开启时才提示）
   hintVisible: () => boolean
@@ -26,8 +26,6 @@ export interface SourceEmptyStateDescriptor {
 export interface DeviceSourceDescriptor {
   key: string
   label: ResourceStr
-  // 该来源设备列表的副标题引导文案（随选中的来源标签切换）
-  subtitle: ResourceStr
   icon: Resource
   // 排序值越小越靠前
   order: number
