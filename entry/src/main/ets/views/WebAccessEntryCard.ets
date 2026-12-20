@@ -96,7 +96,7 @@ export struct WebAccessEntryCard {
           .fontColor($r('app.color.text_on_color'))
 
         Text(this.accessCode)
-          .fontSize(DesignTokens.font.subtitleL)
+          .fontSize(DesignTokens.font.titleM)
           .fontColor($r('app.color.text_on_color'))
           .fontWeight(FontWeight.Medium)
       }
