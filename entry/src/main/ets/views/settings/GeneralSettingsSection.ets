@@ -7,7 +7,7 @@ import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
 // 接收与发送设置分组（单卡片）：允许后台接收 / 保存到图库 / 发送原图 /
 // 自动进入任务详情 / 自动清空选中文件 / 通知与「设备发现和连接」权限。
-// 行间使用分隔线，选项说明以问号图标气泡呈现；发送原图长说明仍走既有弹窗。
+// 行间使用分隔线，选项说明以问号图标气泡呈现；发送原图说明仍走既有弹窗。
 @ComponentV2
 export struct GeneralSettingsSection {
   @Require @Param viewModel: SettingsViewModel
@@ -158,7 +158,7 @@ export struct GeneralSettingsSection {
 
       Divider().color($r('app.color.border_light'))
 
-      // 发送原图：仅影响之后从图库选择的图片/视频；说明较长，点问号仍打开既有弹窗
+      // 发送原图：仅影响之后从图库选择的图片/视频；说明由问号图标打开既有弹窗
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.send_original_label'))

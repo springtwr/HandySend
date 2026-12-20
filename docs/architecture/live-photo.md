@@ -43,16 +43,19 @@ NAPI 导出 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` /`nativeLivePhotoS
 - 输出文件名保留源文件主干，只按目标格式追加正确扩展名：OpenHarmony 在源为 HEIC 时保留 `.heic`，其余目标为 `.jpg`；不追加 `MP` / `_oppo` / `_vivo` / `.live` 等品牌后缀。
 - 磁盘来源的封面时间经 `inspect` 的 `stillTimeMs` 传入目标写入；图库来源读取 `PhotoKeys.COVER_POSITION`（微秒）并换算为毫秒。
 
-图库选择器的原图策略由设置页「发送原图」控制（默认开启）：
+图库选择器的原图策略由设置页「发送原图」开关控制（默认开启），选项构造集中在 `utils/GallerySelectOptions.ets` 的 `applyGalleryCompatibleOptions`：
 
-- 开启时：`isOriginalSupported`（API 12+）显示「原图」按钮；`assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，避免高像素照片被系统降采样到约 1200 万像素；
-  API 26+ 再增加 `supportedMimeType: ['image/heic']` 与 `preferredCompatibleMode = PreferredCompatibleMode.CURRENT`，声明支持 HEIF 且不做转码。
-- 关闭时：`isOriginalSupported = false` 隐藏「原图」按钮；`supportedHighResolution = false` 只接受标准分辨率；不设置 `preferredCompatibleMode`，由系统按兼容格式处理。动态照片可能因此降级为静态图片。
-- 低版本不能访问这些字段/枚举，按 API 版本逐级判断。API 24 没有 `preferredCompatibleMode` 与 `supportedMimeType`，即使开启原图，HEIC 仍可能被系统转成 JPEG，这是系统能力限制；API 23 及以下只能控制原图按钮显示。
+- 开启时：`assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，避免高像素照片被系统降采样到约 1200 万像素；
+  API 26+ 再增加 `supportedMimeType: ['image/heic']` 与 `preferredCompatibleMode = PreferredCompatibleMode.CURRENT`，声明支持 HEIF 且不做转码，图库选择器「选项 → 格式」随之显示为「当前格式」，返回原始格式与分辨率。
+- 关闭时：`supportedHighResolution = false` 只接受标准分辨率；API 26+ 增加 `supportedMimeType: ['image/jpeg']` 与 `preferredCompatibleMode = PreferredCompatibleMode.DEFAULT`，由系统按资产兼容性按需转码（HEIC 等不兼容格式转 JPEG，高像素降采样到标准分辨率），不强制把所有已兼容格式统一转成 JPEG（不采用 `COMPATIBLE`）。动态照片仍按动态照片链路识别与发送，仅主图格式随系统兼容转换（HEIC 转 JPEG）。
+- 图库选择器底部的「原图」勾选框只控制按钮显示、不改变返回内容：API 24+ 已由开关与能力声明决定结果，统一设为 `isOriginalSupported = false` 不显示；API 23 及以下无能力声明，保留开关控制按钮显示的行为。
+- 能力判断遵循官方运行时兼容方式：先用 `sdkApiVersion` 前置短路，再调用 `deviceInfo.apiAvailable(...)` 确认；API 26 以下传整数版本号，API 26 及以上传字符串版本号（如 `'26.0.0'`）。
+- 低版本按 `sdkApiVersion` 逐级判断。API 24 有高分辨率声明，但没有 `preferredCompatibleMode` 与 `supportedMimeType`，开启时 HEIC 等原始格式仍可能被系统转成 JPEG；API 23 及以下该开关只控制选择器原图按钮显示。
+- 系统 `COMPATIBLE` / `DEFAULT` 兼容 JPEG 转换会把高像素图片降采样到约 1200 万像素，`supportedHighResolution` 在该转码链路不生效（仅在原图 `CURRENT` 链路有效）；保持原始分辨率只能使用原图档的原始格式，因此设置仅保留当前两态开关，不提供“JPEG + 原始分辨率”档位。
 - 设置只影响之后从图库选择的文件，已暂存项保持选择时的数据。
 
 原图模式下，暂存列表与发送清单用媒体库 `DISPLAY_NAME` / `MEDIA_SUFFIX` / `SIZE` 覆盖选择器 URI 的兼容显示名与大小；实际发送仍使用 URI 指向的文件。图库动态照片在暂存列表缩略图右下角显示「动态」角标；列表大小仍取媒体库主图大小（不含视频），发送预处理生成的单文件总大小以任务详情为准。
-选择器启用 `isMovingPhotoBadgeShown`（API 22+）并读取 `movingPhotoBadgeStates`，未勾选原图、资产被转成兼容图时仍可标记动态照片。
+选择器启用 `isMovingPhotoBadgeShown`（API 22+）并读取 `movingPhotoBadgeStates`，资产被转成兼容图时仍可标记动态照片。
 
 ## 发送目标
 
@@ -101,7 +104,7 @@ MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在 `Receive
 - 双文件动态照片只发送静态主图，不做合并；vivo X200 及更早机型、Samsung SEF、Apple Live Photo 的单文件重建尚未实现。
 - 动态照片输出文件名只保留源文件主干和正确扩展名，不再追加 `MP` / `_oppo` / `_vivo` /`.live`；部分厂商图库若依赖文件名约定辅助识别，需要真机回归。
 - 文件选择器只能拿到磁盘文件：若选中的是从图库导出的 HEIC 静图（无内嵌视频），无法生成实况照片；需要视频时请从图库选择 MOVING_PHOTO 资产。
-- API 24 没有 `preferredCompatibleMode` / `supportedMimeType`，原图 HEIC 仍可能被系统转成 JPEG；普通非动图 HEIC 走 URI fd 也可能只拿到兼容 JPEG，取原始字节需另走 `MediaAssetManager.requestImageData` 高质量链路。
+- API 24 没有 `preferredCompatibleMode` / `supportedMimeType`，开启「发送原图」时 HEIC 仍可能被系统转成 JPEG；普通非动图 HEIC 走 URI fd 也可能只拿到兼容 JPEG，取原始字节需另走 `MediaAssetManager.requestImageData` 高质量链路。API 26+ 按开关声明 HEIC/JPEG 兼容能力与 CURRENT/DEFAULT 后，开启返回原格式，关闭由系统按需转码（高像素降采样到标准分辨率）。
 - OPPO EXIF 当前使用最小 UserComment 结构，不保留源图原有 EXIF/GPS。
 - HEIC 主图转 JPEG 会丢失部分 HDR/EXIF 信息，后续需要画质优先路径。
 - 发送生成的临时文件位于应用缓存，当前未做按会话清理。
