@@ -175,8 +175,6 @@ struct MainTabFloating {
   @Local partialProtocolHintVisible: boolean = false
   // 本机信息半模态显隐
   @Local private isShowLocalDeviceSheet: boolean = false
-  // 本机信息半模态当前是否处于网络接口页：由宿主持有，供系统返回键先退回信息页
-  @Local private localDeviceShowInterfaces: boolean = false
   // 清空任务历史确认弹窗的说明文案（打开时构造，关闭时清空）
   @Local private clearHistoryDialogMessage: string = ''
   // 当前打开的确认弹窗 id（关闭时使用）
@@ -1288,8 +1286,6 @@ struct MainTabFloating {
           icon: $r('sys.symbol.info_circle'),
           label: $r('app.string.settings_group_local_device'),
           action: () => {
-            // 每次打开都从信息页开始（上次可能停在接口页）
-            this.localDeviceShowInterfaces = false;
             this.isShowLocalDeviceSheet = true;
           }
         }
@@ -1455,22 +1451,10 @@ struct MainTabFloating {
       .replace('%d', String(count));
   }
 
-  /** 本机信息精简弹窗内容（设备身份 / LocalSend / 网页 / 互传）。 */
+  /** 本机信息精简弹窗内容（设备身份 / LocalSend / 互传 / 网页）。 */
   @Builder
   localDeviceSheet() {
-    LocalDeviceSection({
-      showInterfacePage: this.localDeviceShowInterfaces,
-      onRequestInterfacePage: (show: boolean): void => {
-        this.switchLocalDevicePage(show);
-      }
-    })
-  }
-
-  /** 本机信息页与网络接口页的左右平移切换（官方 bindSheet 页内切换方案）。 */
-  private switchLocalDevicePage(show: boolean): void {
-    this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
-      this.localDeviceShowInterfaces = show;
-    });
+    LocalDeviceSection()
   }
 
   // 主页面 Tab 内容水平边距：手机（sm）保持原贴边设计（0）；md 及以上按断点取页边距（24/32vp）
@@ -1863,14 +1847,7 @@ struct MainTabFloating {
       // 导致主页面被限制在左侧 navBar 区域、右侧内容区空白（本功能不做宽屏分栏，子页面全屏推入）
       .mode(NavigationMode.Stack)
       .bindSheet($$this.isShowLocalDeviceSheet, this.localDeviceSheet(),
-        buildLocalDeviceSheetOptions(this.breakpointInfo.widthBreakpoint, (): boolean => {
-          // 接口页时系统返回键先退回信息页，不关闭半模态
-          if (!this.localDeviceShowInterfaces) {
-            return false;
-          }
-          this.switchLocalDevicePage(false);
-          return true;
-        }))
+        buildLocalDeviceSheetOptions(this.breakpointInfo.widthBreakpoint))
       // 首页栏可见性联动互传发现扫描与宽屏侧边栏覆盖层显隐：推入子页面即停止扫描并隐藏覆盖层，返回时恢复
       .onNavBarStateChange((visible: boolean) => {
         this.navBarVisible = visible;

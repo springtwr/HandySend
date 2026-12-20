@@ -1,27 +1,32 @@
 /**
  * LocalDeviceSection.ets — 「本机信息」精简展示
  *
- * 经发送页标题栏「本机信息」入口的 bindSheet 呈现，按本机对外宣告的两条路径分三段：
- * 设备身份（昵称 / 类型 / 型号）、LocalSend（设备指纹 / 监听端口 / 加密传输 / 网络接口入口）、
- * 互传（模拟品牌 / 广播名称 / 发送者 ID）。字段与「设备详情页」的对端口径互为镜像。
- * 服务启停状态归属设置页对应分组，此处不重复展示。
- * LocalSend / 网页两组的网络接口入口在同一半模态内平移切换为接口列表页：
- * 两页叠放在 Stack 中，由 translate 与 animateTo 完成转场（官方 bindSheet 页内切换方案）。
+ * 经发送页标题栏「本机信息」入口的 bindSheet 呈现，按本机对外宣告的路径分四段分组：
+ * 设备身份（昵称 / 型号 / 应用版本）、LocalSend（服务状态 / 端口 / 加密传输 /
+ * 设备指纹 / 网络接口）、互传（服务状态 / 模拟品牌 / 发送者 ID）、
+ * 网页（服务状态 / 端口 / 加密传输 / 网络接口）。
+ * 服务状态合并协议总开关：未开启显示未启用，开启但服务未运行显示未运行。
+ * 网络接口在协议卡片内原位展开接口列表（折叠行对齐设置页风格：右栏启用数摘要 + 旋转箭头；
+ * 条目为图标 + 接口名 + IP 与网络类型文字 + 右侧启用状态，不带默认网络标记与复制按钮），
+ * 不再进入二级平移页；启用状态按 LocalSend / 网页服务各自白黑名单判定。
  */
 
+import { bundleManager } from '@kit.AbilityKit';
 import { DesignTokens } from '../../common/DesignTokens';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
   subscribe,
   unsubscribe,
   getDeviceAlias,
-  getDeviceType,
   getDeviceModel,
   getServerFingerprint,
   getLocalInterfaces,
   updateLocalInterfaces,
   getPort,
   getHttpsEnabled,
+  getLocalSendEnabled,
+  getMtaEnabled,
+  getMtaReceiveSnapshot,
   getNetworkWhitelist,
   getNetworkBlacklist,
   getWebSendAllowed,
@@ -35,56 +40,248 @@ import {
   getWebActualPort,
   isWebPortFallback,
   getMtaSimulatedBrand,
-  getLocalMtaDeviceIdHex,
-  mtaBroadcastName
+  getLocalMtaDeviceIdHex
 } from '../../service/AppService';
-import { NetworkInterface, NetworkType } from '../../model/Types';
-import { networkTypeLabel } from '../../utils/NetworkPresentation';
+import { NetworkInterface } from '../../model/Types';
+import { networkTypeLabel, networkTypeSymbol } from '../../utils/NetworkPresentation';
 import { resolveMtaBrandDisplayName } from '../../model/mta/MtaBrandRegistry';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { SingleLineValueRow } from '../../components/SingleLineValueRow';
-import { EmptyState } from '../../components/EmptyState';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
 
-/** 接口列表页来源：决定启用状态按哪一套白/黑名单判定。 */
-enum InterfacePageSource {
-  none = 'none',
-  localSend = 'localsend',
-  web = 'web'
+/** 接口列表项：随刷新快照推进，避免逐项重算启用状态。 */
+interface LocalDeviceInterfaceEntry {
+  item: NetworkInterface
+  enabled: boolean
+}
+
+/** 网络接口折叠行：标签 + 右栏启用数摘要 + 旋转箭头。 */
+@ComponentV2
+struct LocalDeviceInterfaceFoldRow {
+  @Param entryId: string = ''
+  @Param summary: string = ''
+  @Param expanded: boolean = false
+  @Event onToggle: () => void = (): void => {
+  }
+
+  build() {
+    Row({ space: DesignTokens.space.tiny }) {
+      Text($r('app.string.network_interface_label'))
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_primary'))
+        .layoutWeight(1)
+      if (this.summary.length > 0) {
+        Text(this.summary)
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_tertiary'))
+          .maxLines(1)
+      }
+      SymbolGlyph($r('sys.symbol.chevron_forward'))
+        .fontSize(DesignTokens.font.subtitleL)
+        .fontColor([$r('app.color.text_secondary')])
+        .rotate({ angle: this.expanded ? 90 : 0 })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({
+      top: DesignTokens.space.sm,
+      bottom: DesignTokens.space.sm
+    })
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.onToggle();
+    })
+    .id(this.entryId)
+  }
+}
+
+/** 接口列表项：图标 + 接口名 / IP 与网络类型文字 + 右侧启用状态。 */
+@ComponentV2
+struct LocalDeviceInterfaceItem {
+  @Require @Param item: NetworkInterface
+  @Param interfaceEnabled: boolean = false
+  @Param webSource: boolean = false
+
+  private statusLabel(): ResourceStr {
+    if (this.interfaceEnabled) {
+      return $r('app.string.network_interface_status_enabled');
+    }
+    return this.webSource ? $r('app.string.network_interface_status_not_enabled') :
+      $r('app.string.network_interface_status_disabled');
+  }
+
+  private interfaceName(): ResourceStr {
+    return this.item.name.length > 0 ? this.item.name : $r('app.string.session_detail_placeholder');
+  }
+
+  build() {
+    Row({ space: DesignTokens.space.sm }) {
+      SymbolGlyph(networkTypeSymbol(this.item.type))
+        .fontSize(DesignTokens.size.iconSm)
+        .fontColor([$r('app.color.text_primary')])
+      Column({ space: DesignTokens.space.mini }) {
+        Text(this.interfaceName())
+          .fontSize(DesignTokens.font.bodyM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+        Row({ space: DesignTokens.space.xxs }) {
+          if (this.item.ip.length > 0) {
+            Text(this.item.ip)
+              .fontSize(DesignTokens.font.captionM)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+            Text('·')
+              .fontSize(DesignTokens.font.captionM)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+          Text(networkTypeLabel(this.item.type))
+            .fontSize(DesignTokens.font.captionM)
+            .fontColor($r('app.color.text_tertiary'))
+            .maxLines(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Text(this.statusLabel())
+        .fontSize(DesignTokens.font.bodyS)
+        .fontColor(this.interfaceEnabled ? $r('app.color.success_text') : $r('app.color.text_tertiary'))
+        .maxLines(1)
+    }
+    .width('100%')
+    .padding({
+      top: DesignTokens.space.sm,
+      bottom: DesignTokens.space.sm
+    })
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .alignItems(VerticalAlign.Center)
+  }
+}
+
+/** 接口列表：按协议启用状态展示（空态为卡片内提示行）。 */
+@ComponentV2
+struct LocalDeviceInterfaceList {
+  @Require @Param entries: Array<LocalDeviceInterfaceEntry>
+  @Param webSource: boolean = false
+
+  build() {
+    Column() {
+      if (this.entries.length === 0) {
+        Text($r('app.string.network_interface_empty'))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_tertiary'))
+          .width('100%')
+          .padding({
+            top: DesignTokens.space.sm,
+            bottom: DesignTokens.space.sm
+          })
+      } else {
+        ForEach(this.entries, (entry: LocalDeviceInterfaceEntry, index: number) => {
+          Column() {
+            LocalDeviceInterfaceItem({
+              item: entry.item,
+              interfaceEnabled: entry.enabled,
+              webSource: this.webSource
+            })
+            if (index < this.entries.length - 1) {
+              Divider().color($r('app.color.border_light'))
+            }
+          }
+          .width('100%')
+        }, (entry: LocalDeviceInterfaceEntry) => entry.item.name + entry.item.ip + (entry.enabled ? '1' : '0'))
+      }
+    }
+    .width('100%')
+  }
+}
+
+/** 通用单行信息（标签 + 值，右对齐）；以 @Param 接收动态值，服务状态等刷新可同步。 */
+@ComponentV2
+struct LocalDeviceInfoRow {
+  @Require @Param label: ResourceStr
+  @Require @Param displayValue: string
+
+  build() {
+    Row({ space: DesignTokens.space.sm }) {
+      Text(this.label)
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_secondary'))
+        .layoutWeight(1)
+      Text(this.displayValue.length > 0 ? this.displayValue : $r('app.string.session_detail_placeholder'))
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.End)
+        .constraintSize({ maxWidth: '62%' })
+    }
+    .width('100%')
+    .padding({
+      top: DesignTokens.space.sm,
+      bottom: DesignTokens.space.sm
+    })
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .alignItems(VerticalAlign.Center)
+  }
+}
+
+/** 长值行：行距与最小高由外层容器承担，与其它信息行齐平；值经公共组件单行中间省略、点击看全文。 */
+@ComponentV2
+struct LocalDeviceLongValueRow {
+  @Require @Param label: ResourceStr
+  @Require @Param displayValue: string
+
+  build() {
+    Column() {
+      SingleLineValueRow({
+        label: this.label,
+        value: this.displayValue,
+        rowFontSize: DesignTokens.font.bodyM
+      })
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .padding({
+      top: DesignTokens.space.sm,
+      bottom: DesignTokens.space.sm
+    })
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+  }
 }
 
 @ComponentV2
 export struct LocalDeviceSection {
   @Local private alias: string = ''
-  @Local private deviceTypeText: string = ''
   @Local private deviceModel: string = ''
+  @Local private appVersion: string = ''
   @Local private fingerprint: string = ''
   @Local private listenPort: string = ''
   @Local private encryptedText: string = ''
-  @Local private interfaces: Array<NetworkInterface> = []
   @Local private localSendStatusText: string = ''
   @Local private webStatusText: string = ''
   @Local private webHttpsText: string = ''
   @Local private webPortText: string = ''
+  @Local private mtaStatusText: string = ''
   @Local private mtaBrand: string = ''
-  @Local private mtaBroadcast: string = ''
   @Local private mtaDeviceId: string = ''
-  // ── 网络接口页（半模态内平移切换） ──
-  // 当前页由半模态宿主持有：系统返回键经 onWillDismiss 先退回本页，再由宿主统一切换
-  @Param showInterfacePage: boolean = false
-  @Event onRequestInterfacePage: (show: boolean) => void = (_show: boolean): void => {
-  }
-  @Local private interfaceSource: InterfacePageSource = InterfacePageSource.none
-  // 平移距离：取内容区实际宽度，避免不同窗口形态使用固定值
-  @Local private pageWidth: number = 9999
-  @Local private networkWhitelist: Array<string> = []
-  @Local private networkBlacklist: Array<string> = []
-  @Local private webWhitelist: Array<string> = []
-  @Local private webBlacklist: Array<string> = []
+  // ── 网络接口（卡片内原位展开） ──
+  @Local private localSendInterfaceEntries: Array<LocalDeviceInterfaceEntry> = []
+  @Local private webInterfaceEntries: Array<LocalDeviceInterfaceEntry> = []
+  @Local private localSendInterfaceSummary: string = ''
+  @Local private webInterfaceSummary: string = ''
+  // 两个协议接口列表各自独立展开，可同时打开
+  @Local private localSendInterfacesExpanded: boolean = false
+  @Local private webInterfacesExpanded: boolean = false
   private refreshCallback: () => void = (): void => {
   }
 
   aboutToAppear(): void {
+    this.appVersion = this.resolveAppVersion();
     this.refreshCallback = (): void => {
       this.refresh();
     };
@@ -98,30 +295,72 @@ export struct LocalDeviceSection {
 
   private refresh(): void {
     this.alias = getDeviceAlias();
-    this.deviceTypeText = this.resolveDeviceTypeText(getDeviceType());
     this.deviceModel = getDeviceModel();
     this.fingerprint = getServerFingerprint();
     // 端口与加密传输分两行：前者是端点，后者决定对端是否以 HTTPS 连接
     this.listenPort = String(getPort());
-    this.localSendStatusText = getAllInterfacesDisabled() ?
-      getStringSync(this.getUIContext(), $r('app.string.service_status_no_interface')) :
-      this.runStateText(isServerRunning());
-    this.encryptedText = getStringSync(this.getUIContext(),
-      getHttpsEnabled() ? $r('app.string.local_device_encrypted_on') : $r('app.string.local_device_encrypted_off'));
+    this.encryptedText = this.onOffText(getHttpsEnabled());
 
-    // 接口列表页展示全部接口，排序与设置页网络接口弹窗一致
-    this.interfaces = networkSettingsViewModel.sortInterfaces(getLocalInterfaces());
-    this.networkWhitelist = networkSettingsViewModel.parseList(getNetworkWhitelist());
-    this.networkBlacklist = networkSettingsViewModel.parseList(getNetworkBlacklist());
-    this.webWhitelist = getWebInterfaceNames();
-    this.webBlacklist = getWebInterfaceBlacklistNames();
+    // 接口列表：打开/刷新时重新枚举，捕获 VPN/隧道等不触发系统网络事件的接口变化
+    let interfaces: Array<NetworkInterface> = networkSettingsViewModel.sortInterfaces(getLocalInterfaces());
+    let networkWhitelist: Array<string> = networkSettingsViewModel.parseList(getNetworkWhitelist());
+    let networkBlacklist: Array<string> = networkSettingsViewModel.parseList(getNetworkBlacklist());
+    let webWhitelist: Array<string> = getWebInterfaceNames();
+    let webBlacklist: Array<string> = getWebInterfaceBlacklistNames();
+    let localSendEntries: Array<LocalDeviceInterfaceEntry> = [];
+    let webEntries: Array<LocalDeviceInterfaceEntry> = [];
+    let localSendEnabledCount: number = 0;
+    let webEnabledCount: number = 0;
+    for (let i = 0; i < interfaces.length; i++) {
+      let netIf: NetworkInterface = interfaces[i];
+      let localSendOn: boolean = networkSettingsViewModel.isInterfaceEnabled(netIf.name, netIf.type,
+        networkWhitelist, networkBlacklist);
+      let webOn: boolean = networkSettingsViewModel.isInterfaceEnabled(netIf.name, netIf.type,
+        webWhitelist, webBlacklist);
+      localSendEntries.push({ item: netIf, enabled: localSendOn });
+      webEntries.push({ item: netIf, enabled: webOn });
+      if (localSendOn) {
+        localSendEnabledCount++;
+      }
+      if (webOn) {
+        webEnabledCount++;
+      }
+    }
+    this.localSendInterfaceEntries = localSendEntries;
+    this.webInterfaceEntries = webEntries;
+    this.localSendInterfaceSummary = this.formatInterfaceCount(localSendEnabledCount);
+    this.webInterfaceSummary = this.formatInterfaceCount(webEnabledCount);
 
-    // 网页独立服务：按实际运行状态展示（开关开启但服务启动失败时显示未运行）
+    // 协议开关与运行状态合并：未开启 → 未启用；开启后按服务状态区分运行中 / 未运行 / 无可用接口异常
+    if (!getLocalSendEnabled()) {
+      this.localSendStatusText = this.disabledStatusText();
+    } else if (getAllInterfacesDisabled()) {
+      this.localSendStatusText = getStringSync(this.getUIContext(),
+        $r('app.string.service_status_no_interface'));
+    } else {
+      this.localSendStatusText = this.runStateText(isServerRunning());
+    }
+
+    // 互传服务状态：总开关关闭为未启用；否则按接收对外服务是否运行显示
+    if (!getMtaEnabled()) {
+      this.mtaStatusText = this.disabledStatusText();
+    } else {
+      this.mtaStatusText = this.runStateText(getMtaReceiveSnapshot().serviceRunning);
+    }
+
+    this.mtaBrand = this.resolveResourceText(resolveMtaBrandDisplayName(getMtaSimulatedBrand()));
+    this.mtaDeviceId = getLocalMtaDeviceIdHex();
+
+    // 网页独立服务：总开关关闭为未启用；无可用接口异常；否则按实际端口运行状态展示
     let webRunning: boolean = getWebActualPort() > 0;
-    // 无任何可展示的网络接口时，网页传输不可用；否则按总开关与实际运行状态展示
-    this.webStatusText = getWebAddresses().length === 0 ?
-      getStringSync(this.getUIContext(), $r('app.string.service_status_no_interface')) :
-      this.runStateText(getWebSendAllowed() && webRunning);
+    if (!getWebSendAllowed()) {
+      this.webStatusText = this.disabledStatusText();
+    } else if (getWebAddresses().length === 0) {
+      this.webStatusText = getStringSync(this.getUIContext(),
+        $r('app.string.service_status_no_interface'));
+    } else {
+      this.webStatusText = this.runStateText(webRunning);
+    }
     this.webHttpsText = this.onOffText(getWebHttpsEnabled());
     let actualPort: number = getWebActualPort();
     if (actualPort > 0 && isWebPortFallback()) {
@@ -131,11 +370,21 @@ export struct LocalDeviceSection {
     } else {
       this.webPortText = String(actualPort > 0 ? actualPort : getWebPort());
     }
+  }
 
-    // 互传侧对外身份：模拟品牌决定对端把本机识别成哪个厂商设备，发送者 ID 是对端的去重依据
-    this.mtaBrand = this.resolveResourceText(resolveMtaBrandDisplayName(getMtaSimulatedBrand()));
-    this.mtaDeviceId = getLocalMtaDeviceIdHex();
-    this.mtaBroadcast = mtaBroadcastName(this.alias);
+  private resolveAppVersion(): string {
+    try {
+      let info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      return info.versionName;
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  private formatInterfaceCount(count: number): string {
+    return getStringSync(this.getUIContext(), $r('app.string.local_device_interfaces_enabled_count'))
+      .replace('%d', String(count));
   }
 
   /** 开关状态文案（复用 LocalSend 加密行的开/关文案）。 */
@@ -144,7 +393,12 @@ export struct LocalDeviceSection {
       on ? $r('app.string.local_device_encrypted_on') : $r('app.string.local_device_encrypted_off'));
   }
 
-  /** 网页发送/接收状态：服务实际运行且该方向可用才算运行中。 */
+  /** 协议总开关关闭时的统一文案：未启用。 */
+  private disabledStatusText(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.service_status_disabled'));
+  }
+
+  /** 服务运行状态：运行中 / 未运行。 */
   private runStateText(running: boolean): string {
     return getStringSync(this.getUIContext(),
       running ? $r('app.string.service_status_running') : $r('app.string.service_status_stopped'));
@@ -155,46 +409,21 @@ export struct LocalDeviceSection {
     return typeof value === 'string' ? value : getStringSync(this.getUIContext(), value);
   }
 
-  /** 设备类型取值（mobile / desktop / tablet）转展示文案。 */
-  private resolveDeviceTypeText(deviceType: string): string {
-    let res: Resource = $r('app.string.device_type_mobile');
-    if (deviceType === 'desktop') {
-      res = $r('app.string.device_type_desktop');
-    } else if (deviceType === 'tablet') {
-      res = $r('app.string.device_type_tablet');
-    }
-    return getStringSync(this.getUIContext(), res);
+  /** 展开/收起 LocalSend 的网络接口列表。 */
+  private toggleLocalSendInterfaces(): void {
+    this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
+      this.localSendInterfacesExpanded = !this.localSendInterfacesExpanded;
+    });
   }
 
-  /** 接口页标题：标明当前列表属于哪条对外路径。 */
-  private interfacePageTitle(): Resource {
-    return this.interfaceSource === InterfacePageSource.web ?
-      $r('app.string.local_device_interfaces_web') :
-      $r('app.string.local_device_interfaces_localsend');
+  /** 展开/收起网页服务的网络接口列表。 */
+  private toggleWebInterfaces(): void {
+    this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
+      this.webInterfacesExpanded = !this.webInterfacesExpanded;
+    });
   }
 
-  /** 接口在当前分组是否启用：两套白/黑名单分别对应 LocalSend 与网页服务。 */
-  private isInterfaceEnabledForPage(item: NetworkInterface): boolean {
-    if (this.interfaceSource === InterfacePageSource.web) {
-      return networkSettingsViewModel.isInterfaceEnabled(item.name, item.type, this.webWhitelist, this.webBlacklist);
-    }
-    return networkSettingsViewModel.isInterfaceEnabled(item.name, item.type,
-      this.networkWhitelist, this.networkBlacklist);
-  }
-
-  /** 进入接口页：打开前重新枚举，捕获 VPN/隧道等不触发系统网络事件的接口变化。 */
-  private openInterfacePage(source: InterfacePageSource): void {
-    updateLocalInterfaces();
-    this.refresh();
-    this.interfaceSource = source;
-    this.onRequestInterfacePage(true);
-  }
-
-  private closeInterfacePage(): void {
-    this.onRequestInterfacePage(false);
-  }
-
-  /** 分组标题：字号/字重/颜色同设置页分组标题；与卡片的间隔由卡片上外边距承担，此处只留段间上间距。 */
+  /** 分组标题：字号/字重/颜色同设置页分组标题，左右缩进与卡片内文字对齐；与卡片的间隔由卡片上外边距承担。 */
   @Builder
   groupTitle(label: ResourceStr, topSpace: number) {
     Text(label)
@@ -202,6 +431,7 @@ export struct LocalDeviceSection {
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_primary'))
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .margin({ top: topSpace })
   }
 
@@ -210,203 +440,25 @@ export struct LocalDeviceSection {
     Divider().color($r('app.color.border_light'))
   }
 
-  /** 单行信息（标签 + 值，右对齐）：昵称等短字段使用。 */
-  @Builder
-  infoRow(label: ResourceStr, value: string) {
-    Row({ space: DesignTokens.space.sm }) {
-      Text(label)
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_secondary'))
-        .layoutWeight(1)
-      Text(value.length > 0 ? value : $r('app.string.session_detail_placeholder'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.End)
-        .constraintSize({ maxWidth: '62%' })
-    }
-    .width('100%')
-    .padding({
-      left: DesignTokens.space.lg,
-      right: DesignTokens.space.lg,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-    .alignItems(VerticalAlign.Center)
-  }
-
-  /** 长值行：行距与最小高由外层容器承担，与其它信息行齐平；值经公共组件单行中间省略、点击看全文。 */
-  @Builder
-  longValueRow(label: ResourceStr, value: string) {
-    Column() {
-      SingleLineValueRow({
-        label: label,
-        value: value,
-        rowFontSize: DesignTokens.font.bodyM
-      })
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding({
-      left: DesignTokens.space.lg,
-      right: DesignTokens.space.lg,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-  }
-
-  /** 网络类型文字徽标（复用既有网络类型文案）。 */
-  @Builder
-  networkBadge(type: NetworkType) {
-    Text(networkTypeLabel(type))
-      .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.brand_text'))
-      .backgroundColor($r('app.color.brand_soft_bg'))
-      .padding({
-        left: DesignTokens.space.tiny,
-        right: DesignTokens.space.tiny,
-        top: DesignTokens.space.mini,
-        bottom: DesignTokens.space.mini
-      })
-      .borderRadius(DesignTokens.radius.sm)
-      .maxLines(1)
-  }
-
-  /** 接口启用状态徽标：绿色已启用 / 灰色已禁用（接口对象按引用传递，状态变化可刷新）。 */
-  @Builder
-  statusBadge(item: NetworkInterface) {
-    Text(this.isInterfaceEnabledForPage(item) ? $r('app.string.network_interface_status_enabled') :
-      (this.interfaceSource === InterfacePageSource.web ?
-        $r('app.string.network_interface_status_not_enabled') :
-        $r('app.string.network_interface_status_disabled')))
-      .fontSize(DesignTokens.font.bodyS)
-      .fontColor(this.isInterfaceEnabledForPage(item) ? $r('app.color.success_text') :
-        $r('app.color.text_tertiary'))
-      .backgroundColor(this.isInterfaceEnabledForPage(item) ? $r('app.color.success_bg') :
-        $r('app.color.bg_inset'))
-      .padding({
-        left: DesignTokens.space.tiny,
-        right: DesignTokens.space.tiny,
-        top: DesignTokens.space.mini,
-        bottom: DesignTokens.space.mini
-      })
-      .borderRadius(DesignTokens.radius.sm)
-      .maxLines(1)
-  }
-
-  /** 网络接口入口行：标签 + 右箭头，与设置页入口同款。 */
-  @Builder
-  interfaceEntryRow(source: InterfacePageSource) {
-    Row() {
-      Text($r('app.string.network_interface_label'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-      SymbolGlyph($r('sys.symbol.chevron_forward'))
-        .fontSize(DesignTokens.font.subtitleL)
-        .fontColor([$r('app.color.text_secondary')])
-    }
-    .width('100%')
-    .padding({
-      left: DesignTokens.space.lg,
-      right: DesignTokens.space.lg,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-    .alignItems(VerticalAlign.Center)
-    .onClick(() => {
-      this.openInterfacePage(source);
-    })
-    .id(source === InterfacePageSource.web ? 'local_device_web_interface_entry' : 'local_device_interface_entry')
-  }
-
-  /** 接口行：接口名 + 类型徽标 + 状态徽标 + 右对齐 IP（单行呈现）。 */
-  @Builder
-  interfaceRow(item: NetworkInterface) {
-    Row({ space: DesignTokens.space.tiny }) {
-      Text(item.name.length > 0 ? item.name : $r('app.string.session_detail_placeholder'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: '38%' })
-      this.networkBadge(item.type)
-      this.statusBadge(item)
-      Text(item.ip)
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.End)
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .padding({
-      left: DesignTokens.space.lg,
-      right: DesignTokens.space.lg,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
-    })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-    .alignItems(VerticalAlign.Center)
-  }
-
-  /**
-   * 轻量返回行：仿子页面 HdsNavDestination 标题栏的圆形返回按钮 + 标明分级的接口页标题。
-   * 左右内边距由接口页容器承担，此处不再叠加，使按钮与子页面返回按钮的左缘对齐。
-   */
-  @Builder
-  interfaceBackRow() {
-    Row({ space: DesignTokens.space.sm }) {
-      Row() {
-        SymbolGlyph($r('sys.symbol.chevron_backward'))
-          .fontSize(DesignTokens.size.iconSm)
-          .fontColor([$r('app.color.text_primary')])
-      }
-      .width(DesignTokens.size.iconLg)
-      .height(DesignTokens.size.iconLg)
-      .borderRadius(DesignTokens.radius.max)
-      // 半模态背板与卡片背景同色，圆钮改用中性灰背板保证可辨识
-      .backgroundColor($r('app.color.bg_inset'))
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-
-      Text(this.interfacePageTitle())
-        .fontSize(DesignTokens.font.subtitleM)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .width('100%')
-    .padding({ right: DesignTokens.space.md, top: DesignTokens.space.sm, bottom: DesignTokens.space.xxs })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-    .alignItems(VerticalAlign.Center)
-    .onClick(() => {
-      this.closeInterfacePage();
-    })
-    .id('local_device_interface_back')
-  }
-
-  /** 本机信息页：三段分组。 */
+  /** 本机信息页：四段分组，网络接口在协议卡片内原位展开。 */
   @Builder
   infoPage() {
-    // 内容区用 Scroll 承载三段信息，保证窄屏（半模态初始档位）下末尾项仍可滚动到
     Scroll() {
       Column() {
         // ── 设备身份：两条路径共用的本机标识 ──
         this.groupTitle($r('app.string.local_device_group_identity'), DesignTokens.space.md)
         Column() {
-          this.infoRow($r('app.string.local_device_alias'), this.alias)
+          LocalDeviceInfoRow({ label: $r('app.string.local_device_alias'), displayValue: this.alias })
           this.rowDivider()
-          this.infoRow($r('app.string.local_device_type'), this.deviceTypeText)
+          LocalDeviceInfoRow({ label: $r('app.string.local_device_model'), displayValue: this.deviceModel })
           this.rowDivider()
-          this.infoRow($r('app.string.local_device_model'), this.deviceModel)
+          LocalDeviceInfoRow({
+            label: $r('app.string.local_device_app_version'),
+            displayValue: this.appVersion
+          })
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .borderRadius(DesignTokens.radius.lg)
         .backgroundColor($r('app.color.card_background'))
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -415,20 +467,44 @@ export struct LocalDeviceSection {
         // ── LocalSend：对端靠组播扫描与 HTTPS 看到的本机 ──
         this.groupTitle($r('app.string.local_device_group_localsend'), DesignTokens.space.lg)
         Column() {
-          // 指纹为长串十六进制：单行中间省略，点击弹出完整值（可复制）
+          LocalDeviceInfoRow({
+            label: $r('app.string.service_status_label'),
+            displayValue: this.localSendStatusText
+          })
+          this.rowDivider()
+          LocalDeviceInfoRow({ label: $r('app.string.local_device_port'), displayValue: this.listenPort })
+          this.rowDivider()
+          LocalDeviceInfoRow({
+            label: $r('app.string.encrypted_transfer'),
+            displayValue: this.encryptedText
+          })
+          this.rowDivider()
+          // 指纹为长串十六进制：放在加密传输之后，单行中间省略，点击弹出完整值（可复制）
           if (this.fingerprint.length > 0) {
-            this.longValueRow($r('app.string.local_device_fingerprint'), this.fingerprint)
+            LocalDeviceLongValueRow({
+              label: $r('app.string.local_device_fingerprint'),
+              displayValue: this.fingerprint
+            })
             this.rowDivider()
           }
-          this.infoRow($r('app.string.service_status_label'), this.localSendStatusText)
-          this.rowDivider()
-          this.infoRow($r('app.string.local_device_port'), this.listenPort)
-          this.rowDivider()
-          this.infoRow($r('app.string.encrypted_transfer'), this.encryptedText)
-          this.rowDivider()
-          this.interfaceEntryRow(InterfacePageSource.localSend)
+          LocalDeviceInterfaceFoldRow({
+            entryId: 'local_device_interface_entry',
+            summary: this.localSendInterfaceSummary,
+            expanded: this.localSendInterfacesExpanded,
+            onToggle: (): void => {
+              this.toggleLocalSendInterfaces();
+            }
+          })
+          if (this.localSendInterfacesExpanded) {
+            this.rowDivider()
+            LocalDeviceInterfaceList({
+              entries: this.localSendInterfaceEntries,
+              webSource: false
+            })
+          }
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .borderRadius(DesignTokens.radius.lg)
         .backgroundColor($r('app.color.card_background'))
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -437,19 +513,26 @@ export struct LocalDeviceSection {
         // ── 互传：对端靠 BLE 广播与 GATT 看到的本机 ──
         this.groupTitle($r('app.string.local_device_group_mta'), DesignTokens.space.lg)
         Column() {
-          this.infoRow($r('app.string.mta_simulated_brand_label'), this.mtaBrand)
-          // 广播名称与昵称同源，仅在超出扫描响应名称区（16 字节）被截断时单独呈现差异
-          if (this.mtaBroadcast.length > 0 && this.mtaBroadcast !== this.alias) {
-            this.rowDivider()
-            this.infoRow($r('app.string.local_device_broadcast_name'), this.mtaBroadcast)
-          }
+          LocalDeviceInfoRow({
+            label: $r('app.string.service_status_label'),
+            displayValue: this.mtaStatusText
+          })
+          this.rowDivider()
+          LocalDeviceInfoRow({
+            label: $r('app.string.mta_simulated_brand_label'),
+            displayValue: this.mtaBrand
+          })
           // 发送者 ID 同为长串十六进制，交互与指纹行一致
           if (this.mtaDeviceId.length > 0) {
             this.rowDivider()
-            this.longValueRow($r('app.string.local_device_mta_device_id'), this.mtaDeviceId)
+            LocalDeviceLongValueRow({
+              label: $r('app.string.local_device_mta_device_id'),
+              displayValue: this.mtaDeviceId
+            })
           }
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .borderRadius(DesignTokens.radius.lg)
         .backgroundColor($r('app.color.card_background'))
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -458,15 +541,33 @@ export struct LocalDeviceSection {
         // ── 网页：浏览器通过地址/二维码看到的本机服务 ──
         this.groupTitle($r('app.string.local_device_group_web'), DesignTokens.space.lg)
         Column() {
-          this.infoRow($r('app.string.service_status_label'), this.webStatusText)
+          LocalDeviceInfoRow({
+            label: $r('app.string.service_status_label'),
+            displayValue: this.webStatusText
+          })
           this.rowDivider()
-          this.infoRow($r('app.string.web_port_label'), this.webPortText)
+          LocalDeviceInfoRow({ label: $r('app.string.web_port_label'), displayValue: this.webPortText })
           this.rowDivider()
-          this.infoRow($r('app.string.web_https_label'), this.webHttpsText)
+          LocalDeviceInfoRow({ label: $r('app.string.web_https_label'), displayValue: this.webHttpsText })
           this.rowDivider()
-          this.interfaceEntryRow(InterfacePageSource.web)
+          LocalDeviceInterfaceFoldRow({
+            entryId: 'local_device_web_interface_entry',
+            summary: this.webInterfaceSummary,
+            expanded: this.webInterfacesExpanded,
+            onToggle: (): void => {
+              this.toggleWebInterfaces();
+            }
+          })
+          if (this.webInterfacesExpanded) {
+            this.rowDivider()
+            LocalDeviceInterfaceList({
+              entries: this.webInterfaceEntries,
+              webSource: true
+            })
+          }
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .borderRadius(DesignTokens.radius.lg)
         .backgroundColor($r('app.color.card_background'))
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -481,68 +582,15 @@ export struct LocalDeviceSection {
     .align(Alignment.Top)
     .scrollBar(getPageScrollBarState())
     .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.showInterfacePage ? -this.pageWidth : 0 })
     .id('local_device_sheet')
-  }
-
-  /** 网络接口页：轻量返回行 + 全部接口列表。 */
-  @Builder
-  interfacePage() {
-    Scroll() {
-      Column() {
-        this.interfaceBackRow()
-        if (this.interfaces.length === 0) {
-          EmptyState({
-            mainText: $r('app.string.network_interface_empty'),
-            useCard: true
-          })
-            .margin({ top: DesignTokens.space.md })
-        } else {
-          Column() {
-            ForEach(this.interfaces, (item: NetworkInterface, index: number) => {
-              Column() {
-                this.interfaceRow(item)
-                if (index < this.interfaces.length - 1) {
-                  this.rowDivider()
-                }
-              }
-              .width('100%')
-            }, (item: NetworkInterface) => item.name + item.ip)
-          }
-          .width('100%')
-          .borderRadius(DesignTokens.radius.lg)
-          .backgroundColor($r('app.color.card_background'))
-          .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-          .margin({ top: DesignTokens.space.md })
-        }
-      }
-      .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(getPageScrollBarState())
-    .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.showInterfacePage ? 0 : this.pageWidth })
-    .id('local_device_interface_page')
+    .onAppear(() => {
+      // 进入半模态时重新枚举接口，捕获打开期间新增的 VPN/隧道等接口
+      updateLocalInterfaces();
+      this.refresh();
+    })
   }
 
   build() {
-    // 两页叠放并左右平移切换：半模态内容区尺寸由宿主决定，平移距离取实际宽度
-    Stack() {
-      this.infoPage()
-      this.interfacePage()
-    }
-    .width('100%')
-    .height('100%')
-    .clip(true)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      let width: number = typeof newValue.width === 'number' ? newValue.width : 0;
-      if (width > 0) {
-        this.pageWidth = width;
-      }
-    })
+    this.infoPage()
   }
 }

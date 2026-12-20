@@ -1841,20 +1841,12 @@
       "value": "裝置指紋"
     },
     {
-      "name": "local_device_type",
-      "value": "裝置類型"
-    },
-    {
       "name": "local_device_model",
       "value": "裝置型號"
     },
     {
       "name": "local_device_port",
       "value": "連接埠"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "廣播名稱"
     },
     {
       "name": "local_device_mta_device_id",
@@ -2651,6 +2643,18 @@
     {
       "name": "pin_not_set_label",
       "value": "未設定"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "應用程式版本"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "未啟用"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d 個已啟用"
     }
   ]
 }

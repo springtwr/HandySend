@@ -1841,20 +1841,12 @@
       "value": "设备指纹"
     },
     {
-      "name": "local_device_type",
-      "value": "设备类型"
-    },
-    {
       "name": "local_device_model",
       "value": "设备型号"
     },
     {
       "name": "local_device_port",
       "value": "端口"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "广播名称"
     },
     {
       "name": "local_device_mta_device_id",
@@ -2651,6 +2643,18 @@
     {
       "name": "pin_not_set_label",
       "value": "未设置"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "应用版本"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "未启用"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d 个已启用"
     }
   ]
 }
