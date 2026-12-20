@@ -2702,6 +2702,7 @@ html[data-auth="open"] #gate {
     }
     clearUploadRetry();
     clearUploadStatusTimer();
+    resetUploadProgress();
     setUploading(false);
     pendingUpload = null;
     setSegmentStatus('upload', t(reasonKey || 'restoreInterrupted'), 'warning');
@@ -3754,6 +3755,14 @@ html[data-auth="open"] #gate {
     $('upload-progress').innerHTML = html;
   }
 
+  /** 保留已选文件，仅将各文件进度条宽度归零（失败/取消/重新发送时使用）。 */
+  function resetUploadProgress() {
+    var bars = document.querySelectorAll('#upload-progress .progress > div');
+    for (var i = 0; i < bars.length; i++) {
+      bars[i].style.width = '0%';
+    }
+  }
+
   // 单个发送动作：文件 + 文本一起提交。
   // 仅文本：单条 text/plain + preview → 接收端按文本消息处理；
   // 有文件与文本：文本作为 message.txt 随文件一起发送 → 接收端按文本文件处理。
@@ -3834,6 +3843,7 @@ html[data-auth="open"] #gate {
 
   function startUpload(dtos, files) {
     setUploading(true);
+    resetUploadProgress();
     uploadRetryCount = 0;
     clearUploadStatusTimer();
     // 新一次发送开始：先清掉上一次遗留的错误/完成提示
@@ -3898,6 +3908,7 @@ html[data-auth="open"] #gate {
   function failUpload(statusKey) {
     clearUploadRetry();
     clearUploadStatusTimer();
+    resetUploadProgress();
     if (statusKey) {
       var key = uploadEndKey(statusKey) || statusKey;
       setSegmentStatus('upload', t(key), 'warning');
@@ -3956,6 +3967,10 @@ html[data-auth="open"] #gate {
 
   /** 建会话已返回 202：轮询等待应用确认，确认后开始逐文件上传。 */
   function waitForUploadAccept(dtos, files, token) {
+    // 401 门禁会清除当前上传 token：登录后恢复轮询时重新登记，后续进度与终态才能按 token 匹配。
+    if (!ulToken) {
+      setUploadToken(token);
+    }
     // 本次轮询的待恢复状态：会话结束/被新发送替换/登录后重建后，旧响应一律忽略。
     var waitState = {
       resume: function () {
@@ -4020,6 +4035,10 @@ html[data-auth="open"] #gate {
   }
 
   function uploadNext(index, ids, files, token, attempt) {
+    // 会话已终结或被新一次发送替换：旧请求及延迟重试不再推进进度或影响新会话。
+    if (!uploading || token !== ulToken) {
+      return;
+    }
     if (index >= ids.length) {
       completeUpload(token);
       return;
@@ -4037,6 +4056,7 @@ html[data-auth="open"] #gate {
     xhr.open('POST', BASE + '/web/upload?token=' + encodeURIComponent(token) +
       '&fileId=' + encodeURIComponent(fileId));
     xhr.upload.onprogress = function (e) {
+      if (!uploading || token !== ulToken) { return; }
       if (e.lengthComputable) {
         var bar = document.getElementById('up-bar-' + index);
         if (bar) { bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; }
@@ -4045,6 +4065,7 @@ html[data-auth="open"] #gate {
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4 || settled) { return; }
       settled = true;
+      if (!uploading || token !== ulToken) { return; }
       if (xhr.status === 200) {
         var bar = document.getElementById('up-bar-' + index);
         if (bar) { bar.style.width = '100%'; }
@@ -4054,6 +4075,8 @@ html[data-auth="open"] #gate {
       if (xhr.status === 401) {
         pendingUpload = {
           resume: function () {
+            // 登录后恢复同一上传会话：重新登记 token，旧请求回调和延迟重试才能按当前 token 正确过滤。
+            setUploadToken(token);
             uploadNext(index, ids, files, token, attempt);
           }
         };
@@ -4102,6 +4125,7 @@ html[data-auth="open"] #gate {
     xhr.onerror = function () {
       if (settled) { return; }
       settled = true;
+      if (!uploading || token !== ulToken) { return; }
       if (attempt < 1) {
         setSegmentStatus('upload', t('uploadInterrupted'), 'warning');
         setTimeout(function () {
