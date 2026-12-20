@@ -63,12 +63,12 @@ export struct SendContent {
   @Event onNavigateTo: (name: string, param: Object | undefined) => void =
     (_name: string, _param: Object | undefined) => {
     }
-  // 协议状态提示卡的关闭状态（部分关闭与全部关闭提示共用）：由页面宿主持有并下传
-  // （跨 TabContent 重建保持，不持久化，重启应用后重新提示）
+  // 「部分传输方式已关闭」提示卡的关闭状态（仅部分关闭提示卡可关闭；全部关闭提示卡常驻不可关闭）：
+  // 由页面宿主持有并下传（跨 TabContent 重建保持，不持久化，重启应用后重新提示）
   @Param protocolHintDismissed: boolean = false
   // 本次启动是否允许显示「部分传输方式已关闭」提示（同一关闭状态只提示一次）
   @Param partialProtocolHintVisible: boolean = false
-  // 关闭该提示（本次会话内不再显示）
+  // 关闭「部分传输方式已关闭」提示（本次会话内不再显示）
   @Event onDismissProtocolHint: () => void = () => {
   }
   // 跳转设置页（仅切换页签，不直接改动开关）
@@ -1500,9 +1500,10 @@ export struct SendContent {
 
           // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
           // 仅部分方式关闭时由下方「部分传输方式已关闭」提示卡负责。
-          // 主动禁用不是故障，故取中性/信息语义色（非警示橙），并提供「去设置」入口与关闭入口。
+          // 主动禁用不是故障，故取中性/信息语义色（非警示橙）；提供「去设置」恢复入口，
+          // 作为无可用路径的常驻恢复指引，不提供关闭入口。
           if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
-            this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
+            this.viewModel.webSendAllowed)) {
             Row({ space: DesignTokens.space.sm }) {
               SymbolGlyph($r('sys.symbol.info_circle'))
                 .fontSize(DesignTokens.font.iconInline)
@@ -1523,20 +1524,6 @@ export struct SendContent {
                   this.onOpenSettings();
                 })
                 .id('send_protocol_hint_settings_btn')
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.onDismissProtocolHint();
-                })
-                .id('send_protocol_hint_dismiss')
             }
             .width('100%')
             .padding(DesignTokens.space.md)

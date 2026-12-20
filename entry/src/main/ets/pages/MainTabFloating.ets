@@ -168,7 +168,8 @@ struct MainTabFloating {
   @Local currentTabIndex: number = 0
   // 拖拽悬停状态：驱动全应用高亮遮罩显隐（根容器为拖放目标，onDragEnter 置真 / onDragLeave 复位 / onDrop 处理完毕复位）
   @Local private isDragOver: boolean = false
-  // 「部分/全部传输方式已关闭」提示卡的关闭状态：本次会话内有效、不持久化（协议开关变化后复位）
+  // 「部分传输方式已关闭」提示卡的关闭状态：本次会话内有效、不持久化（协议开关变化后复位）；
+  // 「所有传输方式均已关闭」提示卡不可关闭，不使用该状态
   @Local protocolHintDismissed: boolean = false
   // 本次启动是否允许显示「部分传输方式已关闭」提示：同一关闭状态只提示一次（见启动评估方法）
   @Local partialProtocolHintVisible: boolean = false

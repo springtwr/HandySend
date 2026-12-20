@@ -387,12 +387,12 @@ export function shouldShowPartialProtocolDisabledHint(localSendEnabled: boolean,
 
 /**
  * 「所有传输方式均禁用」提示卡显隐判定（纯函数，可独立测试）：
- * 仅 LocalSend、互传联盟与网页传输总开关都关闭、
- * 且用户未在本次会话内关闭过该提示时显示。
+ * 仅 LocalSend、互传联盟与网页传输总开关都关闭时显示；
+ * 此时应用无可用传输路径，提示卡作为常驻恢复指引，不提供关闭入口。
  */
 export function shouldShowProtocolDisabledHint(localSendEnabled: boolean, mtaEnabled: boolean,
-  webSendEnabled: boolean, dismissed: boolean): boolean {
-  return !localSendEnabled && !mtaEnabled && !webSendEnabled && !dismissed;
+  webSendEnabled: boolean): boolean {
+  return !localSendEnabled && !mtaEnabled && !webSendEnabled;
 }
 
 /** 展开后的发送输入：普通文件与文件夹内文件统一成一次 prepare 的入参。 */

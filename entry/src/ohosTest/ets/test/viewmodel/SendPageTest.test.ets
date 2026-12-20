@@ -460,17 +460,15 @@ export default function SendPageTest() {
       expect(shouldShowPartialProtocolDisabledHint(false, true, true, true)).assertFalse()
     })
 
-    it('protocolDisabledHint_shownOnlyWhenAllOffAndNotDismissed', 0, () => {
+    it('protocolDisabledHint_shownOnlyWhenAllOff', 0, () => {
       // 任一传输方式开启（含独立的网页传输）：不显示任何常驻提示
-      expect(shouldShowProtocolDisabledHint(false, true, false, false)).assertFalse()
-      expect(shouldShowProtocolDisabledHint(true, false, false, false)).assertFalse()
-      expect(shouldShowProtocolDisabledHint(false, false, true, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(false, true, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(true, false, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(false, false, true)).assertFalse()
       // 三者均开启：不显示
-      expect(shouldShowProtocolDisabledHint(true, true, true, false)).assertFalse()
-      // 三种传输方式均关闭且未关闭提示：显示
-      expect(shouldShowProtocolDisabledHint(false, false, false, false)).assertTrue()
-      // 已在本次会话内关闭提示：不再显示
-      expect(shouldShowProtocolDisabledHint(false, false, false, true)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(true, true, true)).assertFalse()
+      // 三种传输方式均关闭：显示（常驻提示卡，无关闭入口）
+      expect(shouldShowProtocolDisabledHint(false, false, false)).assertTrue()
     })
   })
 }
