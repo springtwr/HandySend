@@ -47,8 +47,8 @@ use crate::bridge::web::session::{
     SharedFileTable, TokenSession,
 };
 use crate::bridge::web::upload::{
-    cleanup_session_parts, part_path, remove_part_file_and_dir, UploadFile, UploadSession,
-    UploadState, UploadStore,
+    cleanup_session_parts, part_path, remove_part_file_and_dir, UploadEndReason, UploadFile,
+    UploadSession, UploadState, UploadStore,
 };
 use crate::bridge::web::zip_plan;
 
@@ -1601,10 +1601,14 @@ pub struct WebServiceState {
 }
 
 impl WebServiceState {
-    /// 向浏览器广播会话结束（应用结束任务或服务端超时回收）。
-    pub fn broadcast_session_end(&self, token: &str) {
+    /// 向浏览器广播上传会话结束与原因码（页面据此展示具体失败提示）。
+    pub fn broadcast_session_end(&self, token: &str, reason: UploadEndReason) {
         if let Some(tx) = &self.session_events {
-            let _ = tx.send(token.to_string());
+            let payload = serde_json::json!({
+                "token": token,
+                "reason": reason.as_str(),
+            });
+            let _ = tx.send(payload.to_string());
         }
     }
 
@@ -1711,10 +1715,7 @@ impl WebServiceState {
         for (_, batch) in active_zip {
             batch.cancel();
         }
-        let uploads = {
-            let mut store = lock(&self.uploads);
-            std::mem::take(&mut store.sessions)
-        };
+        let uploads = lock(&self.uploads).end_all(UploadEndReason::ShareEnded);
         for session in uploads.values() {
             remove_tmp_files(session);
         }
@@ -1831,10 +1832,10 @@ impl WebServiceState {
             expired
         };
         for token in closed {
-            let upload = { lock(&self.uploads).sessions.remove(&token) };
+            let upload = { lock(&self.uploads).end(&token, UploadEndReason::PageClosed) };
             if let Some(session) = upload {
                 remove_tmp_files(&session);
-                self.broadcast_session_end(&token);
+                self.broadcast_session_end(&token, UploadEndReason::PageClosed);
                 self.emit(ProgressEvent::Finished { token }).await;
                 log::debug!(
                     "页面关闭宽限期结束，上传会话收尾 token={} ip={}",
@@ -1844,7 +1845,8 @@ impl WebServiceState {
             }
         }
         for (session, reason) in self.sweep_uploads(now) {
-            self.broadcast_session_end(&session.token);
+            let end_reason: UploadEndReason = reason.into();
+            self.broadcast_session_end(&session.token, end_reason);
             remove_tmp_files(&session);
             self.emit(ProgressEvent::Finished {
                 token: session.token.clone(),
@@ -4472,7 +4474,7 @@ fn sanitize_file_name(name: &str) -> String {
 /// 建会话后立即回 202（token/shareId），页面轮询 `/web/upload-status` 等待决策；
 /// token 有效（同 IP）已接受回 200 文件表，待确认回 202；
 /// 无 token 时按 client 且同一批文件复用本页面尚未拿到响应的会话；换批或不同 client 各自建会话；
-/// 上传未开放或分享停止回 404。接受即全量（不再逐文件挑）。
+/// 上传未开放或分享停止回 404 并携带原因码 JSON。接受即全量（不再逐文件挑）。
 async fn prepare_upload(
     body: Incoming,
     query: &HashMap<String, String>,
@@ -4484,11 +4486,11 @@ async fn prepare_upload(
     state.sweep_all(now).await;
     if lock(&state.caps).share_state == ShareState::Stopped {
         log::debug!("分享已结束，拒绝上传请求 ip={}", peer.ip());
-        return text_response(StatusCode::NOT_FOUND, "分享已结束");
+        return upload_reason_response(StatusCode::NOT_FOUND, UploadEndReason::ShareEnded);
     }
     if !lock(&state.caps).upload_enabled {
         log::debug!("上传入口未开放 ip={}", peer.ip());
-        return text_response(StatusCode::NOT_FOUND, "上传未开放");
+        return upload_reason_response(StatusCode::NOT_FOUND, UploadEndReason::UploadDisabled);
     }
     let client_id: String = query.get("client").cloned().unwrap_or_default();
     // 复用：token 有效、同 IP。已接受回表；待确认回 202 供页面继续轮询。
@@ -4613,7 +4615,10 @@ async fn prepare_upload(
     let upload_dir = lock(&state.upload_dir).clone();
     if let Err(e) = std::fs::create_dir_all(&upload_dir) {
         log::error!("创建上传目录失败 dir={} {e:?}", upload_dir.display());
-        return text_response(StatusCode::INTERNAL_SERVER_ERROR, "上传目录不可用");
+        return upload_reason_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            UploadEndReason::SaveFailed,
+        );
     }
     let mut files: HashMap<String, UploadFile> = HashMap::new();
     for entry in prepared.files.iter() {
@@ -4743,7 +4748,8 @@ fn upload_list_response(state: &WebServiceState, token: &str) -> Response<BoxBod
 }
 
 /// `GET /web/upload-status?token=`：只读查询上传会话，供页面等待确认/刷新后恢复。
-/// 同时作为页面心跳：刷新活动时刻并取消离开宽限；会话不存在回 404，归属 IP 不符回 403。
+/// 同时作为页面心跳：刷新活动时刻并取消离开宽限；会话已终结回 404（原因墓碑命中时
+/// 带 `state` 与 `reason` JSON），归属 IP 不符回 403。
 fn upload_status_response(
     query: &HashMap<String, String>,
     state: &WebServiceState,
@@ -4752,37 +4758,50 @@ fn upload_status_response(
     let Some(token) = query.get("token").cloned() else {
         return text_response(StatusCode::BAD_REQUEST, "缺少 token");
     };
+    let peer_ip: String = peer.ip().to_string();
     // 锁内只取快照，文件列表组装与排序放在锁外
-    let (state_text, declared_files, snapshot) = {
+    let active = {
         let uploads = lock(&state.uploads);
-        let Some(session) = uploads.sessions.get(&token) else {
-            return text_response(StatusCode::NOT_FOUND, "会话已结束");
-        };
-        if session.peer_ip != peer.ip().to_string() {
-            log::warn!(
-                "上传状态查询归属校验失败 token={} ip={}",
-                redact_token(&token),
-                peer.ip()
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 token");
+        match uploads.sessions.get(&token) {
+            Some(session) => {
+                if session.peer_ip != peer_ip {
+                    log::warn!(
+                        "上传状态查询归属校验失败 token={} ip={}",
+                        redact_token(&token),
+                        peer.ip()
+                    );
+                    return text_response(StatusCode::FORBIDDEN, "无效 token");
+                }
+                let state_text: &'static str = match session.state {
+                    UploadState::Pending { .. } => "pending",
+                    UploadState::Accepted => "accepted",
+                };
+                let snapshot: Vec<(String, String, u64, bool)> = session
+                    .files
+                    .values()
+                    .map(|file| {
+                        (
+                            file.file_id.clone(),
+                            file.file_name.clone(),
+                            file.size,
+                            file.done,
+                        )
+                    })
+                    .collect();
+                Some((state_text, session.declared_files, snapshot))
+            }
+            None => None,
         }
-        let state_text: &'static str = match session.state {
-            UploadState::Pending { .. } => "pending",
-            UploadState::Accepted => "accepted",
-        };
-        let snapshot: Vec<(String, String, u64, bool)> = session
-            .files
-            .values()
-            .map(|file| {
-                (
-                    file.file_id.clone(),
-                    file.file_name.clone(),
-                    file.size,
-                    file.done,
-                )
-            })
-            .collect();
-        (state_text, session.declared_files, snapshot)
+    };
+    let (state_text, declared_files, snapshot) = match active {
+        Some(active) => active,
+        None => {
+            // 会话已终结：带原因码的 404 JSON 让页面展示具体失败原因。
+            if let Some(reason) = lock(&state.uploads).lookup_end(&token, &peer_ip) {
+                return upload_ended_response(reason);
+            }
+            return text_response(StatusCode::NOT_FOUND, "会话已结束");
+        }
     };
     // 页面仍在轮询即视为存活：取消离开宽限，避免刷新后的待确认会话被宽限收掉。
     state.touch_upload(&token);
@@ -4827,9 +4846,50 @@ fn upload_status_response(
     json_response(StatusCode::OK, &text)
 }
 
+/// 带原因码的上传失败 JSON 响应（页面按原因码映射具体提示）。
+fn upload_reason_response(status: StatusCode, reason: UploadEndReason) -> Response<BoxBody> {
+    #[derive(serde::Serialize)]
+    struct ReasonBody {
+        reason: &'static str,
+    }
+    let text = serde_json::to_string(&ReasonBody {
+        reason: reason.as_str(),
+    })
+    .unwrap_or_else(|_| "{}".to_string());
+    json_response(status, &text)
+}
+
+/// 已终结上传会话的状态查询响应：404 + JSON 状态与原因码。
+fn upload_ended_response(reason: UploadEndReason) -> Response<BoxBody> {
+    #[derive(serde::Serialize)]
+    struct EndedBody {
+        state: &'static str,
+        reason: &'static str,
+    }
+    let text = serde_json::to_string(&EndedBody {
+        state: "ended",
+        reason: reason.as_str(),
+    })
+    .unwrap_or_else(|_| "{}".to_string());
+    json_response(StatusCode::NOT_FOUND, &text)
+}
+
+/// 上传会话已结束/不存在时的 403 响应：命中原因墓碑时带 JSON 原因码。
+fn upload_gone_response(
+    state: &WebServiceState,
+    token: &str,
+    peer_ip: &str,
+    fallback_message: &str,
+) -> Response<BoxBody> {
+    if let Some(reason) = lock(&state.uploads).lookup_end(token, peer_ip) {
+        return upload_reason_response(StatusCode::FORBIDDEN, reason);
+    }
+    text_response(StatusCode::FORBIDDEN, fallback_message)
+}
+
 /// `POST /web/upload?token=&fileId=`：请求体即文件字节，流式追加落盘。
-/// 超声明回 413（删临时文件并摘除该文件条目）；短包回 400；
-/// 完成改名 + `UploadDone`；同文件并发回 409。
+/// 失败响应带原因码 JSON：会话已结束/无效回 403，超声明 413（删临时文件并摘除条目），
+/// 短包/请求体读取失败 400，落盘失败 500；完成改名 + `UploadDone`；同文件并发回 409。
 async fn receive_upload(
     req: Request<Incoming>,
     query: &HashMap<String, String>,
@@ -4850,67 +4910,73 @@ async fn receive_upload(
         );
         return text_response(StatusCode::BAD_REQUEST, "缺少 fileId");
     };
-    // 占位：校验 + 置并发守卫（锁内短操作，IO 在锁外）。
-    let (tmp_path, final_path, total, token_owned, file_id_owned) = {
+    let peer_ip: String = peer.ip().to_string();
+    // 占位：校验 + 置并发守卫（锁内短操作，IO 在锁外）；会话已移除时释放锁后查原因墓碑。
+    let lookup = {
         let mut uploads = lock(&state.uploads);
-        let Some(session) = uploads.sessions.get_mut(token) else {
-            log::debug!(
-                "上传会话不存在或已过期 token={} ip={}",
-                redact_token(token),
-                peer.ip()
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 token");
-        };
-        if session.peer_ip != peer.ip().to_string() {
-            log::warn!(
-                "上传会话归属校验失败 token={} ip={}",
-                redact_token(token),
-                peer.ip()
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 token");
+        match uploads.sessions.get_mut(token) {
+            None => None,
+            Some(session) => {
+                if session.peer_ip != peer_ip {
+                    log::warn!(
+                        "上传会话归属校验失败 token={} ip={}",
+                        redact_token(token),
+                        peer.ip()
+                    );
+                    return text_response(StatusCode::FORBIDDEN, "无效 token");
+                }
+                if !matches!(session.state, UploadState::Accepted) {
+                    log::debug!(
+                        "上传会话尚未接受 token={} ip={}",
+                        redact_token(token),
+                        peer.ip()
+                    );
+                    return text_response(StatusCode::FORBIDDEN, "会话未接受");
+                }
+                let Some(entry) = session.files.get_mut(file_id) else {
+                    log::debug!(
+                        "上传文件不在会话清单 file={} token={}",
+                        file_id,
+                        redact_token(token)
+                    );
+                    return text_response(StatusCode::FORBIDDEN, "无效 fileId");
+                };
+                if entry.done {
+                    log::debug!(
+                        "文件已上传完成，重复请求 file={} token={}",
+                        file_id,
+                        redact_token(token)
+                    );
+                    return text_response(StatusCode::CONFLICT, "文件已上传");
+                }
+                if entry.uploading {
+                    log::debug!(
+                        "文件正在上传，并发请求被拒 file={} token={}",
+                        file_id,
+                        redact_token(token)
+                    );
+                    return text_response(StatusCode::CONFLICT, "文件正在上传中");
+                }
+                entry.uploading = true;
+                session.download_started = true;
+                session.last_activity = now;
+                Some((
+                    part_path(&entry.path),
+                    entry.path.clone(),
+                    entry.size,
+                    token.clone(),
+                    file_id.clone(),
+                ))
+            }
         }
-        if !matches!(session.state, UploadState::Accepted) {
-            log::debug!(
-                "上传会话尚未接受 token={} ip={}",
-                redact_token(token),
-                peer.ip()
-            );
-            return text_response(StatusCode::FORBIDDEN, "会话未接受");
-        }
-        let Some(entry) = session.files.get_mut(file_id) else {
-            log::debug!(
-                "上传文件不在会话清单 file={} token={}",
-                file_id,
-                redact_token(token)
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 fileId");
-        };
-        if entry.done {
-            log::debug!(
-                "文件已上传完成，重复请求 file={} token={}",
-                file_id,
-                redact_token(token)
-            );
-            return text_response(StatusCode::CONFLICT, "文件已上传");
-        }
-        if entry.uploading {
-            log::debug!(
-                "文件正在上传，并发请求被拒 file={} token={}",
-                file_id,
-                redact_token(token)
-            );
-            return text_response(StatusCode::CONFLICT, "文件正在上传中");
-        }
-        entry.uploading = true;
-        session.download_started = true;
-        session.last_activity = now;
-        (
-            part_path(&entry.path),
-            entry.path.clone(),
-            entry.size,
-            token.clone(),
-            file_id.clone(),
-        )
+    };
+    let Some((tmp_path, final_path, total, token_owned, file_id_owned)) = lookup else {
+        log::debug!(
+            "上传会话不存在或已过期 token={} ip={}",
+            redact_token(token),
+            peer.ip()
+        );
+        return upload_gone_response(&state, token, &peer_ip, "无效 token");
     };
     let outcome = stream_upload_body(
         req.into_body(),
@@ -4923,75 +4989,86 @@ async fn receive_upload(
     .await;
     // 收尾（锁内短操作，只做记账与决策；发射与返回在锁外）。
     enum UploadFinish {
-        Gone(&'static str),
+        SaveFailed,
+        BodyFailed,
         Done { received: u64 },
         Overflow,
-        Short { received: u64 },
+        Short,
     }
     let action = {
         let mut uploads = lock(&state.uploads);
-        let Some(session) = uploads.sessions.get_mut(&token_owned) else {
-            remove_part_file_and_dir(&tmp_path);
-            log::debug!(
-                "上传收尾时会话已结束 token={} file={}",
-                redact_token(&token_owned),
-                file_id_owned
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 token");
-        };
-        let Some(entry) = session.files.get_mut(&file_id_owned) else {
-            remove_part_file_and_dir(&tmp_path);
-            log::debug!(
-                "上传收尾时文件条目已移除 token={} file={}",
-                redact_token(&token_owned),
-                file_id_owned
-            );
-            return text_response(StatusCode::FORBIDDEN, "无效 fileId");
-        };
-        entry.uploading = false;
-        session.last_activity = Instant::now();
-        match outcome {
-            UploadOutcome::Complete { received } => {
-                if let Err(e) = std::fs::rename(&tmp_path, &final_path) {
+        match uploads.sessions.get_mut(&token_owned) {
+            None => None,
+            Some(session) => match session.files.get_mut(&file_id_owned) {
+                None => {
                     remove_part_file_and_dir(&tmp_path);
-                    session.files.remove(&file_id_owned);
-                    log::error!(
-                        "上传文件落盘失败 token={} file={} path={}: {e}",
+                    log::debug!(
+                        "上传收尾时文件条目已移除 token={} file={}",
                         redact_token(&token_owned),
-                        file_id_owned,
-                        final_path
+                        file_id_owned
                     );
-                    UploadFinish::Gone("落盘失败")
-                } else {
-                    entry.done = true;
-                    entry.received = received;
-                    UploadFinish::Done { received }
+                    return text_response(StatusCode::FORBIDDEN, "无效 fileId");
                 }
-            }
-            UploadOutcome::Overflow => {
-                remove_part_file_and_dir(&tmp_path);
-                session.files.remove(&file_id_owned);
-                UploadFinish::Overflow
-            }
-            UploadOutcome::Short { received } => {
-                entry.received = received;
-                remove_part_file_and_dir(&tmp_path);
-                UploadFinish::Short { received }
-            }
-            UploadOutcome::BodyError => {
-                remove_part_file_and_dir(&tmp_path);
-                UploadFinish::Gone("请求体读取失败")
-            }
+                Some(entry) => {
+                    entry.uploading = false;
+                    session.last_activity = Instant::now();
+                    Some(match outcome {
+                        UploadOutcome::Complete { received } => {
+                            if let Err(e) = std::fs::rename(&tmp_path, &final_path) {
+                                remove_part_file_and_dir(&tmp_path);
+                                session.files.remove(&file_id_owned);
+                                log::error!(
+                                    "上传文件落盘失败 token={} file={} path={}: {e}",
+                                    redact_token(&token_owned),
+                                    file_id_owned,
+                                    final_path
+                                );
+                                UploadFinish::SaveFailed
+                            } else {
+                                entry.done = true;
+                                entry.received = received;
+                                UploadFinish::Done { received }
+                            }
+                        }
+                        UploadOutcome::Overflow => {
+                            remove_part_file_and_dir(&tmp_path);
+                            session.files.remove(&file_id_owned);
+                            UploadFinish::Overflow
+                        }
+                        UploadOutcome::Short { received } => {
+                            entry.received = received;
+                            remove_part_file_and_dir(&tmp_path);
+                            UploadFinish::Short
+                        }
+                        UploadOutcome::BodyError => {
+                            remove_part_file_and_dir(&tmp_path);
+                            UploadFinish::BodyFailed
+                        }
+                        UploadOutcome::StorageError => {
+                            remove_part_file_and_dir(&tmp_path);
+                            UploadFinish::SaveFailed
+                        }
+                    })
+                }
+            },
         }
     };
+    let Some(action) = action else {
+        remove_part_file_and_dir(&tmp_path);
+        log::debug!(
+            "上传收尾时会话已结束 token={} file={}",
+            redact_token(&token_owned),
+            file_id_owned
+        );
+        return upload_gone_response(&state, &token_owned, &peer_ip, "无效 token");
+    };
     match action {
-        UploadFinish::Gone(message) => {
-            let status = if message == "落盘失败" {
-                StatusCode::INTERNAL_SERVER_ERROR
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            text_response(status, message)
+        UploadFinish::SaveFailed => upload_reason_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            UploadEndReason::SaveFailed,
+        ),
+        UploadFinish::BodyFailed => {
+            upload_reason_response(StatusCode::BAD_REQUEST, UploadEndReason::Interrupted)
         }
         UploadFinish::Done { received } => {
             state
@@ -5006,11 +5083,12 @@ async fn receive_upload(
                 &format!("{{\"ok\":true,\"received\":{received}}}"),
             )
         }
-        UploadFinish::Overflow => text_response(StatusCode::PAYLOAD_TOO_LARGE, "内容超出声明大小"),
-        UploadFinish::Short { received } => text_response(
-            StatusCode::BAD_REQUEST,
-            &format!("内容长度不符，已收 {received}，声明 {total}"),
-        ),
+        UploadFinish::Overflow => {
+            upload_reason_response(StatusCode::PAYLOAD_TOO_LARGE, UploadEndReason::SizeMismatch)
+        }
+        UploadFinish::Short => {
+            upload_reason_response(StatusCode::BAD_REQUEST, UploadEndReason::Interrupted)
+        }
     }
 }
 
@@ -5022,8 +5100,10 @@ enum UploadOutcome {
     Overflow,
     /// 提前结束（已删临时文件）。
     Short { received: u64 },
-    /// 请求体读取失败。
+    /// 请求体读取失败（网络中断、读超时、会话已结束）。
     BodyError,
+    /// 本地落盘失败（创建临时文件/写盘/flush 失败）。
+    StorageError,
 }
 
 /// 请求体流式追加到临时文件（上限为声明大小；进度按绝对字节上报）。
@@ -5043,14 +5123,14 @@ async fn stream_upload_body(
     if let Some(parent) = tmp_path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
             log::error!("创建上传临时目录失败 path={}: {e}", parent.display());
-            return UploadOutcome::BodyError;
+            return UploadOutcome::StorageError;
         }
     }
     let mut file = match tokio::fs::File::create(tmp_path).await {
         Ok(file) => file,
         Err(e) => {
             log::error!("创建上传临时文件失败 path={}: {e}", tmp_path.display());
-            return UploadOutcome::BodyError;
+            return UploadOutcome::StorageError;
         }
     };
     let mut received: u64 = 0;
@@ -5127,7 +5207,7 @@ async fn stream_upload_body(
                 file_id,
                 tmp_path.display()
             );
-            return UploadOutcome::BodyError;
+            return UploadOutcome::StorageError;
         }
         received += chunk.len() as u64;
         if throttle.allow(Instant::now()) {
@@ -5152,7 +5232,7 @@ async fn stream_upload_body(
             file_id,
             tmp_path.display()
         );
-        return UploadOutcome::BodyError;
+        return UploadOutcome::StorageError;
     }
     if received == total {
         UploadOutcome::Complete { received }

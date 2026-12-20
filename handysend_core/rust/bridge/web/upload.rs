@@ -13,12 +13,101 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot;
 
 use crate::bridge::temp_workspace;
 use crate::bridge::web::session::{SessionEndReason, SessionTimeouts};
+
+/// 上传失败/终结原因（HTTP JSON、SSE 与墓碑共用原因码，页面据此展示具体提示）。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UploadEndReason {
+    /// 应用端拒绝接收（含确认前落盘目标准备失败）。
+    Declined,
+    /// 等待确认超时。
+    PendingTimeout,
+    /// 已接受但浏览器未开始上传。
+    PeerNoUpload,
+    /// 传输中长时间无数据。
+    PeerIdle,
+    /// 应用端主动结束任务。
+    UserCancelled,
+    /// 页面关闭宽限到期。
+    PageClosed,
+    /// 分享结束或服务停止。
+    ShareEnded,
+    /// 网页上传入口未开启。
+    UploadDisabled,
+    /// 接收端落盘失败（写盘/改名失败或上传目录不可用）。
+    SaveFailed,
+    /// 文件大小与声明不一致。
+    SizeMismatch,
+    /// 上传请求体读取失败/传输中断。
+    Interrupted,
+}
+
+impl UploadEndReason {
+    /// 稳定原因码（页面按此映射文案，修改需同步单页映射表）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Declined => "declined",
+            Self::PendingTimeout => "pending_timeout",
+            Self::PeerNoUpload => "peer_no_upload",
+            Self::PeerIdle => "peer_idle",
+            Self::UserCancelled => "user_cancelled",
+            Self::PageClosed => "page_closed",
+            Self::ShareEnded => "share_ended",
+            Self::UploadDisabled => "upload_disabled",
+            Self::SaveFailed => "save_failed",
+            Self::SizeMismatch => "size_mismatch",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    /// 解析 ArkTS 传入的原因码；未知值返回 `None`，由调用方按会话阶段推断。
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "declined" => Some(Self::Declined),
+            "pending_timeout" => Some(Self::PendingTimeout),
+            "peer_no_upload" => Some(Self::PeerNoUpload),
+            "peer_idle" => Some(Self::PeerIdle),
+            "user_cancelled" => Some(Self::UserCancelled),
+            "page_closed" => Some(Self::PageClosed),
+            "share_ended" => Some(Self::ShareEnded),
+            "upload_disabled" => Some(Self::UploadDisabled),
+            "save_failed" => Some(Self::SaveFailed),
+            "size_mismatch" => Some(Self::SizeMismatch),
+            "interrupted" => Some(Self::Interrupted),
+            _ => None,
+        }
+    }
+}
+
+impl From<SessionEndReason> for UploadEndReason {
+    fn from(reason: SessionEndReason) -> Self {
+        match reason {
+            SessionEndReason::Declined => Self::Declined,
+            SessionEndReason::PendingTimeout => Self::PendingTimeout,
+            SessionEndReason::PeerNoDownload => Self::PeerNoUpload,
+            SessionEndReason::PeerIdle => Self::PeerIdle,
+        }
+    }
+}
+
+/// 终结原因墓碑保留时长：足够页面轮询或刷新恢复拿到具体失败原因。
+const UPLOAD_END_TTL: Duration = Duration::from_secs(300);
+
+/// 已终结上传会话的原因墓碑（token 移除后短期保留供页面查询）。
+#[derive(Clone, Debug)]
+struct UploadEnd {
+    /// 终结原因码。
+    reason: UploadEndReason,
+    /// 归属对端 IP（只对本客户端下发的 token 生效）。
+    peer_ip: String,
+    /// 记录时刻。
+    at: Instant,
+}
 
 /// 未完成上传的临时目录（网页协议子目录；与最终文件同父目录，保证原子改名）。
 pub(crate) fn part_dir(final_path: &str) -> PathBuf {
@@ -101,6 +190,8 @@ pub struct UploadStore {
     pub sessions: HashMap<String, UploadSession>,
     /// 超时配置（与下载同口径）。
     pub timeouts: SessionTimeouts,
+    /// 已终结会话的原因墓碑（token → 原因；短期保留，防无限增长）。
+    ended: HashMap<String, UploadEnd>,
 }
 
 impl UploadStore {
@@ -135,9 +226,61 @@ impl UploadStore {
         }
     }
 
-    /// 拒绝：发送拒绝并移除会话（调用方负责清理已落盘的临时文件）。
+    /// 记录终结原因墓碑并清理过期条目。
+    fn record_end(&mut self, session: &UploadSession, reason: UploadEndReason, now: Instant) {
+        self.ended
+            .retain(|_, entry| now.saturating_duration_since(entry.at) < UPLOAD_END_TTL);
+        self.ended.insert(
+            session.token.clone(),
+            UploadEnd {
+                reason,
+                peer_ip: session.peer_ip.clone(),
+                at: now,
+            },
+        );
+    }
+
+    /// 移除会话并记录终结原因（调用方负责清理已落盘的临时文件）。
+    pub fn end(&mut self, token: &str, reason: UploadEndReason) -> Option<UploadSession> {
+        let session = self.sessions.remove(token)?;
+        self.record_end(&session, reason, Instant::now());
+        Some(session)
+    }
+
+    /// 全部活跃会话按同一原因终结（停止分享/服务切换），返回被终结会话供清理。
+    pub fn end_all(&mut self, reason: UploadEndReason) -> HashMap<String, UploadSession> {
+        let sessions = std::mem::take(&mut self.sessions);
+        let now = Instant::now();
+        for session in sessions.values() {
+            self.record_end(session, reason, now);
+        }
+        sessions
+    }
+
+    /// 查询已终结会话的原因（仅令牌归属 IP 且墓碑未过期时返回）。
+    pub fn lookup_end(&self, token: &str, peer_ip: &str) -> Option<UploadEndReason> {
+        let entry = self.ended.get(token)?;
+        if entry.peer_ip != peer_ip {
+            return None;
+        }
+        if Instant::now().saturating_duration_since(entry.at) >= UPLOAD_END_TTL {
+            return None;
+        }
+        Some(entry.reason)
+    }
+
+    /// 按会话当前阶段推断未显式指定原因时的终结原因。
+    fn infer_end_reason(session: &UploadSession) -> UploadEndReason {
+        match &session.state {
+            UploadState::Pending { .. } => UploadEndReason::PendingTimeout,
+            UploadState::Accepted if !session.download_started => UploadEndReason::PeerNoUpload,
+            UploadState::Accepted => UploadEndReason::PeerIdle,
+        }
+    }
+
+    /// 拒绝：发送拒绝、移除会话并记录拒绝原因墓碑（调用方负责清理临时文件）。
     pub fn decline(&mut self, token: &str) -> Option<UploadSession> {
-        let mut session = self.sessions.remove(token)?;
+        let mut session = self.end(token, UploadEndReason::Declined)?;
         if let UploadState::Pending { decision_tx } = &mut session.state {
             if let Some(tx) = decision_tx.take() {
                 let _ = tx.send(false);
@@ -146,16 +289,20 @@ impl UploadStore {
         Some(session)
     }
 
-    /// 过期：移除会话、清理未完成的临时文件并移除空临时目录，
-    /// 丢弃决策发送端（等待方收 408）。
-    pub fn expire(&mut self, token: &str) -> bool {
-        let Some(session) = self.sessions.remove(token) else {
-            return false;
-        };
+    /// 过期/应用主动结束：移除会话、记录终结原因并清理未完成的临时文件；
+    /// 未显式给出原因时按会话阶段推断。返回实际生效的原因（会话不存在返回 `None`）。
+    pub fn expire(
+        &mut self,
+        token: &str,
+        reason: Option<UploadEndReason>,
+    ) -> Option<UploadEndReason> {
+        let session = self.sessions.remove(token)?;
+        let actual = reason.unwrap_or_else(|| Self::infer_end_reason(&session));
+        self.record_end(&session, actual, Instant::now());
         // 只清理未完成的临时文件：已完成条目已改名为最终交付文件，
         // 不能因为会话过期把用户已收到的文件删掉。
         cleanup_session_parts(&session);
-        true
+        Some(actual)
     }
 
     /// 刷新活动时刻。
@@ -217,8 +364,10 @@ impl UploadStore {
 
     /// 终结超时会话并返回（会话，原因）：待确认超 `pending`，
     /// 已接受且从未开始上传超 `wait_first_file`。
-    /// 返回完整会话，调用方负责清理临时文件。
+    /// 同时记录终结原因墓碑；返回完整会话，调用方负责清理临时文件。
     pub fn sweep(&mut self, now: Instant) -> Vec<(UploadSession, SessionEndReason)> {
+        self.ended
+            .retain(|_, entry| now.saturating_duration_since(entry.at) < UPLOAD_END_TTL);
         let timeouts = self.timeouts;
         let expired: Vec<(String, SessionEndReason)> = self
             .sessions
@@ -254,6 +403,7 @@ impl UploadStore {
         let mut ended: Vec<(UploadSession, SessionEndReason)> = Vec::new();
         for (token, reason) in expired {
             if let Some(session) = self.sessions.remove(&token) {
+                self.record_end(&session, reason.into(), now);
                 ended.push((session, reason));
             }
         }
@@ -337,6 +487,11 @@ mod tests {
         assert!(store.decline("up-2").is_some());
         assert_eq!(rx.try_recv().unwrap(), false);
         assert!(!store.contains("up-2"));
+        assert_eq!(
+            store.lookup_end("up-2", "192.168.1.2"),
+            Some(UploadEndReason::Declined)
+        );
+        assert_eq!(store.lookup_end("up-2", "192.168.1.3"), None);
     }
 
     #[test]
@@ -344,8 +499,52 @@ mod tests {
         let mut store = UploadStore::default();
         let (session, mut rx) = pending_session("up-3");
         store.insert_pending(session);
-        assert!(store.expire("up-3"));
+        assert_eq!(
+            store.expire("up-3", None),
+            Some(UploadEndReason::PendingTimeout)
+        );
         assert!(rx.try_recv().is_err());
+        assert_eq!(
+            store.lookup_end("up-3", "192.168.1.2"),
+            Some(UploadEndReason::PendingTimeout)
+        );
+    }
+
+    #[test]
+    fn test_expire_upload_uses_explicit_reason() {
+        let mut store = UploadStore::default();
+        let (mut session, _rx) = pending_session("up-explicit");
+        session.state = UploadState::Accepted;
+        session.download_started = true;
+        store.insert_pending(session);
+        assert_eq!(
+            store.expire("up-explicit", Some(UploadEndReason::UserCancelled)),
+            Some(UploadEndReason::UserCancelled)
+        );
+        assert_eq!(
+            store.lookup_end("up-explicit", "192.168.1.2"),
+            Some(UploadEndReason::UserCancelled)
+        );
+    }
+
+    #[test]
+    fn test_end_all_records_share_ended_for_each_session() {
+        let mut store = UploadStore::default();
+        let (first, _rx) = pending_session("up-all-1");
+        let (second, _rx) = pending_session("up-all-2");
+        store.insert_pending(first);
+        store.insert_pending(second);
+        let ended = store.end_all(UploadEndReason::ShareEnded);
+        assert_eq!(ended.len(), 2);
+        assert!(store.sessions.is_empty());
+        assert_eq!(
+            store.lookup_end("up-all-1", "192.168.1.2"),
+            Some(UploadEndReason::ShareEnded)
+        );
+        assert_eq!(
+            store.lookup_end("up-all-2", "192.168.1.2"),
+            Some(UploadEndReason::ShareEnded)
+        );
     }
 
     #[test]
@@ -579,10 +778,18 @@ mod tests {
         let (session, _rx) = pending_session("up-4");
         store.insert_pending(session);
         std::thread::sleep(Duration::from_millis(20));
-        let ended = store.sweep(Instant::now());
+        let now = Instant::now();
+        let ended = store.sweep(now);
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].0.token, "up-4");
         assert_eq!(ended[0].1, SessionEndReason::PendingTimeout);
+        assert_eq!(
+            store.lookup_end("up-4", "192.168.1.2"),
+            Some(UploadEndReason::PendingTimeout)
+        );
+        // 墓碑到期后清扫：不再向页面下发旧原因。
+        store.sweep(now + UPLOAD_END_TTL + Duration::from_secs(1));
+        assert_eq!(store.lookup_end("up-4", "192.168.1.2"), None);
     }
 
     #[test]

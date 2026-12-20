@@ -70,13 +70,13 @@ let burstSeq: number = 0;
 
 let acceptInvoker: ((token: string) => void) | undefined = undefined;
 let declineInvoker: ((token: string) => void) | undefined = undefined;
-// 待确认超时：通知原生层结束决策通道，使浏览器收到 408 而非无限等待
-let expireInvoker: ((token: string) => void) | undefined = undefined;
+// 结束上传会话并通知原生层清理：由应用侧判定的超时/取消原因码随 SSE 回传给网页展示
+let expireInvoker: ((token: string, reason: string) => void) | undefined = undefined;
 
 export function setWebUploadInvokers(
   accept: (token: string) => void,
   decline: (token: string) => void,
-  expire?: (token: string) => void): void {
+  expire?: (token: string, reason: string) => void): void {
   acceptInvoker = accept;
   declineInvoker = decline;
   expireInvoker = expire;
@@ -169,19 +169,19 @@ export function handleWebUploadIdleTimeout(token: string): void {
   if (current.stage === SessionStage.awaitingConfirmation) {
     logger.debug('网页上传待确认超时 token=' + redactSessionToken(ctx.token));
     if (expireInvoker !== undefined) {
-      expireInvoker(ctx.token);
+      expireInvoker(ctx.token, 'pending_timeout');
     }
     finish(ctx.unifiedId, SessionStage.cancelled, '待确认超时', 'pending_timeout');
   } else if (ctx.knownFiles.size === 0) {
     logger.debug('网页上传等待对方开始超时 token=' + redactSessionToken(ctx.token));
     if (expireInvoker !== undefined) {
-      expireInvoker(ctx.token);
+      expireInvoker(ctx.token, 'peer_no_upload');
     }
     finish(ctx.unifiedId, SessionStage.cancelled, '对方未上传任何文件', 'peer_no_upload');
   } else {
     logger.debug('网页上传空闲超时 token=' + redactSessionToken(ctx.token));
     if (expireInvoker !== undefined) {
-      expireInvoker(ctx.token);
+      expireInvoker(ctx.token, 'peer_idle');
     }
     finish(ctx.unifiedId, SessionStage.failed, '对端长时间无数据', 'peer_idle');
   }
@@ -449,7 +449,7 @@ const adapter: SessionAdapter = {
     // 结束服务端上传会话：移除暂存会话并清理应用保留临时区里的半成品；
     // 正在写入的请求体会在下个读块发现会话已消失并中止。
     if (expireInvoker !== undefined) {
-      expireInvoker(key);
+      expireInvoker(key, 'user_cancelled');
     }
     textPreviewCache.delete(sessionId);
     // 服务端会话移除后必须同步收口统一会话，否则任务会一直停留在进行中

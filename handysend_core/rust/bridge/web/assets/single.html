@@ -1672,7 +1672,7 @@ html[data-auth="open"] #gate {
     startReceive: '开启接收',
     pickFirst: '先去选文件',
     waitingConfirm: '等待对方确认中…（请让对方打开应用确认）',
-    rejected: '对方已拒绝请求。',
+    rejected: '对方拒绝接收。',
     confirmTimeoutRetry: '对方未及时确认，请让对方打开应用后刷新页面重试。',
     shareEndedRetry: '分享已结束，请刷新页面重试。',
     requestFailedRetry: '请求失败，请刷新页面重试。',
@@ -1681,6 +1681,10 @@ html[data-auth="open"] #gate {
     uploadDone: '发送完成。',
     uploadFailedRetry: '发送失败，请重试。',
     uploadInterrupted: '网络错误，发送已中断。',
+    uploadPeerIdle: '长时间无数据，发送已中断。',
+    uploadCancelled: '对方已取消接收。',
+    uploadSaveFailed: '接收端保存文件失败，请检查存储空间后重试。',
+    uploadSizeMismatch: '文件大小与声明不一致，请重新选择文件后重试。',
     uploadInProgress: '上次发送仍在进行中…',
     restoreInterrupted: '上次发送已中断，请重新发送。',
     pinTitle: '请输入访问码',
@@ -2669,21 +2673,38 @@ html[data-auth="open"] #gate {
     scheduleListReload();
   }
 
-  /** 上传会话结束：结束本次发送并恢复可重试入口；下载已改用批次 ended 事件。 */
-  function handleSessionEnd(token) {
-    if (!token || token !== ulToken) {
+  /** 解析 SSE session-end 数据：新格式为 {token, reason}，兼容旧格式纯 token。 */
+  function parseSessionEnd(raw) {
+    try {
+      var data = JSON.parse(raw);
+      if (data && typeof data.token === 'string') {
+        return {
+          token: data.token,
+          reason: typeof data.reason === 'string' ? data.reason : ''
+        };
+      }
+    } catch (_e) {
+    }
+    return { token: raw || '', reason: '' };
+  }
+
+  /** 上传会话结束：按服务端给出的终结原因结束本次发送并恢复可重试入口；下载已改用批次 ended 事件。 */
+  function handleSessionEnd(raw) {
+    var end = parseSessionEnd(raw);
+    if (!end.token || end.token !== ulToken) {
       return;
     }
+    var reasonKey = uploadEndKey(end.reason);
     // 刷新后恢复中：旧会话结束即恢复正常发送入口
     if (restoringUpload) {
-      endRestoredUpload();
+      endRestoredUpload(reasonKey || 'uploadFailedRetry');
       return;
     }
     clearUploadRetry();
     clearUploadStatusTimer();
     setUploading(false);
     pendingUpload = null;
-    setSegmentStatus('upload', t('restoreInterrupted'), 'warning');
+    setSegmentStatus('upload', t(reasonKey || 'restoreInterrupted'), 'warning');
     setUploadToken('');
   }
 
@@ -3512,6 +3533,55 @@ html[data-auth="open"] #gate {
 
   // ========== 上传（发送） ==========
 
+  // 上传失败/终结原因码 → 页面提示文案键（与 Rust UploadEndReason 原因码保持一致）。
+  var UPLOAD_END_TEXT = {
+    declined: 'rejected',
+    pending_timeout: 'confirmTimeoutRetry',
+    peer_no_upload: 'restoreInterrupted',
+    peer_idle: 'uploadPeerIdle',
+    user_cancelled: 'uploadCancelled',
+    page_closed: 'restoreInterrupted',
+    share_ended: 'shareEndedRetry',
+    upload_disabled: 'uploadOffHint',
+    save_failed: 'uploadSaveFailed',
+    size_mismatch: 'uploadSizeMismatch',
+    interrupted: 'uploadInterrupted'
+  };
+
+  function uploadEndKey(reason) {
+    if (reason && Object.prototype.hasOwnProperty.call(UPLOAD_END_TEXT, reason)) {
+      return UPLOAD_END_TEXT[reason];
+    }
+    return '';
+  }
+
+  // 失败响应可能携带原因码 JSON；非 JSON 或无原因时返回空串，由调用方回退通用提示。
+  function readUploadReason(response) {
+    return response.text().then(function (text) {
+      try {
+        var data = JSON.parse(text);
+        if (data && typeof data.reason === 'string') {
+          return data.reason;
+        }
+      } catch (_e) {
+      }
+      return '';
+    }).catch(function () {
+      return '';
+    });
+  }
+
+  function readXhrUploadReason(xhr) {
+    try {
+      var data = JSON.parse(xhr.responseText || '');
+      if (data && typeof data.reason === 'string') {
+        return data.reason;
+      }
+    } catch (_e) {
+    }
+    return '';
+  }
+
   var selectedFiles = [];
 
   // 选择结果与清除入口：文件选择后显示数量与清空按钮。
@@ -3802,7 +3872,7 @@ html[data-auth="open"] #gate {
 
   function scheduleUploadRetry(dtos, files, maxAttempts) {
     if (uploadRetryTimer >= 0 || uploadRetryCount >= maxAttempts) {
-      failUpload('uploadFailedRetry');
+      failUpload('networkErrorRetry');
       return;
     }
     uploadRetryCount++;
@@ -3823,12 +3893,14 @@ html[data-auth="open"] #gate {
     uploadRetryCount = 0;
   }
 
-  // statusKey 为空时保留调用方已设置的具体状态（拒绝/超时/网络错误等）
+  // statusKey 为空时保留调用方已设置的具体状态（拒绝/超时/网络错误等）；
+  // 传入原因码时映射到对应提示，传入文案键时直接使用。
   function failUpload(statusKey) {
     clearUploadRetry();
     clearUploadStatusTimer();
     if (statusKey) {
-      setSegmentStatus('upload', t(statusKey), 'warning');
+      var key = uploadEndKey(statusKey) || statusKey;
+      setSegmentStatus('upload', t(key), 'warning');
     }
     // 放弃本次上传即结束服务端会话，避免下一次发送与旧会话并存
     finishUploadSession(ulToken);
@@ -3862,34 +3934,57 @@ html[data-auth="open"] #gate {
       });
     }
     if (response.status === 404) {
-      failUpload('shareEndedRetry');
-      return undefined;
+      return readUploadReason(response).then(function (reason) {
+        failUpload(uploadEndKey(reason) || 'shareEndedRetry');
+        return undefined;
+      });
     }
     if (!response.ok) {
-      setSegmentStatus('upload', t('requestFailedRetry') + '（' + response.status + '）', 'warning');
-      failUpload();
-      return undefined;
+      return readUploadReason(response).then(function (reason) {
+        var key = uploadEndKey(reason);
+        if (key) {
+          setSegmentStatus('upload', t(key), 'warning');
+        } else {
+          setSegmentStatus('upload', t('requestFailedRetry') + '（' + response.status + '）', 'warning');
+        }
+        failUpload();
+        return undefined;
+      });
     }
     return undefined;
   }
 
   /** 建会话已返回 202：轮询等待应用确认，确认后开始逐文件上传。 */
   function waitForUploadAccept(dtos, files, token) {
-    pendingUpload = {
+    // 本次轮询的待恢复状态：会话结束/被新发送替换/登录后重建后，旧响应一律忽略。
+    var waitState = {
       resume: function () {
         waitForUploadAccept(dtos, files, token);
       }
     };
+    pendingUpload = waitState;
     request(BASE + '/web/upload-status?token=' + encodeURIComponent(token), { cache: 'no-store' })
       .then(function (response) {
-        if (response.status === 403 || response.status === 404) {
-          failUpload('uploadFailedRetry');
+        if (!uploading || pendingUpload !== waitState) {
           return undefined;
+        }
+        if (response.status === 403 || response.status === 404) {
+          return readUploadReason(response).then(function (reason) {
+            if (!uploading || pendingUpload !== waitState) {
+              return undefined;
+            }
+            failUpload(uploadEndKey(reason) || 'uploadFailedRetry');
+            return undefined;
+          });
         }
         if (!response.ok) {
           throw new Error('status ' + response.status);
         }
         return response.json().then(function (data) {
+          // 等待期间会话已由 SSE 或其他路径结束：不再恢复轮询或开始上传。
+          if (!uploading || pendingUpload !== waitState) {
+            return;
+          }
           if (data.state === 'accepted') {
             pendingUpload = null;
             clearUploadRetry();
@@ -3906,6 +4001,9 @@ html[data-auth="open"] #gate {
       .catch(function (err) {
         if (err && err.authRequired) {
           // 登录后由 submitGate 恢复
+          return;
+        }
+        if (!uploading || pendingUpload !== waitState) {
           return;
         }
         uploadStatusTimer = setTimeout(function () {
@@ -3962,9 +4060,19 @@ html[data-auth="open"] #gate {
         showGate('');
         return;
       }
+      if (xhr.status === 403) {
+        // 会话已被拒绝/取消/超时回收：按服务端原因提示；无原因时回退通用失败。
+        var endKey = uploadEndKey(readXhrUploadReason(xhr));
+        if (endKey) {
+          failUpload(endKey);
+        } else {
+          setSegmentStatus('upload', t('uploadFailedRetry'), 'warning');
+          failUpload();
+        }
+        return;
+      }
       if (xhr.status === 413) {
-        setSegmentStatus('upload', t('uploadFailedRetry') + '（413）', 'warning');
-        failUpload();
+        failUpload('size_mismatch');
         return;
       }
       // 单文件失败仅在可恢复时原地重试一次，避免整批重新建会话
@@ -3975,8 +4083,21 @@ html[data-auth="open"] #gate {
         }, 1500);
         return;
       }
-      setSegmentStatus('upload', t('uploadFailedRetry') + '（' + xhr.status + '）', 'warning');
-      failUpload();
+      if (xhr.status === 0 || xhr.status === 400) {
+        failUpload('uploadInterrupted');
+        return;
+      }
+      if (xhr.status === 500) {
+        failUpload('save_failed');
+        return;
+      }
+      var failureKey = uploadEndKey(readXhrUploadReason(xhr));
+      if (failureKey) {
+        failUpload(failureKey);
+      } else {
+        setSegmentStatus('upload', t('uploadFailedRetry') + '（' + xhr.status + '）', 'warning');
+        failUpload();
+      }
     };
     xhr.onerror = function () {
       if (settled) { return; }
@@ -4042,8 +4163,10 @@ html[data-auth="open"] #gate {
     request(BASE + '/web/upload-status?token=' + encodeURIComponent(ulToken), { cache: 'no-store' })
       .then(function (response) {
         if (response.status === 403 || response.status === 404) {
-          endRestoredUpload();
-          return undefined;
+          return readUploadReason(response).then(function (reason) {
+            endRestoredUpload(uploadEndKey(reason) || 'uploadFailedRetry');
+            return undefined;
+          });
         }
         if (!response.ok) {
           throw new Error('status ' + response.status);
@@ -4133,14 +4256,14 @@ html[data-auth="open"] #gate {
     }
   }
 
-  /** 旧会话已结束：恢复正常发送入口，等待用户重新选择文件发送。 */
-  function endRestoredUpload() {
+  /** 旧会话已结束：按传入提示文案键展示结束原因并恢复正常发送入口。 */
+  function endRestoredUpload(statusKey) {
     if (!restoringUpload) {
       return;
     }
     clearUploadStatusTimer();
     restoringUpload = false;
-    setSegmentStatus('upload', t('uploadFailedRetry'), 'warning');
+    setSegmentStatus('upload', t(statusKey || 'uploadFailedRetry'), 'warning');
     setUploadToken('');
     setUploading(false);
     $('upload-progress').innerHTML = '';

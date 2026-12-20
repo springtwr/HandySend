@@ -16,6 +16,7 @@ use handysend_core::bridge::web::server::{
     bind_loopback, run_server, ProgressEvent, WebServiceState,
 };
 use handysend_core::bridge::web::session::{FileSource, SharedFile};
+use handysend_core::bridge::web::upload::UploadEndReason;
 use tokio::sync::mpsc;
 
 /// 起服并返回句柄、地址与进度接收端（调用方负责 abort）。
@@ -476,6 +477,12 @@ async fn test_single_page_and_unknown_path() {
         "单文件上传只应在可恢复失败时重试，且同一次请求只处理一个终态"
     );
     assert!(
+        body.contains("UPLOAD_END_TEXT")
+            && body.contains("readUploadReason")
+            && body.contains("uploadSizeMismatch"),
+        "单页应按服务端原因码展示上传失败提示"
+    );
+    assert!(
         body.contains("handysend_dl_token"),
         "下载 token 应存于会话存储，刷新后可复用会话"
     );
@@ -723,7 +730,7 @@ async fn test_file_events_broadcasts_revision() {
     handle.abort();
 }
 
-/// 会话结束广播：应用主动结束或超时回收时通知 SSE 页面。
+/// 会话结束广播：应用主动结束或超时回收时通知 SSE 页面并携带原因码。
 #[tokio::test]
 async fn test_session_end_broadcasts_token() {
     let (handle, _addr, state, _rx, _ctx) = spawn_with_files(vec![("f1", "a.txt", b"abc")]).await;
@@ -732,12 +739,14 @@ async fn test_session_end_broadcasts_token() {
         .as_ref()
         .expect("测试服务应启用会话事件广播")
         .subscribe();
-    state.broadcast_session_end("token-1");
-    let token = tokio::time::timeout(Duration::from_secs(5), events.recv())
+    state.broadcast_session_end("token-1", UploadEndReason::Declined);
+    let payload = tokio::time::timeout(Duration::from_secs(5), events.recv())
         .await
         .expect("等待会话结束广播超时")
         .expect("会话事件通道关闭");
-    assert_eq!(token, "token-1");
+    let value: serde_json::Value = serde_json::from_str(&payload).expect("广播应为原因 JSON");
+    assert_eq!(value["token"].as_str(), Some("token-1"));
+    assert_eq!(value["reason"].as_str(), Some("declined"));
     handle.abort();
 }
 
@@ -2765,29 +2774,94 @@ async fn test_stale_upload_parts_cleaned_on_next_upload() {
     handle.abort();
 }
 
-/// 上传拒绝与过期：会话移除后状态查询回 404，临时文件清理。
+/// 上传拒绝与过期：会话移除后状态查询回 404 并携带原因码，临时文件清理。
 #[tokio::test]
 async fn test_upload_decline_and_expire() {
     let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
     let files = "{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":3}]}";
     let body: Vec<u8> = files.as_bytes().to_vec();
-    // 拒绝：202 建会话 → decline → 状态查询 404。
+    // 拒绝：202 建会话 → decline → 状态查询 404 + declined 原因。
     let (status, _, resp) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
     assert_eq!(status, 202);
     let json: serde_json::Value = serde_json::from_str(&resp).expect("建会话响应 JSON");
     let token = json["token"].as_str().expect("token").to_string();
     let removed = state.uploads.lock().unwrap().decline(&token);
     assert!(removed.is_some());
-    let (missing, _, _) = http_get(addr, &format!("/web/upload-status?token={token}")).await;
+    let (missing, _, missing_body) =
+        http_get(addr, &format!("/web/upload-status?token={token}")).await;
     assert_eq!(missing, 404);
-    // 过期：202 建会话 → expire → 状态查询 404。
+    assert!(
+        missing_body.contains("\"reason\":\"declined\""),
+        "拒绝原因应随状态查询下发: {missing_body}"
+    );
+    let (upload_status, _, upload_body) = http_post_bytes(
+        addr,
+        &format!("/web/upload?token={token}&fileId=u1"),
+        b"abc",
+        &[],
+    )
+    .await;
+    assert_eq!(upload_status, 403);
+    assert!(
+        upload_body.contains("\"reason\":\"declined\""),
+        "已拒绝会话的上传请求应携带原因: {upload_body}"
+    );
+    // 过期：202 建会话 → expire → 状态查询 404 + pending_timeout 原因。
     let (status, _, resp) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
     assert_eq!(status, 202);
     let json: serde_json::Value = serde_json::from_str(&resp).expect("建会话响应 JSON");
     let token = json["token"].as_str().expect("token").to_string();
-    assert!(state.uploads.lock().unwrap().expire(&token));
-    let (missing, _, _) = http_get(addr, &format!("/web/upload-status?token={token}")).await;
+    assert_eq!(
+        state
+            .uploads
+            .lock()
+            .unwrap()
+            .expire(&token, Some(UploadEndReason::PendingTimeout)),
+        Some(UploadEndReason::PendingTimeout)
+    );
+    let (missing, _, missing_body) =
+        http_get(addr, &format!("/web/upload-status?token={token}")).await;
     assert_eq!(missing, 404);
+    assert!(
+        missing_body.contains("\"reason\":\"pending_timeout\""),
+        "超时原因应随状态查询下发: {missing_body}"
+    );
+    handle.abort();
+}
+
+/// 上传超时回收：SSE 会话结束与状态查询 404 均携带原因码，页面可按原因提示。
+#[tokio::test]
+async fn test_upload_timeout_sweep_reports_reason() {
+    let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
+    let mut events = state
+        .session_events
+        .as_ref()
+        .expect("测试服务应启用会话事件广播")
+        .subscribe();
+    state.uploads.lock().unwrap().timeouts.pending = Duration::from_millis(10);
+    let body = b"{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":3}]}";
+    let (status, _, resp) = http_post_bytes(addr, "/web/prepare-upload", body, &[]).await;
+    assert_eq!(status, 202);
+    let json: serde_json::Value = serde_json::from_str(&resp).expect("建会话响应 JSON");
+    let token = json["token"].as_str().expect("token").to_string();
+    std::thread::sleep(Duration::from_millis(30));
+    // 任一请求入口都会触发惰性打扫：发一个非法建会话请求触发 sweep_all。
+    let (sweep_status, _, _) = http_post_bytes(addr, "/web/prepare-upload", b"{}", &[]).await;
+    assert_eq!(sweep_status, 400);
+    let payload = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("等待会话结束广播超时")
+        .expect("会话事件通道关闭");
+    let value: serde_json::Value = serde_json::from_str(&payload).expect("广播应为原因 JSON");
+    assert_eq!(value["token"].as_str(), Some(token.as_str()));
+    assert_eq!(value["reason"].as_str(), Some("pending_timeout"));
+    let (missing, _, missing_body) =
+        http_get(addr, &format!("/web/upload-status?token={token}")).await;
+    assert_eq!(missing, 404);
+    assert!(
+        missing_body.contains("\"reason\":\"pending_timeout\""),
+        "超时回收原因应可查询: {missing_body}"
+    );
     handle.abort();
 }
 
@@ -2802,7 +2876,7 @@ async fn test_upload_size_enforcement() {
     )
     .await;
     // 超声明。
-    let (status, _, _) = http_post_bytes(
+    let (status, _, body) = http_post_bytes(
         addr,
         &format!("/web/upload?token={token}&fileId=u1"),
         b"toolong",
@@ -2810,6 +2884,10 @@ async fn test_upload_size_enforcement() {
     )
     .await;
     assert_eq!(status, 413);
+    assert!(
+        body.contains("\"reason\":\"size_mismatch\""),
+        "413 应携带大小不符原因: {body}"
+    );
     let part_dir = state.upload_dir.lock().unwrap().join(".handysend-temp/web");
     assert!(!part_dir.exists(), "超量失败后空临时目录应被删除");
     // 短包。
@@ -2819,7 +2897,7 @@ async fn test_upload_size_enforcement() {
         "{\"files\":[{\"id\":\"u2\",\"fileName\":\"b.txt\",\"size\":10}]}",
     )
     .await;
-    let (status, _, _) = http_post_bytes(
+    let (status, _, body) = http_post_bytes(
         addr,
         &format!("/web/upload?token={token}&fileId=u2"),
         b"short",
@@ -2827,7 +2905,39 @@ async fn test_upload_size_enforcement() {
     )
     .await;
     assert_eq!(status, 400);
+    assert!(
+        body.contains("\"reason\":\"interrupted\""),
+        "短包应携带传输中断原因: {body}"
+    );
     assert!(!part_dir.exists(), "短包失败后空临时目录应被删除");
+    handle.abort();
+}
+
+/// 单文件落盘失败回 500 + save_failed 原因码，页面提示接收端保存失败。
+#[tokio::test]
+async fn test_upload_save_failed_reports_reason() {
+    let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
+    let token = prepare_upload_accepted(
+        addr,
+        &state,
+        "{\"files\":[{\"id\":\"u1\",\"fileName\":\"blocked.txt\",\"size\":3}]}",
+    )
+    .await;
+    // 目标最终路径被同名目录占用：临时文件改名落盘失败。
+    let dir = state.upload_dir.lock().unwrap().clone();
+    std::fs::create_dir(dir.join("blocked.txt")).unwrap();
+    let (status, _, body) = http_post_bytes(
+        addr,
+        &format!("/web/upload?token={token}&fileId=u1"),
+        b"abc",
+        &[],
+    )
+    .await;
+    assert_eq!(status, 500);
+    assert!(
+        body.contains("\"reason\":\"save_failed\""),
+        "落盘失败应携带保存失败原因: {body}"
+    );
     handle.abort();
 }
 
@@ -2895,8 +3005,12 @@ async fn test_upload_not_enabled_and_stopped() {
     state.caps.lock().unwrap().upload_enabled = false;
     let files = "{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":3}]}";
     let body: Vec<u8> = files.as_bytes().to_vec();
-    let (status, _, _) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
+    let (status, _, resp) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
     assert_eq!(status, 404);
+    assert!(
+        resp.contains("\"reason\":\"upload_disabled\""),
+        "上传未开放应携带原因: {resp}"
+    );
     assert!(!state
         .uploads
         .lock()
@@ -2906,8 +3020,12 @@ async fn test_upload_not_enabled_and_stopped() {
         .any(|_| true));
     state.caps.lock().unwrap().upload_enabled = true;
     state.caps.lock().unwrap().share_state = ShareState::Stopped;
-    let (status, _, _) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
+    let (status, _, resp) = http_post_bytes(addr, "/web/prepare-upload", &body, &[]).await;
     assert_eq!(status, 404);
+    assert!(
+        resp.contains("\"reason\":\"share_ended\""),
+        "分享结束应携带原因: {resp}"
+    );
     handle.abort();
 }
 
@@ -2936,6 +3054,13 @@ async fn test_upload_peer_no_upload_sweep() {
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].0.token, token);
     assert!(!state.uploads.lock().unwrap().contains(&token));
+    let (missing, _, missing_body) =
+        http_get(addr, &format!("/web/upload-status?token={token}")).await;
+    assert_eq!(missing, 404);
+    assert!(
+        missing_body.contains("\"reason\":\"peer_no_upload\""),
+        "未上传超时应可查到原因: {missing_body}"
+    );
     handle.abort();
 }
 

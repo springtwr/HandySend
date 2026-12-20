@@ -34,6 +34,10 @@ pub struct WebPageI18n {
     pub upload_done: String,
     pub upload_failed_retry: String,
     pub upload_interrupted: String,
+    pub upload_peer_idle: String,
+    pub upload_cancelled: String,
+    pub upload_save_failed: String,
+    pub upload_size_mismatch: String,
     pub upload_in_progress: String,
     pub restore_interrupted: String,
     pub pin_title: String,
@@ -109,7 +113,7 @@ fn simplified() -> WebPageI18n {
         start_receive: "开启接收".to_string(),
         pick_first: "先去选文件".to_string(),
         waiting_confirm: "等待对方确认中…（请让对方打开应用确认）".to_string(),
-        rejected: "对方已拒绝请求。".to_string(),
+        rejected: "对方拒绝接收。".to_string(),
         confirm_timeout_retry: "对方未及时确认，请让对方打开应用后刷新页面重试。".to_string(),
         share_ended_retry: "分享已结束，请刷新页面重试。".to_string(),
         request_failed_retry: "请求失败，请刷新页面重试。".to_string(),
@@ -118,6 +122,10 @@ fn simplified() -> WebPageI18n {
         upload_done: "发送完成。".to_string(),
         upload_failed_retry: "发送失败，请重试。".to_string(),
         upload_interrupted: "网络错误，发送已中断。".to_string(),
+        upload_peer_idle: "长时间无数据，发送已中断。".to_string(),
+        upload_cancelled: "对方已取消接收。".to_string(),
+        upload_save_failed: "接收端保存文件失败，请检查存储空间后重试。".to_string(),
+        upload_size_mismatch: "文件大小与声明不一致，请重新选择文件后重试。".to_string(),
         upload_in_progress: "上次发送仍在进行中…".to_string(),
         restore_interrupted: "上次发送已中断，请重新发送。".to_string(),
         pin_title: "请输入访问码".to_string(),
@@ -190,7 +198,7 @@ fn traditional() -> WebPageI18n {
         start_receive: "開啟接收".to_string(),
         pick_first: "先去選擇檔案".to_string(),
         waiting_confirm: "等待對方確認中…（請讓對方開啟應用程式確認）".to_string(),
-        rejected: "對方已拒絕請求。".to_string(),
+        rejected: "對方拒絕接收。".to_string(),
         confirm_timeout_retry: "對方未及時確認，請讓對方開啟應用程式後重新整理頁面重試。"
             .to_string(),
         share_ended_retry: "分享已結束，請重新整理頁面重試。".to_string(),
@@ -200,6 +208,10 @@ fn traditional() -> WebPageI18n {
         upload_done: "傳送完成。".to_string(),
         upload_failed_retry: "傳送失敗，請重試。".to_string(),
         upload_interrupted: "網路錯誤，傳送已中斷。".to_string(),
+        upload_peer_idle: "長時間無資料，傳送已中斷。".to_string(),
+        upload_cancelled: "對方已取消接收。".to_string(),
+        upload_save_failed: "接收端儲存檔案失敗，請檢查儲存空間後重試。".to_string(),
+        upload_size_mismatch: "檔案大小與宣告不一致，請重新選擇檔案後重試。".to_string(),
         upload_in_progress: "上次傳送仍在進行中…".to_string(),
         restore_interrupted: "上次傳送已中斷，請重新傳送。".to_string(),
         pin_title: "請輸入存取碼".to_string(),
@@ -273,7 +285,7 @@ fn english() -> WebPageI18n {
         start_receive: "Turn on receiving".to_string(),
         pick_first: "Pick files first".to_string(),
         waiting_confirm: "Waiting for confirmation… (ask them to open the app)".to_string(),
-        rejected: "The request was rejected.".to_string(),
+        rejected: "The receiver declined the transfer.".to_string(),
         confirm_timeout_retry: "The recipient did not confirm in time. Ask them to open the app, then refresh the page and try again.".to_string(),
         share_ended_retry: "The share has ended. Refresh the page and try again.".to_string(),
         request_failed_retry: "Request failed. Refresh the page and try again.".to_string(),
@@ -282,6 +294,10 @@ fn english() -> WebPageI18n {
         upload_done: "Sent.".to_string(),
         upload_failed_retry: "Sending failed. Try again.".to_string(),
         upload_interrupted: "Network error. Sending was interrupted.".to_string(),
+        upload_peer_idle: "No data for too long. Sending was interrupted.".to_string(),
+        upload_cancelled: "The receiver cancelled the transfer.".to_string(),
+        upload_save_failed: "The receiver could not save the file. Check storage and try again.".to_string(),
+        upload_size_mismatch: "File size does not match the upload request. Choose the files again and retry.".to_string(),
         upload_in_progress: "Previous upload is still in progress…".to_string(),
         restore_interrupted: "Previous upload was interrupted. Send again.".to_string(),
         pin_title: "Enter access code".to_string(),
@@ -388,5 +404,21 @@ mod tests {
             json["confirmTimeoutRetry"].as_str().unwrap().len() > 0,
             true
         );
+    }
+
+    #[test]
+    fn test_upload_failure_texts_localized() {
+        assert_eq!(web_page_i18n("zh-CN").rejected, "对方拒绝接收。");
+        assert_eq!(web_page_i18n("zh-CN").upload_cancelled, "对方已取消接收。");
+        assert_eq!(
+            web_page_i18n("zh-Hant").upload_peer_idle,
+            "長時間無資料，傳送已中斷。"
+        );
+        assert_eq!(
+            web_page_i18n("en-US").upload_peer_idle,
+            "No data for too long. Sending was interrupted."
+        );
+        assert!(!web_page_i18n("zh-CN").upload_save_failed.is_empty());
+        assert!(!web_page_i18n("zh-CN").upload_size_mismatch.is_empty());
     }
 }

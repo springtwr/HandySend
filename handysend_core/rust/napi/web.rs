@@ -70,10 +70,11 @@ pub fn decline_web_session(token: String) -> Result<()> {
     Ok(())
 }
 
-/// 令待确认的浏览器会话过期（浏览器收 408；下载/上传两侧都试）。
+/// 令待确认/进行中的上传会话过期并回传页面提示原因（下载无待确认状态）。
+/// `reason` 为原因码（如 `pending_timeout` / `peer_no_upload` / `peer_idle` / `user_cancelled`），缺省按会话阶段推断。
 #[napi]
-pub fn expire_web_session(token: String) -> Result<()> {
-    runtime::expire(&token)
+pub fn expire_web_session(token: String, reason: Option<String>) -> Result<()> {
+    runtime::expire(&token, reason.as_deref())
         .map_err(|e| Error::from_reason(format!("Expire web session failed: {e:#}")))?;
     Ok(())
 }

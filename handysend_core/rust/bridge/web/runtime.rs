@@ -22,7 +22,7 @@ use crate::bridge::state::bridge;
 use crate::bridge::web::caps::ShareState;
 use crate::bridge::web::server::{FileTableChange, ProgressEvent, ShutdownSignal, WebServiceState};
 use crate::bridge::web::session::{FileSource, SharedFile, SharedFileTable};
-use crate::bridge::web::upload::UploadStore;
+use crate::bridge::web::upload::{UploadEndReason, UploadStore};
 
 /// 服务配置（ArkTS 传 JSON，由调用方按 camelCase 组装）。
 #[derive(Debug, serde::Deserialize)]
@@ -476,20 +476,24 @@ pub fn decline(token: &str) -> anyhow::Result<()> {
     match removed {
         Some(session) => {
             crate::bridge::web::server::remove_tmp_files(&session);
+            state.broadcast_session_end(token, UploadEndReason::Declined);
             Ok(())
         }
         None => Err(anyhow::anyhow!("上传会话不存在或已过期: {token}")),
     }
 }
 
-/// 令待确认上传会话过期（浏览器收 408）。
-pub fn expire(token: &str) -> anyhow::Result<()> {
+/// 令待确认/进行中的上传会话过期（应用确认超时或主动结束任务）。
+/// `reason` 为页面提示用的终结原因码；缺省或未知时按会话当前阶段推断。
+pub fn expire(token: &str, reason: Option<&str>) -> anyhow::Result<()> {
     let state = current_state().ok_or_else(|| anyhow::anyhow!("网页服务未运行"))?;
-    if lock(&state.uploads).expire(token) {
-        state.broadcast_session_end(token);
-        return Ok(());
-    }
-    Err(anyhow::anyhow!("上传会话不存在或已过期: {token}"))
+    let explicit: Option<UploadEndReason> = reason.and_then(UploadEndReason::from_code);
+    let expired = { lock(&state.uploads).expire(token, explicit) };
+    let Some(actual) = expired else {
+        return Err(anyhow::anyhow!("上传会话不存在或已过期: {token}"));
+    };
+    state.broadcast_session_end(token, actual);
+    Ok(())
 }
 
 /// 设置浏览器上传的落盘目标（确认前调用；返回实际生效条目数）。

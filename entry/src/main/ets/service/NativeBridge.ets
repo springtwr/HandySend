@@ -334,9 +334,9 @@ export function nativeDeclineWebSession(token: string): void {
   declineWebSession(token);
 }
 
-/** 令待确认的浏览器上传会话过期（浏览器收 408）。 */
-export function nativeExpireWebSession(token: string): void {
-  expireWebSession(token);
+/** 令待确认/进行中的浏览器上传会话过期，并携带页面提示原因（缺省按会话阶段推断）。 */
+export function nativeExpireWebSession(token: string, reason: string = ''): void {
+  expireWebSession(token, reason);
 }
 
 export function nativeRespondTransfer(sessionId: string, accept: boolean,

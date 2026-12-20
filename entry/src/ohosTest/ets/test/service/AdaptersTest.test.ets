@@ -2195,13 +2195,15 @@ export default function AdaptersTest() {
     it('web_upload_idleTimeoutNotifiesNativeAndTerminatesSession', 0, () => {
       resetRegistry()
       let expiredTokens: Array<string> = []
+      let expiredReasons: Array<string> = []
       setWebUploadInvokers(
         (_token: string): void => {
         },
         (_token: string): void => {
         },
-        (token: string): void => {
+        (token: string, reason: string): void => {
           expiredTokens.push(token)
+          expiredReasons.push(reason)
         }
       )
       // 待确认超时：取消并通知原生 expire。
@@ -2248,6 +2250,10 @@ export default function AdaptersTest() {
         expect(idle.errorCode).assertEqual('peer_idle')
       }
       expect(expiredTokens.length).assertEqual(3)
+      expect(expiredReasons.length).assertEqual(3)
+      expect(expiredReasons[0]).assertEqual('pending_timeout')
+      expect(expiredReasons[1]).assertEqual('peer_no_upload')
+      expect(expiredReasons[2]).assertEqual('peer_idle')
       // 已超时终态的 token 再触发收口不应重复通知原生。
       handleWebUploadIdleTimeout('web-timeout-idle-1')
       expect(expiredTokens.length).assertEqual(3)
@@ -2257,7 +2263,7 @@ export default function AdaptersTest() {
         },
         (_token: string): void => {
         },
-        (_token: string): void => {
+        (_token: string, _reason: string): void => {
         }
       )
       resetRegistry()

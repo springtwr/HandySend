@@ -1460,13 +1460,13 @@ export function declineWebUpload(token: string): void {
   notifyChange();
 }
 
-/** 结束原生侧网页上传会话：待确认超时或用户结束任务。 */
-export function expireWebUpload(token: string): void {
+/** 结束原生侧网页上传会话：携带页面提示原因（待确认超时/未开始上传/空闲超时/用户结束任务）。 */
+export function expireWebUpload(token: string, reason: string): void {
   if (token.length === 0) {
     return;
   }
   try {
-    nativeExpireWebSession(token);
+    nativeExpireWebSession(token, reason);
     logger.info('网页上传已结束');
   } catch (_e) {
     // 决策已被处理或会话已过期：属正常竞态
@@ -1496,8 +1496,8 @@ setWebUploadInvokers(
   (token: string): void => {
     declineWebUpload(token);
   },
-  (token: string): void => {
-    expireWebUpload(token);
+  (token: string, reason: string): void => {
+    expireWebUpload(token, reason);
   }
 );
 
