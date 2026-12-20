@@ -13,7 +13,8 @@ import {
   suspendMtaReceiveForSend,
   resumeMtaReceiveAfterSend,
   getMtaReceiveSnapshot,
-  isMtaSendActive
+  isMtaSendActive,
+  shouldResumeMtaReceiveAfterSend
 } from '../../../../main/ets/service/repository/MtaRepository'
 import { initAllPreferences } from '../../../../main/ets/utils/PreferencesUtil'
 import { getTestAppContext } from '../helper/TestContext'
@@ -91,6 +92,15 @@ export default function MtaToggleGateTest() {
         setMtaReceiveEnabled(origReceive)
       }
       done()
+    })
+
+    // 发送期间开启接收（如恢复默认）保留恢复意愿：仅发送全部结束且总/接收开关均开启时恢复
+    it('resume_decision_keeps_intent_enabled_during_send', 0, () => {
+      expect(shouldResumeMtaReceiveAfterSend(false, true, true, true)).assertTrue()
+      expect(shouldResumeMtaReceiveAfterSend(true, false, true, true)).assertTrue()
+      expect(shouldResumeMtaReceiveAfterSend(false, true, true, false)).assertFalse()
+      expect(shouldResumeMtaReceiveAfterSend(false, true, false, true)).assertFalse()
+      expect(shouldResumeMtaReceiveAfterSend(false, false, true, true)).assertFalse()
     })
   })
 }

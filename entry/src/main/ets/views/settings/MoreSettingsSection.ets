@@ -1053,7 +1053,7 @@ export struct MoreSettingsSection {
 
         Divider().color($r('app.color.border_light'))
 
-        // 恢复默认（危险操作，需确认；卡片底部居中红色文字行）
+        // 恢复默认（危险操作，需确认，有活跃传输时提示可能中断；卡片底部居中红色文字行）
         Row() {
           Text($r('app.string.restore_defaults'))
             .fontSize(DesignTokens.font.bodyM)
@@ -1067,7 +1067,9 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.getUIContext().showAlertDialog({
             title: $r('app.string.restore_defaults'),
-            message: $r('app.string.restore_defaults_confirm'),
+            message: hasActiveTransferSessions() ?
+              $r('app.string.restore_defaults_confirm_interrupt') :
+              $r('app.string.restore_defaults_confirm'),
             primaryButton: {
               value: $r('app.string.dialog_cancel'),
               action: () => {

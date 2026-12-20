@@ -134,7 +134,11 @@
     },
     {
       "name": "restore_defaults_confirm",
-      "value": "确定要将所有设置恢复为默认值吗？此操作不可撤销"
+      "value": "确定要将所有设置恢复为默认值吗？"
+    },
+    {
+      "name": "restore_defaults_confirm_interrupt",
+      "value": "当前有传输任务进行中，恢复默认设置可能会中断传输。确定要继续吗？"
     },
     {
       "name": "cache_label",

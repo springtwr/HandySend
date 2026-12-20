@@ -134,7 +134,11 @@
     },
     {
       "name": "restore_defaults_confirm",
-      "value": "Are you sure you want to restore all settings to their defaults? This cannot be undone"
+      "value": "Are you sure you want to restore all settings to their defaults?"
+    },
+    {
+      "name": "restore_defaults_confirm_interrupt",
+      "value": "There are ongoing transfers. Restoring default settings may interrupt them. Do you want to continue?"
     },
     {
       "name": "cache_label",

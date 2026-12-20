@@ -49,6 +49,7 @@ import {
   getEncryptedTransfer,
   isServerRunning,
   isServerRestarting,
+  getPendingReasonCount,
   getLastServerStartError,
   getNoWifiWarning,
   getAllInterfacesDisabled,
@@ -893,7 +894,6 @@ export class SettingsViewModel {
     setMtaAutoConfirmMode(DEFAULT_MTA_AUTO_CONFIRM_MODE);
     this.mtaSimulatedBrandId = DEFAULT_MTA_SIMULATED_BRAND;
     setMtaSimulatedBrand(DEFAULT_MTA_SIMULATED_BRAND);
-    applyMtaSimulatedBrand();
     this.mtaConnectionWarnings = DEFAULT_MTA_CONNECTION_WARNINGS;
     setMtaConnectionWarnings(DEFAULT_MTA_CONNECTION_WARNINGS);
     // 网页方向允许开关复位：值变化时才启停服务，避免无谓操作
@@ -959,10 +959,47 @@ export class SettingsViewModel {
 
     // 刷新设备信息（服务器重启横幅会自动显示）
     refreshDeviceInfo();
+    // 昵称与模拟品牌均已复位后再刷新 MTA 接收对外身份（有活跃会话时由协议层保守跳过）
+    applyMtaSimulatedBrand();
+    // 仅当本次未触发 LocalSend 总开关启停时，才把运行中的服务切到默认配置；
+    // 总开关由关恢复为开时，上面的启动流程已直接读取新默认设置，避免叠加并发重启
+    if (localSendWasEnabled === DEFAULT_LOCALSEND_ENABLED) {
+      this.applyRestoredLocalSendDefaults();
+    }
 
     // 仅当服务器确实以默认设置运行时才清除重启横幅。
     // 不要盲目清除——setHttpsEnabled(true) 等操作可能已设置重启标志
     // 如果服务器曾以非默认值运行（例如 HTTPS=false）。
     // 服务器以新设置重启后，重启横幅会自动消失。
+  }
+
+  /**
+   * 恢复默认后让 LocalSend 运行配置立即生效：
+   * 服务运行中且存在待生效差异时，先取消活跃 LocalSend 会话再重启。
+   * 配置本就等于默认或服务未运行时不重启；恢复默认确认已视为接受可能中断传输。
+   */
+  private applyRestoredLocalSendDefaults(): void {
+    if (!getLocalSendEnabled() || !isServerRunning() || getPendingReasonCount() === 0) {
+      return;
+    }
+    let active: Array<TransferSession> = listActiveSessionsByProtocolKeys(LOCALSEND_SESSION_KEYS);
+    if (active.length > 0) {
+      this.cancelSessions(active);
+    }
+    logger.info('恢复默认后重启 LocalSend：中断活跃会话数=' + active.length.toString());
+    restartLocalSendServer().then((): void => {
+      if (isServerRunning() && getPendingReasonCount() === 0) {
+        logger.info('恢复默认后 LocalSend 重启成功');
+        DialogService.showCenterToast($r('app.string.localsend_restarted_toast'), 2000);
+        return;
+      }
+      let reason: string = getLastServerStartError();
+      logger.warn('恢复默认后 LocalSend 重启未生效：' + reason);
+      DialogService.showCenterToast(reason.length > 0 ? reason :
+        $r('app.string.restart_server_failed'), 3000);
+    }).catch((e: Error): void => {
+      logger.error('恢复默认后 LocalSend 重启异常：' + errorText(e));
+      DialogService.showCenterToast($r('app.string.restart_server_failed'), 3000);
+    });
   }
 }
