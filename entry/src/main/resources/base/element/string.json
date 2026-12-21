@@ -1885,20 +1885,12 @@
       "value": "Fingerprint"
     },
     {
-      "name": "local_device_type",
-      "value": "Device type"
-    },
-    {
       "name": "local_device_model",
       "value": "Device model"
     },
     {
       "name": "local_device_port",
       "value": "Port"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "Broadcast name"
     },
     {
       "name": "local_device_mta_device_id",
@@ -2699,6 +2691,18 @@
     {
       "name": "pin_not_set_label",
       "value": "Not set"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "App version"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "Not enabled"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d enabled"
     }
   ]
 }

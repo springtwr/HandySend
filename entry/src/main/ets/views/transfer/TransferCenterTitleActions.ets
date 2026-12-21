@@ -103,16 +103,11 @@ export function buildTransferCenterSelectionMenu(uiContext: UIContext, selectedC
 
 /**
  * 「本机信息」半模态参数：窄屏底部弹窗两档可拖拽（设置 detents 后 height 失效，
- * 元组首个元素为初始高度，档位顺序不要求递增），首档取近满高以铺开三段信息；
+ * 元组首个元素为初始高度，档位顺序不要求递增），首档取近满高以铺开四段信息；
  * 宽屏（lg/xl）居中弹窗无档位语义，取高度上限（窗口短边 90%）。
- *
- * 半模态内可切换到网络接口页：用户按系统返回键/侧滑时先由 handleBack 退回上一级，
- * 不再直接关闭弹窗；其余关闭方式（下拉、遮罩、关闭按钮）保持原有行为。
- *
- * @param handleBack 返回键/侧滑处理：返回 true 表示已退回上一级、本次不关闭半模态
+ * 网络接口在协议卡片内原位展开，本弹窗不挂返回键拦截，系统返回直接关闭。
  */
-export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint,
-  handleBack: () => boolean): SheetOptions {
+export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint): SheetOptions {
   let options: SheetOptions;
   if (isWideWidth(widthBp)) {
     options = {
@@ -140,16 +135,5 @@ export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint,
       showClose: true
     };
   }
-  options.onWillDismiss = (dismissSheetAction: DismissSheetAction) => {
-    // 仅拦截系统返回（三键 back / 侧滑 / ESC）：下拉、遮罩与关闭按钮仍直接关闭
-    if (dismissSheetAction.reason === DismissReason.PRESS_BACK && handleBack()) {
-      return;
-    }
-    dismissSheetAction.dismiss();
-  };
-  options.onWillSpringBackWhenDismiss = (_springBackAction: SpringBackAction) => {
-    // 不调用 springBack：注册 onWillDismiss 后默认会先回弹再关闭，下拉到底时表现为
-    // 「快速重新弹出一次后关闭」；取消回弹使下拉直接进入关闭流程。
-  };
   return options;
 }
