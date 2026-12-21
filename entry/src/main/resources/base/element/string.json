@@ -449,6 +449,10 @@
       "value": "Start service"
     },
     {
+      "name": "start_server_short",
+      "value": "Start"
+    },
+    {
       "name": "stop_server",
       "value": "Stop"
     },
@@ -714,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "Not connected to a LAN. LocalSend devices may not discover this device."
+      "value": "Not connected to a LAN"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend devices may not discover this device"
     },
     {
       "name": "diagnostic_logs_title",
@@ -870,7 +878,7 @@
     },
     {
       "name": "server_offline_warning",
-      "value": "LocalSend service is not running"
+      "value": "LocalSend is not running"
     },
     {
       "name": "verify_button",
@@ -1085,12 +1093,20 @@
       "value": "Refresh"
     },
     {
+      "name": "web_share_https_title",
+      "value": "Encrypted connection may be blocked"
+    },
+    {
       "name": "web_share_https_hint",
-      "value": "The encrypted connection uses a self-signed certificate and may be blocked by browsers or ad blockers. If downloads fail, turn off encrypted transfer or disable related extensions and try again."
+      "value": "Uses a self-signed certificate. If downloads fail, turn off encrypted transfer or disable related extensions and try again"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "All network interfaces are off. LocalSend cannot work. Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces."
+      "value": "All network interfaces are off"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces"
     },
     {
       "name": "network_interface_desc",
@@ -1370,23 +1386,43 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "Bluetooth is off. MTA cannot be used. Turn on Bluetooth."
+      "value": "Bluetooth is off"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "MTA cannot be used. Turn on Bluetooth"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN is off. LocalSend and MTA cannot be used. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend and MTA cannot be used. Turn on WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN is off. MTA cannot be used. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "MTA cannot be used. Turn on WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN is off. MTA devices can be discovered but cannot transfer. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "MTA devices can be discovered but cannot transfer. Turn on WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "Bluetooth and WLAN are both off. MTA cannot be used. Turn them on and try again."
+      "value": "Bluetooth and WLAN are both off"
+    },
+    {
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "MTA cannot be used. Turn them on and try again"
     },
     {
       "name": "mta_devices_empty_hint",
@@ -1473,16 +1509,24 @@
       "value": "Exit"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s is off"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s is disabled. Related devices and entries will not be shown."
+      "value": "Related devices and entries are hidden"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "All transfer methods off"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "All transfer methods are off. The app cannot be used. Enable at least one transfer method in Settings."
+      "value": "Enable one method to continue"
     },
     {
       "name": "send_protocol_hint_settings",
-      "value": "Go to Settings"
+      "value": "Settings"
     },
     {
       "name": "protocol_disable_confirm_title",
@@ -2261,8 +2305,12 @@
       "value": "The port must differ from the LocalSend port"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "Port %d is in use"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "Port %d is in use; using %d instead. You can change it in Web settings."
+      "value": "Using %d instead. Change it in Web settings"
     },
     {
       "name": "web_port_fallback_value",
@@ -2582,7 +2630,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend nickname applies after restart"
+      "value": "Takes effect after restart"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2638,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend settings take effect after restart"
+      "value": "Takes effect after restart"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "LocalSend transfers will be interrupted"
+      "value": "Interrupts active transfers"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2670,7 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "External sharing supports up to %d files or folders; %d were not imported"
+      "value": "Up to %d items; %d were skipped"
     },
     {
       "name": "settings_group_base",

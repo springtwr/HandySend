@@ -449,6 +449,10 @@
       "value": "启动服务"
     },
     {
+      "name": "start_server_short",
+      "value": "启动"
+    },
+    {
       "name": "stop_server",
       "value": "停止"
     },
@@ -714,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "未连接局域网，LocalSend 设备可能无法发现本机"
+      "value": "未连接局域网"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend 设备可能无法发现本机"
     },
     {
       "name": "diagnostic_logs_title",
@@ -1085,12 +1093,20 @@
       "value": "刷新"
     },
     {
+      "name": "web_share_https_title",
+      "value": "加密连接可能被浏览器拦截"
+    },
+    {
       "name": "web_share_https_hint",
-      "value": "加密连接使用自签名证书，可能被浏览器或广告拦截扩展拦截，若下载失败，请关闭加密传输或禁用相关扩展后重试"
+      "value": "使用自签名证书，下载失败时可关闭加密传输或禁用相关扩展后重试"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "所有网络接口均已关闭，LocalSend 无法使用，请到 设置 > LocalSend > 高级设置 > 网络接口 中开启"
+      "value": "所有网络接口均已关闭"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "请到 设置 > LocalSend > 高级设置 > 网络接口 中开启"
     },
     {
       "name": "network_interface_desc",
@@ -1370,23 +1386,43 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "蓝牙未开启，互传无法使用，请开启蓝牙"
+      "value": "蓝牙未开启"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "互传无法使用，请开启蓝牙"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN 未开启，LocalSend 与互传无法使用，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend 与互传无法使用，请开启 WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN 未开启，互传无法使用，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "互传无法使用，请开启 WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN 未开启，互传设备可被发现但无法传输，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "互传设备可被发现但无法传输，请开启 WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "蓝牙与 WLAN 均未开启，互传无法使用，请开启后重试"
+      "value": "蓝牙与 WLAN 均未开启"
+    },
+    {
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "互传无法使用，请开启后重试"
     },
     {
       "name": "mta_devices_empty_hint",
@@ -1473,12 +1509,20 @@
       "value": "退出"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s 已关闭"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s 已关闭，相关设备与入口将不会显示"
+      "value": "相关设备与入口不再显示"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "所有传输方式均已关闭"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "所有传输方式均已关闭，应用无法使用，请到设置中开启至少一种传输方式"
+      "value": "开启一种传输方式即可使用"
     },
     {
       "name": "send_protocol_hint_settings",
@@ -2261,8 +2305,12 @@
       "value": "端口不能与 LocalSend 端口相同"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "端口 %d 被占用"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "端口 %d 被占用，已改用 %d，可在网页设置中更换端口"
+      "value": "已改用 %d，可在网页设置中更换端口"
     },
     {
       "name": "web_port_fallback_value",
@@ -2582,7 +2630,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend 昵称将在服务重启后生效"
+      "value": "重启服务后生效"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2638,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend 设置将在服务重启后生效"
+      "value": "重启服务后生效"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "重启将中断进行中的 LocalSend 传输"
+      "value": "重启将中断进行中的传输"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2670,7 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "外部分享最多支持 %d 个文件或文件夹，其中 %d 个未导入"
+      "value": "最多支持 %d 个，已忽略 %d 个"
     },
     {
       "name": "settings_group_base",

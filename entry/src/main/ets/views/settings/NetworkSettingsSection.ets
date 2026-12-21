@@ -21,6 +21,7 @@ import { ReceiveSettingsSection } from './ReceiveSettingsSection';
 import { AlertDialogV2, CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import { NoticeBanner, NoticeBannerTone } from '../../components/NoticeBanner';
 
 const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网络设置');
 
@@ -517,39 +518,19 @@ export struct NetworkSettingsSection {
       // 网络警告横幅（服务器运行中时显示；LocalSend 总开关关闭时分组已隐藏）
       // 没有网络连接优先级高于接口关闭
       if (this.viewModel.noWifiWarning && this.viewModel.serverReady) {
-        Row({ space: DesignTokens.space.sm }) {
-          SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-            .fontSize(DesignTokens.font.iconInline)
-            .fontColor([$r('app.color.warning_text')])
-          Text($r('app.string.no_wifi_warning'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.warning_text'))
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding(DesignTokens.space.md)
-        .borderRadius(DesignTokens.radius.lg)
-        .backgroundColor($r('app.color.card_background'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-        .margin({ top: DesignTokens.space.md })
+        NoticeBanner({
+          tone: NoticeBannerTone.warning,
+          title: $r('app.string.no_wifi_warning'),
+          bodyText: $r('app.string.no_wifi_warning_desc')
+        })
+          .margin({ top: DesignTokens.space.md })
       } else if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
-        Row({ space: DesignTokens.space.sm }) {
-          SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-            .fontSize(DesignTokens.font.iconInline)
-            .fontColor([$r('app.color.warning_text')])
-          Text($r('app.string.all_interfaces_disabled_warning'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.warning_text'))
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding(DesignTokens.space.md)
-        .borderRadius(DesignTokens.radius.lg)
-        .backgroundColor($r('app.color.card_background'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-        .margin({ top: DesignTokens.space.md })
+        NoticeBanner({
+          tone: NoticeBannerTone.warning,
+          title: $r('app.string.all_interfaces_disabled_warning'),
+          bodyText: $r('app.string.all_interfaces_disabled_warning_desc')
+        })
+          .margin({ top: DesignTokens.space.md })
       }
 
       // 卡片（标题由设置分组统一渲染）

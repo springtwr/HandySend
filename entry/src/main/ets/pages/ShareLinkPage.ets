@@ -7,6 +7,7 @@ import { WebAccessEntryCard } from '../views/WebAccessEntryCard';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
+import { NoticeBanner, NoticeBannerTone } from '../components/NoticeBanner';
 import { getPageContentMaxWidth, getPageMargin, WidthBreakpointType } from '../common/Breakpoints';
 import { WEB_DOWNLOAD_KEY } from '../service/transfer/adapters/WebDownloadAdapter';
 import { WEB_UPLOAD_KEY } from '../service/transfer/adapters/WebUploadAdapter';
@@ -102,30 +103,6 @@ export struct ShareLinkPage {
       });
   }
 
-  /**
-   * 警告横幅（图标 + 文案，与全局警告横幅同款）。
-   * 面板内同一时刻最多只展示一条：调用方按优先级互斥展示。
-   */
-  @Builder
-  buildWarningBanner(text: ResourceStr) {
-    Row({ space: DesignTokens.space.sm }) {
-      SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.warning_text')])
-
-      Text(text)
-        .fontSize(DesignTokens.font.bodyM)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.warning_text'))
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.card_background'))
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-    .borderRadius(DesignTokens.radius.lg)
-  }
-
   /** 本次挂载的上传免确认开关。 */
   @Builder
   autoAcceptUploadRow() {
@@ -194,12 +171,18 @@ export struct ShareLinkPage {
     return this.viewModel.shouldShowNoFileWarning() || this.viewModel.showHttpsHint;
   }
 
-  /** 端口回退提示文案：默认端口与实际端口。 */
-  private portFallbackText(): string {
+  /** 端口回退标题：默认端口被占用。 */
+  private portFallbackTitle(): string {
+    let template: string = getStringSync(this.getUIContext(),
+      $r('app.string.web_port_fallback_title'));
+    return template.replace('%d', String(this.viewModel.webPreferredPort));
+  }
+
+  /** 端口回退说明：实际改用端口与更换入口。 */
+  private portFallbackBody(): string {
     let template: string = getStringSync(this.getUIContext(),
       $r('app.string.web_port_fallback_warning'));
-    return template.replace('%d', String(this.viewModel.webPreferredPort))
-      .replace('%d', String(this.viewModel.webActualPort));
+    return template.replace('%d', String(this.viewModel.webActualPort));
   }
 
   /**
@@ -208,12 +191,23 @@ export struct ShareLinkPage {
   @Builder
   buildTopWarning() {
     if (this.viewModel.webPortFallback) {
-      this.buildWarningBanner(this.portFallbackText())
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: this.portFallbackTitle(),
+        bodyText: this.portFallbackBody()
+      })
     } else if (!this.viewModel.sendDisabled && this.isSendRunning()) {
       if (this.viewModel.shouldShowNoFileWarning()) {
-        this.buildWarningBanner($r('app.string.web_access_no_file_warning'))
+        NoticeBanner({
+          tone: NoticeBannerTone.warning,
+          title: $r('app.string.web_access_no_file_warning')
+        })
       } else if (this.viewModel.showHttpsHint) {
-        this.buildWarningBanner($r('app.string.web_share_https_hint'))
+        NoticeBanner({
+          tone: NoticeBannerTone.warning,
+          title: $r('app.string.web_share_https_title'),
+          bodyText: $r('app.string.web_share_https_hint')
+        })
       }
     }
   }

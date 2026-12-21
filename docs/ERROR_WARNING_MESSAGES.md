@@ -121,14 +121,21 @@
 
 | 资源键 | English (base) | 简体中文 (zh_CN) | 繁體中文 (zh_Hant) |
 |---|---|---|---|
-| `all_interfaces_disabled_warning` | All network interfaces are off. LocalSend cannot work. Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces. | 所有网络接口均已关闭，LocalSend 无法使用，请到 设置 > LocalSend > 高级设置 > 网络接口 中开启 | 所有網路介面均已關閉，LocalSend 無法使用，請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟 |
-| `no_wifi_warning` | Not connected to a LAN. LocalSend devices may not discover this device. | 未连接局域网，LocalSend 设备可能无法发现本机 | 未連接區域網，LocalSend 裝置可能無法發現本機 |
-| `wifi_off_lan_and_mta_warning` | WLAN is off. LocalSend and MTA cannot be used. Turn on WLAN. | WLAN 未开启，LocalSend 与互传无法使用，请开启 WLAN | WLAN 未開啟，LocalSend 與互傳無法使用，請開啟 WLAN |
-| `mta_bluetooth_off_warning` | Bluetooth is off. MTA cannot be used. Turn on Bluetooth. | 蓝牙未开启，互传无法使用，请开启蓝牙 | 藍牙未開啟，互傳無法使用，請開啟藍牙 |
-| `mta_bt_wifi_off_warning` | Bluetooth and WLAN are both off. MTA cannot be used. Turn them on and try again. | 蓝牙与 WLAN 均未开启，互传无法使用，请开启后重试 | 藍牙與 WLAN 均未開啟，互傳無法使用，請開啟後重試 |
-| `mta_wifi_off_lan_ok_warning` | WLAN is off. MTA devices can be discovered but cannot transfer. Turn on WLAN. | WLAN 未开启，互传设备可被发现但无法传输，请开启 WLAN | WLAN 未開啟，互傳裝置可被發現但無法傳輸，請開啟 WLAN |
-| `mta_wifi_off_standalone_warning` | WLAN is off. MTA cannot be used. Turn on WLAN. | WLAN 未开启，互传无法使用，请开启 WLAN | WLAN 未開啟，互傳無法使用，請開啟 WLAN |
-| `server_offline_warning` | LocalSend service is not running | LocalSend 服务未运行 | LocalSend 服務未執行 |
+| `all_interfaces_disabled_warning` | All network interfaces are off | 所有网络接口均已关闭 | 所有網路介面均已關閉 |
+| `all_interfaces_disabled_warning_desc` | Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces | 请到 设置 > LocalSend > 高级设置 > 网络接口 中开启 | 請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟 |
+| `no_wifi_warning` | Not connected to a LAN | 未连接局域网 | 未連接區域網 |
+| `no_wifi_warning_desc` | LocalSend devices may not discover this device | LocalSend 设备可能无法发现本机 | LocalSend 裝置可能無法發現本機 |
+| `wifi_off_lan_and_mta_warning` | WLAN is off | WLAN 未开启 | WLAN 未開啟 |
+| `wifi_off_lan_and_mta_warning_desc` | LocalSend and MTA cannot be used. Turn on WLAN | LocalSend 与互传无法使用，请开启 WLAN | LocalSend 與互傳無法使用，請開啟 WLAN |
+| `mta_bluetooth_off_warning` | Bluetooth is off | 蓝牙未开启 | 藍牙未開啟 |
+| `mta_bluetooth_off_warning_desc` | MTA cannot be used. Turn on Bluetooth | 互传无法使用，请开启蓝牙 | 互傳無法使用，請開啟藍牙 |
+| `mta_bt_wifi_off_warning` | Bluetooth and WLAN are both off | 蓝牙与 WLAN 均未开启 | 藍牙與 WLAN 均未開啟 |
+| `mta_bt_wifi_off_warning_desc` | MTA cannot be used. Turn them on and try again | 互传无法使用，请开启后重试 | 互傳無法使用，請開啟後重試 |
+| `mta_wifi_off_lan_ok_warning` | WLAN is off | WLAN 未开启 | WLAN 未開啟 |
+| `mta_wifi_off_lan_ok_warning_desc` | MTA devices can be discovered but cannot transfer. Turn on WLAN | 互传设备可被发现但无法传输，请开启 WLAN | 互傳裝置可被發現但無法傳輸，請開啟 WLAN |
+| `mta_wifi_off_standalone_warning` | WLAN is off | WLAN 未开启 | WLAN 未開啟 |
+| `mta_wifi_off_standalone_warning_desc` | MTA cannot be used. Turn on WLAN | 互传无法使用，请开启 WLAN | 互傳無法使用，請開啟 WLAN |
+| `server_offline_warning` | LocalSend is not running | LocalSend 服务未运行 | LocalSend 服務未執行 |
 | `server_status_offline` | Server offline | 服务器离线 | 伺服器離線 |
 | `service_status_no_interface` | Unavailable (no network interface) | 异常（无可用网络接口） | 異常（無可用網路介面） |
 | `network_interface_empty` | No network interfaces detected | 未检测到网络接口 | 未偵測到網路介面 |
@@ -136,22 +143,26 @@
 | `web_access_no_interface` | No available network interface. Web transfer is unavailable. | 没有可用的网络接口，网页传输不可用 | 沒有可用的網路介面，網頁傳輸不可用 |
 | `web_access_no_file_warning` | No file selected to send. | 尚未选择要发送的文件 | 尚未選擇要傳送的檔案 |
 | `web_address_multi_hint` | Multiple network interfaces detected. Make sure the selected network interface is on the same network as the other device. | 检测到多个网络接口，请确保所选网络接口与其他人处于同一网络 | 偵測到多個網路介面，請確保所選網路介面與其他人處於同一網路 |
-| `web_share_https_hint` | The encrypted connection uses a self-signed certificate and may be blocked by browsers or ad blockers. If downloads fail, turn off encrypted transfer or disable related extensions and try again. | 加密连接使用自签名证书，可能被浏览器或广告拦截扩展拦截，若下载失败，请关闭加密传输或禁用相关扩展后重试 | 加密連線使用自簽憑證，可能被瀏覽器或廣告攔截擴充功能攔截，若下載失敗，請關閉加密傳輸或停用相關擴充功能後重試 |
-| `web_port_fallback_warning` | Port %d is in use; using %d instead. You can change it in Web settings. | 端口 %d 被占用，已改用 %d，可在网页设置中更换端口 | 連接埠 %d 被佔用，已改用 %d，可在網頁設定中更換連接埠 |
+| `web_share_https_title` | Encrypted connection may be blocked | 加密连接可能被浏览器拦截 | 加密連線可能被瀏覽器攔截 |
+| `web_share_https_hint` | Uses a self-signed certificate. If downloads fail, turn off encrypted transfer or disable related extensions and try again | 使用自签名证书，下载失败时可关闭加密传输或禁用相关扩展后重试 | 使用自簽憑證，下載失敗時可關閉加密傳輸或停用相關擴充功能後重試 |
+| `web_port_fallback_title` | Port %d is in use | 端口 %d 被占用 | 連接埠 %d 被佔用 |
+| `web_port_fallback_warning` | Using %d instead. Change it in Web settings | 已改用 %d，可在网页设置中更换端口 | 已改用 %d，可在網頁設定中更換連接埠 |
 | `web_port_fallback_value` | Current port %d (default %d in use) | 当前端口 %d（默认 %d 被占用） | 目前連接埠 %d（預設 %d 被佔用） |
 | `share_link_disabled_hint` | Web service is off. | 网页服务已关闭 | 網頁服務已關閉 |
-| `send_all_protocols_disabled_hint` | All transfer methods are off. The app cannot be used. Enable at least one transfer method in Settings. | 所有传输方式均已关闭，应用无法使用，请到设置中开启至少一种传输方式 | 所有傳輸方式均已關閉，應用程式無法使用，請至設定中開啟至少一種傳輸方式 |
-| `send_partial_protocols_disabled_hint` | %s is disabled. Related devices and entries will not be shown. | %s 已关闭，相关设备与入口将不会显示 | %s 已關閉，相關裝置與入口將不會顯示 |
+| `send_all_protocols_disabled_title` | All transfer methods off | 所有传输方式均已关闭 | 所有傳輸方式均已關閉 |
+| `send_all_protocols_disabled_hint` | Enable one method to continue | 开启一种传输方式即可使用 | 開啟一種傳輸方式即可使用 |
+| `send_partial_protocols_disabled_title` | %s is off | %s 已关闭 | %s 已關閉 |
+| `send_partial_protocols_disabled_hint` | Related devices and entries are hidden | 相关设备与入口不再显示 | 相關裝置與入口不再顯示 |
 | `background_receive_desc_notification_required` | Notification permission is required to use this feature | 使用此功能需要开启通知权限 | 使用此功能需要開啟通知權限 |
 | `auto_confirm_on_warning` | Auto-accepting all file transfer requests. Note that this allows anyone on this network to send you files | 自动接受所有文件传输请求。请注意，这会让此网络中的所有人都可以向你发送文件 | 自動接受所有檔案傳輸請求。請注意，這會讓此網路中的所有人都可以向你傳送檔案 |
 | `auto_confirm_paired_warning` | Auto-accepting file requests from favorite devices. Note that while this is not absolutely secure —— someone who knows your favorites list could impersonate a device and send you files — it is safer than allowing any device | 自动接受收藏夹中设备的文件请求。请注意，开启此选项并非绝对安全，但它比"允许任何设备"更安全 | 自動接受收藏夾中裝置的檔案請求。請注意，開啟此選項並非絕對安全，但牠比「允許任何裝置」更安全 |
 | `mta_auto_confirm_on_warning` | Auto-accepting all MTA requests. Anyone nearby can send you files without confirmation. | 将自动接收所有互传请求。附近任何人都可以在不确认的情况下向你发送文件。 | 將自動接收所有互傳請求。附近任何人都可以在不確認的情況下向你傳送檔案。 |
 | `mta_auto_confirm_paired_warning` | Auto-accepting file requests from favorite MTA devices. This is not absolutely secure. If the sender cannot be confirmed as a favorite, you will still need to confirm manually; some devices change their identity after a restart and may need to be favorited again. | 自动接收收藏夹中互传设备的文件请求。请注意，这并非绝对安全；无法确认对方是收藏设备时仍会要求手动确认。部分设备重启后会更换身份标识，可能需要重新收藏。 | 自動接收收藏夾中互傳裝置的檔案請求。請注意，這並非絕對安全；無法確認對方是收藏裝置時仍會要求手動確認。部分裝置重新啟動後會更換身分識別，可能需要重新收藏。 |
 | `settings_pending_title` | %d settings not applied | %d 项设置尚未生效 | %d 項設定尚未生效 |
-| `settings_pending_effect` | LocalSend settings take effect after restart | LocalSend 设置将在服务重启后生效 | LocalSend 設定將在服務重新啟動後生效 |
-| `settings_pending_interrupt_hint` | LocalSend transfers will be interrupted | 重启将中断进行中的 LocalSend 传输 | 重新啟動將中斷進行中的 LocalSend 傳輸 |
+| `settings_pending_effect` | Takes effect after restart | 重启服务后生效 | 重新啟動服務後生效 |
+| `settings_pending_interrupt_hint` | Interrupts active transfers | 重启将中断进行中的传输 | 重新啟動將中斷進行中的傳輸 |
 | `nickname_pending_title` | New nickname not applied | 新昵称尚未生效 | 新暱稱尚未生效 |
-| `nickname_pending_effect` | LocalSend nickname applies after restart | LocalSend 昵称将在服务重启后生效 | LocalSend 暱稱將在服務重新啟動後生效 |
+| `nickname_pending_effect` | Takes effect after restart | 重启服务后生效 | 重新啟動服務後生效 |
 | `protocol_disable_confirm_title` | Turn off %s? | 关闭 %s？ | 關閉 %s？ |
 | `protocol_disable_confirm_message` | Transfers in progress will be interrupted:<br><br>%s | 进行中的传输将被中断：<br><br>%s | 進行中的傳輸將被中斷：<br><br>%s |
 | `portal_risk_title` | Third-party site risk notice | 使用第三方站点的风险提示 | 使用第三方站點的風險提示 |
@@ -198,7 +209,7 @@
 | `clipboard_read_failed` | Failed to read clipboard | 读取剪贴板失败 | 讀取剪貼簿失敗 |
 | `copy_truncated_message` | Content too long, only the first %s was copied | 内容过长，仅复制了前 %s | 內容過長，僅複製了前 %s |
 | `share_truncated_title` | Some shared items were not imported | 部分分享内容未导入 | 部分分享內容未匯入 |
-| `share_truncated_message` | External sharing supports up to %d files or folders; %d were not imported | 外部分享最多支持 %d 个文件或文件夹，其中 %d 个未导入 | 外部分享最多支援 %d 個檔案或資料夾，其中 %d 個未匯入 |
+| `share_truncated_message` | Up to %d items; %d were skipped | 最多支持 %d 个，已忽略 %d 个 | 最多支援 %d 個，已略過 %d 個 |
 | `log_file_unavailable` | File logging unavailable; showing temporary memory logs | 文件日志不可用，当前显示临时内存日志 | 檔案日誌不可用，目前顯示暫存記憶體日誌 |
 | `history_open_file_missing` | File has been moved or deleted | 文件已被移动或删除 | 檔案已被移動或刪除 |
 | `history_open_file_access_denied` | File is temporarily unavailable. Please try again later | 文件暂不可用，请稍后重试 | 檔案暫不可用，請稍後重試 |
@@ -239,5 +250,6 @@
 ## 9. 维护约定
 
 - 三份语言资源 `entry/src/main/resources/{base,zh_CN,zh_Hant}/element/string.json` 的字符串键集合保持一致；新增界面错误/警告文案时同步补齐三语资源。
+- 横幅文案采用「短标题 + 一句说明」两层：长句拆为标题与说明两个资源键（如 `no_wifi_warning` / `no_wifi_warning_desc`），说明不重复标题内容、尽量控制在一行内；新增或调整横幅文案时同步更新本文表格。
 - 新增或调整会话错误码映射时，同步更新 `SessionErrorReason.ets` 映射、对应的三语资源键以及本文 §1 表格。
 - 详情页失败原因与失败文件名单统一经 `SessionErrorReason.ets` 解析并在展示层清理句末标点，不在页面直接展示原始 `errorCode` 或未清理的 `errorMessage`。

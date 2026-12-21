@@ -45,6 +45,10 @@
       "value": "#23344E"
     },
     {
+      "name": "brand_border",
+      "value": "#856EA8FF"
+    },
+    {
       "name": "success_text",
       "value": "#5BA854"
     },
@@ -61,6 +65,10 @@
       "value": "#332927"
     },
     {
+      "name": "warning_border",
+      "value": "#85ED6F21"
+    },
+    {
       "name": "danger_text",
       "value": "#FF5C52"
     },
@@ -71,6 +79,10 @@
     {
       "name": "danger_bg",
       "value": "#332626"
+    },
+    {
+      "name": "danger_border",
+      "value": "#85FF5C52"
     },
     {
       "name": "border_light",

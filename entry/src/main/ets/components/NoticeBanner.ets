@@ -1,0 +1,361 @@
+/**
+ * NoticeBanner.ets — 统一警告 / 错误 / 信息横幅
+ *
+ * 提供两种排版形态，按操作结构自动切换：
+ * - 紧凑形态（无关闭、无次要操作；可无操作或仅一个主操作）：左侧图标 + 标题 / 说明，图标相对
+ *   整块文本垂直居中，右侧可带主操作，不额外占底栏，避免短内容卡片出现空白；
+ * - 三段式形态（有右上角关闭图标或次要操作）：标题行（图标 + 标题 + 右上角 × 关闭）→
+ *   说明行（缩进到标题左缘）→ 操作行（卡片右下角右对齐）。
+ *
+ * 图标使用语义前景色符号、无背景块：三段式标题行字号与标题文字一致，紧凑形态适当放大，
+ * 均与标题或紧凑行文本垂直居中。
+ * 置于自定义弹窗背板上时传 ownSurface=false，由弹窗外壳绘制底色、描边、圆角与阴影；
+ * 页面内浮层卡片传 elevated=true 自带阴影，内嵌横幅保持无阴影。
+ */
+
+import { DesignTokens } from '../common/DesignTokens';
+
+/** 横幅语义：警告（待处理/待确认）、错误（危险/失败）、信息（中性/禁用引导）。 */
+export enum NoticeBannerTone {
+  warning,
+  danger,
+  info
+}
+
+// 三段式标题行图标字号与标题文字一致；紧凑单行结构图标适当放大
+const NOTICE_ICON_SIZE: number = DesignTokens.font.bodyM;
+const NOTICE_COMPACT_ICON_SIZE: number = DesignTokens.font.iconInline;
+const NOTICE_TITLE_LINE_HEIGHT: number = DesignTokens.font.iconInline;
+// 说明行缩进到标题左缘：图标宽度 + 图标与标题间距
+const NOTICE_TEXT_INDENT: number = NOTICE_ICON_SIZE + DesignTokens.space.inner;
+
+/** 语义前景色：图标、次要文字动作与主按钮文字。 */
+export function noticeBannerTextColor(tone: NoticeBannerTone): ResourceColor {
+  if (tone === NoticeBannerTone.danger) {
+    return $r('app.color.danger_text');
+  }
+  if (tone === NoticeBannerTone.info) {
+    return $r('app.color.brand_text');
+  }
+  return $r('app.color.warning_text');
+}
+
+/** 语义浅底色：主按钮底。 */
+export function noticeBannerSoftBgColor(tone: NoticeBannerTone): ResourceColor {
+  if (tone === NoticeBannerTone.danger) {
+    return $r('app.color.danger_bg');
+  }
+  if (tone === NoticeBannerTone.info) {
+    return $r('app.color.brand_soft_bg');
+  }
+  return $r('app.color.warning_bg');
+}
+
+/** 语义柔和描边色。 */
+export function noticeBannerBorderColor(tone: NoticeBannerTone): ResourceColor {
+  if (tone === NoticeBannerTone.danger) {
+    return $r('app.color.danger_border');
+  }
+  if (tone === NoticeBannerTone.info) {
+    return $r('app.color.brand_border');
+  }
+  return $r('app.color.warning_border');
+}
+
+/** 语义图标：警告与错误用感叹号三角，信息用信息圆环。 */
+export function noticeBannerSymbol(tone: NoticeBannerTone): Resource {
+  if (tone === NoticeBannerTone.info) {
+    return $r('sys.symbol.info_circle');
+  }
+  return $r('sys.symbol.exclamationmark_triangle');
+}
+
+@ComponentV2
+export struct NoticeBanner {
+  /** 语义色调（必填） */
+  @Require @Param tone: NoticeBannerTone
+  /** 标题文案（必填；长文案自然换行，不截断） */
+  @Require @Param title: ResourceStr
+  /** 正文说明（可缺省） */
+  @Param bodyText: ResourceStr | undefined = undefined
+  /** 补充说明 / 风险提示（可缺省） */
+  @Param hintText: ResourceStr | undefined = undefined
+  /** 主操作文案（可缺省；缺省且未在加载时不渲染主操作） */
+  @Param primaryText: ResourceStr | undefined = undefined
+  /** 主操作是否显示加载态（加载中替代主按钮渲染） */
+  @Param primaryLoading: boolean = false
+  /** 主操作点击回调 */
+  @Event onPrimary: () => void = () => {
+  }
+  /** 次要文字动作文案（可缺省，如「刷新设备列表」） */
+  @Param secondaryText: ResourceStr | undefined = undefined
+  /** 次要文字动作点击回调 */
+  @Event onSecondary: () => void = () => {
+  }
+  /** 是否显示右上角 × 关闭图标 */
+  @Param dismissible: boolean = false
+  /** 关闭动作点击回调 */
+  @Event onDismiss: () => void = () => {
+  }
+  /** 是否由本组件绘制卡片表面（底色/描边/圆角）；弹窗背板承载时传 false 仅负责排版 */
+  @Param ownSurface: boolean = true
+  /** 是否带浮层阴影（仅 ownSurface=true 时生效） */
+  @Param elevated: boolean = false
+  /** 主操作节点 id（沿用既有定位标识，可缺省） */
+  @Param primaryId: string = ''
+  /** 次要文字动作节点 id */
+  @Param secondaryId: string = ''
+  /** 关闭动作节点 id */
+  @Param dismissId: string = ''
+  /** 主操作加载态节点 id */
+  @Param loadingId: string = ''
+
+  /** 是否存在底部操作行内容（关闭图标归标题行，不计入底部操作）。 */
+  private hasActions(): boolean {
+    return this.secondaryText !== undefined || this.primaryText !== undefined || this.primaryLoading;
+  }
+
+  /** 正文行是否为空。 */
+  private hasBody(): boolean {
+    return this.bodyText !== undefined || this.hintText !== undefined;
+  }
+
+  /** 无关闭且无次要操作时用紧凑内容布局（信息在左；至多一个主操作在右）。 */
+  private useCompactLayout(): boolean {
+    return !this.dismissible && this.secondaryText === undefined;
+  }
+
+  /** 三段式标题行图标：字号与标题一致，在标题行高内居中。 */
+  @Builder
+  iconSymbol() {
+    Row() {
+      SymbolGlyph(noticeBannerSymbol(this.tone))
+        .fontSize(NOTICE_ICON_SIZE)
+        .fontColor([noticeBannerTextColor(this.tone)])
+        .accessibilityLevel('no')
+    }
+    .height(NOTICE_TITLE_LINE_HEIGHT)
+    .alignItems(VerticalAlign.Center)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  /** 紧凑布局图标：适当放大，在标题行高内居中并与文本块居中。 */
+  @Builder
+  compactIconSymbol() {
+    Row() {
+      SymbolGlyph(noticeBannerSymbol(this.tone))
+        .fontSize(NOTICE_COMPACT_ICON_SIZE)
+        .fontColor([noticeBannerTextColor(this.tone)])
+        .accessibilityLevel('no')
+    }
+    .height(NOTICE_TITLE_LINE_HEIGHT)
+    .alignItems(VerticalAlign.Center)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  bodyTextLine() {
+    if (this.bodyText !== undefined) {
+      Text(this.bodyText)
+        .fontSize(DesignTokens.font.bodyS)
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(5)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+  }
+
+  @Builder
+  hintTextLine() {
+    if (this.hintText !== undefined) {
+      Text(this.hintText)
+        .fontSize(DesignTokens.font.bodyS)
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+  }
+
+  /** 标题行右侧关闭图标：热区扩展到最小触控尺寸。 */
+  @Builder
+  closeAction() {
+    SymbolGlyph($r('sys.symbol.xmark'))
+      .fontSize(DesignTokens.font.iconInline)
+      .fontColor([$r('app.color.text_secondary')])
+      .responseRegion({
+        x: -14,
+        y: -14,
+        width: DesignTokens.size.thumbSm,
+        height: DesignTokens.size.thumbSm
+      })
+      .accessibilityText($r('app.string.close'))
+      .onClick(() => {
+        this.onDismiss();
+      })
+      .id(this.dismissId)
+  }
+
+  /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色。 */
+  @Builder
+  secondaryAction() {
+    Button(this.secondaryText)
+      .fontSize(DesignTokens.font.bodyS)
+      .fontWeight(FontWeight.Medium)
+      .height(DesignTokens.size.inlineButton)
+      .fontColor(noticeBannerTextColor(this.tone))
+      .backgroundColor(Color.Transparent)
+      .borderRadius(0)
+      .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
+      .responseRegion({
+        x: 0,
+        y: -10,
+        width: '100%',
+        height: DesignTokens.size.thumbSm
+      })
+      .onClick(() => {
+        this.onSecondary();
+      })
+      .id(this.secondaryId)
+  }
+
+  /** 主操作：语义浅底胶囊 + 语义前景字，不再使用品牌蓝实底跳色。 */
+  @Builder
+  primaryAction() {
+    Button(this.primaryText)
+      .fontSize(DesignTokens.font.bodyS)
+      .fontWeight(FontWeight.Medium)
+      .height(DesignTokens.size.inlineButton)
+      .fontColor(noticeBannerTextColor(this.tone))
+      .backgroundColor(noticeBannerSoftBgColor(this.tone))
+      .borderRadius(DesignTokens.radius.max)
+      .responseRegion({
+        x: 0,
+        y: -10,
+        width: '100%',
+        height: DesignTokens.size.thumbSm
+      })
+      .onClick(() => {
+        this.onPrimary();
+      })
+      .id(this.primaryId)
+  }
+
+  @Builder
+  loadingAction() {
+    LoadingProgress()
+      .width(DesignTokens.font.iconInline)
+      .height(DesignTokens.font.iconInline)
+      .color(noticeBannerTextColor(this.tone))
+      .id(this.loadingId)
+  }
+
+  /** 底部操作项按「次要文字动作 → 加载／主操作」固定顺序输出。 */
+  @Builder
+  actionItems() {
+    if (this.secondaryText !== undefined) {
+      this.secondaryAction()
+    }
+    if (this.primaryLoading) {
+      this.loadingAction()
+    } else if (this.primaryText !== undefined) {
+      this.primaryAction()
+    }
+  }
+
+  build() {
+    Column() {
+      if (this.useCompactLayout()) {
+        // 紧凑布局：信息在左、可带一个主操作在右并垂直居中（无关闭 / 次要操作时）
+        Row({ space: DesignTokens.space.sm }) {
+          Row({ space: DesignTokens.space.inner }) {
+            this.compactIconSymbol()
+            Column({ space: DesignTokens.space.mini }) {
+              Text(this.title)
+                .fontSize(DesignTokens.font.bodyM)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+                .lineHeight(NOTICE_TITLE_LINE_HEIGHT)
+                .width('100%')
+              this.bodyTextLine()
+              this.hintTextLine()
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
+
+          if (this.primaryLoading) {
+            this.loadingAction()
+          } else if (this.primaryText !== undefined) {
+            this.primaryAction()
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      } else {
+        // 三段式：标题行（图标 + 标题 + 可选关闭）→ 说明行 → 右下操作行
+        Row({ space: DesignTokens.space.inner }) {
+          this.iconSymbol()
+          Text(this.title)
+            .fontSize(DesignTokens.font.bodyM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .lineHeight(NOTICE_TITLE_LINE_HEIGHT)
+            .layoutWeight(1)
+
+          if (this.dismissible) {
+            this.closeAction()
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (this.hasBody()) {
+          Row() {
+            Column({ space: DesignTokens.space.mini }) {
+              this.bodyTextLine()
+              this.hintTextLine()
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+          .width('100%')
+          .padding({ left: NOTICE_TEXT_INDENT })
+          .margin({ top: DesignTokens.space.tiny })
+        }
+
+        if (this.hasActions()) {
+          Row({ space: DesignTokens.space.tiny }) {
+            this.actionItems()
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
+          .alignItems(VerticalAlign.Center)
+          // 操作按钮胶囊内部上下已有留白，外间距取小值使文字间距视觉均衡
+          .margin({ top: DesignTokens.space.mini })
+        }
+      }
+    }
+    .width('100%')
+    .padding({
+      left: DesignTokens.space.md,
+      right: DesignTokens.space.md,
+      top: DesignTokens.space.sm,
+      bottom: DesignTokens.space.sm
+    })
+    .backgroundColor(this.ownSurface ? $r('app.color.card_background') : Color.Transparent)
+    .borderRadius(this.ownSurface ? DesignTokens.radius.lg : 0)
+    .border(this.ownSurface ? {
+      width: DesignTokens.component.borderSlim,
+      color: noticeBannerBorderColor(this.tone)
+    } : { width: 0, color: Color.Transparent })
+    .shadow(this.elevated && this.ownSurface ? {
+      radius: 12,
+      color: $r('app.color.shadow_color'),
+      offsetY: 4
+    } : { radius: 0, color: Color.Transparent, offsetY: 0 })
+    .alignItems(HorizontalAlign.Start)
+  }
+}

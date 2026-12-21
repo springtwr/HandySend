@@ -18,6 +18,7 @@ import { DiscoveredDevice, StagedFile, FavoriteDevice } from '../model/Types';
 import { isMtaFavorite } from '../model/DeviceIdentity';
 import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
+import { NoticeBanner, NoticeBannerTone } from './NoticeBanner';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
@@ -45,6 +46,12 @@ import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
 import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送内容');
+
+// 连接警告横幅文案：短标题 + 一句说明
+interface ConnectionWarningCopy {
+  title: ResourceStr
+  body: ResourceStr
+}
 
 @ComponentV2
 export struct SendContent {
@@ -254,41 +261,72 @@ export struct SendContent {
     this.closeSendFailureCard();
   }
 
-  // 连接警告横幅文案：按优先级取一条（无警告时返回 undefined）。
+  // 连接警告文案：按优先级取一条（无警告时返回 undefined），标题与说明分开返回。
   // 互传发现依赖蓝牙、互传传输依赖 WLAN（有线局域网不可替代），故 WLAN 关闭时
   // 需区分局域网是否可用：不可用时与「未连接局域网」合并为同一提示，可用时只提示互传；
   // 局域网警告需服务器就绪。互传相关提示受「显示互传提醒」设置控制（关闭时不提示）。
   // 协议总开关关闭的类别不再提示（主动禁用不是故障，改由中性禁用提示行说明）。
-  private getConnectionWarningText(): ResourceStr | undefined {
+  private getConnectionWarning(): ConnectionWarningCopy | undefined {
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings) {
       if (!this.viewModel.mtaWifiOn && this.viewModel.noWifiWarning) {
         // 该合并提示只在 LocalSend 与互传均开启时成立；LocalSend 已关闭时只说明互传自身的 WLAN 依赖
-        return this.viewModel.localSendEnabled ?
-          $r('app.string.wifi_off_lan_and_mta_warning') :
-          $r('app.string.mta_wifi_off_standalone_warning');
+        return this.viewModel.localSendEnabled ? {
+          title: $r('app.string.wifi_off_lan_and_mta_warning'),
+          body: $r('app.string.wifi_off_lan_and_mta_warning_desc')
+        } : {
+          title: $r('app.string.mta_wifi_off_standalone_warning'),
+          body: $r('app.string.mta_wifi_off_standalone_warning_desc')
+        };
       }
       if (!this.viewModel.mtaWifiOn && !this.viewModel.mtaBluetoothOn) {
-        return $r('app.string.mta_bt_wifi_off_warning');
+        return {
+          title: $r('app.string.mta_bt_wifi_off_warning'),
+          body: $r('app.string.mta_bt_wifi_off_warning_desc')
+        };
       }
       if (!this.viewModel.mtaWifiOn) {
-        return $r('app.string.mta_wifi_off_lan_ok_warning');
+        return {
+          title: $r('app.string.mta_wifi_off_lan_ok_warning'),
+          body: $r('app.string.mta_wifi_off_lan_ok_warning_desc')
+        };
       }
     }
     if (this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady) {
-      return $r('app.string.no_wifi_warning');
+      return {
+        title: $r('app.string.no_wifi_warning'),
+        body: $r('app.string.no_wifi_warning_desc')
+      };
     }
     if (this.viewModel.localSendEnabled && this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
-      return $r('app.string.all_interfaces_disabled_warning');
+      return {
+        title: $r('app.string.all_interfaces_disabled_warning'),
+        body: $r('app.string.all_interfaces_disabled_warning_desc')
+      };
     }
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings && !this.viewModel.mtaBluetoothOn) {
-      return $r('app.string.mta_bluetooth_off_warning');
+      return {
+        title: $r('app.string.mta_bluetooth_off_warning'),
+        body: $r('app.string.mta_bluetooth_off_warning_desc')
+      };
     }
     return undefined;
   }
 
-  // 部分关闭提示文案：动态列出已关闭的传输方式（网页传输默认关闭且面板内自带开启入口，
+  // 连接警告标题（无警告时返回空串；渲染条件仍由 getConnectionWarning() 判定）
+  private connectionWarningTitle(): ResourceStr {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.title : '';
+  }
+
+  // 连接警告补充说明（无警告时缺省）
+  private connectionWarningBody(): ResourceStr | undefined {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.body : undefined;
+  }
+
+  // 部分关闭提示标题：动态列出已关闭的传输方式（网页传输默认关闭且面板内自带开启入口，
   // 不列入本提示；全部关闭时由「所有传输方式均已关闭」提示负责）
-  private partialProtocolHintText(): string {
+  private partialProtocolHintTitle(): string {
     let names: Array<string> = [];
     if (!this.viewModel.localSendEnabled) {
       names.push(getStringSync(this.getUIContext(), $r('app.string.localsend_enabled_label')));
@@ -297,7 +335,7 @@ export struct SendContent {
       names.push(getStringSync(this.getUIContext(), $r('app.string.mta_enabled_label')));
     }
     let template: string = getStringSync(this.getUIContext(),
-      $r('app.string.send_partial_protocols_disabled_hint'));
+      $r('app.string.send_partial_protocols_disabled_title'));
     return template.replace('%s', names.join(' / '));
   }
 
@@ -683,7 +721,7 @@ export struct SendContent {
       backgroundBlurStyle: BlurStyle.NONE,
       cornerRadius: DesignTokens.radius.lg,
       borderWidth: DesignTokens.component.borderSlim,
-      borderColor: $r('app.color.danger_text'),
+      borderColor: $r('app.color.danger_border'),
       shadow: { radius: 12, color: $r('app.color.shadow_color'), offsetY: 4 },
       onDidDisappear: () => {
         if (generation !== this.sendFailureCardGeneration) {
@@ -777,73 +815,30 @@ export struct SendContent {
 
   @Builder
   sendFailureCard() {
-    Row({ space: DesignTokens.space.sm }) {
-      SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.danger_text')])
-
-      Column({ space: DesignTokens.space.mini }) {
-        Text(this.sendFailureTitle)
-          .fontSize(DesignTokens.font.bodyM)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.danger_text'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        if (this.sendFailureBody.length > 0) {
-          Text(this.sendFailureBody)
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(5)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-
-        if (this.sendFailureSuggestRefresh) {
-          Text($r('app.string.send_failure_card_action_refresh'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.brand_text'))
-            .width('100%')
-            .height(DesignTokens.size.inlineButton)
-            .textAlign(TextAlign.Start)
-            .onClick(() => {
-              this.refreshDevicesFromFailureCard();
-            })
-            .id('send_failure_refresh')
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Button(this.sendFailureMulti ? $r('app.string.send_failure_card_action_tasks') :
-        $r('app.string.send_failure_card_action_detail'))
-        .fontSize(DesignTokens.font.bodyS)
-        .height(DesignTokens.size.inlineButton)
-        .fontColor($r('app.color.text_on_color'))
-        .backgroundColor($r('app.color.brand_solid'))
-        .borderRadius(DesignTokens.radius.max)
-        .onClick(() => {
-          this.openFailureTarget();
-        })
-        .id('send_failure_action')
-
-      SymbolGlyph($r('sys.symbol.xmark'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.text_secondary')])
-        .responseRegion({
-          x: -8,
-          y: -8,
-          width: 40,
-          height: 40
-        })
-        .onClick(() => {
-          this.closeSendFailureCard();
-        })
-        .id('send_failure_close')
-    }
-    .width('100%')
-    .padding(DesignTokens.space.md)
     // 底色、圆角、描边与阴影由弹窗外壳统一绘制，内容区只负责排版，避免两层边框
-    .id('send_failure_card')
+    NoticeBanner({
+      tone: NoticeBannerTone.danger,
+      title: this.sendFailureTitle,
+      bodyText: this.sendFailureBody.length > 0 ? this.sendFailureBody : undefined,
+      primaryText: this.sendFailureMulti ? $r('app.string.send_failure_card_action_tasks') :
+        $r('app.string.send_failure_card_action_detail'),
+      onPrimary: (): void => {
+        this.openFailureTarget();
+      },
+      secondaryText: this.sendFailureSuggestRefresh ? $r('app.string.send_failure_card_action_refresh') : undefined,
+      onSecondary: (): void => {
+        this.refreshDevicesFromFailureCard();
+      },
+      dismissible: true,
+      onDismiss: (): void => {
+        this.closeSendFailureCard();
+      },
+      ownSurface: false,
+      primaryId: 'send_failure_action',
+      secondaryId: 'send_failure_refresh',
+      dismissId: 'send_failure_close'
+    })
+      .id('send_failure_card')
   }
 
   // ── 明文发送风险确认弹窗（点击时就地确认，不建任务） ──
@@ -1420,82 +1415,35 @@ export struct SendContent {
         Column() {
           if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
             !this.viewModel.serverRestarting) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_text')])
-
-              Text($r('app.string.server_offline_warning'))
-                .fontSize(DesignTokens.font.bodyM)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.warning_text'))
-                .layoutWeight(1)
-
-              Button($r('app.string.start_server'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.brand_solid'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.viewModel.startServer().then(() => {
-                  }).catch((_e: Error) => {
-                    // 启动失败，保持离线
-                  });
-                })
-                .id('send_server_start_btn')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.card_background'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-            .borderRadius(DesignTokens.radius.lg)
-            .margin({ top: DesignTokens.space.md })
+            NoticeBanner({
+              tone: NoticeBannerTone.warning,
+              title: $r('app.string.server_offline_warning'),
+              primaryText: $r('app.string.start_server_short'),
+              onPrimary: (): void => {
+                this.viewModel.startServer().then(() => {
+                }).catch((_e: Error) => {
+                  // 启动失败，保持离线
+                });
+              },
+              primaryId: 'send_server_start_btn'
+            })
+              .margin({ top: DesignTokens.space.md })
           }
 
           // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
           if (this.viewModel.shareTruncatedCount > 0) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_text')])
-
-              Column({ space: DesignTokens.space.mini }) {
-                Text($r('app.string.share_truncated_title'))
-                  .fontSize(DesignTokens.font.bodyM)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.warning_text'))
-                  .width('100%')
-                Text($r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
-                  this.viewModel.shareTruncatedCount))
-                  .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.viewModel.clearShareTruncatedCount();
-                })
-                .id('send_share_truncated_dismiss')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.card_background'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-            .borderRadius(DesignTokens.radius.lg)
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
+            NoticeBanner({
+              tone: NoticeBannerTone.warning,
+              title: $r('app.string.share_truncated_title'),
+              bodyText: $r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
+                this.viewModel.shareTruncatedCount),
+              dismissible: true,
+              onDismiss: (): void => {
+                this.viewModel.clearShareTruncatedCount();
+              },
+              dismissId: 'send_share_truncated_dismiss'
+            })
+              .margin({ top: DesignTokens.space.md })
           }
 
           // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
@@ -1504,34 +1452,17 @@ export struct SendContent {
           // 作为无可用路径的常驻恢复指引，不提供关闭入口。
           if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
             this.viewModel.webSendAllowed)) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.info_circle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.brand_text')])
-
-              Text($r('app.string.send_all_protocols_disabled_hint'))
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.text_secondary'))
-                .layoutWeight(1)
-
-              Button($r('app.string.send_protocol_hint_settings'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.brand_solid'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.onOpenSettings();
-                })
-                .id('send_protocol_hint_settings_btn')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.brand_soft_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
+            NoticeBanner({
+              tone: NoticeBannerTone.info,
+              title: $r('app.string.send_all_protocols_disabled_title'),
+              bodyText: $r('app.string.send_all_protocols_disabled_hint'),
+              primaryText: $r('app.string.send_protocol_hint_settings'),
+              onPrimary: (): void => {
+                this.onOpenSettings();
+              },
+              primaryId: 'send_protocol_hint_settings_btn'
+            })
+              .margin({ top: DesignTokens.space.md })
           }
 
           // 「部分传输方式已关闭」中性提示卡：同一关闭状态只在状态变化后的首次启动提示一次，
@@ -1539,69 +1470,33 @@ export struct SendContent {
           if (this.partialProtocolHintVisible &&
             shouldShowPartialProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
               this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.info_circle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.brand_text')])
-
-              Text(this.partialProtocolHintText())
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.text_secondary'))
-                .layoutWeight(1)
-
-              Button($r('app.string.send_protocol_hint_settings'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.brand_solid'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.onOpenSettings();
-                })
-                .id('send_partial_protocol_hint_settings_btn')
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.onDismissProtocolHint();
-                })
-                .id('send_partial_protocol_hint_dismiss')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.brand_soft_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
+            NoticeBanner({
+              tone: NoticeBannerTone.info,
+              title: this.partialProtocolHintTitle(),
+              bodyText: $r('app.string.send_partial_protocols_disabled_hint'),
+              primaryText: $r('app.string.send_protocol_hint_settings'),
+              onPrimary: (): void => {
+                this.onOpenSettings();
+              },
+              dismissible: true,
+              onDismiss: (): void => {
+                this.onDismissProtocolHint();
+              },
+              primaryId: 'send_partial_protocol_hint_settings_btn',
+              dismissId: 'send_partial_protocol_hint_dismiss'
+            })
+              .margin({ top: DesignTokens.space.md })
           }
 
           // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠
           // （未连接局域网与未开启 WLAN 在互传场景下是同一件事，故合并为同一条提示）
-          if (this.getConnectionWarningText() !== undefined) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_text')])
-              Text(this.getConnectionWarningText())
-                .fontSize(DesignTokens.font.bodyM)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.warning_text'))
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .borderRadius(DesignTokens.radius.lg)
-            .backgroundColor($r('app.color.card_background'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_text') })
-            .margin({ top: DesignTokens.space.md })
+          if (this.getConnectionWarning() !== undefined) {
+            NoticeBanner({
+              tone: NoticeBannerTone.warning,
+              title: this.connectionWarningTitle(),
+              bodyText: this.connectionWarningBody()
+            })
+              .margin({ top: DesignTokens.space.md })
           }
 
           // 内容区 / 目标区上下纵向排列：内容区有暂存时压缩为摘要，目标区取自然高度，整页纵向滚动

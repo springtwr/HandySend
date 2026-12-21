@@ -465,11 +465,17 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 | Web 分享页段落内空态 | `pages/ShareLinkPage.ets` | 否 | 否 |
 | 会话详情时间线空态 | `views/transfer/SessionTimeline.ets` | 否 | 否 |
 
+### 8.6.1 警告与错误横幅
+
+警告/错误/信息横幅统一由 `components/NoticeBanner.ets` 的 `NoticeBanner` 组件承载：按 `NoticeBannerTone`（warning / danger / info）取语义前景色、浅底色与柔和描边色；
+调用点只传标题、正文/补充说明、操作文案与回调、关闭开关、是否自绘卡片表面（置于自定义弹窗背板上时关闭）与是否带浮层阴影。视觉契约与新增描边 token 见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §3。
+
 ### 8.7 色彩体系
 
 采用 HarmonyOS NEXT 官方系统 Token 色值（宇宙蓝/雪域灰 + 官方 brand、warning、alert、confirm 语义色），浅/深色通过 `base`/`dark` 同名颜色资源成对覆盖；
-品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底），深色 `brand_solid` 保留单一对比切换点；
-语义色按 `success_*`、`warning_*`、`danger_text`/`danger_solid`/`danger_bg` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
+品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底）与 `brand_border`（信息横幅柔和描边），深色 `brand_solid` 保留单一对比切换点；
+语义色按 `success_*`、`warning_*`（含 `warning_border`）、`danger_text`/`danger_solid`/`danger_bg`/`danger_border` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。
+内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
 
 ## 9. 状态管理
 

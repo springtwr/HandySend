@@ -83,6 +83,7 @@ import LogRedactionTest from './utils/LogRedactionTest.test'
 // ── views/ 测试 ──
 import SessionStatusBadgeTest from './views/SessionStatusBadgeTest.test'
 import SessionErrorReasonTest from './views/SessionErrorReasonTest.test'
+import NoticeBannerTest from './views/NoticeBannerTest.test'
 
 // ── service/ 迁移测试（原 Local Test）──
 import SendLogicTest from './service/SendLogicTest.test'
@@ -210,6 +211,7 @@ export default function testsuite() {
   // ── views/ 测试套件 ──
   SessionStatusBadgeTest()
   SessionErrorReasonTest()
+  NoticeBannerTest()
 
   // ── service/ 迁移测试套件 ──
   SendLogicTest()

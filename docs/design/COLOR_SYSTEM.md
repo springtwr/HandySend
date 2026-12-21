@@ -38,14 +38,17 @@
 | `brand_solid` | `#0A59F7` | `#317AF7` | 官方品牌蓝 `brand`，用于主按钮/确认键/访问码块背景、进度条/加载环、装饰圆点、页签选中色等实底/填充；配 `text_on_color` 白字：浅色 5.55:1，深色 3.99:1 |
 | `brand_text` | `#0A59F7` | `#6EA8FF` | 中性背景上的链接、手动访问地址、图标、选中项文字、信息提示；深色取官方品牌蓝同色相提亮值，卡片上 6.62:1、品牌浅底上 5.21:1 |
 | `brand_soft_bg` | `#E7EEFE` | `#23344E` | 品牌浅底：信息徽标/提示卡、图标徽标、胶囊次要按钮、选中态浅底；浅色取官方品牌蓝 10% 叠白，深色取官方品牌蓝 20% 叠卡片；与 `brand_text` 配对（浅色 4.77:1） |
+| `brand_border` | `#850A59F7` | `#856EA8FF` | 信息横幅柔和描边（`NoticeBanner` info 语义，线宽 `component.borderSlim`），取 `brand_text` 52% 透明度（ARGB alpha `#85`） |
 
 ### 语义色
 
 | 角色 | 浅色 | 深色 | 口径 |
 |------|------|------|------|
 | `success_text` / `success_bg` | `#2E7D32` / `#E8F5E7` | `#5BA854` / `#263029` | 成功/在线状态文字、图标 + 浅底徽标；色相取官方 `confirm`（绿），深色直接用官方 `#5BA854`，浅色按同色相压深保证文字 4.5:1；浅底为官方 `confirm` 15% 叠白（深色为官方深色 `confirm` 10% 叠卡片）；实测 4.55:1 / 4.67:1 |
-| `warning_text` / `warning_bg` | `#A84300` / `#FCE9DE` | `#ED6F21` / `#332927` | `warning_text` 用于警告主文案/图标与横幅描边，`warning_bg` 用于紧凑提示条、状态徽标与网页无脚本兜底提示底色；色相取官方 `alert`（橙），深色文字直接用官方 `#ED6F21`（官方深色 `alert #DB6B42` 用于深色浅底），浅色按同色相压深保证可读；浅底为官方 `alert` 15% 叠白（深色为官方深色 `alert` 10% 叠卡片）；`warning_text` 在 `warning_bg` 上实测 5.15:1 / 4.64:1 |
+| `warning_text` / `warning_bg` | `#A84300` / `#FCE9DE` | `#ED6F21` / `#332927` | `warning_text` 用于警告图标、次要文字动作与主按钮文字，`warning_bg` 用于主按钮底、紧凑提示条、状态徽标与网页无脚本兜底提示底色；色相取官方 `alert`（橙），深色文字直接用官方 `#ED6F21`（官方深色 `alert #DB6B42` 用于深色浅底），浅色按同色相压深保证可读；浅底为官方 `alert` 15% 叠白（深色为官方深色 `alert` 10% 叠卡片）；`warning_text` 在 `warning_bg` 上实测 5.15:1 / 4.64:1 |
+| `warning_border` | `#85A84300` | `#85ED6F21` | 警告横幅柔和描边（`NoticeBanner` warning 语义与设置待生效浮卡，线宽 `component.borderSlim`），取 `warning_text` 52% 透明度 |
 | `danger_text` / `danger_bg` | `#D02B2B` / `#FDECE9` | `#FF5C52` / `#332626` | 错误文字、删除/取消/拒绝文字、收藏心形图标等前景 + 浅底；色相取官方 `warning`（红），浅色保留可读性同时取更鲜亮的红，深色提亮保证可读；浅底为官方 `warning` 10% 叠白（深色为官方深色 `warning #D94838` 10% 叠卡片）；实测 4.52:1 / 4.78:1 |
+| `danger_border` | `#85D02B2B` | `#85FF5C52` | 错误横幅与发送失败浮卡柔和描边（`NoticeBanner` danger 语义，线宽 `component.borderSlim`），取 `danger_text` 52% 透明度 |
 | `danger_solid` | `#DB392D` | `#D9363E` | 需要白字的危险实底按钮/圆形移除按钮；浅色取官方 `warning` 色相提亮后的可读值（避免浅色大按钮发暗），配 `text_on_color` 白字 4.53:1 / 4.62:1 |
 
 ### 通用叠加与固定色
@@ -65,8 +68,16 @@
 - 文字层级遵循官方 90%/60%/校准三级；不得将某级替换为不同色温的灰色。
 - 语义色不混用：成功/在线 → `success_*`；警告/待确认 → `warning_*`；错误/危险/删除/取消 → `danger_*`；网页访问码块使用品牌实底 `brand_solid` + `text_on_color`，手动访问地址使用 `brand_text`，不引入通用第二强调色；
   远程传输站点徽标各自独立着色，复用既有语义/文字 token（无需登录 `success_text`、需要登录 `warning_text`、点对点 `brand_text`、大文件 `text_primary`、临时有效 `text_tertiary`）。浅底只用低彩度语义容器，不新增大面积高饱和色块。
-- App 页面内嵌警告横幅采用发送失败浮卡同款卡片结构但去阴影：`card_background` 卡片底 + 1px `warning_text` 描边；图标与 14fp 主文案用 `warning_text`（Medium），补充说明用 `text_secondary` 12fp。浮在页面之上的设置待生效提示沿用同一卡片底与描边并保留 `shadow_color` 阴影；
-  紧凑提示条、状态徽标继续使用 `warning_bg` 浅底。
+- App 警告/错误/信息横幅统一由 `NoticeBanner` 渲染，图标使用语义前景色符号、无背景块，均置于图标容器内居中。布局按操作结构自动切换：
+  - **紧凑形态**（无关闭、无次要操作；可无操作或仅一个主操作，覆盖连接 / 网络警告等纯提示横幅）：左侧图标（`font.iconInline`）+ 标题 / 说明，右侧可带主操作（或加载环）；图标相对整块文本垂直居中，不额外占底部操作行；英文等较长操作文案优先压缩按钮文案与说明长度，避免文字列被挤压；
+  - **三段式形态**（有右上角关闭图标或次要操作，如分享截断、部分传输方式关闭、发送失败浮卡）：① **标题行**——图标字号与 Medium 标题文字一致（`font.bodyM`），标题行高 `font.iconInline`，图标与标题同行垂直居中；
+    行尾右上角放 `×` 关闭图标（热区达到 `size.thumbSm`，文字色 `text_secondary`，不占底部操作行）；
+    ② **说明行**——正文 / 补充说明以 `font.bodyS` `text_secondary` 另起一行并缩进到标题左缘，与标题行相隔 `space.tiny`，始终获得整行宽度；
+    ③ **操作行**——次要文字动作（无底色、语义前景色）与主操作（语义浅底胶囊 + 语义前景字）统一放在卡片右下角并右对齐，顺序固定为「次要动作 → 主操作」；
+    操作行与说明行相隔 `space.mini`（主操作胶囊按钮内部已有上下留白，外间距取小值使「标题—说明」与「说明—按钮文字」视觉间距相近）。
+  卡片本体为 `card_background` 底色 + `component.borderSlim` 语义柔和描边（`warning_border` / `danger_border` / `brand_border`，由对应语义前景色以半透明叠加得到）；横幅操作不再使用品牌蓝实底按钮。
+  浮层卡片（发送失败浮卡、设置待生效提示）保留 `shadow_color` 阴影；置于自定义弹窗背板上的失败浮卡传 `ownSurface=false`，由弹窗外壳绘制底色/描边/圆角/阴影，避免两层边框；
+  紧凑行内提示（大文件提示等）与状态徽标继续使用 `warning_bg` 浅底，不套横幅卡片。
 - 底部浮动页签选中色通过 `BottomTabBarStyle.labelStyle/iconStyle` 显式取 `brand_solid`，避免 `HdsTabs` 深色默认浅蓝（`#5090F8` 附近）与品牌色脱节；未选中态保持系统默认。
 
 ## 4. 内置网页分享页
@@ -74,7 +85,7 @@
 `handysend_core/rust/bridge/web/assets/single.html` 的 CSS 变量与 App 颜色资源使用同一套主题色：`--harmony-brand` = `brand_solid`，`--harmony-brand-text` = `brand_text`，`--harmony-brand-soft-bg` = `brand_soft_bg`（浅底统一取该值，与 App 保持同一深浅），`--harmony-warning` = `warning_text`，
 `--harmony-warning-bg` = `warning_bg`；字体主/次/三级与页面/卡片背景变量与 App 同名角色取值一致。
 
-网页端警告横幅与 App 对齐为无阴影卡片风格：底色取 `--harmony-comp-background-primary`，描边取 1px `--harmony-warning`；微信提示卡操作行分隔线取 `--harmony-comp-divider`；无脚本兜底提示仍使用 `--harmony-warning-bg` 底色。
+网页端警告横幅保持无阴影卡片风格：底色取 `--harmony-comp-background-primary`，描边取 1px 实色 `--harmony-warning`（未随 App 横幅改用半透明柔和描边）；微信提示卡操作行分隔线取 `--harmony-comp-divider`；无脚本兜底提示仍使用 `--harmony-warning-bg` 底色。
 `--harmony-warning-bg-hover` 用于交互悬停：浅色取官方 `alert` 20% 叠白（`rgba(251, 226, 211, 1)`），深色取官方深色 `alert` 11% 叠卡片（`rgba(53, 42, 39, 1)`），与对应 `warning` 文字组合保持 ≥4.5:1。修改 App 品牌/语义色或深浅色表面时须同步网页变量。
 
 ## 5. 已知坑与后续项

@@ -449,6 +449,10 @@
       "value": "啟動服務"
     },
     {
+      "name": "start_server_short",
+      "value": "啟動"
+    },
+    {
       "name": "stop_server",
       "value": "停止"
     },
@@ -714,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "未連接區域網，LocalSend 裝置可能無法發現本機"
+      "value": "未連接區域網"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend 裝置可能無法發現本機"
     },
     {
       "name": "diagnostic_logs_title",
@@ -1085,12 +1093,20 @@
       "value": "重新整理"
     },
     {
+      "name": "web_share_https_title",
+      "value": "加密連線可能被瀏覽器攔截"
+    },
+    {
       "name": "web_share_https_hint",
-      "value": "加密連線使用自簽憑證，可能被瀏覽器或廣告攔截擴充功能攔截，若下載失敗，請關閉加密傳輸或停用相關擴充功能後重試"
+      "value": "使用自簽憑證，下載失敗時可關閉加密傳輸或停用相關擴充功能後重試"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "所有網路介面均已關閉，LocalSend 無法使用，請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟"
+      "value": "所有網路介面均已關閉"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟"
     },
     {
       "name": "network_interface_desc",
@@ -1370,23 +1386,43 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "藍牙未開啟，互傳無法使用，請開啟藍牙"
+      "value": "藍牙未開啟"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "互傳無法使用，請開啟藍牙"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN 未開啟，LocalSend 與互傳無法使用，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend 與互傳無法使用，請開啟 WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN 未開啟，互傳無法使用，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "互傳無法使用，請開啟 WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN 未開啟，互傳裝置可被發現但無法傳輸，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "互傳裝置可被發現但無法傳輸，請開啟 WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "藍牙與 WLAN 均未開啟，互傳無法使用，請開啟後重試"
+      "value": "藍牙與 WLAN 均未開啟"
+    },
+    {
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "互傳無法使用，請開啟後重試"
     },
     {
       "name": "mta_devices_empty_hint",
@@ -1473,12 +1509,20 @@
       "value": "退出"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s 已關閉"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s 已關閉，相關裝置與入口將不會顯示"
+      "value": "相關裝置與入口不再顯示"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "所有傳輸方式均已關閉"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "所有傳輸方式均已關閉，應用程式無法使用，請至設定中開啟至少一種傳輸方式"
+      "value": "開啟一種傳輸方式即可使用"
     },
     {
       "name": "send_protocol_hint_settings",
@@ -2261,8 +2305,12 @@
       "value": "連接埠不能與 LocalSend 連接埠相同"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "連接埠 %d 被佔用"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "連接埠 %d 被佔用，已改用 %d，可在網頁設定中更換連接埠"
+      "value": "已改用 %d，可在網頁設定中更換連接埠"
     },
     {
       "name": "web_port_fallback_value",
@@ -2582,7 +2630,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend 暱稱將在服務重新啟動後生效"
+      "value": "重新啟動服務後生效"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2638,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend 設定將在服務重新啟動後生效"
+      "value": "重新啟動服務後生效"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "重新啟動將中斷進行中的 LocalSend 傳輸"
+      "value": "重新啟動將中斷進行中的傳輸"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2670,7 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "外部分享最多支援 %d 個檔案或資料夾，其中 %d 個未匯入"
+      "value": "最多支援 %d 個，已略過 %d 個"
     },
     {
       "name": "settings_group_base",
