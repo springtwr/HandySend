@@ -7,7 +7,7 @@
  * 页面不承载下载进度与浏览内容，站点数据由 PortalSiteRepository 维护。
  */
 
-import { uiObserver, promptAction } from '@kit.ArkUI';
+import { uiObserver, promptAction, AdvancedDialogV2Button, CustomContentDialogV2 } from '@kit.ArkUI';
 import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
@@ -62,14 +62,13 @@ export struct PortalPage {
     this.closeRiskDialog();
   }
 
-  /** 首次进入：强制确认第三方站点风险；点外部与返回键视为不同意并退出。 */
+  /** 首次进入：强制确认第三方站点风险；不可点击外部关闭，返回键视为不同意并退出。 */
   private openRiskDialog(): void {
     let options: promptAction.CustomDialogOptions = {
       builder: (): void => {
-        this.riskContent()
+        this.riskDialog()
       },
       alignment: DialogAlignment.Center,
-      width: '88%',
       autoCancel: false,
       onWillDismiss: (action: DismissDialogAction): void => {
         action.dismiss();
@@ -538,50 +537,67 @@ export struct PortalPage {
     }
   }
 
-  /** 首次进入的风险声明：三条要点 + 不同意/同意并继续。 */
+  /** 首次进入的风险声明：DialogV2 承载标题与操作区，正文为说明与三条要点。 */
+  @Builder
+  riskDialog() {
+    CustomContentDialogV2({
+      primaryTitle: $r('app.string.portal_risk_title'),
+      contentBuilder: () => {
+        this.riskContent();
+      },
+      buttons: [
+        new AdvancedDialogV2Button({
+          content: $r('app.string.portal_risk_decline'),
+          defaultFocus: true,
+          action: (): void => {
+            this.declineRisk();
+          }
+        }),
+        new AdvancedDialogV2Button({
+          content: $r('app.string.portal_risk_accept'),
+          action: (): void => {
+            this.acceptRisk();
+          }
+        })
+      ]
+    })
+      // 宽屏下限制弹窗最大宽度，避免铺满过宽
+      .constraintSize({ maxWidth: 480 })
+  }
+
   @Builder
   riskContent() {
     Column({ space: DesignTokens.space.md }) {
-      Text($r('app.string.portal_risk_title'))
-        .fontSize(DesignTokens.font.subtitleL)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
-
       Text($r('app.string.portal_risk_intro'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.font.subtitleM)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
+        .textAlign(TextAlign.Start)
 
-      this.helpItem($r('app.string.portal_risk_1'))
-      this.helpItem($r('app.string.portal_risk_2'))
-      this.helpItem($r('app.string.portal_risk_3'))
-
-      Row({ space: DesignTokens.space.sm }) {
-        Button($r('app.string.portal_risk_decline'))
-          .layoutWeight(1)
-          .height(DesignTokens.size.thumbSm)
-          .fontSize(DesignTokens.font.bodyM)
-          .backgroundColor($r('app.color.card_background'))
-          .fontColor($r('app.color.text_primary'))
-          .onClick((): void => {
-            this.declineRisk();
-          })
-        Button($r('app.string.portal_risk_accept'))
-          .layoutWeight(1)
-          .height(DesignTokens.size.thumbSm)
-          .fontSize(DesignTokens.font.bodyM)
-          .onClick((): void => {
-            this.acceptRisk();
-          })
-      }
-      .width('100%')
-      .margin({ top: DesignTokens.space.tiny })
+      this.riskPoint($r('app.string.portal_risk_1'))
+      this.riskPoint($r('app.string.portal_risk_2'))
+      this.riskPoint($r('app.string.portal_risk_3'))
     }
     .width('100%')
-    .padding(DesignTokens.space.lg)
-    .borderRadius(DesignTokens.radius.lg)
-    .backgroundColor($r('app.color.card_background'))
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 风险要点：与明文发送风险确认弹窗同款（警告图标 + 正文左对齐）。 */
+  @Builder
+  riskPoint(text: Resource) {
+    Row({ space: DesignTokens.space.sm }) {
+      SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+        .fontSize(DesignTokens.font.iconInline)
+        .fontColor([$r('app.color.warning_text')])
+
+      Text(text)
+        .fontSize(DesignTokens.font.subtitleM)
+        .fontColor($r('app.color.text_primary'))
+        .layoutWeight(1)
+        .textAlign(TextAlign.Start)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
   }
 
   build() {
