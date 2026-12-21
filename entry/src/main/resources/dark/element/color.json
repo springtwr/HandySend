@@ -13,6 +13,10 @@
       "value": "#202224"
     },
     {
+      "name": "card_background_transparent",
+      "value": "#00202224"
+    },
+    {
       "name": "bg_inset",
       "value": "#2E3033"
     },

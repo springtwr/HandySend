@@ -1,51 +1,101 @@
 /**
  * SendContentZone.ets — 发送页内容区
  *
- * 内容类型选择 + 暂存列表：无暂存内容时展示三列两行六个类型入口磁贴，有暂存内容时展示
- * 统计/添加/清空操作行与暂存条目列表（40vp 缩略图、48vp 行高、红色圆形移除按钮）；
- * 已选内容后再次添加时以锚在按钮下方的气泡复用同一组入口磁贴。
- * 磁贴高度、图标与字号随宽度断点放大；暂存列表按条目数取整行（最多 4 行，超出内部滚动）。
- * 列表使用 List + Repeat 懒加载（只建可视区与预加载区的行），数百个文件不会一次性建树。
+ * 负责「要发送的内容」：区标题与操作（卡外）、六格类型入口、暂存列表、添加文件气泡与全量暂存列表半模态。
+ * 窄屏为固定高度暂存卡片（标题在卡外，摘要卡内）：未占满时虚线提示区填满剩余空间并整区可点；
+ * 溢出时列表内部滚动，底部固定半透明「查看全部」独立末行（仅列表底边保留极窄渐隐过渡），空态与暂存卡片同高。
+ * 宽屏 0 文件时渲染全宽落地形态：六列一行入口卡 + 全宽设备区；有暂存文件时作为两栏工作台左栏，
+ * 卡片只包摘要与列表内容，按卡片实际可用高度决定剩余空间提示区是否显示。
+ * 六格入口默认三列两行；宽屏落地页与单栏横屏空态用六列一行横排；「文件」是唯一主入口。
  */
 
 import { uiObserver } from '@kit.ArkUI';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
-import { WidthBreakpointType } from '../../common/Breakpoints';
+import { WidthBreakpointType, getSheetWidth, isNarrowWidth, isWideWidth } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { StagedFile } from '../../model/Types';
+import {
+  SEND_STAGED_COMPACT_VISIBLE_ROWS,
+  SEND_STAGED_LANDSCAPE_VISIBLE_ROWS,
+  SEND_STAGED_MAX_VISIBLE_ROWS,
+  hasStagedSpareSpace,
+  isCompactSendHeight,
+  isStagedListOverflow,
+  stagedListContentHeight,
+  stagedVisibleRowCapacity
+} from '../../model/SendPageLayout';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
 
 // 类型入口磁贴：高度、图标与字号随宽度断点放大，避免宽屏下六格被压成扁条
-const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(72, 96, 112, 128);
+const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(96, 96, 112, 128);
 const ACTION_ICON_SIZE: WidthBreakpointType<number> = new WidthBreakpointType<number>(24, 28, 32, 32);
 const ACTION_LABEL_FONT: WidthBreakpointType<number> = new WidthBreakpointType<number>(12, 12, 14, 14);
 
-// 「添加文件」气泡内的紧凑尺寸：气泡宽度固定，不随窗口断点放大
-const ACTION_TILE_HEIGHT_COMPACT: number = 72;
-const ACTION_ICON_SIZE_COMPACT: number = 24;
-const ACTION_LABEL_FONT_COMPACT: number = 12;
+// 添加文件气泡内固定三列两行紧凑磁贴（与默认空态同布局，仅尺寸收紧）
+const POPUP_TILE_HEIGHT: number = 72;
+const POPUP_ICON_SIZE: number = 24;
+const POPUP_LABEL_FONT: number = 12;
+const POPUP_PREFERRED_WIDTH: number = 300;
+// 气泡与内容区左右边缘的最小留白（窄屏按可用宽度收窄，避免超出屏幕）
+const POPUP_EDGE_MARGIN: number = 12;
 
-// 暂存行高（含 40vp 缩略图、最多两行文件名、大小、移除按钮）
+// 暂存行高（含 40vp 缩略图、最多两行文件名、大小、移除按钮）与行间距（对齐 DesignTokens.space.mini）
 const STAGED_ROW_HEIGHT: number = 48;
+const STAGED_ROW_GAP: number = DesignTokens.space.mini;
+// 暂存列表预加载行数：配合 Repeat 懒加载，只保留可视区上下各若干行
+const STAGED_LIST_CACHED_COUNT: number = 12;
 
-// 暂存列表最多完整显示的行数：超出后列表内部滚动（总数已由统计行给出，无需露半行提示）
-const STAGED_LIST_MAX_ROWS: number = 4;
+// 窄屏固定内容槽：卡片高度由摘要行与可见行数（4 行 / 阔直屏 3 行 / 横屏 2 行）精确计算；标题在卡外，末行仅溢出时占列表下方独立一行
+const CONTENT_TITLE_ROW_HEIGHT: number = 28;
+const CONTENT_SUMMARY_ROW_HEIGHT: number = 18;
+const CARD_PAD_H: number = DesignTokens.space.md;
+const CARD_PAD_V: number = DesignTokens.space.inner;
+// 底部固定「查看全部」末行高度：仅溢出时占列表下方独立一行
+const VIEW_ALL_FOOTER_HEIGHT: number = 22;
+// 列表可视区底部渐隐高度：只做很窄的过渡，不遮挡文件名/正文
+const LIST_EDGE_FADE_HEIGHT: number = DesignTokens.space.tiny;
+// 列表滚动条预留右侧槽宽（宽屏列表统一预留；窄屏仅 2in1 等会显示滚动条的形态预留，避免压住移除按钮）
+const SCROLLBAR_GUTTER: number = DesignTokens.space.lg;
+// 全量暂存列表半模态：每个文件一张任务列表同款卡片（白底、圆角、细描边），卡片高度含上下内边距
+const STAGED_SHEET_CARD_HEIGHT: number = STAGED_ROW_HEIGHT + DesignTokens.space.tiny * 2;
+const STAGED_SHEET_CARD_GAP: number = DesignTokens.space.tiny;
+// 全量暂存列表半模态的固定高度部分（标题栏、摘要行、间距与列表底部留白），加上卡片总高得到期望高度；
+// 超过系统最大高度时由系统钳制，列表在内部滚动
+const STAGED_SHEET_BASE_HEIGHT: number = 120;
+// 元数据补全很快时不让加载动画闪一下：持续超过该延迟才显示处理中动画
+const STAGING_LOADING_SHOW_DELAY_MS: number = 250;
 
 // 入场动画错峰条数上限：超过该下标的条目不再累加延迟，
 // 避免一次性选中大量文件时末条要等很久才出现
 const MAX_STAGGERED_ITEM_COUNT: number = 6;
 
-// 暂存列表预加载行数：配合 Repeat 懒加载，只保留可视区上下各若干行
-const STAGED_LIST_CACHED_COUNT: number = 6;
-
 @ComponentV2
 export struct SendContentZone {
   @Require @Param viewModel: SendViewModel
+  // 宽屏宽布局形态（两栏工作台左栏 / 落地页）：区标题外置
+  @Param wideLayout: boolean = false
+  // 宽屏 0 文件落地形态：标题下方为内容高度的六列一行入口卡，不撑满整栏
+  @Param wideLanding: boolean = false
+  // 壳层滚动控制器：宽屏左栏列表复用，返回发送页顶部时一并复位
+  @Param scroller: Scroller = new Scroller()
+  // 窗口宽高（vp）：窄屏结合宽度断点与窗口高宽比/纵向断点选择暂存槽可见行数
+  @Param windowWidthVp: number = 0
+  @Param windowHeightVp: number = 0
   // 系统宽度断点（随窗口尺寸变化自动刷新，入口磁贴尺寸取值用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 「添加文件」气泡显隐：锚在按钮下方，避免底部半模态离触发点一整屏
+  // 「添加文件」气泡显隐：统一锚在区标题头部下方
   @Local isShowPickerPopup: boolean = false
+  // 全量暂存列表半模态显隐（窄屏列表溢出时由「查看全部」末行打开）
+  @Local isShowStagedSheet: boolean = false
+  // 内容区宽度（vp）：用于按可用宽度收窄气泡宽度；由根节点 onAreaChange 更新
+  @Local private zoneWidthVp: number = 0
+  // 宽屏左栏列表内容区高度（vp，不含卡片内摘要行）：按实际可用高度计算可容纳行数，决定是否显示虚线提示区
+  @Local private wideListAreaHeightVp: number = 0
+  // 延迟显示的处理中动画状态：避免元数据补全瞬时完成时加载动画一闪而过
+  @Local private showStagingLoading: boolean = false
+  private stagingLoadingTimer: number = -1
   // 气泡收起后待执行的动作（系统选择器/文本对话框要在气泡完全消失后再打开）
   private pendingPickAction: (() => void) | undefined = undefined
   @Event onTextInput: () => void = () => {
@@ -57,12 +107,70 @@ export struct SendContentZone {
   @Event onEditText: (index: number) => void = (_index: number) => {
   }
 
+  @Monitor('viewModel.stagedFiles')
+  onStagedFilesChanged(): void {
+    // 暂存清空后关闭依赖暂存内容的面板/气泡，避免停在空列表或残留气泡状态
+    if (this.viewModel.stagedFiles.length === 0) {
+      this.isShowPickerPopup = false;
+      this.isShowStagedSheet = false;
+    }
+  }
+
+  @Monitor('wideLayout')
+  onWideLayoutChanged(): void {
+    // 跨形态重建时关闭页内气泡与全量列表，避免旧锚点/旧高度口径残留
+    this.isShowPickerPopup = false;
+    this.isShowStagedSheet = false;
+  }
+
+  @Monitor('viewModel.isFillingStagedMeta')
+  onStagingMetaFillingChanged(): void {
+    this.syncStagingLoading();
+  }
+
+  aboutToAppear(): void {
+    this.syncStagingLoading();
+  }
+
+  aboutToDisappear(): void {
+    if (this.stagingLoadingTimer >= 0) {
+      clearTimeout(this.stagingLoadingTimer);
+      this.stagingLoadingTimer = -1;
+    }
+  }
+
+  /**
+   * 元数据补全持续超过延迟才显示处理中动画：少量文件补全很快，避免加载指示一闪而过；
+   * 补全结束立即隐藏并取消尚未触发的计时器。
+   */
+  private syncStagingLoading(): void {
+    if (this.viewModel.isFillingStagedMeta) {
+      if (this.showStagingLoading || this.stagingLoadingTimer >= 0) {
+        return;
+      }
+      this.stagingLoadingTimer = setTimeout((): void => {
+        this.stagingLoadingTimer = -1;
+        if (this.viewModel.isFillingStagedMeta) {
+          this.showStagingLoading = true;
+        }
+      }, STAGING_LOADING_SHOW_DELAY_MS);
+      return;
+    }
+    if (this.stagingLoadingTimer >= 0) {
+      clearTimeout(this.stagingLoadingTimer);
+      this.stagingLoadingTimer = -1;
+    }
+    this.showStagingLoading = false;
+  }
+
+  // ── 六格类型入口（空态与添加气泡共用） ──
+
   @Builder
   typePicker(compact: boolean) {
     Grid() {
       GridItem() {
         this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
-          compact, () => {
+          compact, true, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFiles();
             });
@@ -73,7 +181,7 @@ export struct SendContentZone {
       // 入口在所有 API 版本展示以保持磁贴栅格完整；不具备能力的设备点击时只提示，不拉起选择器
       GridItem() {
         this.pickAction($r('sys.symbol.folder_fill'), $r('app.string.send_folder'), 'send_pick_folder',
-          compact, () => {
+          compact, false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFolder();
             });
@@ -83,7 +191,7 @@ export struct SendContentZone {
       // 下载：文件选择器直接定位到 Download 目录
       GridItem() {
         this.pickAction($r('sys.symbol.arrowshape_down_to_line_fill'), $r('app.string.send_download'),
-          'send_pick_download', compact, () => {
+          'send_pick_download', compact, false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickDownload();
             });
@@ -93,7 +201,7 @@ export struct SendContentZone {
       // 图库：图库选择器不设 MIMEType 即同时展示图片与视频并可混选
       GridItem() {
         this.pickAction($r('sys.symbol.picture_fill'), $r('app.string.send_media'), 'send_pick_media',
-          compact, () => {
+          compact, false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickMedia();
             });
@@ -107,9 +215,9 @@ export struct SendContentZone {
           PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
             .width('100%')
             .height('100%')
-            .iconSize(compact ? ACTION_ICON_SIZE_COMPACT :
+            .iconSize(compact ? POPUP_ICON_SIZE :
               ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-            .fontSize(compact ? ACTION_LABEL_FONT_COMPACT :
+            .fontSize(compact ? POPUP_LABEL_FONT :
               ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
             .borderRadius(DesignTokens.radius.md)
             .backgroundColor($r('app.color.bg_inset'))
@@ -134,43 +242,135 @@ export struct SendContentZone {
 
       GridItem() {
         this.pickAction($r('sys.symbol.text_aligncenter'), $r('app.string.send_justify'), 'send_pick_justify',
-          compact, () => {
+          compact, false, () => {
             this.dispatchPick(() => {
               this.onTextInput();
             });
           })
       }
     }
-    // 空态三列两行铺满卡片；气泡内两列三行，六个入口无空缺
-    .columnsTemplate(compact ? '1fr 1fr' : '1fr 1fr 1fr')
-    .rowsTemplate(compact ? '1fr 1fr 1fr' : '1fr 1fr')
+    // 默认空态与气泡固定三列两行
+    .columnsTemplate('1fr 1fr 1fr')
+    .rowsTemplate('1fr 1fr')
     .columnsGap(DesignTokens.space.inner)
     .rowsGap(DesignTokens.space.inner)
     .width('100%')
-    .height(compact ? ACTION_TILE_HEIGHT_COMPACT * 3 + DesignTokens.space.inner * 2 :
-      ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint) * 2 + DesignTokens.space.inner)
+    .height(compact ? POPUP_TILE_HEIGHT * 2 + DesignTokens.space.inner : '100%')
     .id(compact ? 'send_type_picker_compact' : 'send_type_picker')
   }
 
-  // 磁贴入口：图标 + 文字，尺寸随宽度断点放大，底色与圆角与其它卡片内控件一致
   @Builder
-  pickAction(icon: Resource, label: ResourceStr, itemId: string, compact: boolean, action: () => void) {
+  typePickerSixColumns() {
+    Grid() {
+      GridItem() {
+        this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
+          false, true, () => {
+            this.dispatchPick(() => {
+              this.viewModel.pickFiles();
+            });
+          })
+      }
+
+      // 文件夹：聚合为一个暂存条目，发送时展开为逐文件。
+      // 入口在所有 API 版本展示以保持磁贴栅格完整；不具备能力的设备点击时只提示，不拉起选择器
+      GridItem() {
+        this.pickAction($r('sys.symbol.folder_fill'), $r('app.string.send_folder'), 'send_pick_folder',
+          false, false, () => {
+            this.dispatchPick(() => {
+              this.viewModel.pickFolder();
+            });
+          })
+      }
+
+      // 下载：文件选择器直接定位到 Download 目录
+      GridItem() {
+        this.pickAction($r('sys.symbol.arrowshape_down_to_line_fill'), $r('app.string.send_download'),
+          'send_pick_download', false, false, () => {
+            this.dispatchPick(() => {
+              this.viewModel.pickDownload();
+            });
+          })
+      }
+
+      // 图库：图库选择器不设 MIMEType 即同时展示图片与视频并可混选
+      GridItem() {
+        this.pickAction($r('sys.symbol.picture_fill'), $r('app.string.send_media'), 'send_pick_media',
+          false, false, () => {
+            this.dispatchPick(() => {
+              this.viewModel.pickMedia();
+            });
+          })
+      }
+
+      // 粘贴：系统安全控件（PasteButton）读取剪贴板，无需额外权限；
+      // 与其他磁贴同一底色与圆角（安全控件不支持透明底色，取磁贴底色保持一致）
+      GridItem() {
+        Column() {
+          PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
+            .width('100%')
+            .height('100%')
+            .iconSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
+            .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+            .borderRadius(DesignTokens.radius.md)
+            .backgroundColor($r('app.color.bg_inset'))
+            .iconColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.text_primary'))
+            .layoutDirection(SecurityComponentLayoutDirection.VERTICAL)
+            .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                this.dispatchPick(() => {
+                  this.onPaste();
+                });
+              }
+            })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(DesignTokens.radius.md)
+        .backgroundColor($r('app.color.bg_inset'))
+        .id('send_paste')
+      }
+
+      GridItem() {
+        this.pickAction($r('sys.symbol.text_aligncenter'), $r('app.string.send_justify'), 'send_pick_justify',
+          false, false, () => {
+            this.dispatchPick(() => {
+              this.onTextInput();
+            });
+          })
+      }
+    }
+    // 宽屏落地页 / 单栏横屏空态：六列一行横向铺开（利用横向宽度、压低纵向占用）
+    .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr')
+    .rowsTemplate('1fr')
+    .columnsGap(DesignTokens.space.inner)
+    .rowsGap(DesignTokens.space.inner)
+    .width('100%')
+    .height('100%')
+    .id('send_type_picker_horizontal')
+  }
+
+  // 磁贴入口：图标 + 文字，尺寸随宽度断点放大；「文件」为唯一主入口（品牌浅底 + 品牌色图标文字）
+  @Builder
+  pickAction(icon: Resource, label: ResourceStr, itemId: string, compact: boolean, emphasized: boolean,
+    action: () => void) {
     Column() {
       SymbolGlyph(icon)
-        .fontSize(compact ? ACTION_ICON_SIZE_COMPACT :
+        .fontSize(compact ? POPUP_ICON_SIZE :
           ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-        .fontColor([$r('app.color.text_primary')])
+        .fontColor([emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary')])
       Text(label)
-        .fontSize(compact ? ACTION_LABEL_FONT_COMPACT :
+        .fontSize(compact ? POPUP_LABEL_FONT :
           ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
-        .fontColor($r('app.color.text_primary'))
+        .fontColor(emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary'))
         .margin({ top: DesignTokens.space.tiny })
     }
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .borderRadius(DesignTokens.radius.md)
-    .backgroundColor($r('app.color.bg_inset'))
+    .backgroundColor(emphasized ? $r('app.color.brand_soft_bg') : $r('app.color.bg_inset'))
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .onClick(() => {
       action();
@@ -198,7 +398,15 @@ export struct SendContentZone {
     }
   }
 
-  // 「添加文件」气泡内容：复用空态的类型入口磁贴，紧凑尺寸（气泡宽度固定，不随窗口断点放大）
+  // 气泡宽度：优先 300vp，窄屏按内容区宽度扣除左右留白收窄，保证三列磁贴不被屏幕裁切
+  private popupWidthVp(): number {
+    if (this.zoneWidthVp <= 0) {
+      return POPUP_PREFERRED_WIDTH;
+    }
+    return Math.min(POPUP_PREFERRED_WIDTH, Math.max(0, this.zoneWidthVp - POPUP_EDGE_MARGIN * 2));
+  }
+
+  // 「添加文件」气泡内容：固定三列两行紧凑入口
   @Builder
   pickerPopup() {
     Column() {
@@ -206,11 +414,151 @@ export struct SendContentZone {
     }
     .width('100%')
     .padding(DesignTokens.space.md)
+    // 白底气泡落在白色卡片上易混在一起：加细描边明确浮层边界（箭头关闭仍能看清归属）
+    .borderRadius(DesignTokens.radius.lg)
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_medium') })
     .id('send_add_files_popup')
   }
 
-  // 暂存列表条目：行内容（缩略图 / 文件名 / 大小 / 移除按钮）。
-  // 列表本身由 stagedSection 中的 List 承载（配合 Repeat 懒加载，只建可视区的行）
+  // ── 暂存内容头部与摘要 ──
+
+  // 暂存摘要行：数量/总大小与元数据补全加载态（窄屏与宽屏均收在卡片顶部）
+  @Builder
+  summaryRow() {
+    Row({ space: DesignTokens.space.xxs }) {
+      if (this.showStagingLoading) {
+        // 大量文件选中后大小等属性异步补全：持续超过延迟才显示，避免瞬时补全时动画一闪而过
+        LoadingProgress()
+          .width(DesignTokens.size.iconXs)
+          .height(DesignTokens.size.iconXs)
+          .color($r('app.color.brand_solid'))
+          .id('send_staging_loading')
+      }
+      Text(this.stagedSummaryText())
+        .fontSize(DesignTokens.font.bodyS)
+        .lineHeight(CONTENT_SUMMARY_ROW_HEIGHT)
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .height(CONTENT_SUMMARY_ROW_HEIGHT)
+    .padding({
+      // 摘要与文件条目左缘对齐：宽屏条目缩进 SCROLLBAR_GUTTER，窄屏仅 2in1 预留滚动条槽宽
+      left: this.wideLayout ? SCROLLBAR_GUTTER : this.narrowScrollGutter(),
+      right: this.wideLayout ? SCROLLBAR_GUTTER : this.narrowScrollGutter()
+    })
+    .alignItems(VerticalAlign.Center)
+    .margin({ top: DesignTokens.space.mini })
+  }
+
+  // 头部操作：仅标题行 + 固定操作（添加文件 / 清空）；窄屏摘要紧随其下，宽屏摘要收进卡片保持两栏顶边齐平
+  @Builder
+  contentHeader() {
+    Column() {
+      Row({ space: DesignTokens.space.tiny }) {
+        Row({ space: DesignTokens.space.tiny }) {
+          Text($r('app.string.send_content_section_title'))
+            .fontSize(DesignTokens.font.titleS)
+            .lineHeight(CONTENT_TITLE_ROW_HEIGHT)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+            .maxLines(1)
+            .layoutWeight(1)
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+
+        if (this.viewModel.stagedFiles.length > 0) {
+          // 固定入口：添加文件 + 清空；不随列表占满/溢出切换位置
+          Text($r('app.string.send_add_files'))
+            .fontSize(DesignTokens.font.bodyS)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.brand_text'))
+            .padding({
+              left: DesignTokens.space.xxs,
+              right: DesignTokens.space.xxs,
+              top: DesignTokens.space.xxs,
+              bottom: DesignTokens.space.xxs
+            })
+            .responseRegion({
+              x: -8,
+              y: -12,
+              width: 64,
+              height: 48
+            })
+            .onClick(() => {
+              this.isShowPickerPopup = !this.isShowPickerPopup;
+            })
+            .id('send_add_files')
+          Text($r('app.string.send_clear_files'))
+            .fontSize(DesignTokens.font.bodyS)
+            .fontColor($r('app.color.text_secondary'))
+            .padding({
+              left: DesignTokens.space.xxs,
+              right: DesignTokens.space.xxs,
+              top: DesignTokens.space.xxs,
+              bottom: DesignTokens.space.xxs
+            })
+            .responseRegion({
+              x: -8,
+              y: -12,
+              width: 52,
+              height: 48
+            })
+            .onClick(() => {
+              this.viewModel.clearStagedFiles();
+            })
+            .id('send_clear_files')
+        }
+      }
+      .width('100%')
+      .height(CONTENT_TITLE_ROW_HEIGHT)
+      .alignItems(VerticalAlign.Center)
+
+    }
+    .width('100%')
+    // 「添加文件」气泡锚在整行头部居中弹出（不贴右侧按钮，左右手均对称）
+    .bindPopup(this.isShowPickerPopup, {
+      builder: () => {
+        this.pickerPopup();
+      },
+      placement: Placement.Bottom,
+      width: this.popupWidthVp(),
+      radius: DesignTokens.radius.lg,
+      popupColor: $r('app.color.card_background'),
+      enableArrow: false,
+      autoCancel: true,
+      offset: { x: 0, y: 6 },
+      // 显隐状态由气泡回调回写：点空白收起时也能复位，否则再次点击无法重新弹出；
+      // 收起后再执行所选动作，避免系统选择器/对话框与气泡叠层
+      onStateChange: (event: PopupStateChangeParam) => {
+        this.isShowPickerPopup = event.isVisible;
+        if (!event.isVisible) {
+          this.runPendingPick();
+        }
+      }
+    })
+    // 暂存清空/跨形态切换后该头部随卡片销毁：显式复位，避免下次出现时气泡自动弹出
+    .onDisAppear(() => {
+      this.isShowPickerPopup = false;
+    })
+  }
+
+  /** 暂存汇总（文件夹聚合条目与普通文件共用同一口径）。 */
+  private stagedSummaryText(): ResourceStr {
+    if (this.viewModel.stagedFolderCount() > 0) {
+      return $r('app.string.send_staged_folder_summary', this.viewModel.stagedFolderCount(),
+        this.viewModel.stagedFileCount(), this.viewModel.getTotalSizeText());
+    }
+    return $r('app.string.send_file_count_total', this.viewModel.stagedFileCount(),
+      this.viewModel.getTotalSizeText());
+  }
+
+  // ── 暂存列表条目与列表 ──
+
+  // 暂存列表条目：行内容（缩略图 / 文件名 / 大小 / 移除按钮）
   @Builder
   stagedRow(ri: RepeatItem<StagedFile>) {
     Row({ space: DesignTokens.space.sm }) {
@@ -332,133 +680,499 @@ export struct SendContentZone {
     .id('send_staged_file_item')
   }
 
-  // 暂存列表高度：按条目数取整行，最多 STAGED_LIST_MAX_ROWS 行；放得下时贴合内容，不留空白
-  private stagedListHeight(): number {
-    let count: number = this.viewModel.stagedFiles.length;
-    if (count <= 0) {
-      return 0;
+  /** 暂存列表 Repeat 的稳定键：身份取稳定字段，缩略图/大小/显示名/动态照片就绪时重建对应行。 */
+  private stagedItemKey(item: StagedFile): string {
+    return item.uri + (item.previewPixelMap !== undefined ? '#p' : '') +
+      (item.size !== undefined ? '#s' : '') + '#n' + (item.displayName ?? '') +
+      '#d' + (item.displaySize ?? '') + '#l' + (item.isLivePhoto === true ? '1' : '0');
+  }
+
+  // 未占满时填充剩余高度的虚线提示区：非按钮样式、整区可点（PC/2in1 文案提示可拖入）
+  @Builder
+  continueAddHint() {
+    Column() {
+      Text(deviceInfo.deviceType === '2in1' ?
+        $r('app.string.send_continue_add_hint_drop') :
+        $r('app.string.send_continue_add_hint_touch'))
+        .fontSize(DesignTokens.font.bodyS)
+        .fontColor($r('app.color.text_tertiary'))
+        .textAlign(TextAlign.Center)
     }
-    let rows: number = Math.min(count, STAGED_LIST_MAX_ROWS);
-    return rows * STAGED_ROW_HEIGHT + (rows - 1) * DesignTokens.space.mini;
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .borderRadius(DesignTokens.radius.md)
+    .border({
+      width: DesignTokens.component.borderSlim,
+      color: $r('app.color.border_medium'),
+      style: BorderStyle.Dashed
+    })
+    .margin({ top: DesignTokens.space.xxs })
+    .onClick(() => {
+      this.isShowPickerPopup = true;
+    })
+    .id('send_continue_add_area')
+  }
+
+  /**
+   * 窄屏暂存槽可见行数：
+   * - 官方纵向断点 HEIGHT_SM（横屏矮窗）：2 行；
+   * - 官方纵向断点 HEIGHT_MD（类方形窗口）：3 行，保证窗口横向缩放跨宽度断点时行数不跳变；
+   * - HEIGHT_LG（纵向窗口）里仅窄屏且窗口高宽比低于阈值的 16:10 / 16:9 阔直屏用 3 行，其余 4 行。
+   */
+  private narrowVisibleRows(): number {
+    if (this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_SM) {
+      return SEND_STAGED_LANDSCAPE_VISIBLE_ROWS;
+    }
+    if (this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_MD) {
+      return SEND_STAGED_COMPACT_VISIBLE_ROWS;
+    }
+    let compact: boolean = isNarrowWidth(this.breakpointInfo.widthBreakpoint) &&
+      this.windowWidthVp > 0 && this.windowHeightVp > 0 &&
+      isCompactSendHeight(this.windowHeightVp, this.windowWidthVp);
+    return compact ? SEND_STAGED_COMPACT_VISIBLE_ROWS : SEND_STAGED_MAX_VISIBLE_ROWS;
+  }
+
+  /** 单栏横屏矮窗（官方纵向断点 HEIGHT_SM）：空态六格横排、暂存槽两行。 */
+  private narrowIsLandscape(): boolean {
+    return this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_SM;
+  }
+
+  /** 窄屏暂存卡片高度：卡片内边距 + 摘要行 + 可见行列表（标题在卡外，末行溢出时不额外占卡片高度）。 */
+  private narrowCardHeight(): number {
+    return CARD_PAD_V * 2 + DesignTokens.space.mini + CONTENT_SUMMARY_ROW_HEIGHT +
+      DesignTokens.space.xxs + stagedListContentHeight(this.narrowVisibleRows(), STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
+  }
+
+  /** 窄屏内容区整体高度：顶部间距 + 卡外标题行 + 标题到卡片间距 + 卡片高度。 */
+  private narrowRootHeight(): number {
+    return DesignTokens.space.sm + CONTENT_TITLE_ROW_HEIGHT + DesignTokens.space.tiny + this.narrowCardHeight();
+  }
+
+  /** 窄屏空态磁贴高度：按宽度断点取值，但不超过卡片内可用高度（避免宽断点窄布局如平板竖屏时顶出卡片）。 */
+  private narrowEmptyTileHeight(): number {
+    let desired: number = this.narrowVisibleRows() === SEND_STAGED_COMPACT_VISIBLE_ROWS ? 80 :
+      ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
+    let available: number = this.narrowCardHeight() - CARD_PAD_V * 2;
+    let maxTileHeight: number = Math.floor((available - DesignTokens.space.inner) / 2);
+    return Math.max(48, Math.min(desired, maxTileHeight));
+  }
+
+  private narrowEmptyGridHeight(): number {
+    if (this.narrowIsLandscape()) {
+      // 六列一行磁贴：单行高度与紧凑槽的矮磁贴一致
+      return 80;
+    }
+    return this.narrowEmptyTileHeight() * 2 + DesignTokens.space.inner;
+  }
+
+  /** 窄屏暂存列表自然高度（1~可见行数；超出由调用处走溢出布局）。 */
+  private narrowListHeight(): number {
+    return stagedListContentHeight(this.viewModel.stagedFiles.length, STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
+  }
+
+  /** 窄屏列表滚动条右侧预留：仅 2in1（会显示 Auto 滚动条）预留，手机/平板保持原行宽。 */
+  private narrowScrollGutter(): number {
+    return deviceInfo.deviceType === '2in1' ? SCROLLBAR_GUTTER : 0;
+  }
+
+  private narrowHasSpareSpace(): boolean {
+    return hasStagedSpareSpace(this.viewModel.stagedFiles.length, this.narrowVisibleRows());
+  }
+
+  private narrowIsOverflow(): boolean {
+    return isStagedListOverflow(this.viewModel.stagedFiles.length, this.narrowVisibleRows());
+  }
+
+  private wideVisibleCapacity(): number {
+    return stagedVisibleRowCapacity(this.wideListAreaHeightVp, STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
+  }
+
+  private wideHasSpareSpace(): boolean {
+    return hasStagedSpareSpace(this.viewModel.stagedFiles.length, this.wideVisibleCapacity());
+  }
+
+  private wideSpareListHeight(): number {
+    return stagedListContentHeight(this.viewModel.stagedFiles.length, STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
+  }
+
+  /** 全量暂存列表半模态期望高度：固定结构高度 + 单卡片总高；超过系统最大高度时由系统钳制并内部滚动。 */
+  private stagedSheetHeightVp(): number {
+    return STAGED_SHEET_BASE_HEIGHT +
+      stagedListContentHeight(this.viewModel.stagedFiles.length, STAGED_SHEET_CARD_HEIGHT, STAGED_SHEET_CARD_GAP);
+  }
+
+  /** 仅列表溢出（超过可见行数）时显示底部固定「查看全部」末行；正好满可见行数时不显示。 */
+  private narrowShowsPinnedFooter(): boolean {
+    return this.narrowIsOverflow();
+  }
+
+  // 固定吸底的半透明「查看全部」末行：独立占卡片底部一行，不压住文件行
+  @Builder
+  viewAllFooter() {
+    Row() {
+      Text($r('app.string.send_view_all_files', this.viewModel.stagedFiles.length))
+        .fontSize(DesignTokens.font.bodyS)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+        .opacity(0.62)
+    }
+    .width('100%')
+    .height(VIEW_ALL_FOOTER_HEIGHT)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.isShowStagedSheet = true;
+    })
+    .id('send_view_all_files')
+  }
+
+  // 列表可视区底部极窄渐隐：只软化裁切边缘，不覆盖文件名/正文（不拦截触摸）
+  @Builder
+  listBottomFade() {
+    Row()
+      .width('100%')
+      .height(LIST_EDGE_FADE_HEIGHT)
+      .linearGradient({
+        angle: 180,
+        colors: [
+          [$r('app.color.card_background_transparent'), 0],
+          [$r('app.color.card_background'), 1]
+        ]
+      })
+      .hitTestBehavior(HitTestMode.None)
+  }
+
+  // 窄屏固定槽内容区：未满可见行数用自然列表 + 虚线提示区；正好占满时列表填满底部；
+  // 溢出时列表下方固定一行「查看全部」，列表底边仅保留一小段渐隐过渡
+  @Builder
+  narrowListArea() {
+    Column() {
+      if (this.narrowHasSpareSpace()) {
+        List({ space: STAGED_ROW_GAP }) {
+          Repeat(this.viewModel.stagedFiles)
+            .each((ri: RepeatItem<StagedFile>) => {
+              ListItem() {
+                this.stagedRow(ri)
+              }
+              // PC 窄窗 / 2in1 显示滚动条时为条目右侧留出槽宽，避免压住移除按钮
+              .padding({ left: this.narrowScrollGutter(), right: this.narrowScrollGutter() })
+            })
+            .key((item: StagedFile): string => this.stagedItemKey(item))
+            .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
+        }
+        .width('100%')
+        .height(this.narrowListHeight())
+        .scrollBar(getPageScrollBarState())
+        .edgeEffect(EdgeEffect.Spring)
+        .cachedCount(STAGED_LIST_CACHED_COUNT)
+
+        this.continueAddHint()
+      } else {
+        Stack({ alignContent: Alignment.Bottom }) {
+          List({ space: STAGED_ROW_GAP }) {
+            Repeat(this.viewModel.stagedFiles)
+              .each((ri: RepeatItem<StagedFile>) => {
+                ListItem() {
+                  this.stagedRow(ri)
+                }
+                .padding({ left: this.narrowScrollGutter(), right: this.narrowScrollGutter() })
+              })
+              .key((item: StagedFile): string => this.stagedItemKey(item))
+              .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
+          }
+          .width('100%')
+          .height('100%')
+          .scrollBar(getPageScrollBarState())
+          .edgeEffect(EdgeEffect.Spring)
+          .cachedCount(STAGED_LIST_CACHED_COUNT)
+          // 为底部渐隐预留少量滚动余量，末条文件可完整滚到渐隐上方
+          .contentEndOffset(this.narrowIsOverflow() ? LIST_EDGE_FADE_HEIGHT : 0)
+
+          if (this.narrowIsOverflow()) {
+            this.listBottomFade()
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+
+        if (this.narrowShowsPinnedFooter()) {
+          this.viewAllFooter()
+        }
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .margin({ top: DesignTokens.space.xxs })
+  }
+
+  // 窄屏暂存卡片：固定槽高，文件数量变化不改变卡片高度；标题在卡外，卡片只包摘要与列表
+  @Builder
+  narrowStagedCard() {
+    Column() {
+      this.summaryRow()
+      this.narrowListArea()
+    }
+    .width('100%')
+    .height(this.narrowCardHeight())
+    .padding({
+      left: CARD_PAD_H,
+      right: CARD_PAD_H,
+      top: CARD_PAD_V,
+      bottom: CARD_PAD_V
+    })
+    .borderRadius(DesignTokens.radius.lg)
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    .margin({ top: DesignTokens.space.tiny })
+  }
+
+  // 窄屏空态卡片：与暂存卡片共用高度，标题在卡外，六格入口固定高度并在卡片内居中
+  @Builder
+  narrowEmptyCard() {
+    Column() {
+      Column() {
+        if (this.narrowIsLandscape()) {
+          this.typePickerSixColumns()
+        } else {
+          this.typePicker(false)
+        }
+      }
+      .width('100%')
+      .height(this.narrowEmptyGridHeight())
+    }
+    .width('100%')
+    .height(this.narrowCardHeight())
+    .padding({
+      left: CARD_PAD_H,
+      right: CARD_PAD_H,
+      top: CARD_PAD_V,
+      bottom: CARD_PAD_V
+    })
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(DesignTokens.radius.lg)
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    .margin({ top: DesignTokens.space.tiny })
   }
 
   @Builder
-  stagedSection() {
-    // 操作行：统计 + 添加 + 清空
-    Row({ space: DesignTokens.space.sm }) {
-      if (this.viewModel.isFillingStagedMeta) {
-        // 大量文件选中后大小等属性异步补全，避免用户误以为页面卡住
-        LoadingProgress()
-          .width(DesignTokens.size.iconXs)
-          .height(DesignTokens.size.iconXs)
-          .color($r('app.color.brand_solid'))
-          .id('send_staging_loading')
+  narrowBody() {
+    Column() {
+      // 区标题与「目标设备」同级在卡外，和宽屏一致
+      this.contentHeader()
+      if (this.viewModel.stagedFiles.length === 0) {
+        this.narrowEmptyCard()
+      } else {
+        this.narrowStagedCard()
       }
-      Text(this.viewModel.stagedFolderCount() > 0 ?
-        $r('app.string.send_staged_folder_summary', this.viewModel.stagedFolderCount(),
-          this.viewModel.stagedFileCount(), this.viewModel.getTotalSizeText()) :
-        $r('app.string.send_file_count_total', this.viewModel.stagedFileCount(),
-          this.viewModel.getTotalSizeText()))
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.text_secondary'))
-        .layoutWeight(1)
-      Text($r('app.string.send_add_files'))
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.brand_text'))
-        .onClick(() => {
-          this.isShowPickerPopup = !this.isShowPickerPopup;
-        })
-        // 「添加文件」气泡：锚在按钮正下方，再次点击按钮或点外部均收起
-        .bindPopup(this.isShowPickerPopup, {
-          builder: () => {
-            this.pickerPopup();
-          },
-          placement: Placement.Bottom,
-          // 2 列紧凑磁贴 + 左右各 16vp 内边距
-          width: 220,
-          radius: DesignTokens.radius.lg,
-          popupColor: $r('app.color.card_background'),
-          enableArrow: false,
-          autoCancel: true,
-          offset: { x: 0, y: 6 },
-          // 显隐状态由气泡回调回写：点空白收起时也能复位，否则再次点击无法重新弹出；
-          // 收起后再执行所选动作，避免系统选择器/对话框与气泡叠层
-          onStateChange: (event: PopupStateChangeParam) => {
-            this.isShowPickerPopup = event.isVisible;
-            if (!event.isVisible) {
-              this.runPendingPick();
-            }
-          }
-        })
-        // 暂存清空后该按钮随列表一起销毁：显式复位，避免下次暂存时气泡自动弹出
-        .onDisAppear(() => {
-          this.isShowPickerPopup = false;
-        })
-        .id('send_add_files')
-      SymbolGlyph($r('sys.symbol.xmark'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.text_tertiary')])
-        .responseRegion({
-          x: -14,
-          y: -14,
-          width: 48,
-          height: 48
-        })
-        .onClick(() => {
-          this.viewModel.clearStagedFiles();
-        })
-        .id('send_clear_files')
     }
     .width('100%')
-    .alignItems(VerticalAlign.Center)
+    .alignItems(HorizontalAlign.Start)
+  }
 
-    // 列表高度随条目数取整行，最多 4 行；少量文件时贴合内容，超出后列表内部滚动。
-    // List 自身即滚动容器（配合 Repeat 的 virtualScroll 懒加载），不再外套 Scroll
-    List({ space: DesignTokens.space.mini }) {
-      Repeat(this.viewModel.stagedFiles).each((ri: RepeatItem<StagedFile>) => {
-        ListItem() {
-          this.stagedRow(ri)
+  // ── 宽屏左栏工作台 ──
+
+  // 宽屏暂存卡片：卡片只包摘要与列表内容，标题在卡外；未占满时下方显示拖放/点击提示区，占满后列表内部滚动
+  @Builder
+  wideStagedCard() {
+    Column() {
+      // 摘要收进卡片顶部：左右区标题行同为单行，两栏卡片顶边保持齐平
+      this.summaryRow()
+      Column() {
+        if (this.wideHasSpareSpace()) {
+          List({ space: STAGED_ROW_GAP, scroller: this.scroller }) {
+            Repeat(this.viewModel.stagedFiles)
+              .each((ri: RepeatItem<StagedFile>) => {
+                ListItem() {
+                  this.stagedRow(ri)
+                }
+                // 宽屏列表可能在 PC/2in1 显示滚动条：左右同步预留槽宽，保证条目相对卡片左右留白对称且不压移除按钮
+                .padding({ left: SCROLLBAR_GUTTER, right: SCROLLBAR_GUTTER })
+              })
+              .key((item: StagedFile): string => this.stagedItemKey(item))
+              .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
+          }
+          .width('100%')
+          .height(this.wideSpareListHeight())
+          .scrollBar(getPageScrollBarState())
+          .edgeEffect(EdgeEffect.Spring)
+          .cachedCount(STAGED_LIST_CACHED_COUNT)
+
+          this.continueAddHint()
+        } else {
+          List({ space: STAGED_ROW_GAP, scroller: this.scroller }) {
+            Repeat(this.viewModel.stagedFiles)
+              .each((ri: RepeatItem<StagedFile>) => {
+                ListItem() {
+                  this.stagedRow(ri)
+                }
+                // 滚动条位于列表右缘：左右同步留槽，条目相对卡片左右对称且移除按钮不被压住
+                .padding({ left: SCROLLBAR_GUTTER, right: SCROLLBAR_GUTTER })
+              })
+              .key((item: StagedFile): string => this.stagedItemKey(item))
+              .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(getPageScrollBarState())
+          .edgeEffect(EdgeEffect.Spring)
+          .cachedCount(STAGED_LIST_CACHED_COUNT)
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .margin({ top: DesignTokens.space.xxs })
+      // 以列表内容区实际高度换算容量（扣除摘要行，避免容量高估一行）
+      .onAreaChange((_oldValue: Area, newValue: Area) => {
+        if (typeof newValue.height === 'number') {
+          this.wideListAreaHeightVp = newValue.height;
         }
       })
-        .key((item: StagedFile) => item.uri + (item.previewPixelMap !== undefined ? '#p' : '') +
-          (item.size !== undefined ? '#s' : '') + '#n' + (item.displayName ?? '') +
-          '#d' + (item.displaySize ?? '') + '#l' + (item.isLivePhoto === true ? '1' : '0'))
-        .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
     }
-    .scrollBar(getPageScrollBarState())
-    .edgeEffect(EdgeEffect.Spring)
-    .cachedCount(STAGED_LIST_CACHED_COUNT)
-    .height(this.stagedListHeight())
     .width('100%')
-    .margin({ top: DesignTokens.space.tiny })
+    .layoutWeight(1)
+    // 卡片水平内边距只留极窄一档给滚动条与圆角描边留缝；条目左右缩进由 ListItem 的 SCROLLBAR_GUTTER 对称承担
+    .padding({
+      left: DesignTokens.space.xxs,
+      right: DesignTokens.space.xxs,
+      top: CARD_PAD_V,
+      bottom: CARD_PAD_V
+    })
+    .margin({ top: DesignTokens.space.sm })
+    .borderRadius(DesignTokens.radius.lg)
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    .clip(true)
+  }
+
+  @Builder
+  wideBody() {
+    Column() {
+      this.contentHeader()
+      this.wideStagedCard()
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  // 宽屏 0 文件落地形态：六格入口六列一行横向排开，卡片按内容收高，避免整栏大白块
+  @Builder
+  wideLandingBody() {
+    Column() {
+      this.contentHeader()
+      Column() {
+        Column() {
+          this.typePickerSixColumns()
+        }
+        .width('100%')
+        .height(ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint))
+      }
+      .width('100%')
+      .padding(DesignTokens.space.md)
+      .margin({ top: DesignTokens.space.sm })
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  // ── 全量暂存列表半模态（窄屏溢出的「查看全部」） ──
+
+  @Builder
+  stagedSheetBuilder() {
+    Column({ space: DesignTokens.space.sm }) {
+      Row({ space: DesignTokens.space.xxs }) {
+        if (this.showStagingLoading) {
+          LoadingProgress()
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
+            .color($r('app.color.brand_solid'))
+        }
+        Text(this.stagedSummaryText())
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_secondary'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .alignItems(VerticalAlign.Center)
+
+      // 任务列表同款：List 铺满弹窗宽度并在左右留出边距，每个文件为独立卡片；
+      // 卡片与 List 边缘的留白即滚动条槽位，不再用外层大卡片包住滚动区
+      List({ space: STAGED_SHEET_CARD_GAP }) {
+        Repeat(this.viewModel.stagedFiles)
+          .each((ri: RepeatItem<StagedFile>) => {
+            ListItem() {
+              Column() {
+                this.stagedRow(ri)
+              }
+              .width('100%')
+              .padding({
+                left: DesignTokens.space.md,
+                right: DesignTokens.space.md,
+                top: DesignTokens.space.tiny,
+                bottom: DesignTokens.space.tiny
+              })
+              .backgroundColor($r('app.color.card_background'))
+              .borderRadius(DesignTokens.radius.lg)
+              .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+            }
+          })
+          .key((item: StagedFile): string => this.stagedItemKey(item))
+          .virtualScroll({ totalCount: this.viewModel.stagedFiles.length })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      // 弹窗可能承载全量长列表：按超长列表策略开启滚动条（手机/平板滚动时按需显示，PC/2in1 常按需显示）
+      .scrollBar(getPageScrollBarState(true))
+      .edgeEffect(EdgeEffect.Spring)
+      .cachedCount(STAGED_LIST_CACHED_COUNT)
+      .padding({
+        left: DesignTokens.space.md,
+        right: DesignTokens.space.md,
+        bottom: DesignTokens.space.md
+      })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   build() {
     Column() {
-      // 内容卡片（页内标题行与常见问题入口已迁入外层标题栏）
-      Column() {
-        if (this.viewModel.stagedFiles.length === 0) {
-          this.typePicker(false)
-        } else {
-          this.stagedSection()
-        }
+      if (this.wideLanding) {
+        this.wideLandingBody()
+      } else if (this.wideLayout) {
+        this.wideBody()
+      } else {
+        this.narrowBody()
       }
-      .width('100%')
-      .padding({
-        left: DesignTokens.space.card,
-        right: DesignTokens.space.card,
-        top: this.viewModel.stagedFiles.length === 0 ? DesignTokens.space.card : DesignTokens.space.sm,
-        bottom: this.viewModel.stagedFiles.length === 0 ? DesignTokens.space.card : DesignTokens.space.sm
-      })
-      .borderRadius(DesignTokens.radius.lg)
-      .backgroundColor($r('app.color.card_background'))
-      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      // 卡片高度随内容：空态为两行入口磁贴（72~128，随宽度断点），加入首个文件后长到列表高度
-      // 卡片成为内容区首元素：沿用原标题行的顶部间距，避免内容贴顶
-      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
+    .height(this.wideLanding ? 'auto' : this.wideLayout ? '100%' : this.narrowRootHeight())
+    .padding({ top: this.wideLayout ? 0 : DesignTokens.space.sm })
     .alignItems(HorizontalAlign.Start)
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      if (typeof newValue.width === 'number') {
+        this.zoneWidthVp = newValue.width;
+      }
+    })
+    // 全量暂存列表半模态：挂内容区根节点，高度随文件行数自适应并在系统上限内封顶
+    .bindSheet($$this.isShowStagedSheet, this.stagedSheetBuilder(), {
+      height: this.stagedSheetHeightVp(),
+      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
+      // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与项目其它半模态一致）
+      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      blurStyle: BlurStyle.Regular,
+      title: {
+        title: $r('app.string.send_all_files_title')
+      },
+      showClose: true
+    })
     .id('send_content_zone')
   }
 }

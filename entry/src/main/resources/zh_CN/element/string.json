@@ -865,6 +865,30 @@
       "value": "添加文件"
     },
     {
+      "name": "send_content_section_title",
+      "value": "要发送的内容"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "清空"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "点击这里也可以添加文件"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "把文件拖到这里，或点击添加"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "查看全部 %d 个文件 ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "全部文件"
+    },
+    {
       "name": "send_no_source_title",
       "value": "未发现设备"
     },

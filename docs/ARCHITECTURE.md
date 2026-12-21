@@ -368,9 +368,9 @@ MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与�
 三个 TabContent（宽窄两形态共用）：
 
 ```
-├── SendContent (装配发送页三区；根 Stack 承载收藏设备半模态面板 bindSheet)
-│   ├── SendContentZone  内容区（六个类型入口磁贴 + 暂存列表，列表最多 4 行、超出滚动）
-│   └── SendTargetZone   目标区（来源注册表驱动：来源标签/设备网格/收藏/刷新/空态）
+├── SendContent (装配发送页；根 Stack 承载窄屏整页 Scroll / 宽屏落地页整页 Scroll / 宽屏两栏工作台，并作为收藏设备半模态面板 bindSheet 的宿主)
+│   ├── SendContentZone  内容区（「要发送的内容」：类型入口六格与暂存列表；窄屏固定高度内容槽，宽屏 0 文件落地页 / 工作台左栏）
+│   └── SendTargetZone   目标区（来源注册表驱动：来源标签/设备网格/收藏/刷新/空态；宽屏工作台右栏固定单列独立滚动，落地页全宽多列）
 │       └── SendMethodZone 方式区（网页、远程传输图标入口 + 其它方式菜单）
 ├── TransferCenterContent (任务：合并会话列表〔进行中/待确认/终态可见窗口/历史，时间倒序，按会话标识去重〕 + 待确认交互 + 空态)
 └── SettingsContent (按设置分组注册表装配 views/settings/ 各分区)

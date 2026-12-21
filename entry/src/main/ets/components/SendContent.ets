@@ -1,4 +1,4 @@
-import { pasteboard } from '@kit.BasicServicesKit';
+import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import {
   curves,
@@ -23,7 +23,14 @@ import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistra
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
-import { getSheetWidth, isWideWidth } from '../common/Breakpoints';
+import {
+  WidthBreakpointType,
+  getSheetWidth,
+  isTabletPortrait,
+  isWidescreenSideBarLayout,
+  isWideWidth
+} from '../common/Breakpoints';
+import { isWideSendContentWidth } from '../model/SendPageLayout';
 import {
   SendViewModel,
   SendInitiateResult,
@@ -48,6 +55,13 @@ import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送内容');
 
+// 宽屏两栏间隔：lg 用 16vp，xl 用 32vp（sm/md 不走两栏，占位复用 md）
+const WIDE_SEND_COLUMN_GAP: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(DesignTokens.space.md, DesignTokens.space.md, DesignTokens.space.md,
+    DesignTokens.space.xl);
+// 宽屏空态落地页 ↔ 两栏工作台切换的轻量淡入淡出时长（ms）
+const WIDE_LAYOUT_TRANSITION_MS: number = 220;
+
 // 连接警告横幅文案：短标题 + 一句说明
 interface ConnectionWarningCopy {
   title: ResourceStr
@@ -58,12 +72,19 @@ interface ConnectionWarningCopy {
 export struct SendContent {
   // 系统宽度断点（随窗口尺寸变化自动刷新，收藏面板宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 内容区实际可用宽度（vp，已扣除内容左右留白）：宽屏工作台启用判定
+  @Local private contentWidthVp: number = 0
+  // 宽屏落地页滚动控制器：与工作台左栏列表的 sendScroller 分离，避免淡入淡出切换期间两棵树共用同一 Scroller
+  private landingScroller: Scroller = new Scroller()
   // 发送页视图模型由页面宿主持有：页签容器跨断点重建时暂存列表等状态不丢失
   @Require @Param viewModel: SendViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
   // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，Scroll 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
+  // 窗口宽高（vp）：窄屏发送页按窗口高宽比/纵向断点选择暂存槽可见行数
+  @Param windowWidthVp: number = 0
+  @Param windowHeightVp: number = 0
   @Local refreshAngle: number = 0
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
@@ -1210,100 +1231,199 @@ export struct SendContent {
     })
   }
 
-  build() {
-    // 根容器：Stack 包裹既有 Scroll，作为收藏设备半模态等页内弹层的常驻宿主
-    Stack({ alignContent: Alignment.TopStart }) {
-      Scroll(this.scroller) {
+  /** 宽屏两栏工作台判定：宽屏形态且内容区实际可用宽度足够（内容宽度未测得时按宽屏侧边栏形态兜底）。 */
+  private useWideWorkbench(): boolean {
+    if (!isWideWidth(this.breakpointInfo.widthBreakpoint)) {
+      return false;
+    }
+    if (isTabletPortrait(deviceInfo.deviceType, this.breakpointInfo.heightBreakpoint)) {
+      return false;
+    }
+    if (this.contentWidthVp > 0) {
+      return isWideSendContentWidth(this.contentWidthVp);
+    }
+    return isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint, this.breakpointInfo.heightBreakpoint,
+      deviceInfo.deviceType);
+  }
+
+  // 顶部提示横幅区：窄屏随页面纵向滚动，宽屏位于两栏工作台上方（内容区横向铺满）
+  @Builder
+  banners() {
+    if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
+      !this.viewModel.serverRestarting) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.server_offline_warning'),
+        primaryText: $r('app.string.start_server_short'),
+        onPrimary: (): void => {
+          this.viewModel.startServer().then(() => {
+          }).catch((_e: Error) => {
+            // 启动失败，保持离线
+          });
+        },
+        primaryId: 'send_server_start_btn'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
+    if (this.viewModel.shareTruncatedCount > 0) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.share_truncated_title'),
+        bodyText: $r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
+          this.viewModel.shareTruncatedCount),
+        dismissible: true,
+        onDismiss: (): void => {
+          this.viewModel.clearShareTruncatedCount();
+        },
+        dismissId: 'send_share_truncated_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
+    // 仅部分方式关闭时由下方「部分传输方式已关闭」提示卡负责。
+    // 主动禁用不是故障，故取中性/信息语义色（非警示橙）；提供「去设置」恢复入口，
+    // 作为无可用路径的常驻恢复指引，不提供关闭入口。
+    if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
+      this.viewModel.webSendAllowed)) {
+      NoticeBanner({
+        tone: NoticeBannerTone.info,
+        title: $r('app.string.send_all_protocols_disabled_title'),
+        bodyText: $r('app.string.send_all_protocols_disabled_hint'),
+        primaryText: $r('app.string.send_protocol_hint_settings'),
+        onPrimary: (): void => {
+          this.onOpenSettings();
+        },
+        primaryId: 'send_protocol_hint_settings_btn'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 「部分传输方式已关闭」中性提示卡：同一关闭状态只在状态变化后的首次启动提示一次，
+    // 避免对特意关闭某种方式的用户反复打扰；可关闭、本次会话内有效。
+    if (this.partialProtocolHintVisible &&
+      shouldShowPartialProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
+        this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
+      NoticeBanner({
+        tone: NoticeBannerTone.info,
+        title: this.partialProtocolHintTitle(),
+        bodyText: $r('app.string.send_partial_protocols_disabled_hint'),
+        primaryText: $r('app.string.send_protocol_hint_settings'),
+        onPrimary: (): void => {
+          this.onOpenSettings();
+        },
+        dismissible: true,
+        onDismiss: (): void => {
+          this.onDismissProtocolHint();
+        },
+        primaryId: 'send_partial_protocol_hint_settings_btn',
+        dismissId: 'send_partial_protocol_hint_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠
+    // （未连接局域网与未开启 WLAN 在互传场景下是同一件事，故合并为同一条提示）
+    if (this.getConnectionWarning() !== undefined) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: this.connectionWarningTitle(),
+        bodyText: this.connectionWarningBody()
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+  }
+
+  // 窄屏单栏：内容区与设备区上下排列，整页纵向滚动
+  @Builder
+  narrowBody() {
+    Scroll(this.scroller) {
+      Column() {
+        this.banners()
+
+        SendContentZone({
+          viewModel: this.viewModel,
+          wideLayout: false,
+          scroller: this.scroller,
+          windowWidthVp: this.windowWidthVp,
+          windowHeightVp: this.windowHeightVp,
+          onTextInput: () => {
+            this.openTextSendDialog();
+          },
+          onPaste: () => {
+            this.readClipboardAndHandle();
+          },
+          onEditText: (index: number) => {
+            this.openTextEditDialog(index);
+          }
+        })
+
+        SendTargetZone({
+          viewModel: this.viewModel,
+          wideLayout: false,
+          onSend: (device: DiscoveredDevice) => {
+            this.sendToSelectedDevice(device);
+          },
+          onInfo: (device: DiscoveredDevice) => {
+            this.onNavigateTo('DeviceDetailsPage', this.deviceNavParam(device));
+          },
+          onRefresh: () => {
+            this.refreshDevices();
+          },
+          onOpenWeb: () => {
+            this.onOpenWebPanel();
+          },
+          onOpenPortal: () => {
+            this.onOpenPortalPanel();
+          }
+        })
+      }
+      .width('100%')
+      .padding({
+        left: this.contentSidePadding,
+        right: this.contentSidePadding,
+        bottom: DesignTokens.size.tabBarClearance
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .backgroundColor($r('app.color.page_background'))
+    .scrollable(ScrollDirection.Vertical)
+    .scrollBar(getPageScrollBarState())
+    .edgeEffect(EdgeEffect.Spring)
+    // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
+    .clip(false)
+    // 安全区扩展逐层设置：滚动容器与其到内容根节点之间的各直接节点均需具备，
+    // 否则滚动后延伸失效（顶层 Stack 同步配置）
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .onDidScroll((_xOffset: number, yOffset: number) => {
+      let offset = this.scroller.currentOffset();
+      this.onScrollDelta(yOffset, offset.yOffset);
+    })
+    .onScrollEdge((edge: Edge) => {
+      if (edge === Edge.Top) {
+        this.onScrollDelta(-999, 0);
+      }
+    })
+  }
+
+  // 宽屏 0 文件落地页：全宽六列一行入口卡 + 全宽设备区，选中首个文件后切到两栏工作台
+  @Builder
+  wideLandingBody() {
+    Scroll(this.landingScroller) {
+      Column() {
+        this.banners()
         Column() {
-          if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
-            !this.viewModel.serverRestarting) {
-            NoticeBanner({
-              tone: NoticeBannerTone.warning,
-              title: $r('app.string.server_offline_warning'),
-              primaryText: $r('app.string.start_server_short'),
-              onPrimary: (): void => {
-                this.viewModel.startServer().then(() => {
-                }).catch((_e: Error) => {
-                  // 启动失败，保持离线
-                });
-              },
-              primaryId: 'send_server_start_btn'
-            })
-              .margin({ top: DesignTokens.space.md })
-          }
-
-          // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
-          if (this.viewModel.shareTruncatedCount > 0) {
-            NoticeBanner({
-              tone: NoticeBannerTone.warning,
-              title: $r('app.string.share_truncated_title'),
-              bodyText: $r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
-                this.viewModel.shareTruncatedCount),
-              dismissible: true,
-              onDismiss: (): void => {
-                this.viewModel.clearShareTruncatedCount();
-              },
-              dismissId: 'send_share_truncated_dismiss'
-            })
-              .margin({ top: DesignTokens.space.md })
-          }
-
-          // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
-          // 仅部分方式关闭时由下方「部分传输方式已关闭」提示卡负责。
-          // 主动禁用不是故障，故取中性/信息语义色（非警示橙）；提供「去设置」恢复入口，
-          // 作为无可用路径的常驻恢复指引，不提供关闭入口。
-          if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
-            this.viewModel.webSendAllowed)) {
-            NoticeBanner({
-              tone: NoticeBannerTone.info,
-              title: $r('app.string.send_all_protocols_disabled_title'),
-              bodyText: $r('app.string.send_all_protocols_disabled_hint'),
-              primaryText: $r('app.string.send_protocol_hint_settings'),
-              onPrimary: (): void => {
-                this.onOpenSettings();
-              },
-              primaryId: 'send_protocol_hint_settings_btn'
-            })
-              .margin({ top: DesignTokens.space.md })
-          }
-
-          // 「部分传输方式已关闭」中性提示卡：同一关闭状态只在状态变化后的首次启动提示一次，
-          // 避免对特意关闭某种方式的用户反复打扰；可关闭、本次会话内有效。
-          if (this.partialProtocolHintVisible &&
-            shouldShowPartialProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
-              this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
-            NoticeBanner({
-              tone: NoticeBannerTone.info,
-              title: this.partialProtocolHintTitle(),
-              bodyText: $r('app.string.send_partial_protocols_disabled_hint'),
-              primaryText: $r('app.string.send_protocol_hint_settings'),
-              onPrimary: (): void => {
-                this.onOpenSettings();
-              },
-              dismissible: true,
-              onDismiss: (): void => {
-                this.onDismissProtocolHint();
-              },
-              primaryId: 'send_partial_protocol_hint_settings_btn',
-              dismissId: 'send_partial_protocol_hint_dismiss'
-            })
-              .margin({ top: DesignTokens.space.md })
-          }
-
-          // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠
-          // （未连接局域网与未开启 WLAN 在互传场景下是同一件事，故合并为同一条提示）
-          if (this.getConnectionWarning() !== undefined) {
-            NoticeBanner({
-              tone: NoticeBannerTone.warning,
-              title: this.connectionWarningTitle(),
-              bodyText: this.connectionWarningBody()
-            })
-              .margin({ top: DesignTokens.space.md })
-          }
-
-          // 内容区 / 目标区上下纵向排列：内容区有暂存时压缩为摘要，目标区取自然高度，整页纵向滚动
           SendContentZone({
             viewModel: this.viewModel,
+            wideLayout: true,
+            wideLanding: true,
+            scroller: this.scroller,
+            windowWidthVp: this.windowWidthVp,
+            windowHeightVp: this.windowHeightVp,
             onTextInput: () => {
               this.openTextSendDialog();
             },
@@ -1317,6 +1437,8 @@ export struct SendContent {
 
           SendTargetZone({
             viewModel: this.viewModel,
+            wideLayout: true,
+            wideLanding: true,
             onSend: (device: DiscoveredDevice) => {
               this.sendToSelectedDevice(device);
             },
@@ -1335,38 +1457,139 @@ export struct SendContent {
           })
         }
         .width('100%')
-        .padding({
-          left: this.contentSidePadding,
-          right: this.contentSidePadding,
-          bottom: DesignTokens.size.tabBarClearance
-        })
+        .margin({ top: DesignTokens.space.md })
+        .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .height('100%')
-      .align(Alignment.Top)
-      .backgroundColor($r('app.color.page_background'))
-      .scrollable(ScrollDirection.Vertical)
-      .scrollBar(getPageScrollBarState())
-      .edgeEffect(EdgeEffect.Spring)
-      // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
-      .clip(false)
-      // 安全区扩展逐层设置：滚动容器与其到内容根节点之间的各直接节点均需具备，
-      // 否则滚动后延伸失效（顶层 Stack 同步配置）
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .onDidScroll((_xOffset: number, yOffset: number) => {
-        let offset = this.scroller.currentOffset();
-        this.onScrollDelta(yOffset, offset.yOffset);
+      .padding({
+        left: this.contentSidePadding,
+        right: this.contentSidePadding,
+        bottom: DesignTokens.space.md
       })
-      .onScrollEdge((edge: Edge) => {
-        if (edge === Edge.Top) {
-          this.onScrollDelta(-999, 0);
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .backgroundColor($r('app.color.page_background'))
+    .scrollable(ScrollDirection.Vertical)
+    .scrollBar(getPageScrollBarState())
+    .edgeEffect(EdgeEffect.Spring)
+    .clip(false)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .onDidScroll((_xOffset: number, yOffset: number) => {
+      let offset = this.landingScroller.currentOffset();
+      this.onScrollDelta(yOffset, offset.yOffset);
+    })
+    .onScrollEdge((edge: Edge) => {
+      if (edge === Edge.Top) {
+        this.onScrollDelta(-999, 0);
+      }
+    })
+    .transition(
+      TransitionEffect.OPACITY.animation({
+        duration: WIDE_LAYOUT_TRANSITION_MS,
+        curve: Curve.FastOutSlowIn
+      })
+    )
+  }
+
+  // 宽屏两栏工作台：左栏内容/暂存、右栏设备，两栏填满可用高度并各自滚动
+  @Builder
+  wideBody() {
+    Column() {
+      this.banners()
+      Row({ space: WIDE_SEND_COLUMN_GAP.getValue(this.breakpointInfo.widthBreakpoint) }) {
+        Column() {
+          SendContentZone({
+            viewModel: this.viewModel,
+            wideLayout: true,
+            scroller: this.scroller,
+            windowWidthVp: this.windowWidthVp,
+            windowHeightVp: this.windowHeightVp,
+            onTextInput: () => {
+              this.openTextSendDialog();
+            },
+            onPaste: () => {
+              this.readClipboardAndHandle();
+            },
+            onEditText: (index: number) => {
+              this.openTextEditDialog(index);
+            }
+          })
         }
+        // 两栏各占约一半宽度，视觉更平衡；间隔随宽度断点调整
+        .layoutWeight(1)
+        .height('100%')
+
+        Column() {
+          SendTargetZone({
+            viewModel: this.viewModel,
+            wideLayout: true,
+            onSend: (device: DiscoveredDevice) => {
+              this.sendToSelectedDevice(device);
+            },
+            onInfo: (device: DiscoveredDevice) => {
+              this.onNavigateTo('DeviceDetailsPage', this.deviceNavParam(device));
+            },
+            onRefresh: () => {
+              this.refreshDevices();
+            },
+            onOpenWeb: () => {
+              this.onOpenWebPanel();
+            },
+            onOpenPortal: () => {
+              this.onOpenPortalPanel();
+            }
+          })
+        }
+        .layoutWeight(1)
+        .height('100%')
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .alignItems(VerticalAlign.Top)
+      .margin({ top: DesignTokens.space.md })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: this.contentSidePadding,
+      right: this.contentSidePadding,
+      bottom: DesignTokens.space.md
+    })
+    .alignItems(HorizontalAlign.Start)
+    .transition(
+      TransitionEffect.OPACITY.animation({
+        duration: WIDE_LAYOUT_TRANSITION_MS,
+        curve: Curve.FastOutSlowIn
       })
+    )
+  }
+
+  build() {
+    // 根容器：Stack 承载窄屏整页 Scroll 或宽屏双栏工作台，并作为收藏设备半模态等页内弹层的常驻宿主
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.useWideWorkbench()) {
+        if (this.viewModel.stagedFiles.length === 0) {
+          this.wideLandingBody()
+        } else {
+          this.wideBody()
+        }
+      } else {
+        this.narrowBody()
+      }
     }
     .width('100%')
     .height('100%')
     // 内容根节点延伸至系统状态栏与导航条区域：页面背景铺满屏幕，正文保持在安全区内
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    // 内容区实际可用宽度变化（窗口缩放/旋转/侧边栏显隐）：驱动宽屏两栏工作台开关
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      if (typeof newValue.width === 'number') {
+        let availableWidth: number = newValue.width - this.contentSidePadding * 2;
+        this.contentWidthVp = availableWidth > 0 ? availableWidth : 0;
+      }
+    })
     // 收藏设备半模态面板：以发送页根 Stack 为常驻宿主，双向绑定显隐
     .bindSheet($$this.isShowFavoritesSheet, this.favoritesSheetBuilder(), {
       height: SheetSize.MEDIUM,

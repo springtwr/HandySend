@@ -148,6 +148,8 @@ struct MainTabFloating {
   @Local private naviIndicatorHeight: number = 0;
   // 窗口宽度（vp）：宽屏标题栏起始内边距与主内容组件内层左右留白按内容限宽居中偏移动态对齐，窗口缩放时更新
   @Local private windowWidthVp: number = 0;
+  // 窗口高度（vp）：发送页按窗口高宽比选择窄屏暂存槽可见行数（阔直屏用紧凑行数）
+  @Local private windowHeightVp: number = 0;
   private avoidAreaWindow: window.Window | null = null;
   private avoidAreaChangeCallback: (options: window.AvoidAreaOptions) => void =
     (options: window.AvoidAreaOptions): void => {
@@ -157,7 +159,7 @@ struct MainTabFloating {
     };
   private windowSizeChangeCallback: (size: window.Size) => void =
     (size: window.Size): void => {
-      this.applyWindowWidth(size.width);
+      this.applyWindowSize(size.width, size.height);
     };
   // 各 Tab 的真实滚动控制器（由内容组件接收并使用，主入口据此绑定导航组件与页签控制器）
   private sendScroller: Scroller = new Scroller()
@@ -380,7 +382,8 @@ struct MainTabFloating {
     window.getLastWindow(context).then((win: window.Window): void => {
       this.avoidAreaWindow = win;
       this.applyNaviIndicatorHeight(win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR));
-      this.applyWindowWidth(win.getWindowProperties().windowRect.width);
+      let windowRect: window.Rect = win.getWindowProperties().windowRect;
+      this.applyWindowSize(windowRect.width, windowRect.height);
       win.on('avoidAreaChange', this.avoidAreaChangeCallback);
       win.on('windowSizeChange', this.windowSizeChangeCallback);
     }).catch((e: BusinessError): void => {
@@ -401,9 +404,10 @@ struct MainTabFloating {
     this.naviIndicatorHeight = this.getUIContext().px2vp(area.bottomRect.height);
   }
 
-  /** 窗口宽度以 px 记录，换算为 vp：宽屏标题栏起始内边距与内容居中留白据此动态对齐 */
-  private applyWindowWidth(widthPx: number): void {
+  /** 窗口宽高以 px 记录，换算为 vp：宽度驱动内容居中留白与宽屏标题栏对齐，高度驱动发送页窄屏紧凑槽位 */
+  private applyWindowSize(widthPx: number, heightPx: number): void {
     this.windowWidthVp = this.getUIContext().px2vp(widthPx);
+    this.windowHeightVp = this.getUIContext().px2vp(heightPx);
   }
 
   /**
@@ -596,7 +600,7 @@ struct MainTabFloating {
     this.pathStack.clear(false);
     this.tabScrollOffsets[0] = 0;
     this.switchToTab(0);
-    if (this.currentTabIndex === 0) {
+    if (this.currentTabIndex === 0 && this.readTabScrollerOffset(0) !== undefined) {
       this.tabScrollerAt(0).scrollTo({ xOffset: 0, yOffset: 0 });
     }
   }
@@ -1537,6 +1541,8 @@ struct MainTabFloating {
             sendFailureCard: this.sendFailureCardViewModel,
             scroller: this.sendScroller,
             contentSidePadding: this.getContentSidePaddingVp(),
+            windowWidthVp: this.windowWidthVp,
+            windowHeightVp: this.windowHeightVp,
             onScrollDelta: (deltaY: number, absY: number) => {
               this.handleScrollDelta(deltaY, absY)
             },

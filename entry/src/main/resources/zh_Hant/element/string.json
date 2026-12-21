@@ -865,6 +865,30 @@
       "value": "新增檔案"
     },
     {
+      "name": "send_content_section_title",
+      "value": "要傳送的內容"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "清空"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "點擊這裡也可以新增檔案"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "把檔案拖到這裡，或點擊新增"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "查看全部 %d 個檔案 ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "全部檔案"
+    },
+    {
       "name": "send_no_source_title",
       "value": "未發現裝置"
     },
