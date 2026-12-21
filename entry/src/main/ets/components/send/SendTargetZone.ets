@@ -9,6 +9,7 @@
 import { TabSegmentButtonV2, SegmentButtonV2Items, SegmentButtonV2ItemOptions } from '@kit.ArkUI';
 import { Want } from '@kit.AbilityKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { LogDomains } from '../../common/LogDomains';
 import { EmptyState } from '../EmptyState';
 import { DeviceSourceDescriptor } from '../../model/transfer/Registries';
@@ -27,6 +28,10 @@ const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendTargetZone', '发�
 @ComponentV2
 export struct SendTargetZone {
   @Require @Param viewModel: SendViewModel
+  // 宽屏两栏工作台右栏形态：区标题外置、设备区固定单列并在栏内独立滚动
+  @Param wideLayout: boolean = false
+  // 宽屏 0 文件落地形态：占满内容宽度、设备网格多列、空态按内容收高
+  @Param wideLanding: boolean = false
   @Event onSend: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
   }
   @Event onInfo: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
@@ -250,7 +255,14 @@ export struct SendTargetZone {
   @Builder
   deviceGrid() {
     GridRow({
-      columns: {
+      // 宽屏工作台右栏固定单列通栏卡片；窄屏与宽屏落地页按窗口宽度断点取 1 / 2 / 3 列
+      columns: this.wideLayout && !this.wideLanding ? {
+        xs: 1,
+        sm: 1,
+        md: 1,
+        lg: 1,
+        xl: 1
+      } : {
         xs: 1,
         sm: 1,
         md: 1,
@@ -258,7 +270,6 @@ export struct SendTargetZone {
         xl: 3
       },
       gutter: { x: DesignTokens.space.inner, y: DesignTokens.space.inner },
-      // 列数按窗口宽度（默认参照）决定：单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数
       breakpoints: {
         value: ['320vp', '600vp', '840vp', '1440vp']
       }
@@ -326,6 +337,59 @@ export struct SendTargetZone {
       })
         .id('send_no_devices')
     }
+  }
+
+  /**
+   * 宽屏设备区空态：整栏用同款卡片表面承接并垂直居中，避免右栏出现大片无边界空白。
+   * 卡片外壳由本组件绘制，EmptyState 关闭自身卡片（useCard:false）并占满高度居中。
+   */
+  @Builder
+  wideEmptyCard() {
+    Column() {
+      if (this.showCombinedEmptyState()) {
+        EmptyState({
+          mainText: $r('app.string.send_no_source_title'),
+          hintText: this.visibleSources().length > 0 ?
+            $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
+          actionText: $r('app.string.discovery_source_web'),
+          actionIcon: $r('sys.symbol.worldclock'),
+          onAction: () => {
+            this.onOpenWeb();
+          },
+          links: this.emptyLinks(),
+          onLinkClick: (url: string) => {
+            this.openEmptyStateLink(url);
+          },
+          useCard: false,
+          fillHeight: true
+        })
+          .id('send_no_source_wide')
+      } else {
+        EmptyState({
+          mainText: this.emptyText(),
+          hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
+          links: this.emptyLinks(),
+          linksHint: this.emptyLinksHint(),
+          onLinkClick: (url: string) => {
+            this.openEmptyStateLink(url);
+          },
+          useCard: false,
+          fillHeight: true
+        })
+          .id('send_no_devices_wide')
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: DesignTokens.space.md,
+      right: DesignTokens.space.md,
+      top: DesignTokens.space.lg,
+      bottom: DesignTokens.space.lg
+    })
+    .borderRadius(DesignTokens.radius.lg)
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
   }
 
   @Builder
@@ -404,16 +468,42 @@ export struct SendTargetZone {
         this.sourceTabs()
       }
 
-      // ── 设备列表：条目自身为独立卡片，外层不再套大卡片；与上方标题/标签留出间距 ──
-      Column() {
-        this.deviceSection()
+      // ── 设备区：窄屏随页面滚动；宽屏工作台右栏独立滚动（整栏空态卡）；宽屏落地页随页面滚动、设备多列 ──
+      if (this.wideLayout && !this.wideLanding) {
+        Column() {
+          if (this.showCombinedEmptyState() || this.currentDeviceItems().length === 0) {
+            this.wideEmptyCard()
+          } else {
+            Scroll() {
+              Column() {
+                this.deviceGrid()
+              }
+              .width('100%')
+              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.md })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .align(Alignment.Top)
+            .scrollable(ScrollDirection.Vertical)
+            .scrollBar(getPageScrollBarState())
+            .edgeEffect(EdgeEffect.Spring)
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .margin({ top: DesignTokens.space.sm })
+      } else {
+        Column() {
+          this.deviceSection()
+        }
+        .width('100%')
+        .margin({ top: DesignTokens.space.sm })
       }
-      .width('100%')
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
+    .height(this.wideLayout && !this.wideLanding ? '100%' : 'auto')
     .alignItems(HorizontalAlign.Start)
-    .margin({ top: DesignTokens.space.lg })
+    .margin({ top: this.wideLayout && !this.wideLanding ? 0 : DesignTokens.space.lg })
     .id('send_target_zone')
   }
 }

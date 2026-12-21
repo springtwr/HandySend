@@ -865,6 +865,30 @@
       "value": "Add"
     },
     {
+      "name": "send_content_section_title",
+      "value": "Content to send"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "Clear"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "Tap here to add more files"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "Drag files here, or tap to add"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "View all %d files ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "All files"
+    },
+    {
       "name": "send_no_source_title",
       "value": "No devices found"
     },

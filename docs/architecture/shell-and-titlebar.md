@@ -27,7 +27,7 @@
 | 载体 | 层级链 |
 |------|--------|
 | 主页 | `HdsNavigation` → `Stack` → `Column` → `HdsTabs` → `TabContent` → `Row` → 内容组件内部链 |
-| 发送页 | 根 `Stack` → `Scroll` |
+| 发送页 | 根 `Stack` → 窄屏 `Scroll` / 宽屏 `Column`（两栏列表各自滚动） |
 | 设置页 | 根 `Scroll` |
 | 任务 | 内容根 `Column` → 列表容器 → `List` |
 | 子页面 | `HdsNavDestination` → 各中间容器 → 滚动容器 |
@@ -39,10 +39,11 @@
 断点基于系统窗口宽度断点（`@Env(SystemProperties.BREAK_POINT)`，类型 `uiObserver.WindowSizeLayoutBreakpointInfo`），覆盖手机/平板/折叠屏/PC（2in1）各形态。宽度断点区间：sm `[320,600)`、md `[600,840)`、lg `[840,1440)`、xl `[1440,+∞)`。
 
 - **断点工具**（`common/Breakpoints.ets`）：`WidthBreakpointType<T>`（四档取值，xs 归入 sm 档）、`getMaxContentWidth`（内容最大宽度，sm/xs 不限制）、`isNarrowWidth`/`isWideWidth`、`getSheetWidth`（半模态宽度）、`getPageMargin`（页面边距）、`isTabletPortrait`、`isWidescreenSideBarLayout`（宽 lg/xl 且非平板竖屏，窗口高度不参与判定）
-- **导航形态**：宽屏（`isWidescreenSideBarLayout` 成立且 `canIUse('SystemCapability.UIDesign.HDSPattern.Standard')` 可用）→ 首页栏为「常驻宽侧边栏 + 隐藏页签栏的内容区」两段式布局（见 §3）；其余情况（md 及以下 / 平板竖屏 / 能力缺失）→ 底部浮动水平页签栏（见 §4）
-- **发送页布局**：单栏纵向滚动（内容区与目标区上下排列），不随窗口宽度分栏
-- **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格按断点切换列数，断点参照为窗口尺寸（默认）；单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数。设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；
-  设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界
+- **导航形态**：`isWidescreenSideBarLayout` 成立（宽 lg/xl 且非平板竖屏）且 `canIUse('SystemCapability.UIDesign.HDSPattern.Standard')` 可用 → 首页栏为「常驻宽侧边栏 + 隐藏页签栏的内容区」两段式布局（见 §3）；其余情况（手机 / 平板竖屏 / md 及以下 / 能力缺失）→ 底部浮动水平页签栏（见 §4）
+- **发送页布局**：窄屏为单栏纵向滚动（内容区与目标区上下排列）；宽屏（非平板竖屏，且内容区实际可用宽度达到 `model/SendPageLayout.ets` 的 `SEND_WIDE_MIN_CONTENT_WIDTH_VP`）切换为两栏工作台：横幅位于两栏上方，左栏内容 / 暂存、右栏目标设备，两栏各占约一半宽度（间隔随宽度断点加宽），各占满可用高度并独立滚动。手机 / 阔直板 / 阔折叠横屏等横向空间不足的窗口保持单栏纵向滚动与底部浮动页签栏。宽屏 0 文件时先显示全宽落地页（入口六列一行 + 设备区全宽），选中首个文件后切换为两栏工作台；宽屏下整页不再由单一 `Scroll` 承载（落地页仍为整页 Scroll），标题栏滚动控制器绑定沿用壳层传入的列表控制器；
+  设备网格在宽屏工作台右栏固定单列通栏，不再沿用窗口宽度断点；窄屏与宽屏落地页按窗口宽度断点取 1 / 2 / 3 列
+- **设备列表**：`SendTargetZone` 使用 GridRow/GridCol 栅格；宽屏工作台右栏固定单列，窄屏与宽屏落地页按窗口断点切换列数，单栏内容区宽度随窗口变化，按窗口断点判定列数而非按容器尺寸低估。设备条目与任务页任务行同款，逐条为独立卡片（`card_background` + `radius.lg` + 1vp 边框），外层不设包裹卡片；
+  设备区空态沿用任务页、接收历史页的卡片模式，为整区提供明确边界；宽屏右栏空态改以同款满栏卡片居中承接
 - **弹窗宽度**：统一约束最大宽度（`constraintSize`）
 - **PC（2in1）窗口**：`module.json5` orientation 配置 `auto_rotation_restricted`；运行时按 `deviceInfo.deviceType === '2in1'` 调用 `window.setWindowLimits` 约束最小窗口尺寸，并调用 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆（该功能默认不启用；按上次关闭时状态恢复，自由窗口保留大小/位置且超出工作区回弹，最大化/沉浸式/最小化沿用之前状态）
 - **深色模式**：完整 `dark/` 资源覆盖
