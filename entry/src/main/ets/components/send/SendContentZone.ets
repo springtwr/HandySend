@@ -329,7 +329,7 @@ export struct SendContentZone {
         .justifyContent(FlexAlign.Center)
         .borderRadius(DesignTokens.radius.md)
         .backgroundColor($r('app.color.bg_inset'))
-        .id('send_paste')
+        .id('send_paste_horizontal')
       }
 
       GridItem() {
