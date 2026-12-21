@@ -1,4 +1,4 @@
-import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import {
   curves,
@@ -23,7 +23,7 @@ import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistra
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
-import { getSheetWidth, isNarrowWidth, isWidescreenSideBarLayout, isWideWidth } from '../common/Breakpoints';
+import { getSheetWidth, isWideWidth } from '../common/Breakpoints';
 import {
   SendViewModel,
   SendInitiateResult,
@@ -36,6 +36,7 @@ import {
   shouldShowProtocolDisabledHint
 } from '../viewmodel/SendViewModel';
 import { FavoriteDevicesViewModel } from '../viewmodel/FavoriteDevicesViewModel';
+import { SendFailureCardViewModel } from '../viewmodel/SendFailureCardViewModel';
 import { FavoriteDevicesSheet } from '../views/FavoriteDevicesSheet';
 import { isValidIpAddress } from '../utils/IPValidator';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
@@ -81,12 +82,11 @@ export struct SendContent {
   // 跳转设置页（仅切换页签，不直接改动开关）
   @Event onOpenSettings: () => void = () => {
   }
-  // 切到任务页（多条失败的动作入口）
-  @Event onOpenTaskCenter: () => void = () => {
-  }
-  // 打开指定会话详情（单条失败的动作入口；宿主负责先回根再切换页签）
+  // 打开指定会话详情（自动进入任务详情动作；宿主负责先回根再切换页签）
   @Event onOpenSessionDetail: (sessionId: string) => void = (_sessionId: string) => {
   }
+  // 发送失败浮卡状态：由壳层持有并渲染，本组件只记录失败与触发关闭
+  @Require @Param sendFailureCard: SendFailureCardViewModel
   // 当前是否应由浮卡提醒失败（宿主判定页面可见性：任务列表在场/应用在后台时不打扰）
   @Event shouldShowSendFailureCard: () => boolean = (): boolean => true
   private refreshCallback: () => void = () => {
@@ -115,25 +115,8 @@ export struct SendContent {
     this.settleLargeFileConfirm(false);
     this.closePlaintextConfirmDialog();
     this.closeActiveDialog();
-    this.closeSendFailureCard();
   }
   @Local favoritesPanelViewModel: FavoriteDevicesViewModel = new FavoriteDevicesViewModel()
-  // ── 发送结果反馈：开始确认 toast + 失败浮卡 ──
-  // 浮卡内容由 @Local 承载：同一张卡片在连续失败时就地更新，不叠加多个弹窗
-  @Local private sendFailureTitle: string = ''
-  @Local private sendFailureBody: string = ''
-  @Local private sendFailureMulti: boolean = false
-  // 是否在失败浮卡提供“刷新设备列表”：仅超时/连接类失败（对端可能已更换网络或 IP）
-  @Local private sendFailureSuggestRefresh: boolean = false
-  private sendFailureSessionId: string = ''
-  private sendFailureCount: number = 0
-  private sendFailureLastMessage: string = ''
-  // 多条失败时失败原因是否一致：一致才展示具体原因，不一致只提示去任务页查看
-  private sendFailureUniform: boolean = true
-  private sendFailureDialogId: number = -1
-  // 浮卡实例打开的窗口断点签名与代次：跨形态后旧实例不可信，代次用于作废其迟到回调
-  private sendFailureCardBreakpoint: string = ''
-  private sendFailureCardGeneration: number = 0
   // 明文发送风险确认：辅助标题（含设备名）与确认后要执行的动作
   @Local private plaintextConfirmTarget: string = ''
   private pendingPlaintextAction: (() => void) | undefined = undefined
@@ -257,8 +240,8 @@ export struct SendContent {
     unsubscribeOverlayClose(this.overlayCloseCallback);
     unsubscribe(this.refreshCallback);
     this.favoritesPanelViewModel.unsubscribeFavorites();
-    // 浮卡挂在 UIContext 层，不随页面销毁自动消失：离开发送页时主动关闭
-    this.closeSendFailureCard();
+    // 失败浮卡已迁到壳层根 Stack：离开发送页时复位，避免旧失败提示残留
+    this.sendFailureCard.dismiss();
   }
 
   // 连接警告文案：按优先级取一条（无警告时返回 undefined），标题与说明分开返回。
@@ -578,9 +561,8 @@ export struct SendContent {
     this.viewModel.sendToMultipleDeviceInline(device, (sessionId: string) => {
       if (autoEnterDetail && !this.isDetached) {
         autoOpened = true;
-        // 离开发送页前收起既有失败浮卡：浮卡挂在 UIContext 层，切页签不会自动消失，
-        // 其内容属于上一次发送，留在详情页会误导
-        this.closeSendFailureCard();
+        // 离开发送页前收起既有失败浮卡：其内容属于上一次发送，留在详情页会误导
+        this.sendFailureCard.dismiss();
         this.onOpenSessionDetail(sessionId);
       }
     }, allowPlaintext).then((result: SendInitiateResult) => {
@@ -633,7 +615,7 @@ export struct SendContent {
   }
 
   /**
-   * 展示失败浮卡：已打开时就地更新（多次失败合并为一张卡，按任务数计，不按设备去重）。
+   * 记录失败浮卡：多次失败合并为同一张卡（按任务数计，不按设备去重），由壳层根 Stack 浮卡渲染。
    * 单条展示设备名 + 原因；多条不再挑某一台设备，原因一致时展示该原因，不一致时指引去任务页。
    */
   private showSendFailureCard(notice: SendFailureNotice): void {
@@ -642,203 +624,12 @@ export struct SendContent {
       logger.debug('失败浮卡跳过：结果已在当前页面可见或应用不在前台');
       return;
     }
-    // 窗口形态已变化：旧浮层随页面重建消失，句柄与合并计数一并作废，从本条重新开始
-    // （必须在累加计数之前判断，否则重置后标题会显示成「0 个任务失败」）
-    let breakpoint: string = this.breakpointSignature();
-    if (this.sendFailureCardBreakpoint.length > 0 && this.sendFailureCardBreakpoint !== breakpoint) {
-      logger.debug('窗口形态已变化，重建失败浮卡');
-      this.discardSendFailureCard();
-      this.resetSendFailureCard();
-    }
-    this.sendFailureCount = this.sendFailureCount + 1;
-    let multi: boolean = this.sendFailureCount > 1;
-    let body: string = this.failureMessageText(notice);
-    this.sendFailureMulti = multi;
-    if (!multi) {
-      this.sendFailureUniform = true;
-      this.sendFailureSessionId = notice.sessionId;
-    } else {
-      this.sendFailureUniform = this.sendFailureUniform && body === this.sendFailureLastMessage;
-    }
-    this.sendFailureLastMessage = body;
-    // 仅当多次失败原因一致且本次为网络类失败时才给刷新入口：
-    // 混合原因时刷新列表无法解决，仍指引用户去任务页
-    this.sendFailureSuggestRefresh = this.sendFailureUniform && notice.suggestRefresh;
-    this.sendFailureTitle = multi ?
-      getStringSync(this.getUIContext(), $r('app.string.send_failure_card_title_multi'))
-        .replace('%s', this.sendFailureCount.toString()) :
-      getStringSync(this.getUIContext(), $r('app.string.send_failure_card_title'))
-        .replace('%s', notice.alias);
-    if (!multi) {
-      // 原因为空时只展示标题，不重复「发送失败」这类无信息量的兜底文案
-      this.sendFailureBody = body;
-    } else if (this.sendFailureUniform) {
-      this.sendFailureBody = body;
-    } else {
-      this.sendFailureBody = getStringSync(this.getUIContext(), $r('app.string.send_failure_card_mixed'));
-    }
-    this.openSendFailureCard(breakpoint);
+    this.sendFailureCard.record(notice, this.failureMessageText(notice));
   }
 
-  /** 窗口断点签名（宽|高）：跨形态后旧浮卡实例不可信。 */
+  /** 窗口断点签名（宽|高）：明文确认弹窗跨形态后旧实例不可信。 */
   private breakpointSignature(): string {
     return this.breakpointInfo.widthBreakpoint + '|' + this.breakpointInfo.heightBreakpoint;
-  }
-
-  /** 打开浮卡（幂等：已打开时只靠 @Local 内容更新，不重复 open）。 */
-  private openSendFailureCard(breakpoint: string): void {
-    // -1 空闲、-2 打开中、>=0 已打开：打开中同样视为已占用，避免同帧连续失败开出多张卡
-    if (this.sendFailureDialogId !== -1) {
-      return;
-    }
-    this.sendFailureDialogId = -2;
-    this.sendFailureCardBreakpoint = breakpoint;
-    // 代次用于作废旧实例的迟到回调：形态变化后旧实例可能稍后才回调 onDidDisappear，
-    // 不设代次会把新实例刚写入的内容清空
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    let generation: number = this.sendFailureCardGeneration;
-    // 只有宽屏侧边栏形态才贴右下角做桌面式通知；平板竖屏虽然够宽但仍用底部页签，按底部摆放。
-    // 宽度：窄屏占窗口 92%，平板/宽屏固定窄卡，避免细长条铺满屏幕
-    let sideBarLayout: boolean = isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint,
-      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType) &&
-      canIUse('SystemCapability.UIDesign.HDSPattern.Standard');
-    let narrow: boolean = isNarrowWidth(this.breakpointInfo.widthBreakpoint);
-    let dialogOptions: promptAction.CustomDialogOptions = {
-      builder: () => {
-        this.sendFailureCard();
-      },
-      // 非模态：不遮挡页面、不拦截周边操作；浮在页面之上但位于系统弹窗之下
-      isModal: false,
-      autoCancel: false,
-      alignment: sideBarLayout ? DialogAlignment.BottomEnd : DialogAlignment.Bottom,
-      // 窄屏/平板抬升一行避开底部页签与手势区；宽屏无底部页签，只留页边距
-      offset: sideBarLayout ? { dx: -DesignTokens.space.lg, dy: -DesignTokens.space.lg } :
-        { dx: 0, dy: -DesignTokens.size.tabBarClearance },
-      width: sideBarLayout ? 400 : (narrow ? '92%' : 480),
-      // 卡片外观画在弹窗背板上：内容区不再自带底色与描边，避免叠出两层边框
-      maskColor: Color.Transparent,
-      backgroundColor: $r('app.color.card_background'),
-      backgroundBlurStyle: BlurStyle.NONE,
-      cornerRadius: DesignTokens.radius.lg,
-      borderWidth: DesignTokens.component.borderSlim,
-      borderColor: $r('app.color.danger_border'),
-      shadow: { radius: 12, color: $r('app.color.shadow_color'), offsetY: 4 },
-      onDidDisappear: () => {
-        if (generation !== this.sendFailureCardGeneration) {
-          return;
-        }
-        this.sendFailureDialogId = -1;
-        this.resetSendFailureCard();
-      }
-    };
-    this.getUIContext()
-      .getPromptAction()
-      .openCustomDialog(dialogOptions)
-      .then((id: number) => {
-        // 打开期间又被重建（代次已变）时丢弃旧实例，避免它的 id 覆盖新实例
-        if (generation !== this.sendFailureCardGeneration) {
-          this.closeDialogById(id);
-          return;
-        }
-        this.sendFailureDialogId = id;
-      })
-      .catch(() => {
-        if (generation !== this.sendFailureCardGeneration) {
-          return;
-        }
-        this.sendFailureDialogId = -1;
-        this.resetSendFailureCard();
-      });
-  }
-
-  /** 按 id 关闭弹窗；实例可能已随窗口重建消失，关闭失败可忽略。 */
-  private closeDialogById(id: number): void {
-    if (id < 0) {
-      return;
-    }
-    try {
-      this.getUIContext().getPromptAction().closeCustomDialog(id);
-    } catch (_e) {
-    }
-  }
-
-  /** 作废旧浮卡实例但保留内容（随后会按新内容重开）。 */
-  private discardSendFailureCard(): void {
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    this.closeDialogById(this.sendFailureDialogId);
-    this.sendFailureDialogId = -1;
-  }
-
-  /** 关闭浮卡并清空内容。 */
-  private closeSendFailureCard(): void {
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    this.closeDialogById(this.sendFailureDialogId);
-    this.sendFailureDialogId = -1;
-    this.resetSendFailureCard();
-  }
-
-  private resetSendFailureCard(): void {
-    this.sendFailureTitle = '';
-    this.sendFailureBody = '';
-    this.sendFailureMulti = false;
-    this.sendFailureSuggestRefresh = false;
-    this.sendFailureSessionId = '';
-    this.sendFailureCount = 0;
-    this.sendFailureLastMessage = '';
-    this.sendFailureUniform = true;
-    this.sendFailureCardBreakpoint = '';
-  }
-
-  /**
-   * 浮卡动作：单条失败直接进该会话详情（原因/文件/时间线都在那里）；
-   * 多条失败进任务页，由用户自己挑要看的任务——合并后不替用户选其中一条。
-   */
-  private openFailureTarget(): void {
-    let multi: boolean = this.sendFailureMulti;
-    let sessionId: string = this.sendFailureSessionId;
-    this.closeSendFailureCard();
-    if (!multi && sessionId.length > 0) {
-      this.onOpenSessionDetail(sessionId);
-      return;
-    }
-    this.onOpenTaskCenter();
-  }
-
-  /** 网络类失败浮卡的刷新入口：关闭浮卡后刷新设备列表，并提示用户等待扫描完成。 */
-  private refreshDevicesFromFailureCard(): void {
-    this.closeSendFailureCard();
-    this.refreshDevices();
-    this.getUIContext()
-      .getPromptAction()
-      .showToast({ message: $r('app.string.send_refreshing_devices_toast'), duration: 1500 });
-  }
-
-  @Builder
-  sendFailureCard() {
-    // 底色、圆角、描边与阴影由弹窗外壳统一绘制，内容区只负责排版，避免两层边框
-    NoticeBanner({
-      tone: NoticeBannerTone.danger,
-      title: this.sendFailureTitle,
-      bodyText: this.sendFailureBody.length > 0 ? this.sendFailureBody : undefined,
-      primaryText: this.sendFailureMulti ? $r('app.string.send_failure_card_action_tasks') :
-        $r('app.string.send_failure_card_action_detail'),
-      onPrimary: (): void => {
-        this.openFailureTarget();
-      },
-      secondaryText: this.sendFailureSuggestRefresh ? $r('app.string.send_failure_card_action_refresh') : undefined,
-      onSecondary: (): void => {
-        this.refreshDevicesFromFailureCard();
-      },
-      dismissible: true,
-      onDismiss: (): void => {
-        this.closeSendFailureCard();
-      },
-      ownSurface: false,
-      primaryId: 'send_failure_action',
-      secondaryId: 'send_failure_refresh',
-      dismissId: 'send_failure_close'
-    })
-      .id('send_failure_card')
   }
 
   // ── 明文发送风险确认弹窗（点击时就地确认，不建任务） ──
@@ -890,6 +681,17 @@ export struct SendContent {
         this.plaintextConfirmBreakpoint = '';
         this.pendingPlaintextAction = undefined;
       });
+  }
+
+  /** 按 id 关闭弹窗；实例可能已随窗口重建消失，关闭失败可忽略。 */
+  private closeDialogById(id: number): void {
+    if (id < 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id);
+    } catch (_e) {
+    }
   }
 
   /** 作废旧明文确认弹窗实例（随后按新形态重开）。 */
@@ -1029,7 +831,7 @@ export struct SendContent {
       isAutoOpenSessionDetailAfterSend() && !this.isDetached) {
       this.mtaAutoOpenSessionId = outcome.sessionId;
       // 与点击设备路径一致：离开发送页前收起既有失败浮卡，避免旧内容覆盖详情页
-      this.closeSendFailureCard();
+      this.sendFailureCard.dismiss();
       this.onOpenSessionDetail(outcome.sessionId);
     }
     if (!outcome.settled) {
@@ -1357,7 +1159,7 @@ export struct SendContent {
       if (autoEnterDetail && !this.isDetached) {
         // 面板是模态：先收起面板再跳转，避免详情页被半模态遮挡；旧失败浮卡同样在离开前收起
         this.isShowFavoritesSheet = false;
-        this.closeSendFailureCard();
+        this.sendFailureCard.dismiss();
         this.onOpenSessionDetail(sessionId);
       }
     }, allowPlaintext).then((result: FavoriteSendResult) => {

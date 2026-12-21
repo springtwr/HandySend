@@ -76,7 +76,7 @@
     ③ **操作行**——次要文字动作（无底色、语义前景色）与主操作（语义浅底胶囊 + 语义前景字）统一放在卡片右下角并右对齐，顺序固定为「次要动作 → 主操作」；
     操作行与说明行相隔 `space.mini`（主操作胶囊按钮内部已有上下留白，外间距取小值使「标题—说明」与「说明—按钮文字」视觉间距相近）。
   卡片本体为 `card_background` 底色 + `component.borderSlim` 语义柔和描边（`warning_border` / `danger_border` / `brand_border`，由对应语义前景色以半透明叠加得到）；横幅操作不再使用品牌蓝实底按钮。
-  浮层卡片（发送失败浮卡、设置待生效提示）保留 `shadow_color` 阴影；置于自定义弹窗背板上的失败浮卡传 `ownSurface=false`，由弹窗外壳绘制底色/描边/圆角/阴影，避免两层边框；
+  浮层卡片（发送失败浮卡、设置待生效提示）保留 `shadow_color` 阴影，均由 `NoticeBanner` 自绘卡片表面（`ownSurface=true`、`elevated=true`）；
   紧凑行内提示（大文件提示等）与状态徽标继续使用 `warning_bg` 浅底，不套横幅卡片。
 - 底部浮动页签选中色通过 `BottomTabBarStyle.labelStyle/iconStyle` 显式取 `brand_solid`，避免 `HdsTabs` 深色默认浅蓝（`#5090F8` 附近）与品牌色脱节；未选中态保持系统默认。
 

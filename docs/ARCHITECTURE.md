@@ -362,7 +362,7 @@ MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与�
 ├── 宽屏侧边栏覆盖层（仅宽屏且首页栏可见时显示，位于 HdsNavigation 与标题栏之上）
 │   └── WidescreenSideBar（顶部留小间距，不重复绘制应用名）
 │       └── HdsSideMenu：发送 / 任务 / 设置三项一级导航（任务项带数字角标）
-└── 全局浮层：待生效提示卡、拖拽悬停遮罩
+└── 全局浮层：发送失败浮卡、待生效提示卡、拖拽悬停遮罩
 ```
 
 三个 TabContent（宽窄两形态共用）：

@@ -2,6 +2,7 @@ import {
   AlertDialogV2,
   AdvancedDialogV2Button,
   ComponentContent,
+  curves,
   promptAction,
   uiObserver,
   window
@@ -38,6 +39,7 @@ import {
   buildDeleteSelectedMessage
 } from '../views/transfer/ClearHistoryConfirmDialog';
 import { SendContent } from '../components/SendContent';
+import { SendFailureCard } from '../components/send/SendFailureCard';
 import { SettingsContent } from '../components/SettingsContent';
 import { TransferCenterContent } from './TransferCenterContent';
 import { LocalDeviceSection } from '../views/settings/LocalDeviceSection';
@@ -88,6 +90,7 @@ import {
   isServerRunning
 } from '../service/repository/ServerRepository';
 import { SettingsPendingChip } from '../components/settings/SettingsPendingChip';
+import { SendFailureCardViewModel } from '../viewmodel/SendFailureCardViewModel';
 import { DialogService } from '../service/DialogService';
 import {
   SessionFilter,
@@ -122,6 +125,8 @@ struct MainTabFloating {
   @Local viewModel: MainTabViewModel = new MainTabViewModel();
   // 发送视图模型：由主入口持有并下传内容组件，窗口跨断点切换页签容器形态时保留暂存列表等状态
   @Local private sendViewModel: SendViewModel = new SendViewModel();
+  // 发送失败浮卡状态：发送页写入失败，主页面根 Stack 根浮层渲染（跨页签/子页面保留，随页面树自动跟随主题）
+  @Local private sendFailureCardViewModel: SendFailureCardViewModel = new SendFailureCardViewModel();
   // 任务视图模型：由主入口持有并下传内容组件，标题栏入口与列表共享同一份历史状态
   @Local transferViewModel: TransferCenterViewModel = new TransferCenterViewModel();
   // 首帧内容就绪标志：首帧仅构建壳层（标题栏 + 空页签容器），三个页签的重量级内容
@@ -520,6 +525,7 @@ struct MainTabFloating {
 
   /** 收起主页自持的弹窗/半模态；有未保存修改的弹层由各自组件处理确认。 */
   private closeRootOverlays(): void {
+    this.sendFailureCardViewModel.dismiss();
     if (this.isShowLocalDeviceSheet) {
       this.isShowLocalDeviceSheet = false;
     }
@@ -1110,6 +1116,37 @@ struct MainTabFloating {
     }
   }
 
+  /** 失败浮卡主操作：单条失败进该会话详情，多条失败进任务页（合并后不替用户选其中一条）。 */
+  private openSendFailureCardTarget(): void {
+    let multi: boolean = this.sendFailureCardViewModel.count > 1;
+    let sessionId: string = this.sendFailureCardViewModel.sessionId;
+    this.sendFailureCardViewModel.dismiss();
+    this.focusTaskCenterTop();
+    if (!multi && sessionId.length > 0) {
+      let params: Record<string, string> = { 'sessionId': sessionId };
+      this.pathStack.pushPathByName('SessionDetailPage', params);
+    }
+  }
+
+  /** 失败浮卡「刷新设备列表」入口：关闭浮卡后刷新设备并提示等待扫描完成。 */
+  private refreshDevicesFromFailureCard(): void {
+    this.sendFailureCardViewModel.dismiss();
+    // 扫描中/统一刷新中不累加旋转角度（由 LoadingProgress 或既有扫描反馈呈现）
+    if (!this.sendViewModel.isRefreshing && !this.sendViewModel.isScanning) {
+      this.getUIContext().animateTo({
+        duration: 800,
+        curve: curves.springMotion(DesignTokens.animation.springStiffness, DesignTokens.animation.springDamping)
+      }, (): void => {
+        this.sendViewModel.refreshAngle = this.sendViewModel.refreshAngle + 360;
+      });
+    }
+    this.sendViewModel.refreshAllDevices();
+    this.getUIContext().getPromptAction().showToast({
+      message: $r('app.string.send_refreshing_devices_toast'),
+      duration: 1500
+    });
+  }
+
   /**
    * 切换主页页签：与底部页签栏切换行为一致——先保存当前页签滚动位置，
    * 再切换页签控制器索引（切换动画开始时由 onAnimationStart 恢复目标页签滚动位置），
@@ -1497,6 +1534,7 @@ struct MainTabFloating {
         if (this.firstFrameContentReady) {
           SendContent({
             viewModel: this.sendViewModel,
+            sendFailureCard: this.sendFailureCardViewModel,
             scroller: this.sendScroller,
             contentSidePadding: this.getContentSidePaddingVp(),
             onScrollDelta: (deltaY: number, absY: number) => {
@@ -1513,10 +1551,6 @@ struct MainTabFloating {
             onOpenSettings: () => {
               // 仅切换页签，不直接改动开关（不存在一键启用捷径）
               this.switchToTab(2);
-            },
-            onOpenTaskCenter: () => {
-              // 浮卡可能浮在子页面之上：先回到根再切任务页签，并把最新任务行带进视口
-              this.focusTaskCenterTop();
             },
             onOpenSessionDetail: (sessionId: string) => {
               // 与「查看任务」同源：先回根并切到任务页签，再叠详情页，
@@ -1860,21 +1894,37 @@ struct MainTabFloating {
         this.widescreenSideBarOverlay()
       }
 
-      // 设置待生效提示卡：所有主页签统一显示，设置页不再使用页内待生效横幅。
-      // 摆放与发送失败浮卡一致：宽屏侧边栏形态贴右下角（400vp，24vp 边距）；
-      // 其余形态底部居中，窄屏占窗口 92%，平板/宽屏固定 480vp。
-      if (this.pendingReasonCount > 0) {
+      // 壳层底部浮层：发送失败浮卡与设置待生效提示共用宿主与定位规则，均位于页面树内，
+      // 主题切换时原地刷新；两者同时存在时纵向堆叠，避免互相遮挡操作。
+      // 宽屏侧边栏形态贴右下角（400vp，24vp 边距）；其余形态底部居中，窄屏占窗口 92%，平板/宽屏固定 480vp。
+      if (this.sendFailureCardViewModel.visible || this.pendingReasonCount > 0) {
         Column() {
-          Column() {
-            SettingsPendingChip({
-              aliasOnly: this.aliasOnlyPending,
-              reasonCount: this.pendingReasonCount,
-              busy: this.settingsPendingBusy,
-              restarting: this.settingsRestarting,
-              onRestart: (): void => {
-                this.restartFromSettingsPending();
-              }
-            })
+          Column({ space: DesignTokens.space.sm }) {
+            if (this.sendFailureCardViewModel.visible) {
+              SendFailureCard({
+                model: this.sendFailureCardViewModel,
+                onOpenTarget: (): void => {
+                  this.openSendFailureCardTarget();
+                },
+                onRefresh: (): void => {
+                  this.refreshDevicesFromFailureCard();
+                },
+                onDismiss: (): void => {
+                  this.sendFailureCardViewModel.dismiss();
+                }
+              })
+            }
+            if (this.pendingReasonCount > 0) {
+              SettingsPendingChip({
+                aliasOnly: this.aliasOnlyPending,
+                reasonCount: this.pendingReasonCount,
+                busy: this.settingsPendingBusy,
+                restarting: this.settingsRestarting,
+                onRestart: (): void => {
+                  this.restartFromSettingsPending();
+                }
+              })
+            }
           }
           .width(this.useWidescreenSideBar() ? 400 :
             (isNarrowWidth(this.breakpointInfo.widthBreakpoint) ? '92%' : 480))
