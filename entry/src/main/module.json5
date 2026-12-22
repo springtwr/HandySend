@@ -11,6 +11,14 @@
     ],
     "deliveryWithInstall": true,
     "installationFree": false,
+    // 摄像头挖孔区域默认不属于避让区，横屏时挖孔位于左右侧会遮挡内容；
+    // 开启后挖孔区域按系统避让区处理，页面布局自动避让（API 12+）
+    "metadata": [
+      {
+        "name": "avoid_cutout",
+        "value": "true"
+      }
+    ],
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET"
