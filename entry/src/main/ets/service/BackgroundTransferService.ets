@@ -773,7 +773,7 @@ function onTransferChanged(): void {
   }
 }
 
-// 通知授权前台引导（T9）：前台有数据流动时引导一次，拒绝不阻塞传输
+// 通知授权前台引导：前台有数据流动时引导一次，拒绝不阻塞传输
 function maybePromptNotificationAuth(): void {
   if (authPrompted) {
     return;
