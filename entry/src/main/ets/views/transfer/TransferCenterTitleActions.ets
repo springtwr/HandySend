@@ -5,7 +5,7 @@
  * 避免两个壳层各自内联造成行为与参数漂移。
  */
 
-import { getSheetWidth, isWideWidth } from '../../common/Breakpoints';
+import { getSheetLayout, SheetLayout } from '../../common/PopupLayout';
 import { getStringSync } from '../../utils/ResourceUtil';
 import {
   HdsNavigationIconOptions,
@@ -102,16 +102,18 @@ export function buildTransferCenterSelectionMenu(uiContext: UIContext, selectedC
 }
 
 /**
- * 「本机信息」半模态参数：窄屏底部弹窗两档可拖拽（设置 detents 后 height 失效，
+ * 「本机信息」半模态参数：底部弹窗两档可拖拽（设置 detents 后 height 失效，
  * 元组首个元素为初始高度，档位顺序不要求递增），首档取近满高以铺开四段信息；
- * 宽屏（lg/xl）居中弹窗无档位语义，取高度上限（窗口短边 90%）。
+ * 居中弹窗无档位语义，高度取 90%。
  * 网络接口在协议卡片内原位展开，本弹窗不挂返回键拦截，系统返回直接关闭。
  */
-export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint): SheetOptions {
+export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint, windowWidthVp: number,
+  sidebarActive: boolean = false): SheetOptions {
+  let layout: SheetLayout = getSheetLayout(widthBp, windowWidthVp, sidebarActive);
   let options: SheetOptions;
-  if (isWideWidth(widthBp)) {
+  if (layout.preferCenter) {
     options = {
-      width: getSheetWidth(widthBp),
+      width: layout.width,
       preferType: SheetType.CENTER,
       height: '90%',
       blurStyle: BlurStyle.Regular,
@@ -124,7 +126,7 @@ export function buildLocalDeviceSheetOptions(widthBp: WidthBreakpoint): SheetOpt
   } else {
     // 设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换档位
     options = {
-      width: getSheetWidth(widthBp),
+      width: layout.width,
       preferType: SheetType.BOTTOM,
       detents: ['90%', '50%'],
       blurStyle: BlurStyle.Regular,

@@ -13,7 +13,8 @@ import {
   promptAction,
   CustomContentDialogV2,
   AdvancedDialogV2Button,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
@@ -25,7 +26,13 @@ import {
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
-import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp
+} from '../common/PageLayout';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { SessionDetailParams, SessionDetailViewModel } from '../viewmodel/SessionDetailViewModel';
 import { SessionHeader } from '../views/transfer/SessionHeader';
 import { SessionFileList } from '../views/transfer/SessionFileList';
@@ -79,6 +86,8 @@ const ACTION_AREA_CLEARANCE: number = 96;
 export struct SessionDetailPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Param pageParam: Object = new Object()
   @Local viewModel: SessionDetailViewModel = new SessionDetailViewModel()
   private pathStack: NavPathStack = new NavPathStack()
@@ -483,7 +492,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -502,7 +514,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */
@@ -527,7 +542,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */
@@ -552,7 +570,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -1019,10 +1040,22 @@ export struct SessionDetailPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   // 页面左右页边距：按断点取值（窄屏 16vp，与改造前一致）
@@ -1167,6 +1200,7 @@ export struct SessionDetailPage {
       }
       .width('100%')
       .height('100%')
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       // 延伸安全区至屏幕最底：全面屏手势导航下系统导航条处不留白色小条（与验证/设备详情页一致）
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -1176,7 +1210,9 @@ export struct SessionDetailPage {
     .titleBar(buildImmersiveTitleBar({
       title: $r('app.string.session_detail_title'),
       // 指纹验证与保存到相册移入标题栏菜单（次级入口，不占用底部动作区）
-      menu: this.buildTitleMenu()
+      menu: this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])

@@ -21,7 +21,7 @@ export struct WidescreenSideBar {
   @Require @Param selectedIndex: number
   // 活跃会话数：驱动「任务」项角标，为 0 时不显示角标
   @Param activeTransferCount: number = 0
-  // 导航项点击回调：由主页面执行页签切换
+  // 导航项点击回调：由主页面执行页签切换与子页面栈回退
   @Event onSelect: (index: number) => void = (_index: number) => {
   }
   // 参与渲染的菜单项集合（角标变化时就地刷新，见 syncTransferBadge）
@@ -45,29 +45,51 @@ export struct WidescreenSideBar {
    * 菜单组件据此随选中 / 未选中态为图标着色，与文案选中态一致。
    */
   private createMenuItems(): Array<HdsSideMenuMainItem> {
+    let sendParam: HdsSideMenuMainItemParam = {
+      itemId: 'widescreen_nav_send',
+      label: $r('app.string.tab_send'),
+      symbol: new SymbolGlyphModifier($r('sys.symbol.paperplane_fill')),
+      action: (): void => {
+        this.handleItemAction(0);
+      }
+    };
     let transferParam: HdsSideMenuMainItemParam = {
       itemId: 'widescreen_nav_transfer',
       label: $r('app.string.tab_transfer_center'),
-      symbol: new SymbolGlyphModifier($r('sys.symbol.arrow_left_arrow_right'))
+      symbol: new SymbolGlyphModifier($r('sys.symbol.arrow_left_arrow_right')),
+      action: (): void => {
+        this.handleItemAction(1);
+      }
     };
     // 角标随初始活跃会话数下发；数量为 0 时该组件不显示角标
     let transferBadge: HdsSideMenuBadgeParam = { count: this.activeTransferCount };
     transferParam.badge = transferBadge;
     let transferItem: HdsSideMenuMainItem = new HdsSideMenuMainItem(transferParam);
     this.transferItem = transferItem;
+    let settingsParam: HdsSideMenuMainItemParam = {
+      itemId: 'widescreen_nav_settings',
+      label: $r('app.string.tab_settings'),
+      symbol: new SymbolGlyphModifier($r('sys.symbol.gearshape_fill')),
+      action: (): void => {
+        this.handleItemAction(2);
+      }
+    };
     return [
-      new HdsSideMenuMainItem({
-        itemId: 'widescreen_nav_send',
-        label: $r('app.string.tab_send'),
-        symbol: new SymbolGlyphModifier($r('sys.symbol.paperplane_fill'))
-      }),
+      new HdsSideMenuMainItem(sendParam),
       transferItem,
-      new HdsSideMenuMainItem({
-        itemId: 'widescreen_nav_settings',
-        label: $r('app.string.tab_settings'),
-        symbol: new SymbolGlyphModifier($r('sys.symbol.gearshape_fill'))
-      })
+      new HdsSideMenuMainItem(settingsParam)
     ];
+  }
+
+  /**
+   * 菜单项点击动作：$selectedIndex 仅在选中项变化时回调，点击当前已选模块需由 item.action 触发，
+   * 以便子页面内点击当前模块时回到该模块根页面；点击其它模块交由 $selectedIndex 更换选中项。
+   */
+  private handleItemAction(index: number): void {
+    if (this.selectedIndex !== index) {
+      return;
+    }
+    this.onSelect(index);
   }
 
   /**

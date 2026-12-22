@@ -19,6 +19,7 @@ import { ComponentContent, PromptAction, promptAction } from '@kit.ArkUI';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { DesignTokens } from '../common/DesignTokens';
+import { DIALOG_WIDTH_COMPACT_VP, DIALOG_WIDTH_STANDARD_VP } from '../common/PopupLayout';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:DialogService', '弹窗');
 
@@ -341,8 +342,8 @@ function buildPinDialog(params: PinParams) {
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽 < 480vp 不受影响）
-  .constraintSize({ maxWidth: 480 })
+  // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽不受影响）
+  .constraintSize({ maxWidth: DIALOG_WIDTH_STANDARD_VP })
 }
 
 // ── 关闭二次确认弹窗（PC/2in1 有进行中传输时） ──
@@ -386,7 +387,7 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  .constraintSize({ maxWidth: 480 })
+  .constraintSize({ maxWidth: DIALOG_WIDTH_COMPACT_VP })
 }
 
 // ── 协议总开关关闭二次确认弹窗 ──
@@ -435,5 +436,5 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  .constraintSize({ maxWidth: 480 })
+  .constraintSize({ maxWidth: DIALOG_WIDTH_COMPACT_VP })
 }

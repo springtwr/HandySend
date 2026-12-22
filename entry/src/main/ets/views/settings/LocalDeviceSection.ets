@@ -12,7 +12,9 @@
  */
 
 import { bundleManager } from '@kit.AbilityKit';
+import { uiObserver } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
   subscribe,
@@ -256,6 +258,7 @@ struct LocalDeviceLongValueRow {
 
 @ComponentV2
 export struct LocalDeviceSection {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
   @Local private alias: string = ''
   @Local private deviceModel: string = ''
   @Local private appVersion: string = ''
@@ -574,7 +577,11 @@ export struct LocalDeviceSection {
         .margin({ top: DesignTokens.space.sm })
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+      .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')

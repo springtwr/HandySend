@@ -2,17 +2,19 @@
  * SendContentZone.ets — 发送页内容区
  *
  * 负责「要发送的内容」：区标题与操作（卡外）、六格类型入口、暂存列表、添加文件气泡与全量暂存列表半模态。
- * 窄屏为固定高度暂存卡片（标题在卡外，摘要卡内）：未占满时虚线提示区填满剩余空间并整区可点；
- * 溢出时列表内部滚动，底部固定半透明「查看全部」独立末行（仅列表底边保留极窄渐隐过渡），空态与暂存卡片同高。
- * 宽屏 0 文件时渲染全宽落地形态：六列一行入口卡 + 全宽设备区；有暂存文件时作为两栏工作台左栏，
+ * 窄屏暂存卡片为固定高度内容槽（标题在卡外，摘要卡内）：未占满时虚线提示区填满剩余空间并整区可点；
+ * 溢出时列表内部滚动，底部固定半透明「查看全部」独立末行（仅列表底边保留极窄渐隐过渡）；空态卡片按入口磁贴高度单独收高。
+ * 宽屏 0 文件且满足两栏条件时渲染全宽落地形态：六列一行入口卡 + 全宽设备区；有暂存文件时作为两栏工作台左栏，
  * 卡片只包摘要与列表内容，按卡片实际可用高度决定剩余空间提示区是否显示。
- * 六格入口默认三列两行；宽屏落地页与单栏横屏空态用六列一行横排；「文件」是唯一主入口。
+ * 六格入口默认三列两行；单栏空态按磁贴面积不小于手机竖屏磁贴（或横向矮窗）切六列一行；「文件」是唯一主入口。
  */
 
 import { uiObserver } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
-import { WidthBreakpointType, getSheetWidth, isNarrowWidth, isWideWidth } from '../../common/Breakpoints';
+import { WidthBreakpointType, getPageMargin, isNarrowWidth } from '../../common/Breakpoints';
+import { getSheetLayout, SheetLayout } from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { StagedFile } from '../../model/Types';
 import {
@@ -21,7 +23,10 @@ import {
   SEND_STAGED_MAX_VISIBLE_ROWS,
   hasStagedSpareSpace,
   isCompactSendHeight,
+  isCompactSendWindowHeight,
   isStagedListOverflow,
+  largePortraitStagedRows,
+  shouldUseSixColumnEntry,
   stagedListContentHeight,
   stagedVisibleRowCapacity
 } from '../../model/SendPageLayout';
@@ -47,7 +52,7 @@ const STAGED_ROW_GAP: number = DesignTokens.space.mini;
 // 暂存列表预加载行数：配合 Repeat 懒加载，只保留可视区上下各若干行
 const STAGED_LIST_CACHED_COUNT: number = 12;
 
-// 窄屏固定内容槽：卡片高度由摘要行与可见行数（4 行 / 阔直屏 3 行 / 横屏 2 行）精确计算；标题在卡外，末行仅溢出时占列表下方独立一行
+// 窄屏固定内容槽：卡片高度由摘要行与可见行数（横屏 2 行、紧凑 3 行、大屏竖屏按窗口高度 4~8 行、其余 4 行）精确计算；标题在卡外，末行仅溢出时占列表下方独立一行
 const CONTENT_TITLE_ROW_HEIGHT: number = 28;
 const CONTENT_SUMMARY_ROW_HEIGHT: number = 18;
 const CARD_PAD_H: number = DesignTokens.space.md;
@@ -80,7 +85,7 @@ export struct SendContentZone {
   @Param wideLanding: boolean = false
   // 壳层滚动控制器：宽屏左栏列表复用，返回发送页顶部时一并复位
   @Param scroller: Scroller = new Scroller()
-  // 窗口宽高（vp）：窄屏结合宽度断点与窗口高宽比/纵向断点选择暂存槽可见行数
+  // 窗口宽高（vp）：窄屏结合宽度断点、窗口高宽比与窗口高度选择暂存槽可见行数
   @Param windowWidthVp: number = 0
   @Param windowHeightVp: number = 0
   // 系统宽度断点（随窗口尺寸变化自动刷新，入口磁贴尺寸取值用）
@@ -717,9 +722,10 @@ export struct SendContentZone {
 
   /**
    * 窄屏暂存槽可见行数：
-   * - 官方纵向断点 HEIGHT_SM（横屏矮窗）：2 行；
-   * - 官方纵向断点 HEIGHT_MD（类方形窗口）：3 行，保证窗口横向缩放跨宽度断点时行数不跳变；
-   * - HEIGHT_LG（纵向窗口）里仅窄屏且窗口高宽比低于阈值的 16:10 / 16:9 阔直屏用 3 行，其余 4 行。
+   * - 官方高宽比断点 HEIGHT_SM（高宽比 < 0.8，横向矮窗）：2 行；
+   * - 官方高宽比断点 HEIGHT_MD（0.8 ~ 1.2，类方形窗口）：3 行；
+   * - 大屏竖屏单栏（非窄屏宽度 + HEIGHT_LG，含 10 寸平板竖屏）：按窗口高度反算 4~8 行（13 寸约 8 行）；
+   * - 手机竖屏：HEIGHT_LG（高宽比 ≥ 1.2）下仅 16:10 / 16:9 阔直屏用 3 行，其余 4 行。
    */
   private narrowVisibleRows(): number {
     if (this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_SM) {
@@ -728,15 +734,32 @@ export struct SendContentZone {
     if (this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_MD) {
       return SEND_STAGED_COMPACT_VISIBLE_ROWS;
     }
+    if (!isNarrowWidth(this.breakpointInfo.widthBreakpoint)) {
+      return largePortraitStagedRows(this.windowHeightVp);
+    }
     let compact: boolean = isNarrowWidth(this.breakpointInfo.widthBreakpoint) &&
       this.windowWidthVp > 0 && this.windowHeightVp > 0 &&
       isCompactSendHeight(this.windowHeightVp, this.windowWidthVp);
     return compact ? SEND_STAGED_COMPACT_VISIBLE_ROWS : SEND_STAGED_MAX_VISIBLE_ROWS;
   }
 
-  /** 单栏横屏矮窗（官方纵向断点 HEIGHT_SM）：空态六格横排、暂存槽两行。 */
+  /** 高宽比 < 0.8 的横向窗口：空态六格横排、暂存槽两行。 */
   private narrowIsLandscape(): boolean {
     return this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_SM;
+  }
+
+  /** 六列一行面积判定所用的空态磁贴高度：实际窗口高度很小时取紧凑 80vp，否则按宽度断点取值。 */
+  private narrowCompactTileHeight(): number {
+    return isCompactSendWindowHeight(this.windowHeightVp) ? 80 :
+      ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
+  }
+
+  /** 空态入口是否使用六列一行：横向矮窗固定六列；其余按磁贴面积不小于手机竖屏磁贴判断。 */
+  private narrowUsesSixColumns(): boolean {
+    if (this.narrowIsLandscape()) {
+      return true;
+    }
+    return shouldUseSixColumnEntry(this.zoneWidthVp, this.narrowCompactTileHeight());
   }
 
   /** 窄屏暂存卡片高度：卡片内边距 + 摘要行 + 可见行列表（标题在卡外，末行溢出时不额外占卡片高度）。 */
@@ -745,26 +768,44 @@ export struct SendContentZone {
       DesignTokens.space.xxs + stagedListContentHeight(this.narrowVisibleRows(), STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
   }
 
-  /** 窄屏内容区整体高度：顶部间距 + 卡外标题行 + 标题到卡片间距 + 卡片高度。 */
-  private narrowRootHeight(): number {
-    return DesignTokens.space.sm + CONTENT_TITLE_ROW_HEIGHT + DesignTokens.space.tiny + this.narrowCardHeight();
-  }
-
-  /** 窄屏空态磁贴高度：按宽度断点取值，但不超过卡片内可用高度（避免宽断点窄布局如平板竖屏时顶出卡片）。 */
+  /**
+   * 窄屏空态磁贴高度：六列一行按宽度断点取磁贴高度（不低于手机竖屏 96vp）；
+   * 实际窗口高度很小（手机横屏矮窗）时统一用紧凑 80vp，避免按高宽比断点判定时窗口宽度跨 0.8 比例导致磁贴高度跳变；
+   * 三列两行在类方形/紧凑态仍用 80vp。
+   */
   private narrowEmptyTileHeight(): number {
-    let desired: number = this.narrowVisibleRows() === SEND_STAGED_COMPACT_VISIBLE_ROWS ? 80 :
-      ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
-    let available: number = this.narrowCardHeight() - CARD_PAD_V * 2;
-    let maxTileHeight: number = Math.floor((available - DesignTokens.space.inner) / 2);
-    return Math.max(48, Math.min(desired, maxTileHeight));
-  }
-
-  private narrowEmptyGridHeight(): number {
-    if (this.narrowIsLandscape()) {
-      // 六列一行磁贴：单行高度与紧凑槽的矮磁贴一致
+    // 按实际窗口高度判断紧凑矮窗，而非高宽比断点：宽度微小变化跨 0.8 比例时磁贴高度保持稳定
+    if (isCompactSendWindowHeight(this.windowHeightVp)) {
       return 80;
     }
+    if (this.narrowUsesSixColumns()) {
+      return ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
+    }
+    if (this.breakpointInfo.heightBreakpoint === HeightBreakpoint.HEIGHT_MD ||
+      this.narrowVisibleRows() === SEND_STAGED_COMPACT_VISIBLE_ROWS) {
+      return 80;
+    }
+    return ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
+  }
+
+  /** 窄屏空态入口区高度：六列一行取单行磁贴高度，三列两行取两行加间距。 */
+  private narrowEmptyGridHeight(): number {
+    if (this.narrowUsesSixColumns()) {
+      return this.narrowEmptyTileHeight();
+    }
     return this.narrowEmptyTileHeight() * 2 + DesignTokens.space.inner;
+  }
+
+  /** 窄屏空态卡片高度：与暂存卡片高度拆开，空态按实际入口磁贴高度收高。 */
+  private narrowEmptyCardHeight(): number {
+    return CARD_PAD_V * 2 + this.narrowEmptyGridHeight();
+  }
+
+  /** 窄屏内容区整体高度：顶部间距 + 卡外标题行 + 标题到卡片间距 + 当前状态卡片高度。 */
+  private narrowRootHeight(): number {
+    let cardHeight: number = this.viewModel.stagedFiles.length === 0 ?
+      this.narrowEmptyCardHeight() : this.narrowCardHeight();
+    return DesignTokens.space.sm + CONTENT_TITLE_ROW_HEIGHT + DesignTokens.space.tiny + cardHeight;
   }
 
   /** 窄屏暂存列表自然高度（1~可见行数；超出由调用处走溢出布局）。 */
@@ -801,6 +842,12 @@ export struct SendContentZone {
   private stagedSheetHeightVp(): number {
     return STAGED_SHEET_BASE_HEIGHT +
       stagedListContentHeight(this.viewModel.stagedFiles.length, STAGED_SHEET_CARD_HEIGHT, STAGED_SHEET_CARD_GAP);
+  }
+
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
   }
 
   /** 仅列表溢出（超过可见行数）时显示底部固定「查看全部」末行；正好满可见行数时不显示。 */
@@ -928,12 +975,12 @@ export struct SendContentZone {
     .margin({ top: DesignTokens.space.tiny })
   }
 
-  // 窄屏空态卡片：与暂存卡片共用高度，标题在卡外，六格入口固定高度并在卡片内居中
+  // 窄屏空态卡片：与暂存卡片高度拆开，按实际入口磁贴高度收高；标题在卡外
   @Builder
   narrowEmptyCard() {
     Column() {
       Column() {
-        if (this.narrowIsLandscape()) {
+        if (this.narrowUsesSixColumns()) {
           this.typePickerSixColumns()
         } else {
           this.typePicker(false)
@@ -943,7 +990,7 @@ export struct SendContentZone {
       .height(this.narrowEmptyGridHeight())
     }
     .width('100%')
-    .height(this.narrowCardHeight())
+    .height(this.narrowEmptyCardHeight())
     .padding({
       left: CARD_PAD_H,
       right: CARD_PAD_H,
@@ -1099,7 +1146,10 @@ export struct SendContentZone {
           .layoutWeight(1)
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .padding({
+        left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+        right: getPageMargin(this.breakpointInfo.widthBreakpoint)
+      })
       .alignItems(VerticalAlign.Center)
 
       // 任务列表同款：List 铺满弹窗宽度并在左右留出边距，每个文件为独立卡片；
@@ -1133,8 +1183,8 @@ export struct SendContentZone {
       .edgeEffect(EdgeEffect.Spring)
       .cachedCount(STAGED_LIST_CACHED_COUNT)
       .padding({
-        left: DesignTokens.space.md,
-        right: DesignTokens.space.md,
+        left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+        right: getPageMargin(this.breakpointInfo.widthBreakpoint),
         bottom: DesignTokens.space.md
       })
     }
@@ -1161,12 +1211,11 @@ export struct SendContentZone {
         this.zoneWidthVp = newValue.width;
       }
     })
-    // 全量暂存列表半模态：挂内容区根节点，高度随文件行数自适应并在系统上限内封顶
+    // 全量暂存列表半模态：挂内容区根节点，高度随文件行数自适应；超过系统最大高度时由系统钳制并在列表内部滚动
     .bindSheet($$this.isShowStagedSheet, this.stagedSheetBuilder(), {
       height: this.stagedSheetHeightVp(),
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与项目其它半模态一致）
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
       title: {
         title: $r('app.string.send_all_files_title')

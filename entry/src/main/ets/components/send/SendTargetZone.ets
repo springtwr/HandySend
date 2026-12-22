@@ -22,6 +22,7 @@ import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../../viewmodel/DeviceItemViewModel';
 import { DeviceListItem } from '../../views/DeviceListItem';
 import { SendMethodZone } from './SendMethodZone';
+import { deviceGridColumnCount } from '../../model/SendPageLayout';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendTargetZone', '发送目标');
 
@@ -32,6 +33,8 @@ export struct SendTargetZone {
   @Param wideLayout: boolean = false
   // 宽屏 0 文件落地形态：占满内容宽度、设备网格多列、空态按内容收高
   @Param wideLanding: boolean = false
+  // 内容区实际可用宽度（vp）：设备网格按内容宽度与最小卡片宽计算列数
+  @Param contentWidthVp: number = 0
   @Event onSend: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
   }
   @Event onInfo: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
@@ -252,22 +255,25 @@ export struct SendTargetZone {
       .id('send_source_tabs')
   }
 
+  /** 设备网格列数：工作台右栏固定单列；其余按内容宽度与最小卡片宽计算（宽度未测得时按单列兜底）。 */
+  private deviceColumns(): number {
+    if (this.wideLayout && !this.wideLanding) {
+      return 1;
+    }
+    let columns: number = deviceGridColumnCount(this.contentWidthVp);
+    return columns > 0 ? columns : 1;
+  }
+
   @Builder
   deviceGrid() {
     GridRow({
-      // 宽屏工作台右栏固定单列通栏卡片；窄屏与宽屏落地页按窗口宽度断点取 1 / 2 / 3 列
-      columns: this.wideLayout && !this.wideLanding ? {
-        xs: 1,
-        sm: 1,
-        md: 1,
-        lg: 1,
-        xl: 1
-      } : {
-        xs: 1,
-        sm: 1,
-        md: 1,
-        lg: 2,
-        xl: 3
+      // 宽屏工作台右栏固定单列通栏卡片；窄屏与宽屏落地页按内容宽度取 1 / 2 / 3 列
+      columns: {
+        xs: this.deviceColumns(),
+        sm: this.deviceColumns(),
+        md: this.deviceColumns(),
+        lg: this.deviceColumns(),
+        xl: this.deviceColumns()
       },
       gutter: { x: DesignTokens.space.inner, y: DesignTokens.space.inner },
       breakpoints: {

@@ -2,11 +2,15 @@ import { describe, it, expect } from '@ohos/hypium'
 import {
   SEND_COMPACT_ASPECT_RATIO,
   SEND_STAGED_MAX_VISIBLE_ROWS,
-  SEND_WIDE_MIN_CONTENT_WIDTH_VP,
+  SEND_WIDE_MIN_COLUMN_WIDTH_VP,
+  deviceGridColumnCount,
   hasStagedSpareSpace,
   isCompactSendHeight,
+  isCompactSendWindowHeight,
   isStagedListOverflow,
   isWideSendContentWidth,
+  largePortraitStagedRows,
+  shouldUseSixColumnEntry,
   stagedListContentHeight,
   stagedVisibleRowCapacity
 } from '../../../../main/ets/model/SendPageLayout'
@@ -15,9 +19,57 @@ import {
 export default function SendPageLayoutTest() {
   describe('SendPageLayoutTest', () => {
     it('wideContentWidth_thresholdBoundary', 0, () => {
-      expect(isWideSendContentWidth(SEND_WIDE_MIN_CONTENT_WIDTH_VP - 1)).assertFalse()
-      expect(isWideSendContentWidth(SEND_WIDE_MIN_CONTENT_WIDTH_VP)).assertTrue()
-      expect(isWideSendContentWidth(SEND_WIDE_MIN_CONTENT_WIDTH_VP + 1)).assertTrue()
+      // 每栏最小 370vp：lg 栏间隔 16 时内容净宽需 756vp；xl 栏间隔 32 时需 772vp
+      expect(isWideSendContentWidth(755, 16)).assertFalse()
+      expect(isWideSendContentWidth(756, 16)).assertTrue()
+      expect(isWideSendContentWidth(771, 32)).assertFalse()
+      expect(isWideSendContentWidth(772, 32)).assertTrue()
+      // 30501 实测净宽约 759（lg）可通过；30610 约 580 不可通过
+      expect(isWideSendContentWidth(759, 16)).assertTrue()
+      expect(isWideSendContentWidth(580, 16)).assertFalse()
+      expect(SEND_WIDE_MIN_COLUMN_WIDTH_VP).assertEqual(370)
+    })
+
+    it('sixColumnEntry_tileAreaBoundary', 0, () => {
+      // 手机 360 窗口内容区约 328、md/lg 磁贴高度 96/112
+      expect(shouldUseSixColumnEntry(328, 96)).assertFalse()
+      // 600 宽平板内容区约 552：6 列磁贴 78×96 小于手机参考面积
+      expect(shouldUseSixColumnEntry(552, 96)).assertFalse()
+      // 10 寸竖屏内容区约 752：磁贴 112×96 通过
+      expect(shouldUseSixColumnEntry(752, 96)).assertTrue()
+      // 30610 宽度右侧列内容区约 580：磁贴 83×112 通过
+      expect(shouldUseSixColumnEntry(580, 112)).assertTrue()
+      // 30501 宽度内容区约 759：磁贴约 113×112 通过
+      expect(shouldUseSixColumnEntry(759, 112)).assertTrue()
+      expect(shouldUseSixColumnEntry(0, 112)).assertFalse()
+      expect(shouldUseSixColumnEntry(759, 0)).assertFalse()
+    })
+
+    it('largePortraitStagedRows_byWindowHeight', 0, () => {
+      expect(largePortraitStagedRows(800)).assertEqual(4)
+      expect(largePortraitStagedRows(960)).assertEqual(5)
+      expect(largePortraitStagedRows(1100)).assertEqual(6)
+      expect(largePortraitStagedRows(1280)).assertEqual(7)
+      expect(largePortraitStagedRows(1440)).assertEqual(8)
+      expect(largePortraitStagedRows(2000)).assertEqual(8)
+      expect(largePortraitStagedRows(0)).assertEqual(4)
+    })
+
+    it('compactTileWindowHeight_threshold', 0, () => {
+      expect(isCompactSendWindowHeight(599)).assertTrue()
+      expect(isCompactSendWindowHeight(600)).assertFalse()
+      expect(isCompactSendWindowHeight(686)).assertFalse()
+      expect(isCompactSendWindowHeight(0)).assertFalse()
+    })
+
+    it('deviceGridColumns_byContentWidth', 0, () => {
+      expect(deviceGridColumnCount(0)).assertEqual(0)
+      expect(deviceGridColumnCount(328)).assertEqual(1)
+      expect(deviceGridColumnCount(580)).assertEqual(1)
+      expect(deviceGridColumnCount(752)).assertEqual(2)
+      expect(deviceGridColumnCount(912)).assertEqual(2)
+      expect(deviceGridColumnCount(1136)).assertEqual(3)
+      expect(deviceGridColumnCount(2000)).assertEqual(3)
     })
 
 

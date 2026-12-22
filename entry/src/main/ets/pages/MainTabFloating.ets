@@ -23,10 +23,11 @@ import {
   hdsMaterial
 } from '@kit.UIDesignKit';
 import {
-  getMaxContentWidth, getPageMargin, isNarrowWidth, isTabletPortrait, isWideWidth,
-  isWidescreenSideBarLayout
+  getPageContentOffsetVp, getPageMargin, getPageTitlePaddingVp, isNarrowWidth, isPointerInput,
+  isWidescreenSideBarLayout, PageTitlePadding
 } from '../common/Breakpoints';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { WidescreenSideBar } from '../views/WidescreenSideBar';
 import {
   buildLocalDeviceSheetOptions,
@@ -146,7 +147,7 @@ struct MainTabFloating {
   // 底部系统导航条避让高度（vp）：>0 表示存在系统导航条。窗口在全屏/小窗/分屏间切换、
   // 旋转或折叠时该值会变化，故监听 avoidAreaChange 动态更新；底部浮动页签栏间距据此条件化
   @Local private naviIndicatorHeight: number = 0;
-  // 窗口宽度（vp）：宽屏标题栏起始内边距与主内容组件内层左右留白按内容限宽居中偏移动态对齐，窗口缩放时更新
+  // 窗口宽度（vp）：标题栏起止内边距与主内容组件内层左右留白按内容限宽居中偏移 / 指针形态动态对齐，窗口缩放时更新
   @Local private windowWidthVp: number = 0;
   // 窗口高度（vp）：发送页按窗口高宽比选择窄屏暂存槽可见行数（阔直屏用紧凑行数）
   @Local private windowHeightVp: number = 0;
@@ -194,7 +195,7 @@ struct MainTabFloating {
   private dropNoticeDialogId: number = -1
   // 点击通知进入前台时已存在的待确认会话：通知已承担提醒，本次前台不再补开详情页
   private suppressedTransferPromptSessionIds: Array<string> = []
-  // Navigation 首页栏（Tab 区域）是否可见：推入子页面后为 false；宽屏侧边栏覆盖层显隐依赖该值，须为响应式状态
+  // Navigation 首页栏（Tab 区域）是否可见：推入子页面后为 false；用于互传发现扫描可见性判断（宽屏侧边栏不随之隐藏）
   @Local private navBarVisible: boolean = true
   // Navigation 根容器路由栈
   private pathStack: NavPathStack = new NavPathStack()
@@ -648,6 +649,10 @@ struct MainTabFloating {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
   }
 
   // ── 相册保存自动提示（由设置项驱动） ──
@@ -961,6 +966,10 @@ struct MainTabFloating {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
   }
 
   /** 执行重启并给出成功/失败反馈。 */
@@ -1166,6 +1175,19 @@ struct MainTabFloating {
     this.updateMtaScanByVisibility();
   }
 
+  /**
+   * 宽屏侧边栏点击：子页面内点击先清空子页面栈，再切到目标顶级模块；
+   * 点击当前模块时回到当前模块根页面（弹空子页面栈）。
+   */
+  private handleSideBarSelect(index: number): void {
+    if (this.pathStack.size() > 0) {
+      this.pathStack.clear(false);
+    }
+    if (index !== this.currentTabIndex) {
+      this.switchToTab(index);
+    }
+  }
+
   // ── 标题栏内容与入口 ──
 
   /** 标题栏文案随页签索引变化（复用既有页签文案资源）。 */
@@ -1283,7 +1305,10 @@ struct MainTabFloating {
       })
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
   }
 
   /** 「清空任务历史」二次确认弹窗（取消 / 确定两键）。 */
@@ -1308,7 +1333,10 @@ struct MainTabFloating {
       })
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
       .id('main_tab_clear_history_dialog')
   }
 
@@ -1377,72 +1405,28 @@ struct MainTabFloating {
   }
 
   /**
-   * 非宽屏形态下 HdsNavigation 标题栏起始端默认内边距（vp）：<600 → 16、≥840 → 32、其余 24。
-   * 与组件默认的起始端阈值一致。
-   */
-  private titleBarBaseStartPaddingVp(): number {
-    if (isNarrowWidth(this.breakpointInfo.widthBreakpoint)) {
-      return 16;
-    }
-    if (isWideWidth(this.breakpointInfo.widthBreakpoint)) {
-      return 32;
-    }
-    return 24;
-  }
-
-  /**
-   * 非宽屏形态下 HdsNavigation 标题栏结束端默认内边距（vp）：<600 → 16、≥800 → 32、其余 24。
-   * 组件默认的结束端阈值（800）与起始端（840）不同，须单独判定。
-   */
-  private titleBarBaseEndPaddingVp(): number {
-    if (isNarrowWidth(this.breakpointInfo.widthBreakpoint)) {
-      return 16;
-    }
-    if (isWideWidth(this.breakpointInfo.widthBreakpoint)) {
-      return 32;
-    }
-    return this.windowWidthVp >= 800 ? 32 : 24;
-  }
-
-  /**
-   * 内容限宽居中偏移（vp）：主页面各页签内容按最大内容宽度限宽并在可用宽度内居中，
-   * 可用宽度超过最大内容宽度时产生的左右居中留白（宽屏可用宽度为窗口宽度扣除侧边栏）。
+   * 内容限宽居中偏移（vp）：宽屏侧边栏右侧内容列超过最大容器宽度时居中限宽；
+   * 非侧边栏形态内容全宽、不做整页居中限宽。
    */
   private contentCenterOffsetVp(): number {
-    let maxContentWidth: number = getMaxContentWidth(this.breakpointInfo.widthBreakpoint);
-    if (isTabletPortrait(deviceInfo.deviceType, this.breakpointInfo.heightBreakpoint)) {
-      maxContentWidth = 800;
-    }
-    if (maxContentWidth <= 0) {
-      return 0;
-    }
-    let availableWidth: number = Math.max(0, this.windowWidthVp -
-      (this.useWidescreenSideBar() ? DesignTokens.size.widescreenSideBarWidth : 0));
-    return Math.max(0, (availableWidth - maxContentWidth) / 2);
+    return getPageContentOffsetVp(this.windowWidthVp, this.useWidescreenSideBar(),
+      DesignTokens.size.widescreenSideBarWidth);
   }
 
   /**
-   * 主内容组件 Scroll/List 内层的左右留白（vp）：内容居中偏移 + 页边距 + 内容内部水平内边距（16vp）。
+   * 主内容组件 Scroll/List 内层的左右留白（vp）：内容居中偏移 + 断点页边距，与子页面同一口径。
    * 下传各主内容组件后，滚动容器本体铺满可用宽度（整列响应鼠标滚轮、滚动条贴列右缘），
    * 仅内容按最大宽度居中，避免宽窗口下指针位于内容两侧留白处时滚轮无响应。
    */
   private getContentSidePaddingVp(): number {
-    return this.contentCenterOffsetVp() + this.getTabContentMargin() + DesignTokens.space.md;
-  }
-
-  /**
-   * 宽屏标题栏起始内边距（vp）：让出侧边栏覆盖层宽度后叠加内容限宽居中偏移、页边距与内容内部水平内边距，
-   * 使标题、返回键、多选操作与右侧内容列中的可见内容左缘（如各分区标题）对齐；窗口放大时随居中偏移同步右移。
-   */
-  private widescreenTitleBarStartPaddingVp(): number {
-    return DesignTokens.size.widescreenSideBarWidth + this.getContentSidePaddingVp();
+    return this.contentCenterOffsetVp() + getPageMargin(this.breakpointInfo.widthBreakpoint);
   }
 
   /**
    * 主页面标题栏配置：按窗口形态取值。
+   * 触摸设备标题栏贴可用区域边缘（宽屏侧边栏形态贴侧边栏右侧固定边距），指针设备跟随内容居中偏移；
    * 宽屏下内容区不再自动避让标题栏（改由右侧内容列自行预留顶部避让，见 navigationContent），
-   * 标题栏起始内边距让出侧边栏覆盖层宽度并与居中内容左缘对齐，使标题/返回键/多选操作落在右侧内容列内、
-   * 不被覆盖层遮挡；标题栏仍显示当前页签名与多选标题；其余（底部页签栏）形态沿用默认安全区避让与默认内边距档位。
+   * 其余形态保持组件级安全区避让。
    */
   private mainTitleBarOptions(): HdsNavigationTitleBarOptions {
     // 任务页多选时标题换成选择状态（未选择 / 已选择 n 项），返回按钮与系统返回作为「取消」
@@ -1459,26 +1443,18 @@ struct MainTabFloating {
         }
       };
     }
-    let baseStartPaddingVp: number = this.titleBarBaseStartPaddingVp();
-    let baseEndPaddingVp: number = this.titleBarBaseEndPaddingVp();
-    if (this.useWidescreenSideBar()) {
-      return buildImmersiveTitleBar({
-        title: title,
-        menu: menu,
-        backIcon: backIcon,
-        enableComponentSafeArea: false,
-        startPaddingVp: this.widescreenTitleBarStartPaddingVp(),
-        // 结束端同样叠加居中留白：标题与「更多」/多选菜单分别与内容列左右边缘对称对齐
-        endPaddingVp: this.getContentSidePaddingVp()
-      });
-    }
+    let useWidescreenSideBar: boolean = this.useWidescreenSideBar();
+    let titlePadding: PageTitlePadding = getPageTitlePaddingVp(this.windowWidthVp, useWidescreenSideBar,
+      isPointerInput(deviceInfo.deviceType), this.breakpointInfo.widthBreakpoint,
+      DesignTokens.size.widescreenSideBarWidth);
     return buildImmersiveTitleBar({
       title: title,
       menu: menu,
       backIcon: backIcon,
-      // 显式下发默认档位：避免由宽屏切回窄屏时标题栏内边距残留
-      startPaddingVp: baseStartPaddingVp,
-      endPaddingVp: baseEndPaddingVp
+      // 宽屏侧边栏形态关闭组件级安全区避让，其余形态保持默认避让
+      enableComponentSafeArea: !useWidescreenSideBar,
+      startPaddingVp: titlePadding.start,
+      endPaddingVp: titlePadding.end
     });
   }
 
@@ -1498,14 +1474,6 @@ struct MainTabFloating {
     LocalDeviceSection()
   }
 
-  // 主页面 Tab 内容水平边距：手机（sm）保持原贴边设计（0）；md 及以上按断点取页边距（24/32vp）
-  private getTabContentMargin(): number {
-    if (isNarrowWidth(this.breakpointInfo.widthBreakpoint)) {
-      return 0;
-    }
-    return getPageMargin(this.breakpointInfo.widthBreakpoint);
-  }
-
   /**
    * 侧边栏菜单套件能力探测：HdsSideMenu 所属系统能力与在用的
    * HdsNavigation / HdsTabs（HDSComponent.Core）不同，部分设备可能不具备；
@@ -1519,7 +1487,7 @@ struct MainTabFloating {
   }
 
   /**
-   * 宽屏侧边栏形态判定：宽度 lg/xl 且设备非平板竖屏，且侧边栏套件能力可用。
+   * 宽屏侧边栏形态判定：宽度 lg/xl（13 寸等大平板竖屏同样适用），且侧边栏套件能力可用。
    * 为 true 时主界面以常驻宽侧边栏承载导航、内容区单栏；为 false 时沿用底部浮动页签栏形态。
    */
   private useWidescreenSideBar(): boolean {
@@ -1699,15 +1667,16 @@ struct MainTabFloating {
       selectedIndex: this.currentTabIndex,
       activeTransferCount: this.viewModel.activeTransferCount,
       onSelect: (index: number): void => {
-        this.switchToTab(index);
+        this.handleSideBarSelect(index);
       }
     })
   }
 
   /**
-   * 宽屏侧边栏覆盖层：挂在根 Stack 的 HdsNavigation 之后（位于标题栏之上），
+   * 宽屏侧边栏覆盖层：挂在根 Stack 的 HdsNavigation 之后（位于标题栏与子页面之上），
    * 使侧边栏可铺满全高、菜单从顶部小间距起排布，且点击优先命中侧边栏而不被全宽标题栏遮挡。
-   * 底色与页面背景一致并以右侧细竖线分隔；推入子页面时由调用处按 navBarVisible 隐藏，子页面保持全屏覆盖。
+   * 底色与页面背景一致并以右侧细竖线分隔；宽屏侧边栏形态下常驻显示（含子页面），
+   * 子页面在右侧内容列内推入并自行让出左侧侧边栏宽度。
    */
   @Builder
   widescreenSideBarOverlay() {
@@ -1727,7 +1696,7 @@ struct MainTabFloating {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
-  /** 底部浮动页签栏形态的页签容器（窄屏、平板竖屏与套件能力降级时使用）。 */
+  /** 底部浮动页签栏形态的页签容器（窄屏、md 及以下平板竖屏与套件能力降级时使用）。 */
   @Builder
   floatingTabs() {
     // 显式指定当前页签索引：页签容器在断点切换时会被条件渲染重建，不指定则落回默认索引 0，
@@ -1824,8 +1793,8 @@ struct MainTabFloating {
   /** 导航内容区：宽屏仅渲染右侧内容列（侧边栏由根 Stack 顶层覆盖层承载），其余形态为单栏页签容器。 */
   @Builder
   navigationContent() {
-    // 页签容器形态：宽屏（lg/xl 且非平板竖屏、套件能力可用）→ 仅渲染右侧内容列，侧边栏由根 Stack 覆盖层承载；
-    // 其余情况（手机、平板竖屏 600~840vp 及以上）→ 底部浮动水平栏
+    // 页签容器形态：宽屏（lg/xl、套件能力可用）→ 仅渲染右侧内容列，侧边栏由根 Stack 覆盖层承载；
+    // 其余情况（手机、md 及以下平板竖屏）→ 底部浮动水平栏
     // 窗口高度不参与形态判断：矮窗下侧边栏同样可用，且比底部页签栏更省竖向空间
     if (this.useWidescreenSideBar()) {
       // 宽屏右侧内容列：左侧让出侧边栏宽度、顶部让出标题栏高度（页签栏已由侧边栏承担，容器仅保留切换与滚动链路）；
@@ -1884,25 +1853,26 @@ struct MainTabFloating {
       // 只绑定当前页签的滚动控制器：嵌套底部页签时逐页签绑定才能保留标题栏滚动模糊
       .bindToScrollable([this.currentTabScroller()])
       // 强制单栏：避免宽屏（≥600vp，平板/PC/折叠屏展开态）下 Navigation Auto 自动分栏，
-      // 导致主页面被限制在左侧 navBar 区域、右侧内容区空白（本功能不做宽屏分栏，子页面全屏推入）
+      // 导致主页面被限制在左侧 navBar 区域、右侧内容区空白（本功能不做宽屏分栏，子页面在导航容器内推入）
       .mode(NavigationMode.Stack)
       .bindSheet($$this.isShowLocalDeviceSheet, this.localDeviceSheet(),
-        buildLocalDeviceSheetOptions(this.breakpointInfo.widthBreakpoint))
-      // 首页栏可见性联动互传发现扫描与宽屏侧边栏覆盖层显隐：推入子页面即停止扫描并隐藏覆盖层，返回时恢复
+        buildLocalDeviceSheetOptions(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
+          this.useWidescreenSideBar()))
+      // 首页栏可见性联动互传发现扫描：推入子页面即停止扫描，返回时恢复；
+      // 宽屏侧边栏覆盖层不随首页栏隐藏，子页面保持侧边栏常驻
       .onNavBarStateChange((visible: boolean) => {
         this.navBarVisible = visible;
         this.updateMtaScanByVisibility();
       })
 
-      // 宽屏侧边栏覆盖层：置于 HdsNavigation 之后（位于全宽标题栏之上），仅在首页栏可见时显示；
-      // 推入子页面（navBarVisible=false）时隐藏，子页面保持全屏覆盖，不改变现有子页路由行为
-      if (this.useWidescreenSideBar() && this.navBarVisible) {
+      // 宽屏侧边栏覆盖层：置于 HdsNavigation 之后（位于全宽标题栏与子页面之上），宽屏侧边栏形态下常驻显示
+      if (this.useWidescreenSideBar()) {
         this.widescreenSideBarOverlay()
       }
 
       // 壳层底部浮层：发送失败浮卡与设置待生效提示共用宿主与定位规则，均位于页面树内，
       // 主题切换时原地刷新；两者同时存在时纵向堆叠，避免互相遮挡操作。
-      // 宽屏侧边栏形态贴右下角（400vp，24vp 边距）；其余形态底部居中，窄屏占窗口 92%，平板/宽屏固定 480vp。
+      // 宽屏侧边栏形态贴右下角（宽 400vp，右边距与内容列对齐）；其余形态底部居中，窄屏占窗口 92%，平板/宽屏固定 480vp。
       if (this.sendFailureCardViewModel.visible || this.pendingReasonCount > 0) {
         Column() {
           Column({ space: DesignTokens.space.sm }) {
@@ -1938,7 +1908,7 @@ struct MainTabFloating {
         .width('100%')
         .height('100%')
         .padding({
-          right: this.useWidescreenSideBar() ? DesignTokens.space.lg : 0,
+          right: this.useWidescreenSideBar() ? this.getContentSidePaddingVp() : 0,
           bottom: this.useWidescreenSideBar() ?
             DesignTokens.space.lg + this.naviIndicatorHeight : DesignTokens.size.tabBarClearance
         })

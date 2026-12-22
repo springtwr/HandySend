@@ -51,7 +51,7 @@ export struct TransferCenterList {
   @Require @Param viewModel: TransferCenterViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
-  // 列表内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，List 本体铺满可用宽度
+  // 列表内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，List 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
   @Event onOpenSession: (sessionId: string) => void = (_sessionId: string) => {
   }

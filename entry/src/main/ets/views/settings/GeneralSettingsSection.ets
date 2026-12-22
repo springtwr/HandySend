@@ -1,7 +1,8 @@
 import { DesignTokens } from '../../common/DesignTokens';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
-import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction } from '@kit.ArkUI';
+import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver, window } from '@kit.ArkUI';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
@@ -10,6 +11,8 @@ import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 // 行间使用分隔线，选项说明以问号图标气泡呈现；发送原图说明仍走既有弹窗。
 @ComponentV2
 export struct GeneralSettingsSection {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   // 发送原图说明弹窗内容（静态文本，打开时填充）
   @Local helpDialogTitle: string = ''
@@ -83,7 +86,10 @@ export struct GeneralSettingsSection {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder

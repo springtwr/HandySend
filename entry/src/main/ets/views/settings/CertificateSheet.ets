@@ -1,7 +1,9 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { CertificateViewModel } from '../../viewmodel/CertificateViewModel';
-import { AlertDialogV2, AdvancedDialogV2Button, promptAction } from '@kit.ArkUI';
+import { AlertDialogV2, AdvancedDialogV2Button, promptAction, uiObserver, window } from '@kit.ArkUI';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 
 // @Builder 按引用传递所需的参数类（对象字面量需显式类型，禁止匿名对象）
 // 按值传递时状态变量变化不会触发 @Builder 内部 UI 刷新，因此封装为对象传参。
@@ -14,6 +16,8 @@ class CertificatePemBlockParam {
 // 自持视图模型，弹窗打开时加载安全上下文。
 @ComponentV2
 export struct CertificateSheet {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: CertificateViewModel = new CertificateViewModel()
   // 当前打开的确认弹窗 id（关闭时使用）
   private activeDialogId: number = -1
@@ -90,7 +94,10 @@ export struct CertificateSheet {
       })
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -155,8 +162,8 @@ export struct CertificateSheet {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({
-        left: DesignTokens.space.md,
-        right: DesignTokens.space.md,
+        left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+        right: getPageMargin(this.breakpointInfo.widthBreakpoint),
         bottom: DesignTokens.space.lg
       })
     }

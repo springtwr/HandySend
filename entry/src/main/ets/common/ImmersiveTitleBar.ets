@@ -53,9 +53,9 @@ export interface ImmersiveTitleBarParams {
   backIcon?: HdsNavigationIconOptions
   /** 标题栏是否作为组件级安全区（内容区据此自动避让标题栏）；不传时为 true。 */
   enableComponentSafeArea?: boolean
-  /** 标题栏起始端内间距（vp）；宽屏主页面用于避让覆盖在标题栏之上的侧边栏，不传时沿用组件默认值。 */
+  /** 标题栏起始端内间距（vp）；主页面与子页面统一按触摸贴边 / 指针跟随内容偏移的口径下发，不传时沿用组件默认值。 */
   startPaddingVp?: number
-  /** 标题栏结束端内间距（vp）；宽屏主页面用于对齐内容列右缘，窄屏显式下发默认档位避免宽窄切换残留；不传时沿用组件默认值。 */
+  /** 标题栏结束端内间距（vp）；与起始端同一口径，不传时沿用组件默认值。 */
   endPaddingVp?: number
   /** 标题栏底部自定义区域内容；不传时该区域不设置（保持组件默认表现）。 */
   bottomBuilder?: CustomBuilder
@@ -206,7 +206,7 @@ export function buildImmersiveTitleBar(params: ImmersiveTitleBarParams): HdsNavi
     style: immersiveTitleBarStyle(),
     content: content
   };
-  // 标题栏内边距按需下发：宽屏主页面须把标题/返回键/多选操作让到侧边栏覆盖层右侧的内容列内
+  // 标题栏内边距按需下发：主页面与子页面据此让出侧边栏并随触摸 / 指针形态与内容对齐
   if (params.startPaddingVp !== undefined || params.endPaddingVp !== undefined) {
     let padding: PaddingOptions = {};
     if (params.startPaddingVp !== undefined) {

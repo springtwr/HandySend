@@ -25,12 +25,13 @@ import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import {
   WidthBreakpointType,
-  getSheetWidth,
+  getPageMargin,
   isTabletPortrait,
-  isWidescreenSideBarLayout,
   isWideWidth
 } from '../common/Breakpoints';
+import { isWidescreenSideBarActive } from '../common/PageLayout';
 import { isWideSendContentWidth } from '../model/SendPageLayout';
+import { getSheetLayout, SheetLayout, DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import {
   SendViewModel,
   SendInitiateResult,
@@ -59,6 +60,11 @@ const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送�
 const WIDE_SEND_COLUMN_GAP: WidthBreakpointType<number> =
   new WidthBreakpointType<number>(DesignTokens.space.md, DesignTokens.space.md, DesignTokens.space.md,
     DesignTokens.space.xl);
+// 文本输入弹窗：宽屏放大弹窗宽度与输入区高度，避免大窗下显得局促
+const TEXT_DIALOG_MAX_WIDTH: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(480, 480, 600, 640);
+const TEXT_DIALOG_INPUT_HEIGHT: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(120, 120, 160, 180);
 // 宽屏空态落地页 ↔ 两栏工作台切换的轻量淡入淡出时长（ms）
 const WIDE_LAYOUT_TRANSITION_MS: number = 220;
 
@@ -80,7 +86,7 @@ export struct SendContent {
   @Require @Param viewModel: SendViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
-  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 页边距 + 16vp 下发，Scroll 本体铺满可用宽度
+  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
   // 窗口宽高（vp）：窄屏发送页按窗口高宽比/纵向断点选择暂存槽可见行数
   @Param windowWidthVp: number = 0
@@ -459,7 +465,10 @@ export struct SendContent {
       })
     })
       // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
       .id('send_large_file_confirm_dialog')
   }
 
@@ -771,7 +780,10 @@ export struct SendContent {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
       .id('send_plaintext_confirm_dialog')
   }
 
@@ -1004,15 +1016,16 @@ export struct SendContent {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+    // 宽屏下放大弹窗最大宽度，避免大窗里显得局促
+      .constraintSize({ maxWidth: this.textDialogMaxWidthVp() })
   }
 
   @Builder
   textSendContent() {
     Column({ space: DesignTokens.space.sm }) {
       TextArea({ text: this.textSendValue })
-        .height(120)
+        .width('100%')
+        .height(TEXT_DIALOG_INPUT_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint))
         .borderRadius(DesignTokens.radius.md)
         .defaultFocus(true)
         .id('send_text_input')
@@ -1052,7 +1065,10 @@ export struct SendContent {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
   }
 
   @Builder
@@ -1231,19 +1247,44 @@ export struct SendContent {
     })
   }
 
-  /** 宽屏两栏工作台判定：宽屏形态且内容区实际可用宽度足够（内容宽度未测得时按宽屏侧边栏形态兜底）。 */
+  /** 收藏设备半模态布局：底部 / 居中与宽度按窗口实际宽度和断点档位决定。 */
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  /** 文本输入弹窗最大宽度：宽屏按断点放大，并受窗口宽度与页边距封顶。 */
+  private textDialogMaxWidthVp(): number {
+    let preferred: number = TEXT_DIALOG_MAX_WIDTH.getValue(this.breakpointInfo.widthBreakpoint);
+    if (this.windowWidthVp <= 0) {
+      return preferred;
+    }
+    let margin: number = getPageMargin(this.breakpointInfo.widthBreakpoint);
+    return Math.min(preferred, Math.max(0, this.windowWidthVp - 2 * margin));
+  }
+
+  /**
+   * 宽屏两栏工作台判定：宽屏形态且每栏实际宽度达到最小宽度（按栏间隔区分 lg/xl）；
+   * 内容宽度未测得时按窗口宽度、侧边栏与内容留白估算。
+   */
   private useWideWorkbench(): boolean {
     if (!isWideWidth(this.breakpointInfo.widthBreakpoint)) {
       return false;
     }
+    // 13 寸等大平板竖屏使用侧边栏，但发送页保持单栏（不切双栏工作台），暂存区按大屏竖屏增加可见行数
     if (isTabletPortrait(deviceInfo.deviceType, this.breakpointInfo.heightBreakpoint)) {
       return false;
     }
+    let columnGap: number = WIDE_SEND_COLUMN_GAP.getValue(this.breakpointInfo.widthBreakpoint);
     if (this.contentWidthVp > 0) {
-      return isWideSendContentWidth(this.contentWidthVp);
+      return isWideSendContentWidth(this.contentWidthVp, columnGap);
     }
-    return isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint, this.breakpointInfo.heightBreakpoint,
-      deviceInfo.deviceType);
+    let sidebarWidth: number = isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType) ?
+      DesignTokens.size.widescreenSideBarWidth : 0;
+    let estimatedWidth: number = this.windowWidthVp - sidebarWidth - this.contentSidePadding * 2;
+    return estimatedWidth > 0 && isWideSendContentWidth(estimatedWidth, columnGap);
   }
 
   // 顶部提示横幅区：窄屏随页面纵向滚动，宽屏位于两栏工作台上方（内容区横向铺满）
@@ -1363,6 +1404,7 @@ export struct SendContent {
         SendTargetZone({
           viewModel: this.viewModel,
           wideLayout: false,
+          contentWidthVp: this.contentWidthVp,
           onSend: (device: DiscoveredDevice) => {
             this.sendToSelectedDevice(device);
           },
@@ -1439,6 +1481,7 @@ export struct SendContent {
             viewModel: this.viewModel,
             wideLayout: true,
             wideLanding: true,
+            contentWidthVp: this.contentWidthVp,
             onSend: (device: DiscoveredDevice) => {
               this.sendToSelectedDevice(device);
             },
@@ -1525,6 +1568,7 @@ export struct SendContent {
           SendTargetZone({
             viewModel: this.viewModel,
             wideLayout: true,
+            contentWidthVp: this.contentWidthVp,
             onSend: (device: DiscoveredDevice) => {
               this.sendToSelectedDevice(device);
             },
@@ -1593,9 +1637,8 @@ export struct SendContent {
     // 收藏设备半模态面板：以发送页根 Stack 为常驻宿主，双向绑定显隐
     .bindSheet($$this.isShowFavoritesSheet, this.favoritesSheetBuilder(), {
       height: SheetSize.MEDIUM,
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
       title: {
         title: $r('app.string.favorite_devices_title')

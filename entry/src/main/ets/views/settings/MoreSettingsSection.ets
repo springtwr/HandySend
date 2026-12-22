@@ -1,13 +1,13 @@
 import { common, wantConstant, Want } from '@kit.AbilityKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
-import { AdvancedDialogV2Button, ConfirmDialogV2, promptAction, uiObserver } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, ConfirmDialogV2, promptAction, uiObserver, window } from '@kit.ArkUI';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
-import {
-  getSheetWidth, isWideWidth
-} from '../../common/Breakpoints';
+import { getPageMargin } from '../../common/Breakpoints';
+import { getSheetLayout, SheetLayout, useFitContentSheetHeight } from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { copyText } from '../../utils/ClipboardUtil';
 import { getStringSync } from '../../utils/ResourceUtil';
@@ -37,6 +37,8 @@ const FEEDBACK_MAIL_ADDRESS: string = 'springtwr@qq.com';
 export struct MoreSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   @Local isShowFeedbackSheet: boolean = false
   @Local isShowAboutSheet: boolean = false
@@ -140,13 +142,18 @@ export struct MoreSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   @Builder
   sponsorSheetBuilder(): void {
-    // 宽屏居中弹窗按内容自适应高度；窄屏底部弹窗由 Scroll 承载，展开后可滚动
-    if (isWideWidth(this.breakpointInfo.widthBreakpoint)) {
+    // 居中/矮屏收起按内容自适应高度；底部非矮屏收起与展开由 Scroll 承载可滚动
+    if (this.sheetLayout().preferCenter ||
+      (!this.sponsorShowWechat && useFitContentSheetHeight(false, this.windowSize.height))) {
       this.sponsorSheetContent()
     } else {
       Scroll() {
@@ -154,7 +161,7 @@ export struct MoreSettingsSection {
       }
       .width('100%')
       .height('100%')
-      // 内容从顶部排列，避免内容少时在 MEDIUM 高度内垂直居中产生大片留白
+      // 内容从顶部排列，避免内容少时在弹窗内垂直居中产生大片留白
       .align(Alignment.Top)
       .scrollBar(getPageScrollBarState())
       .edgeEffect(EdgeEffect.Spring)
@@ -257,7 +264,11 @@ export struct MoreSettingsSection {
       }
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -430,12 +441,20 @@ export struct MoreSettingsSection {
     CertificateSheet()
   }
 
-  // 证书半屏弹窗参数：窄屏底部弹窗多挡位可拖拽（detents），宽屏居中弹窗取高度上限（height）
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  // 证书半屏弹窗参数：底部弹窗多挡位可拖拽（detents），居中弹窗高度取 90%
   private buildCertificateSheetOptions(widthBp: WidthBreakpoint): SheetOptions {
-    if (isWideWidth(widthBp)) {
-      // 宽屏居中弹窗：MEDIUM/LARGE 无效（固定 560vp），显式用百分比取高度上限
+    let layout: SheetLayout = getSheetLayout(widthBp, this.windowSize.width,
+      isWidescreenSideBarActive(widthBp, this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+    if (layout.preferCenter) {
+      // 居中弹窗：高度取 90%（系统最大高度为窗口短边 90%）
       return {
-        width: getSheetWidth(widthBp),
+        width: layout.width,
         preferType: SheetType.CENTER,
         height: '90%',
         blurStyle: BlurStyle.Regular,
@@ -446,9 +465,9 @@ export struct MoreSettingsSection {
         showClose: true
       };
     }
-    // 窄屏底部弹窗：设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换挡位
+    // 底部弹窗：设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换挡位
     return {
-      width: getSheetWidth(widthBp),
+      width: layout.width,
       preferType: SheetType.BOTTOM,
       detents: ['60%', '90%'],
       blurStyle: BlurStyle.Regular,
@@ -519,7 +538,11 @@ export struct MoreSettingsSection {
       .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   /** 设备类型取值（mobile / desktop / tablet）转展示文案，与「本机信息」同一套资源。 */
@@ -809,7 +832,11 @@ export struct MoreSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
       .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
     }
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   build() {
@@ -848,10 +875,11 @@ export struct MoreSettingsSection {
         })
         .id('settings_about_entry')
         .bindSheet($$this.isShowAboutSheet, this.aboutSheetBuilder(), {
-          height: SheetSize.FIT_CONTENT,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.about_card_label'),
@@ -882,10 +910,11 @@ export struct MoreSettingsSection {
         })
         .id('settings_rate_entry')
         .bindSheet($$this.isShowRateSheet, this.rateSheetBuilder(), {
-          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.rate_label'),
@@ -916,11 +945,11 @@ export struct MoreSettingsSection {
         })
         .id('settings_feedback_entry')
         .bindSheet($$this.isShowFeedbackSheet, this.feedbackSheetBuilder(), {
-          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.feedback_title'),
@@ -953,11 +982,12 @@ export struct MoreSettingsSection {
         })
         .id('settings_sponsor_entry')
         .bindSheet($$this.isShowSponsorSheet, this.sponsorSheetBuilder(), {
-          // 宽屏居中按内容自适应（展开时随内容增高）；窄屏底部收起用 MEDIUM、展开用 LARGE 并支持滚动
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT :
-            (this.sponsorShowWechat ? SheetSize.LARGE : SheetSize.MEDIUM),
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏收起按内容自适应；底部非矮屏收起用 MEDIUM，展开用 LARGE 并支持滚动
+          height: !this.sheetLayout().preferCenter && this.sponsorShowWechat ? SheetSize.LARGE :
+            (useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+              SheetSize.FIT_CONTENT : SheetSize.MEDIUM),
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.sponsor_label'),

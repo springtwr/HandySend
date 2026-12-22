@@ -7,8 +7,10 @@ import {
 } from '../../common/DesignTokens';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
-  getSheetWidth, isWideWidth, isWidescreenSideBarLayout
+  getPageMargin
 } from '../../common/Breakpoints';
+import { getSheetLayout, SheetLayout, useFitContentSheetHeight } from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import {
   getLanguageDisplayName
 } from '../../utils/LanguageUtil';
@@ -18,7 +20,7 @@ import {
 import {
   LANGUAGE_LIST, LanguageOption
 } from '../../common/LanguageConstants';
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { DEFAULT_THEME } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
@@ -40,6 +42,8 @@ const THEME_OPTIONS: Array<ThemeOption> = [
 export struct AppearanceSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   @Local isShowLanguageSheet: boolean = false
   @Local isShowThemeSheet: boolean = false
@@ -73,13 +77,16 @@ export struct AppearanceSettingsSection {
     return THEME_OPTIONS[0].label;
   }
 
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
   // 滚动隐藏页签开关仅对底部浮动页签栏生效：宽屏侧边栏形态壳层隐藏页签栏、滚动联动直接跳过，
   // 判定口径与 MainTabFloating.useWidescreenSideBar 一致（能力缺失回退浮动页签时仍须显示）
   private shouldShowHideTabBarSetting(): boolean {
-    if (!canIUse('SystemCapability.UIDesign.HDSPattern.Standard')) {
-      return true;
-    }
-    return !isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint,
+    return !isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
@@ -148,7 +155,11 @@ export struct AppearanceSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   // 语言半屏弹窗：系统标题 + 卡片列表，选中项仅文字高亮
@@ -197,7 +208,11 @@ export struct AppearanceSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   build() {
@@ -236,11 +251,11 @@ export struct AppearanceSettingsSection {
         })
         .id('settings_theme_entry')
         .bindSheet($$this.isShowThemeSheet, this.themeSheetBuilder(), {
-          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.theme_label'),
@@ -283,10 +298,10 @@ export struct AppearanceSettingsSection {
         })
         .id('settings_language_entry')
         .bindSheet($$this.isShowLanguageSheet, this.languageSheetBuilder(), {
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.language_title'),

@@ -36,13 +36,8 @@ export class WidthBreakpointType<T> {
   }
 }
 
-// 内容最大宽度（vp）映射：md→800、lg→960、xl→1120；sm/xs→0 表示不限制（调用方按全宽处理）
-const CONTENT_WIDTH_BY_BREAKPOINT: WidthBreakpointType<number> =
-  new WidthBreakpointType<number>(0, 800, 960, 1120)
-
-export function getMaxContentWidth(widthBp: WidthBreakpoint): number {
-  return CONTENT_WIDTH_BY_BREAKPOINT.getValue(widthBp)
-}
+// 宽屏侧边栏右侧内容列的最大容器宽度（含左右页边距）：仅右侧列可用宽度超过该值时居中限宽
+export const WIDESCREEN_CONTENT_MAX_WIDTH_VP: number = 1200
 
 // 是否为窄屏宽度（xs/sm，即窗口宽度 <600vp）
 export function isNarrowWidth(widthBp: WidthBreakpoint): boolean {
@@ -50,19 +45,10 @@ export function isNarrowWidth(widthBp: WidthBreakpoint): boolean {
 }
 
 // 是否为宽屏宽度（lg/xl，即窗口宽度 ≥840vp）：
-// 仅宽屏使用侧边 Tab 栏；md（600~840vp，平板竖屏/折叠屏展开态）与窄屏一致使用底部 Tab 栏，
-// 避免 96vp 侧边栏挤压内容（剩余 <744vp）
+// 宽屏使用侧边栏；md（600~840vp，10 寸平板竖屏/折叠屏展开态）与窄屏一致使用底部页签栏，
+// 避免侧边栏挤压内容（剩余 <744vp）
 export function isWideWidth(widthBp: WidthBreakpoint): boolean {
   return widthBp === WidthBreakpoint.WIDTH_LG || widthBp === WidthBreakpoint.WIDTH_XL
-}
-
-// 半屏弹窗宽度（vp）映射：sm/md→480，lg/xl→560
-// 宽屏下半屏弹窗适度加宽，与内容限宽更协调
-const SHEET_WIDTH_BY_BREAKPOINT: WidthBreakpointType<number> =
-  new WidthBreakpointType<number>(480, 480, 560, 560)
-
-export function getSheetWidth(widthBp: WidthBreakpoint): number {
-  return SHEET_WIDTH_BY_BREAKPOINT.getValue(widthBp)
 }
 
 // 页面水平边距（vp）映射：sm→16（手机现状 space.md）、md→24、lg→24、xl→32
@@ -75,34 +61,60 @@ export function getPageMargin(widthBp: WidthBreakpoint): number {
 }
 
 // 平板竖屏判断：设备类型为 tablet 且纵向窗口（高宽比 ≥1.2）。
-// 大平板竖屏宽度可达 lg/xl 断点，但竖屏可用视觉宽度有限：内容需收紧限宽增大留白，
-// 主界面也因此改用底部 Tab 栏（而非宽屏的侧边栏）。
+// 13 寸等大平板竖屏宽度可达 lg/xl，仍使用侧边栏；但发送页不适合双栏，保持单栏并由暂存区按窗口高度增加可见行数（最多 8 行）。
 export function isTabletPortrait(deviceType: string, heightBp: HeightBreakpoint): boolean {
   return deviceType === 'tablet' && heightBp === HeightBreakpoint.HEIGHT_LG
 }
 
-// 宽屏侧边栏布局判断：宽度断点为 lg/xl（≥840vp）且设备非平板竖屏时，
-// 主界面采用常驻宽侧边栏 + 内容区单栏形态；其余情况沿用底部浮动页签栏形态。
-// 窗口高度不参与判断：侧边栏只占横向空间，矮窗下比底部页签栏更省竖向空间。
+// 宽屏侧边栏布局判断：宽度断点为 lg/xl（≥840vp）时，主界面采用常驻宽侧边栏 + 内容区单栏形态；
+// md（600~840vp，10 寸平板竖屏/折叠屏展开态）与窄屏沿用底部浮动页签栏。
+// 13 寸等大平板竖屏宽度可达 lg/xl，横向空间足够，同样使用侧边栏；窗口高度不参与判断。
 // 与底部页签栏的判断互为正反面：本函数为 true 时不再使用底部页签栏。
-export function isWidescreenSideBarLayout(widthBp: WidthBreakpoint, heightBp: HeightBreakpoint,
-  deviceType: string): boolean {
-  if (!isWideWidth(widthBp)) {
-    return false
-  }
-  return !isTabletPortrait(deviceType, heightBp)
+export function isWidescreenSideBarLayout(widthBp: WidthBreakpoint, _heightBp: HeightBreakpoint,
+  _deviceType: string): boolean {
+  return isWideWidth(widthBp)
 }
 
-// 页面内容最大宽度：按宽度断点限宽（sm/xs 不限制）、平板竖屏收紧至 800，
-// 不限制时返回 '100%' 全宽（供 constraintSize({ maxWidth }) 直接使用）
+// 页面内容最大宽度：仅宽屏侧边栏右侧内容列限宽（超宽屏在右侧列内居中），其余形态返回 '100%' 全宽；
+// 操作型页面不做整页居中限宽
 export function getPageContentMaxWidth(widthBp: WidthBreakpoint, heightBp: HeightBreakpoint,
   deviceType: string): Length {
-  let maxWidth: number = getMaxContentWidth(widthBp);
-  if (isTabletPortrait(deviceType, heightBp)) {
-    maxWidth = 800;
+  if (isWidescreenSideBarLayout(widthBp, heightBp, deviceType)) {
+    return WIDESCREEN_CONTENT_MAX_WIDTH_VP;
   }
-  if (maxWidth === 0) {
-    return '100%';
+  return '100%';
+}
+
+// 标题栏左右内边距（vp）：触摸设备贴可用区域边缘（侧边栏形态贴侧边栏右侧），指针设备跟随内容居中偏移
+export interface PageTitlePadding {
+  start: number
+  end: number
+}
+
+// 指针为主设备：2in1 默认按指针处理；phone/tablet 默认按触摸处理
+export function isPointerInput(deviceType: string): boolean {
+  return deviceType === '2in1'
+}
+
+// 宽屏侧边栏右侧列内内容居中偏移（vp）：右侧列可用宽度超过最大容器宽度时产生的左右留白
+export function getPageContentOffsetVp(windowWidthVp: number, sidebarVisible: boolean,
+  sidebarWidthVp: number): number {
+  if (!sidebarVisible) {
+    return 0
   }
-  return maxWidth;
+  let availableWidth: number = Math.max(0, windowWidthVp - sidebarWidthVp)
+  return Math.max(0, (availableWidth - WIDESCREEN_CONTENT_MAX_WIDTH_VP) / 2)
+}
+
+// 页面标题栏起止内边距（vp）：触摸模式贴边、指针模式对齐内容左右缘
+export function getPageTitlePaddingVp(windowWidthVp: number, sidebarVisible: boolean,
+  pointerMode: boolean, widthBp: WidthBreakpoint, sidebarWidthVp: number): PageTitlePadding {
+  let margin: number = getPageMargin(widthBp)
+  let offset: number = getPageContentOffsetVp(windowWidthVp, sidebarVisible, sidebarWidthVp)
+  let sidebarInset: number = sidebarVisible ? sidebarWidthVp : 0
+  if (pointerMode) {
+    let side: number = offset + margin
+    return { start: sidebarInset + side, end: side }
+  }
+  return { start: sidebarInset + margin, end: margin }
 }

@@ -2,12 +2,15 @@
 // 传输完成后弹出，包含 SaveButton 安全控件和关闭按钮。
 // C 类弹窗：保持自定义样式（openCustomDialog 模式），去除 @CustomDialog/CustomDialogController。
 
-import { ComponentContent } from '@kit.ArkUI';
+import { ComponentContent, uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { MediaFileInfo, GallerySaveResult } from '../model/Types';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 
 @ComponentV2
 export struct SaveToGalleryDialog {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   // 待保存的媒体文件列表
   @Param mediaFiles: Array<MediaFileInfo> = []
   // 媒体数量描述文本
@@ -104,8 +107,11 @@ export struct SaveToGalleryDialog {
     .backgroundColor($r('app.color.card_background'))
     .borderRadius(DesignTokens.radius.lg)
     .width('85%')
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽 < 480vp 不受影响）
-    .constraintSize({ maxWidth: 480 })
+    // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽不受影响）
+    .constraintSize({
+      maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+        this.windowSize.width)
+    })
   }
 
   private async performSave(): Promise<void> {

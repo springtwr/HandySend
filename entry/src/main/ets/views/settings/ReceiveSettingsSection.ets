@@ -1,10 +1,17 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import {
-  getSheetWidth, isWideWidth
-} from '../../common/Breakpoints';
+  DialogWidthKind,
+  getDialogMaxWidthVp,
+  getSheetLayout,
+  SheetLayout,
+  useFitContentSheetHeight
+} from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import {
   SettingsViewModel
 } from '../../viewmodel/SettingsViewModel';
@@ -13,7 +20,8 @@ import {
   CustomContentDialogV2,
   AdvancedDialogV2Button,
   promptAction,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { DEFAULT_AUTO_CONFIRM_MODE } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
@@ -52,6 +60,8 @@ const AUTO_CONFIRM_OPTIONS: Array<AutoConfirmOption> = [
 export struct ReceiveSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   @Local isShowAutoConfirmSheet: boolean = false
   // 待确认的自动确认模式（paired/on），确认后落地
@@ -105,6 +115,12 @@ export struct ReceiveSettingsSection {
   }
 
   // 自动确认请求半屏弹窗：系统标题 + 卡片列表，选中项仅文字高亮
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
   @Builder
   autoConfirmSheetBuilder(): void {
     Column() {
@@ -155,7 +171,11 @@ export struct ReceiveSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   // ── DialogV2 弹窗：自动确认警告（A 类 ConfirmDialogV2） ──
@@ -203,6 +223,10 @@ export struct ReceiveSettingsSection {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   // ── DialogV2 弹窗：PIN 输入（B 类 CustomContentDialogV2） ──
@@ -248,7 +272,10 @@ export struct ReceiveSettingsSection {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -298,11 +325,11 @@ export struct ReceiveSettingsSection {
       })
       .id('settings_auto_confirm_entry')
       .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
-        // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
-        height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-        width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-        // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-        preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+        // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+        height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+          SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+        width: this.sheetLayout().width,
+        preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
         blurStyle: BlurStyle.Regular,
         title: {
           title: $r('app.string.auto_confirm_title'),

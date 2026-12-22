@@ -1,17 +1,27 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { WebPortError, isEligibleWebInterface } from '../../model/WebAddress';
 import { DEFAULT_WEB_PORT } from '../../model/SettingsDefaults';
 import { NetworkInterface, NetworkType } from '../../model/Types';
 import { networkTypeLabel, networkTypeSymbol } from '../../utils/NetworkPresentation';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
-import { getSheetWidth, isWideWidth } from '../../common/Breakpoints';
+import {
+  DialogWidthKind,
+  getDialogMaxWidthVp,
+  getSheetLayout,
+  SheetLayout,
+  useFitContentSheetHeight
+} from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import { EmptyState } from '../../components/EmptyState';
 import {
   AdvancedDialogV2Button,
   CustomContentDialogV2,
   promptAction,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
@@ -30,6 +40,8 @@ import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 export struct WebSettingsSection {
   @Require @Param viewModel: SettingsViewModel
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local private isShowInterfaceSheet: boolean = false
   @Local private sheetInterfaces: Array<NetworkInterface> = []
   // 弹窗内编辑的白/黑名单：黑名单优先，未列出的接口按类型取默认
@@ -57,6 +69,12 @@ export struct WebSettingsSection {
 
   aboutToDisappear(): void {
     unsubscribeOverlayClose(this.overlayCloseCallback);
+  }
+
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
   }
 
   // ── 端口弹窗 ──
@@ -130,7 +148,10 @@ export struct WebSettingsSection {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -399,7 +420,11 @@ export struct WebSettingsSection {
       .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   // ── 行内展示文案 ──
@@ -561,10 +586,11 @@ export struct WebSettingsSection {
     }
     .width('100%')
     .bindSheet($$this.isShowInterfaceSheet, this.interfaceSheetBuilder(), {
-      // 2~3 个接口在手机底部用 MEDIUM（60% 窗高）避免弹层过矮；宽屏居中按内容自适应，无大块留白
-      height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+      height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+        SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
       title: {
         title: $r('app.string.web_interface_label'),

@@ -1,7 +1,8 @@
 import { DesignTokens } from '../../common/DesignTokens';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { getSystemDeviceName } from '../../utils/AliasGenerator';
-import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction } from '@kit.ArkUI';
+import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver, window } from '@kit.ArkUI';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 
@@ -10,6 +11,8 @@ import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 // 目录行默认无说明，自定义或受限时以标题后问号气泡展示说明，自定义目录的恢复默认操作位于气泡内。
 @ComponentV2
 export struct BaseSettingsSection {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   // 设备名称输入弹窗（B 类 CustomContentDialogV2）状态
   @Local inputDialogTitle: string = ''
@@ -143,7 +146,10 @@ export struct BaseSettingsSection {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder

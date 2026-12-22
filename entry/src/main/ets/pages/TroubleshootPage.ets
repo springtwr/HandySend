@@ -1,10 +1,15 @@
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
-import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp
+} from '../common/PageLayout';
 import { getPort } from '../service/AppService';
 
 // 附加文本的样式：warning 为橙色警告（默认），highlight 为蓝色高亮
@@ -30,6 +35,8 @@ interface FaqItem {
 export struct TroubleshootPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   // 内容滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
   // 各 FAQ 条目的展开状态，默认全部折叠（与 faqItems 一一对应）
@@ -117,10 +124,22 @@ export struct TroubleshootPage {
     },
   ];
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   build() {
@@ -191,8 +210,8 @@ export struct TroubleshootPage {
                 }
                 .width('100%')
                 .padding({
-                  left: getPageMargin(this.breakpointInfo.widthBreakpoint),
-                  right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+                  left: DesignTokens.space.md,
+                  right: DesignTokens.space.md,
                   top: DesignTokens.space.md,
                   bottom: DesignTokens.space.md
                 })
@@ -203,7 +222,13 @@ export struct TroubleshootPage {
               .width('100%')
             }, (item: FaqItem, index: number) => `${index}`)
           }
-          .padding(DesignTokens.space.md)
+          // 页面左右页边距按断点取值，与其它子页面及主页面同一口径；卡片内部水平内边距固定 16vp
+          .padding({
+            left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+            right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+            top: DesignTokens.space.md,
+            bottom: DesignTokens.space.md
+          })
         }
         .layoutWeight(1)
         .width('100%')
@@ -220,12 +245,17 @@ export struct TroubleshootPage {
       .height('100%')
       // 水平居中（Scroll 限宽后居中），垂直方向由 layoutWeight 撑满，内容始终从顶部排列
       .alignItems(HorizontalAlign.Center)
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
     // 子页面容器背景覆盖至标题栏区域：无内容经过时标题栏底色与页面背景一致，不露出系统默认底色
     .backgroundColor($r('app.color.page_background'))
-    .titleBar(buildImmersiveTitleBar({ title: $r('app.string.troubleshoot_title') }))
+    .titleBar(buildImmersiveTitleBar({
+      title: $r('app.string.troubleshoot_title'),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
+    }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

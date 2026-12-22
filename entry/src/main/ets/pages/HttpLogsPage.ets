@@ -1,4 +1,4 @@
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   HdsNavDestination,
@@ -14,11 +14,16 @@ import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import {
-  getPageContentMaxWidth,
   getPageMargin,
-  getSheetWidth,
-  isWideWidth
+  PageTitlePadding
 } from '../common/Breakpoints';
+import { getSheetLayout, SheetLayout, useFitContentSheetHeight } from '../common/PopupLayout';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp,
+  isWidescreenSideBarActive
+} from '../common/PageLayout';
 import { common } from '@kit.AbilityKit';
 import { getStringSyncFromContext } from '../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
@@ -32,6 +37,8 @@ import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/Overlay
 export struct HttpLogsPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: HttpLogsViewModel = new HttpLogsViewModel();
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   // NavDestination 返回栈（onReady 注入）
@@ -193,10 +200,28 @@ export struct HttpLogsPage {
     }
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   build() {
@@ -335,15 +360,16 @@ export struct HttpLogsPage {
       .justifyContent(FlexAlign.Center)
       // 内容从顶部排列，避免内容不满一屏时被交叉轴默认居中
       .alignItems(VerticalAlign.Top)
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       // 与其他设置弹窗一致：绑定在页面内容子组件上，而不是 HdsNavDestination 根节点；
-      // 高度使用 MEDIUM，避免单个开关配 FIT_CONTENT 时弹层过矮
+      // 内容已包含开关与日志文件说明，用 FIT_CONTENT 避免居中弹窗留下大片空白
       .bindSheet($$this.showLogSettings, this.logSettingsSheet(), {
-        // 内容已包含开关与日志文件说明，使用 FIT_CONTENT 避免宽屏中心弹窗留下大片空白
-        height: SheetSize.FIT_CONTENT,
-        width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-        // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-        preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+        // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免单个开关配 FIT_CONTENT 时弹层过矮
+        height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+          SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+        width: this.sheetLayout().width,
+        preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
         showClose: true,
         blurStyle: BlurStyle.Regular,
         title: {
@@ -355,7 +381,9 @@ export struct HttpLogsPage {
     .backgroundColor($r('app.color.page_background'))
     .titleBar(buildImmersiveTitleBar({
       title: $r('app.string.diagnostic_logs_title'),
-      menu: this.buildTitleMenu()
+      menu: this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])

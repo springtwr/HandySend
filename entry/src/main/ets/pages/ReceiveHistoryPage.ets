@@ -4,7 +4,8 @@ import {
   CustomContentDialogV2,
   AdvancedDialogV2Button,
   promptAction,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
@@ -21,7 +22,13 @@ import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/Overlay
 import { EmptyState } from '../components/EmptyState';
 import { FileEntryMenuItems, FileEntryMenuOptions } from '../components/FileEntryActions';
 import { FileEntryThumb } from '../components/FileEntryThumb';
-import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp
+} from '../common/PageLayout';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { GallerySaveResult, MediaFileInfo } from '../model/Types';
 import { saveMediaToGallery } from '../service/AppService';
 import { ReceiveHistoryViewModel } from '../viewmodel/ReceiveHistoryViewModel';
@@ -46,6 +53,8 @@ import { getStringSync } from '../utils/ResourceUtil';
 export struct ReceiveHistoryPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: ReceiveHistoryViewModel = new ReceiveHistoryViewModel();
   // NavDestination 返回栈（onReady 注入）
   // 列表滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
@@ -242,7 +251,10 @@ export struct ReceiveHistoryPage {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
       .id('receive_history_delete_dialog')
   }
 
@@ -552,7 +564,10 @@ export struct ReceiveHistoryPage {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   // 弹窗内容区：完整文本，超出最大高度时在弹窗内滚动阅读；不可用时明确提示
@@ -706,10 +721,22 @@ export struct ReceiveHistoryPage {
     }
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   build() {
@@ -942,6 +969,7 @@ export struct ReceiveHistoryPage {
       .justifyContent(FlexAlign.Center)
       // 内容从顶部排列，避免内容不满一屏时被交叉轴默认居中
       .alignItems(VerticalAlign.Top)
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
@@ -950,7 +978,9 @@ export struct ReceiveHistoryPage {
     .titleBar(buildImmersiveTitleBar({
       title: this.viewModel.selectionMode ? this.selectionTitleText() :
         $r('app.string.receive_history_title'),
-      menu: this.viewModel.selectionMode ? this.buildSelectionMenu() : this.buildTitleMenu()
+      menu: this.viewModel.selectionMode ? this.buildSelectionMenu() : this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])

@@ -7,9 +7,10 @@
  * 会话详情页传输详情区块（协议会话 ID / 统一会话标识）等跨页信息行共用本组件。
  */
 
-import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction, uiObserver } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction, uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { WidthBreakpointType } from '../common/Breakpoints';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { copyText } from '../utils/ClipboardUtil';
 import { SingleValueDialogContent } from './SingleValueDialogContent';
 
@@ -21,6 +22,7 @@ const LABEL_VALUE_GAP: WidthBreakpointType<number> =
 @ComponentV2
 export struct SingleLineValueRow {
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param label: ResourceStr
   @Require @Param value: string
   /** 是否启用行内长按复制（复制完整值并提示成功 / 失败） */
@@ -108,7 +110,10 @@ export struct SingleLineValueRow {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */

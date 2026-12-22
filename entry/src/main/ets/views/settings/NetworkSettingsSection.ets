@@ -1,10 +1,17 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { EmptyState } from '../../components/EmptyState';
 import {
-  getSheetWidth, isWideWidth
-} from '../../common/Breakpoints';
+  DialogWidthKind,
+  getDialogMaxWidthVp,
+  getSheetLayout,
+  SheetLayout,
+  useFitContentSheetHeight
+} from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import {
   SettingsViewModel
 } from '../../viewmodel/SettingsViewModel';
@@ -18,7 +25,14 @@ import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewMod
 import { DEFAULT_PORT, DEFAULT_MULTICAST_GROUP, DEFAULT_DISCOVERY_TIMEOUT } from '../../model/SettingsDefaults';
 import { isValidMulticastGroup } from '../../utils/IPValidator';
 import { ReceiveSettingsSection } from './ReceiveSettingsSection';
-import { AlertDialogV2, CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver } from '@kit.ArkUI';
+import {
+  AlertDialogV2,
+  CustomContentDialogV2,
+  AdvancedDialogV2Button,
+  promptAction,
+  uiObserver,
+  window
+} from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
 import { NoticeBanner, NoticeBannerTone } from '../../components/NoticeBanner';
@@ -33,6 +47,8 @@ const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网�
 export struct NetworkSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   // 壳层待生效卡片触发的重启：与本地服务器操作共用加载态，避免状态行短暂闪成离线
   @Param externalRestarting: boolean = false
@@ -147,6 +163,12 @@ export struct NetworkSettingsSection {
 
   // 将排序后的接口列表应用到弹窗状态。
   // 新出现的接口不写入白/黑名单：未列出即按类型取默认状态，无需替用户改配置。
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
   private applySheetInterfaces(newInterfaces: Array<NetworkInterface>): void {
     logger.debug('刷新后接口：[' +
       newInterfaces.map((i: NetworkInterface) => i.name + '(' + i.ip + ')').join(', ') + ']');
@@ -193,6 +215,10 @@ export struct NetworkSettingsSection {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   // ── DialogV2 弹窗：通用输入（B 类 CustomContentDialogV2） ──
@@ -273,7 +299,10 @@ export struct NetworkSettingsSection {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -510,7 +539,11 @@ export struct NetworkSettingsSection {
       .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   build() {
@@ -844,11 +877,11 @@ export struct NetworkSettingsSection {
           })
           .id('settings_network_interface_entry')
           .bindSheet($$this.isShowNetworkInterfaceSheet, this.networkInterfaceSheetBuilder(), {
-            // 2~3 个接口在手机底部用 MEDIUM（60% 窗高）避免弹层过矮；宽屏居中按内容自适应，无大块留白
-            height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-            width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-            // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-            preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+            // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+            height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+              SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+            width: this.sheetLayout().width,
+            preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
             blurStyle: BlurStyle.Regular,
             title: {
               title: $r('app.string.network_interface_label'),

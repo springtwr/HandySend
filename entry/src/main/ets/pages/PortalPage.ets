@@ -7,7 +7,7 @@
  * 页面不承载下载进度与浏览内容，站点数据由 PortalSiteRepository 维护。
  */
 
-import { uiObserver, promptAction, AdvancedDialogV2Button, CustomContentDialogV2 } from '@kit.ArkUI';
+import { uiObserver, window, promptAction, AdvancedDialogV2Button, CustomContentDialogV2 } from '@kit.ArkUI';
 import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
@@ -19,7 +19,14 @@ import {
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
-import { getPageContentMaxWidth, getPageMargin, getSheetWidth, isWideWidth } from '../common/Breakpoints';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import { DialogWidthKind, getDialogMaxWidthVp, getSheetLayout, SheetLayout } from '../common/PopupLayout';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp,
+  isWidescreenSideBarActive
+} from '../common/PageLayout';
 import { PortalViewModel } from '../viewmodel/PortalViewModel';
 import {
   PortalSite,
@@ -36,6 +43,8 @@ import { getStringSync } from '../utils/ResourceUtil';
 @ComponentV2
 export struct PortalPage {
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local private viewModel: PortalViewModel = new PortalViewModel();
   @Local private isNavigatingBack: boolean = false;
   @Local private showSheet: boolean = false;
@@ -116,9 +125,28 @@ export struct PortalPage {
     return true;
   }
 
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   private toast(message: ResourceStr): void {
@@ -470,8 +498,8 @@ export struct PortalPage {
     }
     .width('100%')
     .padding({
-      left: DesignTokens.space.lg,
-      right: DesignTokens.space.lg,
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
       bottom: DesignTokens.space.lg
     })
     .alignItems(HorizontalAlign.Start)
@@ -524,8 +552,17 @@ export struct PortalPage {
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .height('100%')
+    // 不设百分比高度：配合 FIT_CONTENT 由内容决定高度；限制滚动视口高度，矮窗内容超出时可内部滚动
+    .constraintSize({ maxHeight: this.sheetContentMaxHeightVp() })
     .scrollBar(getPageScrollBarState())
+  }
+
+  /** 半模态内容滚动视口最大高度（vp）：预留标题栏与系统安全区，不限制弹窗本身按内容自适应高度。 */
+  private sheetContentMaxHeightVp(): number {
+    if (this.windowSize.height <= 0) {
+      return 560;
+    }
+    return Math.max(160, this.windowSize.height - 160);
   }
 
   @Builder
@@ -533,7 +570,13 @@ export struct PortalPage {
     if (this.sheetType === 'help') {
       this.helpContent()
     } else {
-      this.addSheet()
+      Scroll() {
+        this.addSheet()
+      }
+      .width('100%')
+      .constraintSize({ maxHeight: this.sheetContentMaxHeightVp() })
+      .scrollBar(getPageScrollBarState())
+      .edgeEffect(EdgeEffect.Spring)
     }
   }
 
@@ -562,7 +605,10 @@ export struct PortalPage {
       ]
     })
       // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -625,41 +671,50 @@ export struct PortalPage {
               this.addCard()
             }
           }
-          .layoutWeight(1)
           .width('100%')
+          .height('100%')
           .scrollBar(getPageScrollBarState())
           .edgeEffect(EdgeEffect.Spring)
+          // 列表铺满内容列并扩展到底部安全区，底部不设固定内边距，避免页面底部出现大片空白
           .padding({
             left: getPageMargin(this.breakpointInfo.widthBreakpoint),
             right: getPageMargin(this.breakpointInfo.widthBreakpoint),
-            top: DesignTokens.space.md,
-            bottom: DesignTokens.space.xl
+            top: DesignTokens.space.md
           })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         }
         .width('100%')
+        .layoutWeight(1)
         .height('100%')
         .constraintSize({ maxWidth: this.getContentMaxWidth() })
+        .backgroundColor($r('app.color.page_background'))
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       }
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.Start)
       .alignItems(HorizontalAlign.Center)
+      .padding({ left: this.getSidebarInsetVp() })
+      .backgroundColor($r('app.color.page_background'))
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page_background'))
     .titleBar(buildImmersiveTitleBar({
       title: $r('app.string.portal_title'),
-      menu: this.buildTitleMenu()
+      menu: this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet($$this.showSheet, this.sheetContent(), {
-      height: this.sheetType === 'help' ? SheetSize.MEDIUM : SheetSize.FIT_CONTENT,
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      // 帮助说明与站点表单均按内容自适应高度，避免固定高度在内容不足时底部留白
+      height: SheetSize.FIT_CONTENT,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       dragBar: true,
       showClose: true,
       title: {

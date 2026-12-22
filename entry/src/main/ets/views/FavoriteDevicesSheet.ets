@@ -11,9 +11,13 @@ import {
   AlertDialogV2,
   AdvancedDialogV2Button,
   CustomContentDialogV2,
-  promptAction
+  promptAction,
+  uiObserver,
+  window
 } from '@kit.ArkUI';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageMargin } from '../common/Breakpoints';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
@@ -24,6 +28,8 @@ import { FavoriteDeviceItemViewModel, FavoriteDevicesViewModel } from '../viewmo
 
 @ComponentV2
 export struct FavoriteDevicesSheet {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param sendViewModel: SendViewModel
   @Require @Param panelViewModel: FavoriteDevicesViewModel
   // 点击条目请求发送（在线直发 / 离线探测由发送页编排）
@@ -118,7 +124,10 @@ export struct FavoriteDevicesSheet {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -198,6 +207,10 @@ export struct FavoriteDevicesSheet {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   // 由顶部操作条触发的批量删除（勾选项集合）
@@ -446,7 +459,11 @@ export struct FavoriteDevicesSheet {
         .width('100%')
         .layoutWeight(1)
         .scrollBar(getPageScrollBarState())
-        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .padding({
+          left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+          right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+          bottom: DesignTokens.space.md
+        })
       } else {
         EmptyState({
           mainText: $r('app.string.favorites_empty_title'),

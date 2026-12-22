@@ -7,8 +7,9 @@
  * 设备指纹默认单行缩略，点击后弹出完整指纹。
  */
 
-import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction, uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { SessionDisplayDescriptor, SessionStage } from '../../model/transfer/TransferSession';
 import { getPeerDeviceIconResource } from '../../utils/DeviceIconUtil';
 import { hasDisplayText } from '../../service/transfer/adapters/SessionAdapter';
@@ -22,6 +23,8 @@ const FINGERPRINT_TAIL_LEN: number = 8;
 
 @ComponentV2
 export struct SessionHeader {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param display: SessionDisplayDescriptor
   @Require @Param stage: SessionStage
   @Param stageText: ResourceStr = ''
@@ -115,7 +118,10 @@ export struct SessionHeader {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 完整设备指纹弹窗内容区：长按可选中的完整指纹文本（单行居中、多行左对齐）。 */

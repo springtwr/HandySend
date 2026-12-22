@@ -5,18 +5,16 @@
  * 通过 bindPopup 自定义内容构建，后续可继续扩展气泡内容；
  * 发送原图说明不走本组件气泡，仍由调用方打开既有弹窗。
  */
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
-import { WidthBreakpointType } from '../../common/Breakpoints';
-
-// 气泡宽度随窗口宽度断点取值（vp）：宽屏适当加宽，减少长说明折行，同时限制单行长度
-const HELP_POPUP_WIDTH_BY_BREAKPOINT: WidthBreakpointType<number> =
-  new WidthBreakpointType<number>(240, 280, 320, 360);
+import { getHelpPopupWidthVp } from '../../common/PopupLayout';
 
 @ComponentV2
 export struct OptionHelpIcon {
   // 系统宽度断点（用于宽屏气泡宽度适配）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：气泡宽度按窗口宽度封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   // 气泡内展示的选项描述
   @Require @Param text: ResourceStr
   // 气泡内可选操作按钮文案（不传则仅展示文字气泡）
@@ -83,7 +81,7 @@ export struct OptionHelpIcon {
         },
         // 向上弹出，避免手指点击问号后遮挡气泡文字
         placement: Placement.Top,
-        width: HELP_POPUP_WIDTH_BY_BREAKPOINT.getValue(this.breakpointInfo.widthBreakpoint),
+        width: getHelpPopupWidthVp(this.breakpointInfo.widthBreakpoint, this.windowSize.width),
         radius: DesignTokens.radius.lg,
         popupColor: $r('app.color.card_background'),
         enableArrow: true,

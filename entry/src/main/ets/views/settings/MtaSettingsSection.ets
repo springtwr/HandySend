@@ -1,4 +1,6 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import {
@@ -7,12 +9,20 @@ import {
   resolveMtaBrandDisplayName,
   resolveMtaBrandIcon
 } from '../../model/mta/MtaBrandRegistry';
-import { getSheetWidth, isWideWidth } from '../../common/Breakpoints';
+import {
+  DialogWidthKind,
+  getDialogMaxWidthVp,
+  getSheetLayout,
+  SheetLayout,
+  useFitContentSheetHeight
+} from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import {
   AdvancedDialogV2Button,
   AlertDialogV2,
   promptAction,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
@@ -48,6 +58,8 @@ const MTA_AUTO_CONFIRM_OPTIONS: Array<MtaAutoConfirmOption> = [
 export struct MtaSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   // 是否展示模拟品牌半屏弹窗
   @Local isShowBrandSheet: boolean = false
@@ -141,9 +153,19 @@ export struct MtaSettingsSection {
         }
       })
     })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   // 自动确认模式半屏弹窗：系统标题 + 卡片列表，选中项仅文字高亮
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
   @Builder
   autoConfirmSheetBuilder(): void {
     Column() {
@@ -193,7 +215,11 @@ export struct MtaSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   // 模拟品牌半屏弹窗：列表项 = 品牌图标 + 本地化显示名，点选即写入并关闭
@@ -248,7 +274,11 @@ export struct MtaSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   build() {
@@ -311,11 +341,11 @@ export struct MtaSettingsSection {
         })
         .id('settings_mta_auto_confirm_entry')
         .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
-          // 窄屏底部弹窗保持 MEDIUM（60% 窗高）便于点按，宽屏居中弹窗按内容自适应避免留白
-          height: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.auto_confirm_title'),
@@ -391,11 +421,11 @@ export struct MtaSettingsSection {
         })
         .id('settings_mta_simulated_brand_entry')
         .bindSheet($$this.isShowBrandSheet, this.brandSheetBuilder(), {
-          // 9 个品牌项接近 MEDIUM 容量，保留 MEDIUM 供长列表滚动
-          height: SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 供长列表滚动
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.mta_brand_picker_title'),
