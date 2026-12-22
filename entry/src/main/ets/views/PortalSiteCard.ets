@@ -5,6 +5,7 @@
  * 点击请求打开站点（页面确认后交给系统浏览器），长按或鼠标右键弹出编辑/删除菜单。
  */
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import {
   PortalSite,
@@ -50,6 +51,20 @@ function badgeColor(key: string): Resource {
     return $r('app.color.text_primary');
   }
   return $r('app.color.text_tertiary');
+}
+
+/** 徽标浅底：按特性取对应语义浅底，大文件与临时有效共用中性内嵌底。 */
+function badgeBgColor(key: string): Resource {
+  if (key === PORTAL_BADGE_NO_LOGIN) {
+    return $r('app.color.success_bg');
+  }
+  if (key === PORTAL_BADGE_LOGIN) {
+    return $r('app.color.warning_bg');
+  }
+  if (key === PORTAL_BADGE_P2P) {
+    return $r('app.color.brand_soft_bg');
+  }
+  return $r('app.color.bg_inset');
 }
 
 /** 名称首字：取第一个字符作为色块文字。 */
@@ -113,15 +128,27 @@ export struct PortalSiteCard {
 
   @Builder
   badges() {
-    Row({ space: DesignTokens.space.tiny }) {
+    // 窄屏或长英文文案下允许换行，避免多个徽标横向溢出卡片
+    Flex({
+      wrap: FlexWrap.Wrap,
+      space: {
+        main: LengthMetrics.vp(DesignTokens.space.tiny),
+        cross: LengthMetrics.vp(DesignTokens.space.xxs)
+      }
+    }) {
       ForEach(this.site.badges, (badge: string) => {
-        Row({ space: DesignTokens.space.xxs }) {
-          Circle({ width: 4, height: 4 })
-            .fill(badgeColor(badge))
-          Text(badgeText(badge))
-            .fontSize(DesignTokens.font.captionM)
-            .fontColor(badgeColor(badge))
-        }
+        Text(badgeText(badge))
+          .fontSize(DesignTokens.font.captionM)
+          .fontColor(badgeColor(badge))
+          .backgroundColor(badgeBgColor(badge))
+          .padding({
+            left: DesignTokens.space.tiny,
+            right: DesignTokens.space.tiny,
+            top: DesignTokens.space.mini,
+            bottom: DesignTokens.space.mini
+          })
+          .borderRadius(DesignTokens.radius.sm)
+          .maxLines(1)
       }, (badge: string) => badge)
     }
     .width('100%')

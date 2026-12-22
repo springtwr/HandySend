@@ -67,7 +67,7 @@
 - 前景/实底严格分离：`brand_solid`、`danger_solid` 只用于实底/填充；中性表面上的文字/图标用 `brand_text`/`danger_text`；实底上的文字用 `text_on_color`。
 - 文字层级遵循官方 90%/60%/校准三级；不得将某级替换为不同色温的灰色。
 - 语义色不混用：成功/在线 → `success_*`；警告/待确认 → `warning_*`；错误/危险/删除/取消 → `danger_*`；网页访问码块使用品牌实底 `brand_solid` + `text_on_color`，手动访问地址使用 `brand_text`，不引入通用第二强调色；
-  远程传输站点徽标各自独立着色，复用既有语义/文字 token（无需登录 `success_text`、需要登录 `warning_text`、点对点 `brand_text`、大文件 `text_primary`、临时有效 `text_tertiary`）。浅底只用低彩度语义容器，不新增大面积高饱和色块。
+  远程传输站点徽标各自独立着色，复用既有语义/文字 token：无需登录 `success_text` / `success_bg`、需要登录 `warning_text` / `warning_bg`、点对点 `brand_text` / `brand_soft_bg`、大文件 `text_primary` / `bg_inset`、临时有效 `text_tertiary` / `bg_inset`。浅底只用低彩度语义容器，不新增大面积高饱和色块。
 - App 警告/错误/信息横幅统一由 `NoticeBanner` 渲染，图标使用语义前景色符号、无背景块，均置于图标容器内居中。布局按操作结构自动切换：
   - **紧凑形态**（无关闭、无次要操作；可无操作或仅一个主操作，覆盖连接 / 网络警告等纯提示横幅）：左侧图标（`font.iconInline`）+ 标题 / 说明，右侧可带主操作（或加载环）；图标相对整块文本垂直居中，不额外占底部操作行；英文等较长操作文案优先压缩按钮文案与说明长度，避免文字列被挤压；
   - **三段式形态**（有右上角关闭图标或次要操作，如分享截断、部分传输方式关闭、发送失败浮卡）：① **标题行**——图标字号与 Medium 标题文字一致（`font.bodyM`），标题行高 `font.iconInline`，图标与标题同行垂直居中；
