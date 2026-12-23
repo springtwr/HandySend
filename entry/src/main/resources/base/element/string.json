@@ -2727,6 +2727,110 @@
     {
       "name": "local_device_interfaces_enabled_count",
       "value": "%d enabled"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "Send to %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "Add %s to favorites"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "Remove %s from favorites"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "Device details for %s"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "Refresh device list"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "Scanning devices, tap to refresh"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "Remove %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "Edit text message"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "Copy access code %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "Copy manual address %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "Current address %s, switch web address"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "Copy current address"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "Site actions for %s"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "More actions for %s"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "Fingerprint %s, view full fingerprint"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "File actions for %s"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "Select"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "Expanded"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "Collapsed"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "Loading"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "On"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "Off"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "Text message"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP address"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "%s wants to send files, awaiting your confirmation"
     }
   ]
 }

@@ -2727,6 +2727,110 @@
     {
       "name": "local_device_interfaces_enabled_count",
       "value": "%d 個已啟用"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "傳送給 %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "新增 %s 至收藏"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "移除 %s 收藏"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "檢視 %s 的裝置詳情"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "重新整理裝置列表"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "正在掃描裝置，點擊重新整理"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "移除 %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "編輯文字訊息"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "複製存取碼 %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "複製手動位址 %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "目前位址 %s，切換網頁位址"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "複製目前位址"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "%s 的站點操作選單"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "%s 的更多操作"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "指紋 %s，檢視完整指紋"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "%s 的檔案操作選單"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "多選"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "已展開"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "已摺疊"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "載入中"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "已開啟"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "已關閉"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "文字內容"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP 位址"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN 碼"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "來自 %s 的檔案等待確認"
     }
   ]
 }

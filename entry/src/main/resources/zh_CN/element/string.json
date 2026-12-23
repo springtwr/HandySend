@@ -2727,6 +2727,110 @@
     {
       "name": "local_device_interfaces_enabled_count",
       "value": "%d 个已启用"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "发送给 %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "收藏 %s"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "取消收藏 %s"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "查看 %s 的设备详情"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "刷新设备列表"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "正在扫描设备，点击刷新"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "移除 %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "编辑文本消息"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "复制访问码 %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "复制手动访问地址 %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "当前地址 %s，切换网页地址"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "复制当前地址"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "%s 的站点操作菜单"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "%s 的更多操作"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "指纹 %s，查看完整指纹"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "%s 的文件操作菜单"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "多选"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "已展开"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "已折叠"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "加载中"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "已开启"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "已关闭"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "文本内容"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP 地址"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN 码"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "来自 %s 的文件等待确认"
     }
   ]
 }
