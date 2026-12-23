@@ -60,6 +60,15 @@ export function announceForAccessibility(message: string): void {
   }
 }
 
+/** 折叠文本中的换行并截断超长片段，避免无障碍摘要一次朗读过长（maxChars<=0 时不截断）。 */
+export function foldAccessibilityPreviewText(text: string, maxChars: number): string {
+  let folded: string = text.split('\r').join(' ').split('\n').join(' ').trim();
+  if (maxChars > 0 && folded.length > maxChars) {
+    return folded.substring(0, maxChars) + '…';
+  }
+  return folded;
+}
+
 /** 播报一条资源文案（自动按当前语言与占位符解析）。 */
 export function announceResource(uiContext: UIContext, message: ResourceStr): void {
   announceForAccessibility(resolveTextSync(uiContext, message));

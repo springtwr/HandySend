@@ -38,7 +38,7 @@ import {
 } from '../../model/SendPageLayout';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
-import { getStringSync } from '../../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../../utils/ResourceUtil';
 import {
   a11yFocusBoxStyle,
   handleKeyboardActivation,
@@ -51,13 +51,13 @@ const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<
 const ACTION_ICON_SIZE: WidthBreakpointType<number> = new WidthBreakpointType<number>(24, 28, 32, 32);
 const ACTION_LABEL_FONT: WidthBreakpointType<number> = new WidthBreakpointType<number>(12, 12, 14, 14);
 
-// 暂存行高（含 40vp 缩略图、最多两行文件名、大小、移除按钮）与行间距（对齐 DesignTokens.space.mini）
+// 暂存行最小高度（含 40vp 缩略图、最多两行文件名、大小、移除按钮）与行间距（对齐 DesignTokens.space.mini）
 const STAGED_ROW_HEIGHT: number = 48;
 const STAGED_ROW_GAP: number = DesignTokens.space.mini;
 // 暂存列表预加载行数：配合 Repeat 懒加载，只保留可视区上下各若干行
 const STAGED_LIST_CACHED_COUNT: number = 12;
 
-// 窄屏固定内容槽：卡片高度由摘要行与可见行数（横屏 2 行、紧凑 3 行、大屏竖屏按窗口高度 4~8 行、其余 4 行）精确计算；标题在卡外，末行仅溢出时占列表下方独立一行
+// 窄屏内容槽：卡片高度由摘要行与可见行数（横屏 2 行、紧凑 3 行、大屏竖屏按窗口高度 4~8 行、其余 4 行）计算；标题与摘要行使用最小高度随字号增长
 const CONTENT_TITLE_ROW_HEIGHT: number = 28;
 const CONTENT_SUMMARY_ROW_HEIGHT: number = 18;
 const CARD_PAD_H: number = DesignTokens.space.md;
@@ -413,6 +413,9 @@ export struct SendContentZone {
       Text(label)
         .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
         .fontColor(emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary'))
+        .textAlign(TextAlign.Center)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ top: DesignTokens.space.tiny })
     }
     .width('100%')
@@ -423,6 +426,7 @@ export struct SendContentZone {
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(this.actionAccessibilityText(label))
     .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
@@ -487,14 +491,13 @@ export struct SendContentZone {
       }
       Text(this.stagedSummaryText())
         .fontSize(DesignTokens.font.bodyS)
-        .lineHeight(CONTENT_SUMMARY_ROW_HEIGHT)
         .fontColor($r('app.color.text_secondary'))
-        .maxLines(1)
+        .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
     }
     .width('100%')
-    .height(CONTENT_SUMMARY_ROW_HEIGHT)
+    .constraintSize({ minHeight: CONTENT_SUMMARY_ROW_HEIGHT })
     .padding({
       // 摘要与文件条目左缘对齐：宽屏条目缩进 SCROLLBAR_GUTTER，窄屏仅 2in1 预留滚动条槽宽
       left: this.wideLayout ? SCROLLBAR_GUTTER : this.narrowScrollGutter(),
@@ -512,10 +515,10 @@ export struct SendContentZone {
         Row({ space: DesignTokens.space.tiny }) {
           Text($r('app.string.send_content_section_title'))
             .fontSize(DesignTokens.font.titleS)
-            .lineHeight(CONTENT_TITLE_ROW_HEIGHT)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-            .maxLines(1)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
         }
         .layoutWeight(1)
@@ -581,7 +584,7 @@ export struct SendContentZone {
         }
       }
       .width('100%')
-      .height(CONTENT_TITLE_ROW_HEIGHT)
+      .constraintSize({ minHeight: CONTENT_TITLE_ROW_HEIGHT })
       .alignItems(VerticalAlign.Center)
 
     }
@@ -632,6 +635,11 @@ export struct SendContentZone {
       return item.textPreview;
     }
     return item.displayName !== undefined ? item.displayName : item.fileName;
+  }
+
+  /** 类型磁贴无障碍名称：解析 ResourceStr 为字符串以适配 accessibilityText 重载。 */
+  private actionAccessibilityText(label: ResourceStr): string {
+    return resolveTextSync(this.getUIContext(), label);
   }
 
   /** 移除暂存文件的按钮名称，包含对应文件名/文本预览便于区分。 */
@@ -734,7 +742,9 @@ export struct SendContentZone {
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.sm)
             .padding({ left: 2, right: 2, top: 0, bottom: 0 })
+            .maxFontScale(1)
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .margin({ right: 2, bottom: 2 })
             .id('send_staged_live_photo_tag')
         }
@@ -750,18 +760,13 @@ export struct SendContentZone {
           (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName))
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.text_primary'))
-          // 文件名最多两行，超长尾部截断（48vp 行高内垂直居中）
+          // 文件名最多两行，超长尾部截断（最小 48vp 行高内垂直居中）
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityDescription($r('app.string.a11y_edit_text_message'))
-          .responseRegion({
-            x: 0,
-            y: -8,
-            width: '100%',
-            height: DesignTokens.size.thumbSm
-          })
           .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
@@ -826,7 +831,7 @@ export struct SendContentZone {
       .id(this.stagedRemoveNodeId(inSheet, ri.index))
     }
     .width('100%')
-    .height(STAGED_ROW_HEIGHT)
+    .constraintSize({ minHeight: STAGED_ROW_HEIGHT })
     .alignItems(VerticalAlign.Center)
     .onAppear(() => {
       // 视频缩略图懒生成（方法内部有类型与去重防护，非视频直接返回）
@@ -978,6 +983,11 @@ export struct SendContentZone {
     return DesignTokens.space.sm + CONTENT_TITLE_ROW_HEIGHT + DesignTokens.space.tiny + cardHeight;
   }
 
+  /** 内容区根节点最小高度：仅窄屏固定槽需要保底，宽屏/落地形态由布局自身决定。 */
+  private zoneRootMinHeight(): number {
+    return this.wideLayout || this.wideLanding ? 0 : this.narrowRootHeight();
+  }
+
   /** 窄屏暂存列表自然高度（1~可见行数；超出由调用处走溢出布局）。 */
   private narrowListHeight(): number {
     return stagedListContentHeight(this.viewModel.stagedFiles.length, STAGED_ROW_HEIGHT, STAGED_ROW_GAP);
@@ -1035,7 +1045,7 @@ export struct SendContentZone {
         .fontColor($r('app.color.text_secondary'))
     }
     .width('100%')
-    .height(VIEW_ALL_FOOTER_HEIGHT)
+    .constraintSize({ minHeight: VIEW_ALL_FOOTER_HEIGHT })
     .responseRegion({
       x: 0,
       y: 0,
@@ -1388,7 +1398,8 @@ export struct SendContentZone {
       }
     }
     .width('100%')
-    .height(this.wideLanding ? 'auto' : this.wideLayout ? '100%' : this.narrowRootHeight())
+    .height(this.wideLanding ? 'auto' : this.wideLayout ? '100%' : 'auto')
+    .constraintSize({ minHeight: this.zoneRootMinHeight() })
     .padding({ top: this.wideLayout ? 0 : DesignTokens.space.sm })
     .alignItems(HorizontalAlign.Start)
     .onAreaChange((_oldValue: Area, newValue: Area) => {

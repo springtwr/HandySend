@@ -86,7 +86,7 @@ struct LocalDeviceInterfaceFoldRow {
         Text(this.summary)
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
+          .maxLines(2)
       }
       SymbolGlyph($r('sys.symbol.chevron_forward'))
         .accessibilityLevel('no')
@@ -149,7 +149,7 @@ struct LocalDeviceInterfaceItem {
           .fontSize(DesignTokens.font.bodyM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         Row({ space: DesignTokens.space.xxs }) {
@@ -158,6 +158,7 @@ struct LocalDeviceInterfaceItem {
               .fontSize(DesignTokens.font.captionM)
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('·')
               .fontSize(DesignTokens.font.captionM)
               .fontColor($r('app.color.text_tertiary'))
@@ -166,6 +167,7 @@ struct LocalDeviceInterfaceItem {
             .fontSize(DesignTokens.font.captionM)
             .fontColor($r('app.color.text_tertiary'))
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
@@ -176,7 +178,7 @@ struct LocalDeviceInterfaceItem {
       Text(this.statusLabel())
         .fontSize(DesignTokens.font.bodyS)
         .fontColor(this.interfaceEnabled ? $r('app.color.success_text') : $r('app.color.text_tertiary'))
-        .maxLines(1)
+        .maxLines(2)
     }
     .width('100%')
     .padding({
@@ -240,7 +242,7 @@ struct LocalDeviceInfoRow {
       Text(this.displayValue.length > 0 ? this.displayValue : $r('app.string.session_detail_placeholder'))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
+        .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.End)
         .constraintSize({ maxWidth: '62%' })

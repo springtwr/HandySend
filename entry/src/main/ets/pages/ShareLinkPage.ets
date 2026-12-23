@@ -230,7 +230,10 @@ export struct ShareLinkPage {
   stopButton(label: Resource, action: () => void, id: string) {
     Button(label)
       .width('100%')
-      .height(DesignTokens.size.thumbSm)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .labelStyle({ maxLines: 2 })
+      .accessibilityText(label)
+      .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
       .fontSize(DesignTokens.font.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.danger_solid'))
@@ -244,7 +247,10 @@ export struct ShareLinkPage {
   primaryButton(label: Resource, action: () => void, id: string) {
     Button(label)
       .width('100%')
-      .height(DesignTokens.size.thumbSm)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .labelStyle({ maxLines: 2 })
+      .accessibilityText(label)
+      .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
       .fontSize(DesignTokens.font.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.brand_solid'))

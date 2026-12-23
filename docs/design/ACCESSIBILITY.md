@@ -1,0 +1,111 @@
+# 无障碍与适老化设计约定
+
+> 隶属 UI 设计体系；项目全貌见 [ARCHITECTURE.md](../ARCHITECTURE.md) §8.8。
+> 实现事实源为 `entry/src/main/ets/utils/AccessibilityUtil.ets`、各页面/组件的无障碍属性、三语资源与 `AppScope` 字体缩放配置。
+
+## 1. 角色、分组与嵌套层级
+
+- 纯图标可点击控件必须同时设置 `accessibilityRole(AccessibilityRoleType.BUTTON)`、`accessibilityText`、`focusable(true)`、`focusBox` 与键盘激活；
+  动态文本需解析为字符串后再传入 `accessibilityText`。
+- 文本按钮、行与卡片使用系统控件或聚合语义：整块可点容器使用 `accessibilityGroup(true)` + 角色 + 显式名称，避免只有分组而无可读文本。
+- 分组容器内需要独立操作的按钮（收藏、信息、更多、帮助、行内动作等）必须显式设置 `accessibilityLevel('yes')`，不得被父级分组吞掉；父级同时提供完整摘要。
+- 纯装饰图标、图片、进度环与装饰性容器使用 `accessibilityLevel('no')`；不得隐藏有业务含义的状态文本或操作入口。功能性图标保留角色与名称，不设为 `no`。
+- 自定义可点击 `Row`/`Column`/`Stack` 需补 `focusable(true)`、`focusBox(a11yFocusBoxStyle())`、`onKeyEvent` 与 `onClick`，键盘与触摸走同一动作；
+  系统 `Button`、`Toggle`、`MenuItem` 等不重复添加键盘激活逻辑。
+
+## 2. 状态语义
+
+- 开关优先由整行承载可读标签与状态：使用 `accessibilityGroup(true, { stateControllerId, actionControllerId })` 关联内部 Toggle，
+  或整行设置 `accessibilityRole(SWITCH)` 与状态描述；帮助图标需保留独立焦点。
+- 多选/复选控件使用 `accessibilityChecked`，不混用 `accessibilitySelected`；非多选态的列表行不显式声明勾选状态，避免朗读过期状态；
+  视觉复选框通过 `stateControllerId` 与行状态桥接并设置 `focusable(false)`。
+- 展开/折叠、进程阶段与探测状态使用 `accessibilityStateDescription`（最低支持版本可用），状态变化后重新读取需反映最新文案。
+- 弹窗、半模态与错误提示优先通过 `defaultFocus` / `accessibilityDefaultFocus` 让标题或首输入可理解地获焦；
+  系统 `AlertDialogV2`、`CustomContentDialogV2`、`ConfirmDialogV2` 以系统默认焦点为基础，应用只通过公开属性补充，不伪装全局焦点拦截。
+  错误文案同时进入 `accessibilityDescription` 与主动播报路径，同一错误的重复朗读风险需在设备上确认后收敛为一套。
+
+## 3. 主动播报与去重
+
+- 统一经 `AccessibilityUtil` 的 `announceForAccessibility` / `announceResource` 播报；只对关键状态变化与操作结果播报：待确认、终态、失败浮卡、警告/错误横幅、保存/复制/删除/改名/恢复默认别名、无操作提示。
+- 禁止对传输进度 tick、日志追加、扫描动画等高频变化逐帧播报；进度与阶段变化通过可聚焦文本朗读。
+- `NoticeBanner` 仅在可见区域变化到 `currentRatio > 0` 时播报；同实例按完整文本去重，跨实例共享稳定 episode key 时先比较文本：相同文本只同步基准不重复播报，不同文本视为新内容播报并更新记录。
+- 警告条件真正消失或切换时由调用方结束 episode（`endNoticeEpisode` 或调用方按当前有效展示 key 清理），不依赖组件卸载清理；共享 key 与优先级条件需与所有入口的显示条件保持一致，避免误清或残留抑制。
+- 系统 Toast 与主动播报可能重复；设备验收时若确认重复，只保留一路并记录口径。失败浮卡仅播报每会话一次的通用终态，避免与失败卡片重复。
+
+## 4. 焦点管理
+
+- 需要承接焦点的节点使用稳定 `id`；删除、清空、多选切换或弹窗关闭后通过 `requestFocusAfterLayout` / `runAfterLayout` 在布局刷新后聚焦下一逻辑项、触发入口或空态节点。
+- 待执行焦点请求按组件 owner 隔离：同组件新请求覆盖旧请求，组件销毁、被页面覆盖（`onHidden`）或 overlay 收起时取消自身挂起请求；过期回调不得执行动作。
+- 自绘弹层与半模态关闭通过按钮、遮罩、返回键与 overlay 路径清理活动弹窗状态并只安排一次焦点回归；
+  主要依托 `openCustomDialog` 的 `onDidDisappear` 与 `bindSheet` 的 `onDisappear`，系统模态弹窗的默认焦点与关闭回归以设备实测为准。
+  确认删除由业务动作统一决定后续焦点，避免与关闭回调重复。
+- 动态列表删除使用锚点策略：单项删除优先聚焦被删项之后仍存活的逻辑项，其次前一项；批量/清空按布局刷新后最新可见索引定位并夹紧范围；锚点超出虚拟列表可见/已缓存窗口时回退当前窗口，不请求未挂载节点。
+- 半模态或断点重建后按实际渲染条件选择回归目标（仍溢出的查看全部入口、主列表暂存项或空态入口），不指向不存在的节点。
+- 焦点框统一使用 `a11yFocusBoxStyle()` 的品牌色样式，保证 2in1/外接键盘走焦可见。
+
+## 5. 键盘可达
+
+- 自绘交互控件通过 `handleKeyboardActivation(event, owner, controlKey, action)` 处理 Enter、小键盘 Enter、Space 与 DPAD_CENTER；
+  `controlKey` 使用控件稳定标识或条目身份（条目 URI、会话 ID、指纹等），同一控件过滤长按重复 Down，Up 释放，兜底定时清理。
+- 组件销毁时调用 `clearComponentAccessibilityState(owner)` 清理按下状态与待执行焦点请求；焦点转移及 `runAfterLayout` 执行回调前释放挂起确认键状态，避免焦点切换后吞掉下一次确认键。
+- 行内动作按钮在确认键 Down 时通过 `stopActivationKeyBubble` 阻止冒泡，避免触发行点击；不拦截 Tab、方向键等普通导航按键，系统 Button 自身的 Enter/Space click 行为保持不变。
+- 菜单类入口以显隐状态支持键盘打开，并在 `onDisappear` 中收起；纯视觉指示控件（非整行点击的 Checkbox、加密行视觉 Toggle）设为 `focusable(false)`，由宿主行承接焦点与动作。
+
+## 6. 触控热区
+
+- 独立交互目标遵循平台最小触控目标规则，尺寸取 `DesignTokens.size.thumbSm`；视觉尺寸不足时通过 `constraintSize({ minHeight })`、`height`/`width` 或 `responseRegion` 扩展，且不得与相邻控件热区重叠。
+- 整行点击的开关行由整行承接热区；非整行点击的 Toggle 以 `responseRegion` 扩展命中范围并保持视觉位置不变；纯图标按钮以 `DesignTokens.size.thumbSm` 见方容器或响应区承接。
+- 文本按钮、输入框与带文字的列表行使用最小高度和自适应内边距，不使用会裁切大字的固定高度；输入框最小高度遵循热区约束，文本可换行或依密度限制字号。
+- 可随两行或多行文案增高的文本按钮不再保留固定高度的 `responseRegion`，直接由 `constraintSize({ minHeight })` 与实际按钮高度承接整块命中区；纯图标控件保持固定热区。
+
+## 7. 字体缩放与适老化
+
+- 应用通过 `AppScope/app.json5` 的 `configuration` 引用 `AppScope/resources/base/profile/configuration.json`，
+  启用 `fontSizeScale: "followSystem"` 与 `fontSizeMaxScale: "1.75"`；配置进入构建产物，设备端系统字体档位切换的实时生效与页面回归作为设备大字体走查项验证。
+  构建与配置说明见 [BUILD.md](../BUILD.md) §10.3。
+- 文本承载容器采用最小高度与内边距，不使用固定 `lineHeight` 裁切标题、摘要或正文；按钮与行容器允许随字号增高；关键标题、主文案与输入区域允许换行，必要时放宽 `maxLines` 而非截断。
+- `SendContent` 多行文本弹窗的 TextArea 保留 `TEXT_DIALOG_INPUT_HEIGHT` 分档可视高度与内部滚动（属于多行输入区而非单行输入框），字号仍随系统缩放；
+  `SendContentZone` 窄屏暂存内容槽与类型磁贴网格仍按既有槽高公式计算布局，文案两行与行高最小化后的挤压/滚动表现列为大字体设备走查重点。
+- 密集元数据在不影响主流程可读性的前提下可限制字号，当前显式 `maxFontScale` 位置如下：
+
+| 位置 | 组件/字段 | 理由 |
+|---|---|---|
+| `pages/HttpLogsPage.ets` | 日志时间戳、级别列 | 固定占比列宽的日志元数据，消息正文仍随系统缩放 |
+| `pages/ReceiveHistoryPage.ets` | 接收历史条目时间 | 次级时间元数据，条目主名称/预览/状态仍随系统缩放 |
+| `views/transfer/TransferCenterList.ets` | 会话时间（展开卡片与紧凑卡片） | 底行/第三行次级时间元数据，正文与关键状态仍随系统缩放 |
+| `components/send/SendContentZone.ets` | 动态照片缩略图角标 | 缩略图内固定小角标，避免大字体溢出缩略图边界 |
+
+- 未设置组件级 `maxFontScale` 的 Text 统一受应用级 1.75 上限约束；需要提高局部上限（如 2 倍）时须先完成大字体走查并记录依据，不得随意放开。
+- 其余单行密集元数据（任务/历史徽标、数量/速度/百分比/时间、单行信息行、站点徽章、日志级别等）保留单行省略且不再逐项设置 `maxFontScale`，统一受应用上限约束，大字体走查时确认可读与省略可接受。
+- 图标与图片不随字体缩放改变尺寸；布局在大字体下优先纵向扩展，避免图标与文字重叠。
+
+## 8. 三语资源
+
+- 新增无障碍文案同步维护 `base`（英文）、`zh_CN`（简体）与 `zh_Hant`（繁体）三份 `element/string.json`，键集一致、无重复键、占位符（`%s`/`%d`）一致且参数顺序一致。
+- 播报与拼接使用 `ResourceUtil.resolveTextSync` / `getStringSync` 自动解析并应用 `$r` 参数；不硬编码中文/英文，不把“按钮”“双击即可”等控件类型或操作提示写入语义文本。
+- 句子分隔符统一使用 `a11y_sentence_separator` 等资源；可读文本与无障碍摘要引用同一组资源，避免多语言下顺序或标点分叉。
+
+## 9. 无障碍 Lint 与豁免
+
+`code-linter.json5` 启用 `@correctness/accessibility-label-check`、`@correctness/accessibility-focus-redundancy-check`
+与 `@correctness/accessibility-type-redundancy-check` 为 `warn`；每次修改 `.ets` 后运行 `devecocli check lint` 检查新增无障碍问题。
+当前已清零 `accessibility-type-redundancy-check`；`accessibility-label-check` 与 `accessibility-focus-redundancy-check` 保留以下已评估的豁免。
+注：CodeLinter 场景树会把子组件或共享组件的问题按子组件行号归属到引用父文件，报告可能在父页面出现同源重复条目；
+挂载 `bindSheet` 的入口行也可能把半屏内的可聚焦控件归到宿主行，逐条记录以同轮豁免表为准。
+
+- 系统安全控件 `PasteButton`（`SendContentZone` 两处粘贴入口）与 `SaveButton`（`SaveToGalleryDialog`、`MoreSettingsSection` 赞助码保存入口）：
+  其 Attribute 类型不提供 `accessibilityText`，控件由系统按系统语言渲染内建文本并暴露无障碍角色；规则无法识别系统内建文本，保留为误报豁免，真机验证朗读。
+- 分组行与卡片内的独立操作控件：`PortalSiteCard`/`DeviceListItem` 卡片内嵌“更多”/收藏/信息按钮，设置页开关行保留帮助按钮与 Toggle，
+  别名行保留随机/系统按钮，目录/端口/组播/校验和/互传提醒等行保留帮助按钮或独立操作；这些子控件显式设置 `accessibilityLevel('yes')` 或独立焦点以保留可操作性，
+  父级聚合仅提供摘要，符合嵌套操作设计；`accessibility-focus-redundancy-check` 将其视为冗余焦点，登记豁免，若真机出现朗读重复则改用拆分同级操作区方案。
+- 挂载 `bindSheet` 的入口行（如网络接口入口）：行内仅文本与已静音箭头、无独立可聚焦子控件，告警源于规则将半屏内容中的可聚焦控件归到宿主行；
+  保留整行单一按钮焦点，真机复核半屏内开关与关闭控件可独立操作。
+
+## 10. 无障碍验收清单
+
+- [ ] 屏幕朗读可完成发送、接收确认/拒绝/取消、任务中心、会话详情、接收历史、收藏、设置分组与弹层、门户/网页分享、日志、排障与验证页等主流程；无空名称/乱码、无重复播报、无丢焦点。
+- [ ] 动态状态与操作结果按约定播报一次；隐藏页签、弹层遮挡、断点重建与警告复发切换无重复或漏播；系统 Toast 不重复。
+- [ ] 所有独立触控目标达到最小热区且无相邻热区冲突；列表行与嵌套操作按钮在真机可分别点击与聚焦。
+- [ ] 键盘 Tab 顺序符合视觉顺序、焦点框可见、Enter/Space 激活与触摸一致、长按不重复触发、行内动作按钮不误触发行点击。
+- [ ] 系统大字体档位（含 1.75 倍及更高系统档位）下主要页面、弹层、列表、按钮不重叠、不截断、不溢出；显式 `maxFontScale` 项目保持可读。
+- [ ] 三语资源键集/占位符一致，无硬编码文案；`devecocli check arkts`、`devecocli build` 与 `devecocli check lint` 无新增错误，豁免项均有记录与真机复核结论。

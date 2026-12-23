@@ -68,6 +68,16 @@ export struct EmptyState {
     return main + separator + hint;
   }
 
+  /** 地址链接朗读文本：合并说明名与完整地址，分隔符取统一句子分隔资源。 */
+  private linkAccessibilityText(link: EmptyStateLink): string {
+    let label: string = resolveTextSync(this.getUIContext(), link.label);
+    if (label.length === 0) {
+      return link.url;
+    }
+    let separator: string = resolveTextSync(this.getUIContext(), $r('app.string.a11y_sentence_separator'));
+    return label + separator + link.url;
+  }
+
   /** 操作入口按钮的无障碍名称：解析 ResourceStr 为字符串以适配 accessibilityText 重载。 */
   private actionLabel(): string {
     let text: ResourceStr | undefined = this.actionText;
@@ -120,7 +130,7 @@ export struct EmptyState {
         }
 
         // 可选操作入口：浅蓝底胶囊 + 蓝色图标文字，与页面内的次级按钮同款；
-        // 视觉高度 32vp，响应区纵向扩展到 48vp 以满足热区规范
+        // 视觉高度取最小热区，随两行文案增高，不再用固定响应区覆盖
         if (this.actionText !== undefined) {
           Button() {
             Row({ space: DesignTokens.space.xxs }) {
@@ -137,18 +147,17 @@ export struct EmptyState {
             .alignItems(VerticalAlign.Center)
             .justifyContent(FlexAlign.Center)
           }
-          .height(32)
-          .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .padding({
+            left: DesignTokens.space.md,
+            right: DesignTokens.space.md,
+            top: DesignTokens.space.xxs,
+            bottom: DesignTokens.space.xxs
+          })
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.xxs })
           .accessibilityText(this.actionLabel())
-          .responseRegion({
-            x: 0,
-            y: -8,
-            width: '100%',
-            height: 48
-          })
           .onClick(() => {
             this.onAction();
           })
@@ -188,6 +197,7 @@ export struct EmptyState {
               .padding({ bottom: DesignTokens.space.xxs })
               .accessibilityGroup(true)
               .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText(this.linkAccessibilityText(link))
               .focusable(true)
               .focusBox(a11yFocusBoxStyle())
               .onKeyEvent((event: KeyEvent): void => {

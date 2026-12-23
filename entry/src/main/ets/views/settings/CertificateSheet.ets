@@ -1,4 +1,5 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { getStringSync } from '../../utils/ResourceUtil';
 import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { CertificateViewModel } from '../../viewmodel/CertificateViewModel';
@@ -158,6 +159,11 @@ export struct CertificateSheet {
     clearComponentAccessibilityState(this);
   }
 
+  // 重置按钮朗读文本：解析资源为字符串，避免无障碍文本与 Button 资源名重复触发控件类型冗余检查
+  private resetCertificateLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.reset_certificate_button'));
+  }
+
   build() {
     // 内容区用 Scroll 承载长 PEM，保证任意弹窗高度下三段文本完整可达
     Scroll() {
@@ -168,8 +174,11 @@ export struct CertificateSheet {
 
         Button($r('app.string.reset_certificate_button'))
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle({ maxLines: 2 })
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
+          .accessibilityText(this.resetCertificateLabel())
           .fontSize(DesignTokens.font.bodyM)
           .backgroundColor($r('app.color.danger_bg'))
           .fontColor($r('app.color.danger_text'))

@@ -287,15 +287,20 @@ export struct HttpLogsPage {
                       Text(formatLocalClockTime(ri.item.timestamp))
                         .fontSize(DesignTokens.font.captionM)
                         .fontColor($r('app.color.text_tertiary'))
+                        .maxFontScale(1)
                         .width('17%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .textAlign(TextAlign.Start)
 
                       Text('[' + ri.item.level + ']')
                         .fontSize(DesignTokens.font.captionM)
                         .fontColor(ri.item.level === 'error' ? $r('app.color.danger_text') :
                           ri.item.level === 'warn' ? $r('app.color.warning_text') : $r('app.color.text_secondary'))
+                        .maxFontScale(1)
                         .width('17%')
                         .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .textAlign(TextAlign.Start)
 
                       Text((ri.item.tag.length > 0 ? '[' + ri.item.tag + '] ' : '') + ri.item.message)

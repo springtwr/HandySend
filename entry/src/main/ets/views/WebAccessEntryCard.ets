@@ -108,12 +108,14 @@ export struct WebAccessEntryCard {
           content: this.addressMenuLabel(address),
           symbolEndIcon: this.checkModifier(address)
         })
+          .accessibilityText(this.addressMenuLabel(address))
           .onClick(() => {
             this.onSelectAddress(address.ip);
           })
       }, (address: WebAddress) => address.name + address.ip)
       // 显式复制入口替代仅长按/双击的手势，键盘与屏幕朗读用户可操作
       MenuItem({ content: $r('app.string.a11y_copy_current_url') })
+        .accessibilityText($r('app.string.a11y_copy_current_url'))
         .onClick(() => {
           this.onCopy(this.manualUrl());
         })
@@ -220,12 +222,7 @@ export struct WebAccessEntryCard {
           .fontColor($r('app.color.brand_text'))
           .width('100%')
           .textAlign(TextAlign.Center)
-          .responseRegion({
-            x: 0,
-            y: -16,
-            width: '100%',
-            height: DesignTokens.size.thumbSm
-          })
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.copyManualUrlLabel())
           .focusable(true)
@@ -385,12 +382,7 @@ export struct WebAccessEntryCard {
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')
             .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-            .responseRegion({
-              x: 0,
-              y: -12,
-              width: '100%',
-              height: DesignTokens.size.thumbSm
-            })
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.copyManualUrlLabel())
             .focusable(true)

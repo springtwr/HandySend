@@ -361,7 +361,7 @@ export struct ReceiveSettingsSection {
           Text(this.getAutoConfirmLabel())
             .fontSize(DesignTokens.font.bodyM)
             .fontColor($r('app.color.text_tertiary'))
-            .maxLines(1)
+            .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.End)
             .layoutWeight(1)

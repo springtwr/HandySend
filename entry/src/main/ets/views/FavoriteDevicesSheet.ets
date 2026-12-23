@@ -361,13 +361,22 @@ export struct FavoriteDevicesSheet {
     Row({ space: DesignTokens.space.md }) {
       Button($r('app.string.multi_select_cancel'))
         .type(ButtonType.Normal)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .accessibilityText($r('app.string.multi_select_cancel'))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_primary'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
-        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
-        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+        .padding({
+          left: DesignTokens.space.xxs,
+          right: DesignTokens.space.xxs,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
         .onClick(() => {
           this.panelViewModel.exitSelection();
           announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_exited'));
@@ -381,13 +390,23 @@ export struct FavoriteDevicesSheet {
       Button(this.panelViewModel.allSelected ?
         $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'))
         .type(ButtonType.Normal)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .accessibilityText(this.panelViewModel.allSelected ?
+          $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
-        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
-        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+        .padding({
+          left: DesignTokens.space.xxs,
+          right: DesignTokens.space.xxs,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
         .onClick(() => {
           this.panelViewModel.toggleSelectAll();
           announceResource(this.getUIContext(),
@@ -397,14 +416,23 @@ export struct FavoriteDevicesSheet {
 
       Button($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
         .type(ButtonType.Normal)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .accessibilityText($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_text') :
           $r('app.color.text_tertiary'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
-        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
-        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+        .padding({
+          left: DesignTokens.space.xxs,
+          right: DesignTokens.space.xxs,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
         .enabled(this.panelViewModel.selectedCount > 0)
         .onClick(() => {
           this.openBatchDeleteConfirm();
@@ -471,7 +499,7 @@ export struct FavoriteDevicesSheet {
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         Row({ space: DesignTokens.space.tiny }) {
@@ -609,13 +637,22 @@ export struct FavoriteDevicesSheet {
       Blank()
       Button($r('app.string.a11y_multi_select_enter'))
         .type(ButtonType.Normal)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .accessibilityText($r('app.string.a11y_multi_select_enter'))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
-        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+        .padding({
+          left: DesignTokens.space.md,
+          right: DesignTokens.space.md,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
         .onClick(() => {
           this.panelViewModel.enterSelection('');
           announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));

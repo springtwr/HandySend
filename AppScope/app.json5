@@ -5,6 +5,7 @@
     "versionCode": 202612151,
     "versionName": "2.8.1",
     "icon": "$media:layered_image",
-    "label": "$string:app_name"
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration"
   }
 }

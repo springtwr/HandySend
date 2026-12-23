@@ -43,7 +43,8 @@ export struct SessionActions {
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.card_background'))
     .border({
       width: DesignTokens.component.borderSlim,
@@ -73,7 +74,8 @@ export struct SessionActions {
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
@@ -94,7 +96,8 @@ export struct SessionActions {
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.card_background'))
     .border({
       width: DesignTokens.component.borderSlim,
@@ -120,7 +123,8 @@ export struct SessionActions {
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
@@ -145,7 +149,8 @@ export struct SessionActions {
       .justifyContent(FlexAlign.Center)
     }
     .width('60%')
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.danger_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {

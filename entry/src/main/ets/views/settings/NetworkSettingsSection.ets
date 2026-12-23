@@ -604,8 +604,11 @@ export struct NetworkSettingsSection {
       Row({ space: DesignTokens.space.sm }) {
         Button($r('app.string.refresh'))
           .layoutWeight(1)
-          .height(DesignTokens.size.thumbSm)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle({ maxLines: 2 })
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
+          .accessibilityText($r('app.string.refresh'))
           .fontSize(DesignTokens.font.bodyM)
           .fontColor($r('app.color.brand_text'))
           .backgroundColor($r('app.color.brand_soft_bg'))
@@ -618,8 +621,11 @@ export struct NetworkSettingsSection {
 
         Button($r('app.string.save'))
           .layoutWeight(1)
-          .height(DesignTokens.size.thumbSm)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle({ maxLines: 2 })
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
+          .accessibilityText($r('app.string.save'))
           .fontSize(DesignTokens.font.bodyM)
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
@@ -768,56 +774,47 @@ export struct NetworkSettingsSection {
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
                 .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .labelStyle({ maxLines: 2 })
+                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
-                .responseRegion({
-                  x: 0,
-                  y: -10,
-                  width: '100%',
-                  height: DesignTokens.size.thumbSm
-                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.startServer());
                 })
+                .accessibilityText($r('app.string.start_server'))
                 .id('settings_server_start_btn')
             } else {
               Button($r('app.string.restart_server_short'))
                 .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .labelStyle({ maxLines: 2 })
+                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
-                .responseRegion({
-                  x: 0,
-                  y: -10,
-                  width: '100%',
-                  height: DesignTokens.size.thumbSm
-                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.restartServer());
                 })
+                .accessibilityText($r('app.string.restart_server_short'))
                 .id('settings_server_restart_btn')
 
               Button($r('app.string.stop_server'))
                 .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .labelStyle({ maxLines: 2 })
+                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_solid'))
                 .borderRadius(DesignTokens.radius.max)
-                .responseRegion({
-                  x: 0,
-                  y: -10,
-                  width: '100%',
-                  height: DesignTokens.size.thumbSm
-                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.stopServer());
                 })
+                .accessibilityText($r('app.string.stop_server'))
                 .id('settings_server_stop_btn')
             }
           }

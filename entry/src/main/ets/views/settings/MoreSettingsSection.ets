@@ -158,6 +158,7 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText($r('app.string.feedback_repo'))
         .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
@@ -361,7 +362,7 @@ export struct MoreSettingsSection {
           buttonType: ButtonType.Capsule
         })
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
           .fontColor($r('app.color.text_on_color'))
           .iconColor($r('app.color.text_on_color'))
@@ -864,13 +865,8 @@ export struct MoreSettingsSection {
             .width('100%')
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .responseRegion({
-              x: 0,
-              y: -8,
-              width: '100%',
-              height: DesignTokens.size.thumbSm
-            })
             .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
@@ -912,13 +908,8 @@ export struct MoreSettingsSection {
             .width('100%')
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .responseRegion({
-              x: 0,
-              y: -8,
-              width: '100%',
-              height: DesignTokens.size.thumbSm
-            })
             .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
@@ -1045,7 +1036,7 @@ export struct MoreSettingsSection {
             Text(this.viewModel.handySendVersion)
               .fontSize(DesignTokens.font.bodyM)
               .fontColor($r('app.color.text_tertiary'))
-              .maxLines(1)
+              .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .textAlign(TextAlign.End)
               .layoutWeight(1)

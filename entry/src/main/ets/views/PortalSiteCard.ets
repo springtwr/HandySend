@@ -115,10 +115,12 @@ export struct PortalSiteCard {
   cardMenu(_responseType: ResponseType) {
     Menu() {
       MenuItem({ content: $r('app.string.portal_edit') })
+        .accessibilityText($r('app.string.portal_edit'))
         .onClick((): void => {
           this.onEdit(this.site);
         })
       MenuItem({ content: $r('app.string.portal_delete_confirm') })
+        .accessibilityText($r('app.string.portal_delete_confirm'))
         .onClick((): void => {
           this.onDelete(this.site);
         })
@@ -170,6 +172,7 @@ export struct PortalSiteCard {
           })
           .borderRadius(DesignTokens.radius.sm)
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }, (badge: string) => badge)
     }
     .width('100%')
@@ -214,7 +217,7 @@ export struct PortalSiteCard {
           .fontSize(DesignTokens.font.bodyL)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
 
@@ -223,7 +226,7 @@ export struct PortalSiteCard {
         Text(displayUrl(this.site.url))
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
       }

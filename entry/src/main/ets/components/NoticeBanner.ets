@@ -32,7 +32,8 @@ export enum NoticeBannerTone {
 // 三段式标题行图标字号与标题文字一致；紧凑单行结构图标适当放大
 const NOTICE_ICON_SIZE: number = DesignTokens.font.bodyM;
 const NOTICE_COMPACT_ICON_SIZE: number = DesignTokens.font.iconInline;
-const NOTICE_TITLE_LINE_HEIGHT: number = DesignTokens.font.iconInline;
+// 标题行图标容器最小高度（vp）：文字随系统字号增长时不再用固定行高裁切
+const NOTICE_TITLE_MIN_HEIGHT: number = DesignTokens.font.iconInline;
 // 说明行缩进到标题左缘：图标宽度 + 图标与标题间距
 const NOTICE_TEXT_INDENT: number = NOTICE_ICON_SIZE + DesignTokens.space.inner;
 // 稳定 key 的已播记录：同一持久警告 episode 集中在一个可见横幅播报；
@@ -208,12 +209,12 @@ export struct NoticeBanner {
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
-    .height(NOTICE_TITLE_LINE_HEIGHT)
+    .constraintSize({ minHeight: NOTICE_TITLE_MIN_HEIGHT })
     .alignItems(VerticalAlign.Center)
     .justifyContent(FlexAlign.Center)
   }
 
-  /** 紧凑布局图标：适当放大，在标题行高内居中并与文本块居中。 */
+  /** 紧凑布局图标：适当放大，在标题行最小高度内居中并与文本块居中。 */
   @Builder
   compactIconSymbol() {
     Row() {
@@ -222,7 +223,7 @@ export struct NoticeBanner {
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
-    .height(NOTICE_TITLE_LINE_HEIGHT)
+    .constraintSize({ minHeight: NOTICE_TITLE_MIN_HEIGHT })
     .alignItems(VerticalAlign.Center)
     .justifyContent(FlexAlign.Center)
   }
@@ -281,48 +282,61 @@ export struct NoticeBanner {
   /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色。 */
   @Builder
   secondaryAction() {
-    Button(this.secondaryText)
-      .fontSize(DesignTokens.font.bodyS)
-      .fontWeight(FontWeight.Medium)
-      .height(DesignTokens.size.inlineButton)
-      .fontColor(noticeBannerTextColor(this.tone))
-      .backgroundColor(Color.Transparent)
-      .borderRadius(0)
-      .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
-      .constraintSize({ minWidth: DesignTokens.size.thumbSm })
-      .responseRegion({
-        x: 0,
-        y: -10,
-        width: '100%',
-        height: DesignTokens.size.thumbSm
-      })
-      .onClick(() => {
-        this.onSecondary();
-      })
-      .id(this.secondaryId)
+    if (this.secondaryText !== undefined) {
+      Button(this.secondaryText)
+        .fontSize(DesignTokens.font.bodyS)
+        .fontWeight(FontWeight.Medium)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .fontColor(noticeBannerTextColor(this.tone))
+        .backgroundColor(Color.Transparent)
+        .borderRadius(0)
+        .padding({
+          left: DesignTokens.space.xxs,
+          right: DesignTokens.space.xxs,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
+        .accessibilityText(this.secondaryText !== undefined ?
+          resolveTextSync(this.getUIContext(), this.secondaryText) : '')
+        .onClick(() => {
+          this.onSecondary();
+        })
+        .id(this.secondaryId)
+    }
   }
 
   /** 主操作：语义浅底胶囊 + 语义前景字，不再使用品牌蓝实底跳色。 */
   @Builder
   primaryAction() {
-    Button(this.primaryText)
-      .fontSize(DesignTokens.font.bodyS)
-      .fontWeight(FontWeight.Medium)
-      .height(DesignTokens.size.inlineButton)
-      .fontColor(noticeBannerTextColor(this.tone))
-      .backgroundColor(noticeBannerSoftBgColor(this.tone))
-      .borderRadius(DesignTokens.radius.max)
-      .constraintSize({ minWidth: DesignTokens.size.thumbSm })
-      .responseRegion({
-        x: 0,
-        y: -10,
-        width: '100%',
-        height: DesignTokens.size.thumbSm
-      })
-      .onClick(() => {
-        this.onPrimary();
-      })
-      .id(this.primaryId)
+    if (this.primaryText !== undefined) {
+      Button(this.primaryText)
+        .fontSize(DesignTokens.font.bodyS)
+        .fontWeight(FontWeight.Medium)
+        .constraintSize({
+          minHeight: DesignTokens.size.thumbSm,
+          minWidth: DesignTokens.size.thumbSm
+        })
+        .labelStyle({ maxLines: 2 })
+        .fontColor(noticeBannerTextColor(this.tone))
+        .backgroundColor(noticeBannerSoftBgColor(this.tone))
+        .borderRadius(DesignTokens.radius.max)
+        .padding({
+          left: DesignTokens.space.xxs,
+          right: DesignTokens.space.xxs,
+          top: DesignTokens.space.xxs,
+          bottom: DesignTokens.space.xxs
+        })
+        .accessibilityText(this.primaryText !== undefined ?
+          resolveTextSync(this.getUIContext(), this.primaryText) : '')
+        .onClick(() => {
+          this.onPrimary();
+        })
+        .id(this.primaryId)
+    }
   }
 
   @Builder
@@ -364,7 +378,6 @@ export struct NoticeBanner {
                 .fontSize(DesignTokens.font.bodyM)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_primary'))
-                .lineHeight(NOTICE_TITLE_LINE_HEIGHT)
                 .width('100%')
               this.bodyTextLine()
               this.hintTextLine()
@@ -391,7 +404,6 @@ export struct NoticeBanner {
             .fontSize(DesignTokens.font.bodyM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
-            .lineHeight(NOTICE_TITLE_LINE_HEIGHT)
             .layoutWeight(1)
 
           if (this.dismissible) {

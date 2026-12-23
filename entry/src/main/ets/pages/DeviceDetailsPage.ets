@@ -67,6 +67,16 @@ export struct DeviceDetailsPage {
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
+  // 操作按钮朗读文本：解析资源为字符串，避免无障碍文本与 Button 资源名重复触发控件类型冗余检查
+  private verifyActionLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.verify_device_button'));
+  }
+
+  private favoriteActionLabel(): string {
+    return getStringSync(this.getUIContext(), this.viewModel.isFavoriteDevice ?
+      $r('app.string.remove_favorite_button') : $r('app.string.add_favorite_button'));
+  }
+
   build() {
     HdsNavDestination() {
       Row() {
@@ -88,7 +98,7 @@ export struct DeviceDetailsPage {
                     .fontColor($r('app.color.text_primary'))
                     .width('100%')
                     .textAlign(TextAlign.Center)
-                    .maxLines(1)
+                    .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                   Row({ space: DesignTokens.space.tiny }) {
@@ -187,7 +197,10 @@ export struct DeviceDetailsPage {
               if (!this.viewModel.isMtaDevice) {
                 Button($r('app.string.verify_device_button'))
                   .width('100%')
-                  .height(DesignTokens.size.thumbSm)
+                  .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                  .labelStyle({ maxLines: 2 })
+                  .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                  .accessibilityText(this.verifyActionLabel())
                   .backgroundColor($r('app.color.brand_solid'))
                   .fontColor($r('app.color.text_on_color'))
                   .borderRadius(DesignTokens.radius.md)
@@ -204,7 +217,10 @@ export struct DeviceDetailsPage {
               Button(this.viewModel.isFavoriteDevice ? $r('app.string.remove_favorite_button') :
                 $r('app.string.add_favorite_button'))
                 .width('100%')
-                .height(DesignTokens.size.thumbSm)
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .labelStyle({ maxLines: 2 })
+                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                .accessibilityText(this.favoriteActionLabel())
                 .enabled(this.viewModel.canFavoriteDevice)
                 .opacity(this.viewModel.canFavoriteDevice ? 1 : 0.4)
                 // 次要按钮使用品牌浅底 + 品牌文字：浅色页面灰底上能与背景明确区分，且与其它页面的次要操作一致

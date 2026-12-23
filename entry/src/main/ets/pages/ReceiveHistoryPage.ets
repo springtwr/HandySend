@@ -53,6 +53,7 @@ import {
   announceResource,
   cancelFocusRequests,
   clearComponentAccessibilityState,
+  foldAccessibilityPreviewText,
   handleKeyboardActivation,
   requestFocusAfterLayout,
   requestFocusForAccessibility,
@@ -866,11 +867,7 @@ export struct ReceiveHistoryPage {
 
   /** 折叠文本预览中的换行并截断，避免无障碍摘要一次朗读过长。 */
   private a11yPreviewText(text: string): string {
-    let folded: string = text.split('\r').join(' ').split('\n').join(' ').trim();
-    if (folded.length > A11Y_PREVIEW_MAX_CHARS) {
-      return folded.substring(0, A11Y_PREVIEW_MAX_CHARS) + '…';
-    }
-    return folded;
+    return foldAccessibilityPreviewText(text, A11Y_PREVIEW_MAX_CHARS);
   }
 
   /** 条目主名称文案：文件夹名 / 文本消息标签 / 文件名。 */
@@ -1047,6 +1044,7 @@ export struct ReceiveHistoryPage {
                         Text(ri.item.formattedTime)
                           .fontSize(DesignTokens.font.captionM)
                           .fontColor($r('app.color.text_tertiary'))
+                          .maxFontScale(1)
                           .margin({ top: DesignTokens.space.xxs })
                       }
                       .alignItems(HorizontalAlign.Start)

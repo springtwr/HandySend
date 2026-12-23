@@ -192,7 +192,7 @@ export struct SessionHeader {
           .fontSize(DesignTokens.font.subtitleM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if (hasDisplayText(this.sourceLabel) || this.display.badges.length > 0) {

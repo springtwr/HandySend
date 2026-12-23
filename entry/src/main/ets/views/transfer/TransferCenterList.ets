@@ -247,6 +247,7 @@ export struct TransferCenterList {
                         .fontSize(DesignTokens.font.bodyM)
                         .fontColor($r('app.color.text_secondary'))
                         .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .layoutWeight(1)
 
                       // 来源协议文字徽标（与右侧非紧凑状态徽标同字号同内边距，保持两徽标等高）
@@ -293,6 +294,7 @@ export struct TransferCenterList {
                           .fontSize(DesignTokens.font.bodyS)
                           .fontColor($r('app.color.text_secondary'))
                           .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
                       }
                     }
                     .width('100%')
@@ -309,7 +311,7 @@ export struct TransferCenterList {
                         Text(rowTextCurrentLine(ri.item.session))
                           .fontSize(DesignTokens.font.bodyM)
                           .fontColor($r('app.color.text_primary'))
-                          .maxLines(1)
+                          .maxLines(2)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .layoutWeight(1)
                       }
@@ -329,7 +331,7 @@ export struct TransferCenterList {
                         Text(rowCurrentFileInfo(ri.item.session)?.fileName ?? '')
                           .fontSize(DesignTokens.font.bodyM)
                           .fontColor($r('app.color.text_primary'))
-                          .maxLines(1)
+                          .maxLines(2)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .layoutWeight(1)
                         if (rowCurrentFileInfo(ri.item.session)?.countLabel !== undefined) {
@@ -337,6 +339,7 @@ export struct TransferCenterList {
                             .fontSize(DesignTokens.font.bodyS)
                             .fontColor($r('app.color.text_secondary'))
                             .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
                         }
                       }
                       .width('100%')
@@ -351,7 +354,7 @@ export struct TransferCenterList {
                       Text($r('app.string.large_file_receive_hint'))
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor($r('app.color.warning_text'))
-                        .maxLines(1)
+                        .maxLines(2)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .width('100%')
                         .id('transfer_center_large_file_hint')
@@ -366,7 +369,7 @@ export struct TransferCenterList {
                           .fontSize(DesignTokens.font.bodyS)
                           .fontWeight(FontWeight.Medium)
                           .fontColor($r('app.color.brand_text'))
-                          .maxLines(1)
+                          .maxLines(2)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .padding({
                             left: DesignTokens.space.tiny,
@@ -387,12 +390,14 @@ export struct TransferCenterList {
                             .fontWeight(FontWeight.Medium)
                             .fontColor($r('app.color.brand_text'))
                             .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
                           Blank()
                           if (this.viewModel.liveSpeedText(ri.item.session).length > 0) {
                             Text(this.viewModel.liveSpeedText(ri.item.session))
                               .fontSize(DesignTokens.font.bodyS)
                               .fontColor($r('app.color.text_secondary'))
                               .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
                           }
                           if (this.viewModel.liveSpeedText(ri.item.session).length > 0 &&
                             this.viewModel.liveEtaText(ri.item.session).length > 0) {
@@ -406,6 +411,7 @@ export struct TransferCenterList {
                               .fontSize(DesignTokens.font.bodyS)
                               .fontColor($r('app.color.text_secondary'))
                               .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
                           }
                         }
                         .width('100%')
@@ -430,6 +436,7 @@ export struct TransferCenterList {
                       Text(ri.item.session.timeText)
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor($r('app.color.text_secondary'))
+                        .maxFontScale(1)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .layoutWeight(1)
@@ -440,9 +447,15 @@ export struct TransferCenterList {
                           if (rowActions(ri.item.session).canConfirm) {
                             Button($r('app.string.close'))
                               .fontSize(DesignTokens.font.bodyS)
-                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                              .labelStyle({ maxLines: 2 })
                               .accessibilityLevel('yes')
-                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .padding({
+                                left: DesignTokens.space.md,
+                                right: DesignTokens.space.md,
+                                top: DesignTokens.space.xxs,
+                                bottom: DesignTokens.space.xxs
+                              })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.text_secondary'))
                               .onKeyEvent((event: KeyEvent): void => {
@@ -453,9 +466,15 @@ export struct TransferCenterList {
                               })
                             Button($r('app.string.copy'))
                               .fontSize(DesignTokens.font.bodyS)
-                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                              .labelStyle({ maxLines: 2 })
                               .accessibilityLevel('yes')
-                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .padding({
+                                left: DesignTokens.space.md,
+                                right: DesignTokens.space.md,
+                                top: DesignTokens.space.xxs,
+                                bottom: DesignTokens.space.xxs
+                              })
                               .onKeyEvent((event: KeyEvent): void => {
                                 stopActivationKeyBubble(event);
                               })
@@ -466,9 +485,15 @@ export struct TransferCenterList {
                           } else if (rowActions(ri.item.session).canCancel) {
                             Button($r('app.string.session_detail_cancel'))
                               .fontSize(DesignTokens.font.bodyS)
-                              .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                              .labelStyle({ maxLines: 2 })
                               .accessibilityLevel('yes')
-                              .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .padding({
+                                left: DesignTokens.space.md,
+                                right: DesignTokens.space.md,
+                                top: DesignTokens.space.xxs,
+                                bottom: DesignTokens.space.xxs
+                              })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.danger_text'))
                               .onKeyEvent((event: KeyEvent): void => {
@@ -484,9 +509,15 @@ export struct TransferCenterList {
                           // 待确认文件会话：「接受」+「拒绝」
                           Button($r('app.string.session_detail_confirm'))
                             .fontSize(DesignTokens.font.bodyS)
-                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                            .labelStyle({ maxLines: 2 })
                             .accessibilityLevel('yes')
-                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .padding({
+                              left: DesignTokens.space.md,
+                              right: DesignTokens.space.md,
+                              top: DesignTokens.space.xxs,
+                              bottom: DesignTokens.space.xxs
+                            })
                             .onKeyEvent((event: KeyEvent): void => {
                               stopActivationKeyBubble(event);
                             })
@@ -495,9 +526,15 @@ export struct TransferCenterList {
                             })
                           Button($r('app.string.session_detail_decline'))
                             .fontSize(DesignTokens.font.bodyS)
-                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                            .labelStyle({ maxLines: 2 })
                             .accessibilityLevel('yes')
-                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .padding({
+                              left: DesignTokens.space.md,
+                              right: DesignTokens.space.md,
+                              top: DesignTokens.space.xxs,
+                              bottom: DesignTokens.space.xxs
+                            })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.text_secondary'))
                             .onKeyEvent((event: KeyEvent): void => {
@@ -510,9 +547,15 @@ export struct TransferCenterList {
                           // 任意方向进行中（含发送「等待对端接收/确认」）：单键「取消传输」
                           Button($r('app.string.session_detail_cancel'))
                             .fontSize(DesignTokens.font.bodyS)
-                            .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+                            .labelStyle({ maxLines: 2 })
                             .accessibilityLevel('yes')
-                            .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .padding({
+                              left: DesignTokens.space.md,
+                              right: DesignTokens.space.md,
+                              top: DesignTokens.space.xxs,
+                              bottom: DesignTokens.space.xxs
+                            })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.danger_text'))
                             .onKeyEvent((event: KeyEvent): void => {
@@ -556,7 +599,7 @@ export struct TransferCenterList {
                         .fontSize(DesignTokens.font.subtitleM)
                         .fontWeight(FontWeight.Medium)
                         .fontColor($r('app.color.text_primary'))
-                        .maxLines(1)
+                        .maxLines(2)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .layoutWeight(1)
                       Text(ri.item.session.sourceLabel)
@@ -587,6 +630,7 @@ export struct TransferCenterList {
                       Text(ri.item.session.timeText)
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor($r('app.color.text_secondary'))
+                        .maxFontScale(1)
                       Text('·')
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor($r('app.color.text_tertiary'))
@@ -601,6 +645,7 @@ export struct TransferCenterList {
                           .fontSize(DesignTokens.font.bodyS)
                           .fontColor($r('app.color.text_secondary'))
                           .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
                       }
                     }
                     .width('100%')

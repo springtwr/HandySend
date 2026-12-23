@@ -42,19 +42,21 @@ export struct OptionHelpIcon {
       if (this.actionText !== undefined) {
         Row() {
           Button(this.actionText)
-            .height(DesignTokens.size.inlineButton)
+            .constraintSize({
+              minHeight: DesignTokens.size.thumbSm,
+              minWidth: DesignTokens.size.thumbSm
+            })
+            .labelStyle({ maxLines: 2 })
             .type(ButtonType.Normal)
             .fontSize(DesignTokens.font.bodyM)
             .fontColor($r('app.color.brand_text'))
             .backgroundColor(Color.Transparent)
             .borderRadius(0)
-            .padding({ left: DesignTokens.space.tiny, right: DesignTokens.space.tiny })
-            .constraintSize({ minWidth: DesignTokens.size.thumbSm })
-            .responseRegion({
-              x: 0,
-              y: -10,
-              width: '100%',
-              height: DesignTokens.size.thumbSm
+            .padding({
+              left: DesignTokens.space.tiny,
+              right: DesignTokens.space.tiny,
+              top: DesignTokens.space.xxs,
+              bottom: DesignTokens.space.xxs
             })
             .onClick(() => {
               this.isShowPopup = false;

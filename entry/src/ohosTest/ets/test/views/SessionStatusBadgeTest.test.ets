@@ -5,9 +5,17 @@ import {
   sessionBadgeText,
   sessionFileStageBgColor,
   sessionFileStageColor,
-  sessionFileStageLabel
+  sessionFileStageLabel,
+  sessionStageLabel
 } from '../../../../main/ets/views/transfer/SessionStatusBadge'
 import { SessionFileStage, SessionStage } from '../../../../main/ets/model/transfer/TransferSession'
+
+function expectResourceLabel(value: ResourceStr, expected: Resource): void {
+  expect(typeof value === 'string').assertFalse();
+  if (typeof value !== 'string') {
+    expect(value.id).assertEqual(expected.id);
+  }
+}
 
 export default function SessionStatusBadgeTest() {
   describe('SessionStatusBadgeTest', () => {
@@ -34,6 +42,23 @@ export default function SessionStatusBadgeTest() {
     it('awaiting_confirmation_is_not_terminal', 0, () => {
       // 待确认为非终态：仍采用离散阶段文案
       expect(sessionBadgeText(SessionStage.awaitingConfirmation, '待确认')).assertEqual('待确认');
+    })
+
+    it('stage_label_maps_known_stages', 0, () => {
+      expectResourceLabel(sessionStageLabel(SessionStage.awaitingConfirmation),
+        $r('app.string.session_stage_awaiting'));
+      expectResourceLabel(sessionStageLabel(SessionStage.active), $r('app.string.session_stage_active'));
+      expectResourceLabel(sessionStageLabel(SessionStage.succeeded), $r('app.string.session_stage_succeeded'));
+      expectResourceLabel(sessionStageLabel(SessionStage.partiallyFailed), $r('app.string.session_stage_partial'));
+      expectResourceLabel(sessionStageLabel(SessionStage.failed), $r('app.string.session_stage_failed'));
+      expectResourceLabel(sessionStageLabel(SessionStage.cancelled), $r('app.string.session_stage_cancelled'));
+      expectResourceLabel(sessionStageLabel(SessionStage.declined), $r('app.string.session_stage_declined'));
+    })
+
+    it('file_stage_default_stages_haveLabel', 0, () => {
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.waiting), $r('app.string.file_status_waiting'));
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.transferring), $r('app.string.file_status_transferring'));
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.completed), $r('app.string.file_status_completed'));
     })
 
     it('file_stage_failed_hasLabelAndColors', 0, () => {

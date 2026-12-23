@@ -41,6 +41,10 @@
     "@security/no-unsafe-rsa-key": "error",
     "@security/no-unsafe-dsa-key": "error",
     "@security/no-unsafe-dh-key": "error",
-    "@security/no-unsafe-3des": "error"
+    "@security/no-unsafe-3des": "error",
+    // 无障碍语义、重复焦点与类型冗余检查：先用 warn 暴露问题，逐条修复或登记豁免
+    "@correctness/accessibility-label-check": "warn",
+    "@correctness/accessibility-focus-redundancy-check": "warn",
+    "@correctness/accessibility-type-redundancy-check": "warn"
   }
 }

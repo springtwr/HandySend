@@ -119,6 +119,7 @@ import SendSessionRegistrationTest from './service/SendSessionRegistrationTest.t
 import SendDiagnosticsTest from './service/SendDiagnosticsTest.test'
 import PendingNavigationTest from './service/PendingNavigationTest.test'
 import TransferCenterTest from './viewmodel/TransferCenterTest.test'
+import AccessibilitySummaryTest from './viewmodel/AccessibilitySummaryTest.test'
 import SessionDetailTest from './viewmodel/SessionDetailTest.test'
 import MainTabPromptTest from './viewmodel/MainTabPromptTest.test'
 import ReceiveHistoryItemTest from './viewmodel/ReceiveHistoryItemTest.test'
@@ -252,6 +253,7 @@ export default function testsuite() {
   SendDiagnosticsTest()
   PendingNavigationTest()
   TransferCenterTest()
+  AccessibilitySummaryTest()
   SessionDetailTest()
   MainTabPromptTest()
   ReceiveHistoryItemTest()

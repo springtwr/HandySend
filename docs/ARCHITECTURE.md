@@ -33,7 +33,7 @@ HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协�
 
 ```
 HandySend/
-├── AppScope/                        # 应用级资源（图标、字符串）
+├── AppScope/                        # 应用级配置与资源（图标、字符串、字体缩放 profile）
 ├── entry/                           # 主模块
 │   ├── src/main/
 │   │   ├── module.json5             # 模块配置（权限、Ability、skill）
@@ -476,6 +476,12 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底）与 `brand_border`（信息横幅柔和描边），深色 `brand_solid` 保留单一对比切换点；
 语义色按 `success_*`、`warning_*`（含 `warning_border`）、`danger_text`/`danger_solid`/`danger_bg`/`danger_border` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。
 内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
+
+### 8.8 无障碍与适老化
+
+无障碍语义、分组与嵌套聚焦约定、主动播报与去重、焦点管理、键盘激活、触控热区、字体缩放配置与适老化约定、三语资源及验收清单见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
+应用级字体缩放通过 `AppScope/app.json5` 引用 `AppScope/resources/base/profile/configuration.json` 启用跟随系统并设置最大放大档位，
+构建说明见 [BUILD.md](BUILD.md) §10.3。
 
 ## 9. 状态管理
 

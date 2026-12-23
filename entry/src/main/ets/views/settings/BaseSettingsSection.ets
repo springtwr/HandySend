@@ -269,7 +269,7 @@ export struct BaseSettingsSection {
             Text(this.viewModel.customAlias || this.getDefaultAlias())
               .fontSize(DesignTokens.font.bodyM)
               .fontColor($r('app.color.text_tertiary'))
-              .maxLines(1)
+              .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: '62%' })
 
@@ -329,7 +329,7 @@ export struct BaseSettingsSection {
           Text(this.getReceiveDirectoryValue())
             .fontSize(DesignTokens.font.bodyM)
             .fontColor($r('app.color.text_tertiary'))
-            .maxLines(1)
+            .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.End)
             .constraintSize({ maxWidth: '62%' })

@@ -383,7 +383,13 @@ rm -rf handysend_core/package/libs
 
 `entry/oh-package.json5` 的 `version` 仅是模块包元数据（供 ohpm 依赖解析/发布使用），不参与 HAP 产物，固定为 `1.0.0`，不随应用版本升级。
 
-### 10.3 发布版本流程
+### 10.3 应用字体缩放配置（AppScope）
+
+应用字体缩放由 `AppScope/app.json5` 的 `configuration` 字段引用 `AppScope/resources/base/profile/configuration.json` 指定，当前配置为跟随系统且最大放大 1.75 倍。
+该 profile 会随构建合并进产物资源（`entry/build/default/intermediates/res/default/resources/base/profile/configuration.json` 与打包后的 `module.json` 配置），
+修改后正常增量构建即可，无需额外步骤或签名调整。无障碍与适老化契约详见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
+
+### 10.4 发布版本流程
 
 版本升级/发布使用 **release 构建**与 **release 提交**：
 

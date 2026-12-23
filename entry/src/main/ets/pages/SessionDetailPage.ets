@@ -869,7 +869,6 @@ export struct SessionDetailPage {
         Text(this.viewModel.textPreview())
           .fontSize(DesignTokens.font.bodyM)
           .fontColor($r('app.color.text_primary'))
-          .lineHeight(20)
           .width('100%')
           // 内联文本预览支持长按自由选择复制（排版与不可用降级不变）
           .copyOption(CopyOptions.LocalDevice)
@@ -968,7 +967,10 @@ export struct SessionDetailPage {
           if (!this.isInlineFileSandboxText()) {
             Button($r('app.string.history_open_directory'))
               .layoutWeight(1)
-              .height(DesignTokens.size.thumbSm)
+              .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+              .labelStyle({ maxLines: 2 })
+              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+              .accessibilityText($r('app.string.history_open_directory'))
               .backgroundColor($r('app.color.bg_inset'))
               .fontColor($r('app.color.text_primary'))
               .borderRadius(DesignTokens.radius.max)
@@ -978,7 +980,10 @@ export struct SessionDetailPage {
           }
           Button($r('app.string.session_file_open_with_app'))
             .layoutWeight(1)
-            .height(DesignTokens.size.thumbSm)
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .labelStyle({ maxLines: 2 })
+            .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+            .accessibilityText($r('app.string.session_file_open_with_app'))
             .backgroundColor($r('app.color.brand_solid'))
             .fontColor($r('app.color.text_on_color'))
             .borderRadius(DesignTokens.radius.max)
@@ -992,7 +997,10 @@ export struct SessionDetailPage {
         // 内容为 URL 时的「打开链接」入口（与正文同卡）
         Button($r('app.string.open_link'))
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle({ maxLines: 2 })
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .accessibilityText($r('app.string.open_link'))
           .margin({ top: DesignTokens.space.sm })
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
