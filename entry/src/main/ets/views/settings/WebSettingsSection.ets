@@ -26,6 +26,15 @@ import {
 import { getStringSync } from '../../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  announceForAccessibility,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 /**
  * WebSettingsSection.ets — 网页传输设置分组详情态：允许上传 + 高级设置折叠
@@ -36,6 +45,7 @@ import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
  * 接口筛选只影响地址展示，不重启服务。
  * 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
  */
+
 @ComponentV2
 export struct WebSettingsSection {
   @Require @Param viewModel: SettingsViewModel
@@ -43,6 +53,8 @@ export struct WebSettingsSection {
   // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local private isShowInterfaceSheet: boolean = false
+  // 网络接口半屏是否由 overlay 关闭触发：抑制其 onDisappear 的焦点回归
+  private suppressSheetFocusReturn: boolean = false
   @Local private sheetInterfaces: Array<NetworkInterface> = []
   // 弹窗内编辑的白/黑名单：黑名单优先，未列出的接口按类型取默认
   @Local private localWhitelist: Array<string> = []
@@ -59,8 +71,10 @@ export struct WebSettingsSection {
   private interfaceClosePending: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowInterfaceSheet;
     this.requestCloseInterfaceSheet();
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -68,6 +82,7 @@ export struct WebSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -85,6 +100,9 @@ export struct WebSettingsSection {
     let options: promptAction.CustomDialogOptions = {
       builder: () => {
         this.portDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -101,6 +119,7 @@ export struct WebSettingsSection {
     let message: Resource = error === WebPortError.conflict ?
       $r('app.string.web_port_conflict') : $r('app.string.web_port_invalid');
     this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+    announceResource(this.getUIContext(), message);
   }
 
   private normalizePendingPort(): string {
@@ -109,6 +128,7 @@ export struct WebSettingsSection {
   }
 
   private refreshPortValidity(): void {
+    let previousError: string = this.portErrorText;
     let error: WebPortError = this.viewModel.validateWebPortValue(this.normalizePendingPort());
     this.portInputValid = error === WebPortError.none;
     if (error === WebPortError.none) {
@@ -117,6 +137,9 @@ export struct WebSettingsSection {
       this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_conflict'));
     } else {
       this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_invalid'));
+    }
+    if (this.portErrorText.length > 0 && this.portErrorText !== previousError) {
+      announceForAccessibility(this.portErrorText);
     }
   }
 
@@ -160,6 +183,8 @@ export struct WebSettingsSection {
       TextInput({ placeholder: DEFAULT_WEB_PORT.toString(), text: this.pendingPort })
         .type(InputType.Number)
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .defaultFocus(true)
         .accessibilityText($r('app.string.web_port_label'))
         .accessibilityDescription(this.portErrorText.length > 0 ? this.portErrorText : '')
         .id('settings_web_port_input')
@@ -179,10 +204,21 @@ export struct WebSettingsSection {
     .width('100%')
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_web_port_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_web_port_entry', 150);
+      }
     }
   }
 
@@ -201,6 +237,7 @@ export struct WebSettingsSection {
       this.isShowInterfaceSheet = false;
     }, (): void => {
       this.interfaceClosePending = false;
+      this.suppressSheetFocusReturn = false;
     });
   }
 
@@ -251,6 +288,7 @@ export struct WebSettingsSection {
   }
 
   private openInterfaceSheet(): void {
+    this.suppressSheetFocusReturn = false;
     // VPN/隧道接口变化不触发系统网络事件：打开前主动枚举一次
     this.viewModel.refreshLocalInterfaces();
     this.sheetInterfaces = this.buildSheetInterfaces();
@@ -325,6 +363,7 @@ export struct WebSettingsSection {
               Row({ space: DesignTokens.space.sm }) {
                 // 网络类型图标
                 SymbolGlyph(networkTypeSymbol(netIf.type))
+                  .accessibilityLevel('no')
                   .fontSize(DesignTokens.size.iconSm)
                   .fontColor([$r('app.color.text_primary')])
 
@@ -358,6 +397,12 @@ export struct WebSettingsSection {
                 .layoutWeight(1)
 
                 Toggle({ type: ToggleType.Switch, isOn: this.isInterfaceEnabled(netIf.name, netIf.type) })
+                  .responseRegion({
+                    x: -8,
+                    y: -14,
+                    width: 52,
+                    height: DesignTokens.size.thumbSm
+                  })
                   .onChange((isOn: boolean) => {
                     this.setInterfaceEnabled(netIf.name, isOn);
                   })
@@ -415,6 +460,7 @@ export struct WebSettingsSection {
                 message: $r('app.string.web_interface_none'),
                 duration: 2000
               });
+              announceResource(this.getUIContext(), $r('app.string.web_interface_none'));
               return;
             }
             this.viewModel.setWebInterfacesValue(this.localWhitelist, this.localBlacklist);
@@ -459,6 +505,12 @@ export struct WebSettingsSection {
           .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webReceiveAllowed })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
             .onChange((isOn: boolean) => {
               this.viewModel.setWebReceiveAllowedValue(isOn);
             })
@@ -484,6 +536,7 @@ export struct WebSettingsSection {
 
           // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
@@ -496,6 +549,15 @@ export struct WebSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.isAdvancedExpanded ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_web_advanced_entry', (): void => {
+            this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
+              this.isAdvancedExpanded = !this.isAdvancedExpanded;
+            });
+          });
+        })
         .onClick(() => {
           this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
             this.isAdvancedExpanded = !this.isAdvancedExpanded;
@@ -514,6 +576,12 @@ export struct WebSettingsSection {
               .layoutWeight(1)
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webHttpsEnabled })
+              .responseRegion({
+                x: -8,
+                y: -14,
+                width: 52,
+                height: DesignTokens.size.thumbSm
+              })
               .onChange((isOn: boolean) => {
                 this.viewModel.setWebHttpsEnabledValue(isOn);
               })
@@ -551,6 +619,7 @@ export struct WebSettingsSection {
                 .fontSize(DesignTokens.font.bodyM)
                 .fontColor($r('app.color.text_tertiary'))
               SymbolGlyph($r('sys.symbol.chevron_forward'))
+                .accessibilityLevel('no')
                 .fontSize(DesignTokens.font.subtitleL)
                 .fontColor([$r('app.color.text_secondary')])
             }
@@ -566,6 +635,13 @@ export struct WebSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_web_port_entry', (): void => {
+              this.openPortDialog();
+            });
+          })
           .onClick(() => {
             this.openPortDialog();
           })
@@ -581,6 +657,7 @@ export struct WebSettingsSection {
               .layoutWeight(1)
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -594,6 +671,13 @@ export struct WebSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_web_interface_entry', (): void => {
+              this.openInterfaceSheet();
+            });
+          })
           .onClick(() => {
             this.openInterfaceSheet();
           })
@@ -636,6 +720,13 @@ export struct WebSettingsSection {
         } else {
           dismissSheetAction.dismiss();
         }
+      },
+      onDisappear: (): void => {
+        if (this.suppressSheetFocusReturn) {
+          this.suppressSheetFocusReturn = false;
+          return;
+        }
+        requestFocusAfterLayout(this, 'settings_web_interface_entry', 150);
       }
     })
   }

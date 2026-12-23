@@ -8,6 +8,11 @@
 import { uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
 import { getHelpPopupWidthVp } from '../../common/PopupLayout';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct OptionHelpIcon {
@@ -44,6 +49,13 @@ export struct OptionHelpIcon {
             .backgroundColor(Color.Transparent)
             .borderRadius(0)
             .padding({ left: DesignTokens.space.tiny, right: DesignTokens.space.tiny })
+            .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+            .responseRegion({
+              x: 0,
+              y: -10,
+              width: '100%',
+              height: DesignTokens.size.thumbSm
+            })
             .onClick(() => {
               this.isShowPopup = false;
               this.onAction();
@@ -59,6 +71,10 @@ export struct OptionHelpIcon {
     .alignItems(HorizontalAlign.Start)
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     SymbolGlyph($r('sys.symbol.questionmark_circle'))
       .fontSize(DesignTokens.font.subtitleM)
@@ -73,6 +89,14 @@ export struct OptionHelpIcon {
       .accessibilityText($r('app.string.portal_help'))
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityLevel('yes')
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'option_help', (): void => {
+          // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
+          this.isShowPopup = !this.isShowPopup;
+        });
+      })
       .onClick(() => {
         // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
         this.isShowPopup = !this.isShowPopup;

@@ -54,7 +54,7 @@
     },
     {
       "name": "success_text",
-      "value": "#2E7D32"
+      "value": "#2B7830"
     },
     {
       "name": "success_bg",
@@ -74,7 +74,7 @@
     },
     {
       "name": "danger_text",
-      "value": "#D02B2B"
+      "value": "#CA2929"
     },
     {
       "name": "danger_solid",

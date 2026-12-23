@@ -25,6 +25,15 @@ import {
 import { formatSizeDetailed } from '../../utils/FormatUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { CertificateSheet } from './CertificateSheet';
+import { getAppContext } from '../../service/repository/AppCore';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 // 更多设置分组（单卡片）：关于/评价/反馈/赞助/缓存/安全信息/诊断日志/恢复默认。
 // 行间使用分隔线，入口行收敛为「标题 + 可选右侧值 + chevron」；恢复默认置于卡片底部居中红色文字行。
@@ -55,14 +64,19 @@ export struct MoreSettingsSection {
   @Local private cacheSizeText: string = '0 B'
   // 当前打开的 A 类弹窗 id（接触开发者弹窗关闭时使用）
   private activeDialogId: number = -1
+  // overlay 关闭半屏时抑制 onDisappear 的焦点回归，避免抢走新详情页焦点
+  private suppressSheetFocusReturn: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的半模态与弹窗
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowAboutSheet || this.isShowRateSheet ||
+      this.isShowFeedbackSheet || this.isShowSponsorSheet || this.isShowCertificateSheet;
     this.isShowAboutSheet = false;
     this.isShowRateSheet = false;
     this.isShowFeedbackSheet = false;
     this.isShowSponsorSheet = false;
     this.isShowCertificateSheet = false;
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -71,6 +85,7 @@ export struct MoreSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
   // 打开诊断日志页意图：本组件不持有导航栈，经此上抛由持有栈的页面执行
@@ -84,6 +99,7 @@ export struct MoreSettingsSection {
         // 邮箱
         Row() {
           Image($r('app.media.ic_more_email'))
+            .accessibilityLevel('no')
             .width(DesignTokens.font.subtitleM)
             .height(DesignTokens.font.subtitleM)
 
@@ -94,6 +110,7 @@ export struct MoreSettingsSection {
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -103,6 +120,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_feedback_email_entry', (): void => {
+            this.openContactDeveloperDialog();
+          });
+        })
         .onClick(() => {
           this.openContactDeveloperDialog();
         })
@@ -113,6 +137,7 @@ export struct MoreSettingsSection {
         // 代码仓库
         Row() {
           Image($r('app.media.ic_more_git'))
+            .accessibilityLevel('no')
             .width(DesignTokens.font.subtitleM)
             .height(DesignTokens.font.subtitleM)
 
@@ -123,6 +148,7 @@ export struct MoreSettingsSection {
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -132,11 +158,15 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .onClick(() => {
-          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          context.openLink('https://gitcode.com/springtwr/HandySend/issues').catch((_e: Object) => {
-            // 浏览器可能不可用
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'feedback_repo', (): void => {
+            this.openFeedbackRepo();
           });
+        })
+        .onClick(() => {
+          this.openFeedbackRepo();
         })
       }
       .width('100%')
@@ -203,6 +233,7 @@ export struct MoreSettingsSection {
       Column() {
         Row() {
           Image($r('app.media.ic_more_afdian'))
+            .accessibilityLevel('no')
             .width(DesignTokens.font.subtitleM)
             .height(DesignTokens.font.subtitleM)
 
@@ -213,6 +244,7 @@ export struct MoreSettingsSection {
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -222,11 +254,15 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .onClick(() => {
-          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
-            // 浏览器可能不可用
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_afdian_btn', (): void => {
+            this.openSponsorAfdian();
           });
+        })
+        .onClick(() => {
+          this.openSponsorAfdian();
         })
         .id('settings_sponsor_afdian_btn')
 
@@ -234,6 +270,7 @@ export struct MoreSettingsSection {
 
         Row() {
           Image($r('app.media.ic_more_wechat'))
+            .accessibilityLevel('no')
             .width(DesignTokens.font.subtitleM)
             .height(DesignTokens.font.subtitleM)
 
@@ -245,6 +282,7 @@ export struct MoreSettingsSection {
 
           // 复用同一箭头并旋转 90°：收起朝右、展开朝下，与高级设置折叠一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.sponsorShowWechat ? 90 : 0 })
@@ -257,6 +295,13 @@ export struct MoreSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.sponsorShowWechat ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_wechat_btn', (): void => {
+            this.setSponsorWechatExpanded(!this.sponsorShowWechat);
+          });
+        })
         .onClick(() => {
           this.setSponsorWechatExpanded(!this.sponsorShowWechat);
         })
@@ -288,6 +333,7 @@ export struct MoreSettingsSection {
     Column() {
       Column() {
         Image($r('app.media.ic_wechat_sponsor'))
+          .accessibilityLevel('no')
           .width(220)
           .height(220)
           .objectFit(ImageFit.Contain)
@@ -345,6 +391,7 @@ export struct MoreSettingsSection {
     let ui = this.getUIContext();
     if (result !== SaveButtonOnClickResult.SUCCESS) {
       ui.getPromptAction().showToast({ message: $r('app.string.gallery_save_failed'), duration: 1500 });
+      announceResource(ui, $r('app.string.gallery_save_failed'));
       return;
     }
     this.savingSponsorCode = true;
@@ -368,13 +415,13 @@ export struct MoreSettingsSection {
         isImage: true
       };
       let saveResult: GallerySaveResult = await saveMediaToGallery(context, [mediaFile]);
-      ui.getPromptAction().showToast({
-        message: saveResult.successCount > 0 ? $r('app.string.gallery_save_success') :
-          $r('app.string.gallery_save_failed'),
-        duration: 1500
-      });
+      let saveMessage: Resource = saveResult.successCount > 0 ? $r('app.string.gallery_save_success') :
+        $r('app.string.gallery_save_failed');
+      ui.getPromptAction().showToast({ message: saveMessage, duration: 1500 });
+      announceResource(ui, saveMessage);
     } catch (_e) {
       ui.getPromptAction().showToast({ message: $r('app.string.gallery_save_failed'), duration: 1500 });
+      announceResource(ui, $r('app.string.gallery_save_failed'));
     } finally {
       this.savingSponsorCode = false;
       if (path.length > 0) {
@@ -399,6 +446,7 @@ export struct MoreSettingsSection {
         message: $r('app.string.clear_cache_empty'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.clear_cache_empty'));
       return;
     }
     if (this.savingSponsorCode || hasActiveTransferSessions()) {
@@ -406,6 +454,7 @@ export struct MoreSettingsSection {
         message: $r('app.string.clear_cache_busy'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.clear_cache_busy'));
       return;
     }
     this.getUIContext().showAlertDialog({
@@ -435,6 +484,7 @@ export struct MoreSettingsSection {
             message = $r('app.string.clear_cache_busy');
           }
           this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+          announceResource(this.getUIContext(), message);
         }
       }
     });
@@ -472,7 +522,14 @@ export struct MoreSettingsSection {
           title: $r('app.string.security_info_title'),
           subtitle: $r('app.string.security_info_desc')
         },
-        showClose: true
+        showClose: true,
+        onDisappear: (): void => {
+          if (this.suppressSheetFocusReturn) {
+            this.suppressSheetFocusReturn = false;
+            return;
+          }
+          requestFocusAfterLayout(this, 'settings_certificate_entry', 150);
+        }
       };
     }
     // 底部弹窗：设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换挡位
@@ -485,7 +542,14 @@ export struct MoreSettingsSection {
         title: $r('app.string.security_info_title'),
         subtitle: $r('app.string.security_info_desc')
       },
-      showClose: true
+      showClose: true,
+      onDisappear: (): void => {
+        if (this.suppressSheetFocusReturn) {
+          this.suppressSheetFocusReturn = false;
+          return;
+        }
+        requestFocusAfterLayout(this, 'settings_certificate_entry', 150);
+      }
     };
   }
 
@@ -509,6 +573,7 @@ export struct MoreSettingsSection {
       Column() {
         Row() {
           Image($r('app.media.ic_more_appgallery'))
+            .accessibilityLevel('no')
             .width(DesignTokens.font.subtitleM)
             .height(DesignTokens.font.subtitleM)
 
@@ -519,6 +584,7 @@ export struct MoreSettingsSection {
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -528,17 +594,15 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .onClick(() => {
-          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          let bundleName = context.abilityInfo.bundleName;
-          let deepLink = `store://appgallery.huawei.com/app/detail?id=${bundleName}&action=write-review`;
-          let want: Want = {
-            action: 'ohos.want.action.appdetail',
-            uri: deepLink
-          };
-          context.startAbility(want).catch((_e: BusinessError) => {
-            // AppGallery 可能不可用（例如在模拟器上）
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_rate_go_btn', (): void => {
+            this.openAppGalleryRate();
           });
+        })
+        .onClick(() => {
+          this.openAppGalleryRate();
         })
         .id('settings_rate_go_btn')
       }
@@ -675,6 +739,9 @@ export struct MoreSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.contactDeveloperDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -687,10 +754,21 @@ export struct MoreSettingsSection {
       });
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_feedback_email_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_feedback_email_entry', 150);
+      }
     }
   }
 
@@ -711,6 +789,7 @@ export struct MoreSettingsSection {
             this.getUIContext()
               .getPromptAction()
               .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+              announceResource(this.getUIContext(), $r('app.string.copy_success'));
           }
           this.closeActiveDialog();
         }
@@ -786,10 +865,21 @@ export struct MoreSettingsSection {
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .onClick(() => {
-              let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-              context.openLink('https://gitcode.com/springtwr/HandySend').catch((_e: Object) => {
+            .responseRegion({
+              x: 0,
+              y: -8,
+              width: '100%',
+              height: DesignTokens.size.thumbSm
+            })
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'about_project_url', (): void => {
+                this.openProjectUrl();
               });
+            })
+            .onClick(() => {
+              this.openProjectUrl();
             })
             .gesture(
               LongPressGesture().onAction(() => {
@@ -797,6 +887,7 @@ export struct MoreSettingsSection {
                   this.getUIContext()
                     .getPromptAction()
                     .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+                    announceResource(this.getUIContext(), $r('app.string.copy_success'));
                 }
               })
             )
@@ -822,10 +913,21 @@ export struct MoreSettingsSection {
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .onClick(() => {
-              let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-              context.openLink('https://github.com/localsend/localsend').catch((_e: Object) => {
+            .responseRegion({
+              x: 0,
+              y: -8,
+              width: '100%',
+              height: DesignTokens.size.thumbSm
+            })
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'about_localsend_url', (): void => {
+                this.openLocalSendUrl();
               });
+            })
+            .onClick(() => {
+              this.openLocalSendUrl();
             })
             .gesture(
               LongPressGesture().onAction(() => {
@@ -833,6 +935,7 @@ export struct MoreSettingsSection {
                   this.getUIContext()
                     .getPromptAction()
                     .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+                    announceResource(this.getUIContext(), $r('app.string.copy_success'));
                 }
               })
             )
@@ -851,6 +954,80 @@ export struct MoreSettingsSection {
       right: getPageMargin(this.breakpointInfo.widthBreakpoint),
       bottom: DesignTokens.space.lg
     })
+  }
+
+  private openFeedbackRepo(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://gitcode.com/springtwr/HandySend/issues').catch((_e: Object) => {
+      // 浏览器可能不可用
+    });
+  }
+
+  private openSponsorAfdian(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
+      // 浏览器可能不可用
+    });
+  }
+
+  private openAppGalleryRate(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    let bundleName: string = context.abilityInfo.bundleName;
+    let deepLink: string = `store://appgallery.huawei.com/app/detail?id=${bundleName}&action=write-review`;
+    let want: Want = {
+      action: 'ohos.want.action.appdetail',
+      uri: deepLink
+    };
+    context.startAbility(want).catch((_e: BusinessError) => {
+      // AppGallery 可能不可用（例如在模拟器上）
+    });
+  }
+
+  private openProjectUrl(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://gitcode.com/springtwr/HandySend').catch((_e: Object) => {
+    });
+  }
+
+  private openLocalSendUrl(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://github.com/localsend/localsend').catch((_e: Object) => {
+    });
+  }
+
+  private confirmRestoreDefaults(): void {
+    this.getUIContext().showAlertDialog({
+      title: $r('app.string.restore_defaults'),
+      message: hasActiveTransferSessions() ?
+        $r('app.string.restore_defaults_confirm_interrupt') :
+        $r('app.string.restore_defaults_confirm'),
+      primaryButton: {
+        value: $r('app.string.dialog_cancel'),
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: $r('app.string.dialog_confirm'),
+        action: () => {
+          this.viewModel.restoreDefaults();
+        }
+      }
+    });
   }
 
   build() {
@@ -874,6 +1051,7 @@ export struct MoreSettingsSection {
               .layoutWeight(1)
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -886,6 +1064,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_about_entry', (): void => {
+            this.isShowAboutSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowAboutSheet = true;
         })
@@ -901,7 +1086,14 @@ export struct MoreSettingsSection {
             title: $r('app.string.about_card_label'),
             subtitle: $r('app.string.about_description')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_about_entry', 150);
+          }
         })
 
         Divider().color($r('app.color.border_light'))
@@ -914,6 +1106,7 @@ export struct MoreSettingsSection {
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -923,6 +1116,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_rate_entry', (): void => {
+            this.isShowRateSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowRateSheet = true;
         })
@@ -938,7 +1138,14 @@ export struct MoreSettingsSection {
             title: $r('app.string.rate_label'),
             subtitle: $r('app.string.rate_description')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_rate_entry', 150);
+          }
         })
 
         Divider().color($r('app.color.border_light'))
@@ -951,6 +1158,7 @@ export struct MoreSettingsSection {
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -960,6 +1168,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_feedback_entry', (): void => {
+            this.isShowFeedbackSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowFeedbackSheet = true;
         })
@@ -975,7 +1190,14 @@ export struct MoreSettingsSection {
             title: $r('app.string.feedback_title'),
             subtitle: $r('app.string.feedback_desc')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_feedback_entry', 150);
+          }
         })
 
         Divider().color($r('app.color.border_light'))
@@ -988,6 +1210,7 @@ export struct MoreSettingsSection {
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -997,6 +1220,15 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_entry', (): void => {
+            // 每次打开都从赞助方式列表开始
+            this.sponsorShowWechat = false;
+            this.isShowSponsorSheet = true;
+          });
+        })
         .onClick(() => {
           // 每次打开都从赞助方式列表开始
           this.sponsorShowWechat = false;
@@ -1026,6 +1258,13 @@ export struct MoreSettingsSection {
           },
           onWillSpringBackWhenDismiss: (_springBackAction: SpringBackAction) => {
             // 不调用 springBack：取消下拉回弹，使下拉直接进入关闭流程
+          },
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_sponsor_entry', 150);
           }
         })
 
@@ -1044,6 +1283,7 @@ export struct MoreSettingsSection {
               .fontColor($r('app.color.text_tertiary'))
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -1054,6 +1294,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_clear_cache_entry', (): void => {
+            this.requestClearCache();
+          });
+        })
         .onClick(() => {
           this.requestClearCache();
         })
@@ -1069,6 +1316,7 @@ export struct MoreSettingsSection {
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -1078,6 +1326,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_certificate_entry', (): void => {
+            this.isShowCertificateSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowCertificateSheet = true;
         })
@@ -1095,6 +1350,7 @@ export struct MoreSettingsSection {
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -1104,6 +1360,13 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_diagnostic_logs_entry', (): void => {
+            this.onOpenDiagnosticLogs();
+          });
+        })
         .onClick(() => {
           this.onOpenDiagnosticLogs();
         })
@@ -1124,24 +1387,15 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .onClick(() => {
-          this.getUIContext().showAlertDialog({
-            title: $r('app.string.restore_defaults'),
-            message: hasActiveTransferSessions() ?
-              $r('app.string.restore_defaults_confirm_interrupt') :
-              $r('app.string.restore_defaults_confirm'),
-            primaryButton: {
-              value: $r('app.string.dialog_cancel'),
-              action: () => {
-              }
-            },
-            secondaryButton: {
-              value: $r('app.string.dialog_confirm'),
-              action: () => {
-                this.viewModel.restoreDefaults();
-              }
-            }
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_restore_defaults_btn', (): void => {
+            this.confirmRestoreDefaults();
           });
+        })
+        .onClick(() => {
+          this.confirmRestoreDefaults();
         })
         .id('settings_restore_defaults_btn')
       }

@@ -39,6 +39,15 @@ import { PortalSiteCard } from '../views/PortalSiteCard';
 import { getAppContext } from '../service/repository/AppCore';
 import { acceptPortalRisk, isPortalRiskAccepted } from '../service/repository/PortalSiteRepository';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  announceForAccessibility,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct PortalPage {
@@ -50,6 +59,8 @@ export struct PortalPage {
   @Local private showSheet: boolean = false;
   // 当前半模态内容：add 添加站点，edit 编辑站点，help 使用说明
   @Local private sheetType: string = 'add';
+  // 半模态关闭后焦点回归的触发节点 id
+  @Local private sheetReturnFocusId: string = 'portal_add_card';
   @Local private editingSiteId: string = '';
   @Local private inputName: string = '';
   @Local private inputUrl: string = '';
@@ -67,6 +78,7 @@ export struct PortalPage {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     this.viewModel.unload();
     this.closeRiskDialog();
   }
@@ -152,6 +164,7 @@ export struct PortalPage {
   private toast(message: ResourceStr): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message, duration: 1500 });
+      announceResource(this.getUIContext(), message);
     } catch (_e) {
       // 提示展示失败不影响主流程
     }
@@ -165,6 +178,7 @@ export struct PortalPage {
         label: $r('app.string.portal_help'),
         action: (): void => {
           this.sheetType = 'help';
+          this.sheetReturnFocusId = 'portal_add_card';
           this.showSheet = true;
         }
       }
@@ -299,6 +313,7 @@ export struct PortalPage {
     this.inputTemporary = site.badges.indexOf(PORTAL_BADGE_TEMPORARY) >= 0;
     this.inputP2p = site.badges.indexOf(PORTAL_BADGE_P2P) >= 0;
     this.errorText = '';
+    this.sheetReturnFocusId = 'portal_site_card_' + site.id;
     this.showSheet = true;
   }
 
@@ -328,6 +343,9 @@ export struct PortalPage {
     } else {
       this.errorText = getStringSync(this.getUIContext(), $r('app.string.portal_duplicate_url'));
     }
+    if (this.errorText.length > 0) {
+      announceForAccessibility(this.errorText);
+    }
   }
 
   /** 当前半模态标题。 */
@@ -345,6 +363,7 @@ export struct PortalPage {
   addCard() {
     Column({ space: DesignTokens.space.xxs }) {
       SymbolGlyph($r('sys.symbol.plus'))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.font.titleM)
         .fontColor([$r('app.color.brand_text')])
       Text($r('app.string.portal_add'))
@@ -364,9 +383,20 @@ export struct PortalPage {
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText($r('app.string.portal_add'))
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'portal_add_card', (): void => {
+        this.sheetType = 'add';
+        this.resetAddForm();
+        this.sheetReturnFocusId = 'portal_add_card';
+        this.showSheet = true;
+      });
+    })
     .onClick((): void => {
       this.sheetType = 'add';
       this.resetAddForm();
+      this.sheetReturnFocusId = 'portal_add_card';
       this.showSheet = true;
     })
     .id('portal_add_card')
@@ -381,9 +411,12 @@ export struct PortalPage {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
         TextInput({ text: this.inputName, placeholder: $r('app.string.portal_name_placeholder') })
-          .height(44)
+          .height(DesignTokens.size.thumbSm)
           .fontSize(DesignTokens.font.bodyM)
           .accessibilityText($r('app.string.portal_name_label'))
+          .accessibilityDescription(this.errorText)
+          .defaultFocus(true)
+          .accessibilityDefaultFocus(true)
           .onChange((value: string): void => {
             this.inputName = value;
             this.errorText = '';
@@ -399,9 +432,10 @@ export struct PortalPage {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
         TextInput({ text: this.inputUrl, placeholder: $r('app.string.portal_url_placeholder') })
-          .height(44)
+          .height(DesignTokens.size.thumbSm)
           .fontSize(DesignTokens.font.bodyM)
           .accessibilityText($r('app.string.portal_url_label'))
+          .accessibilityDescription(this.errorText)
           .onChange((value: string): void => {
             this.inputUrl = value;
             this.errorText = '';
@@ -417,13 +451,19 @@ export struct PortalPage {
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputNeedLogin })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean): void => {
             this.inputNeedLogin = isOn;
           })
           .id('portal_need_login_toggle')
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true, {
         stateControllerId: 'portal_need_login_toggle',
@@ -436,13 +476,19 @@ export struct PortalPage {
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputLargeFile })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean): void => {
             this.inputLargeFile = isOn;
           })
           .id('portal_large_file_toggle')
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true, {
         stateControllerId: 'portal_large_file_toggle',
@@ -455,13 +501,19 @@ export struct PortalPage {
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputTemporary })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean): void => {
             this.inputTemporary = isOn;
           })
           .id('portal_temporary_toggle')
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true, {
         stateControllerId: 'portal_temporary_toggle',
@@ -474,13 +526,19 @@ export struct PortalPage {
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputP2p })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean): void => {
             this.inputP2p = isOn;
           })
           .id('portal_p2p_toggle')
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true, {
         stateControllerId: 'portal_p2p_toggle',
@@ -492,6 +550,7 @@ export struct PortalPage {
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.danger_text'))
           .width('100%')
+          .id('portal_sheet_error')
       }
 
       Row({ space: DesignTokens.space.sm }) {
@@ -531,6 +590,7 @@ export struct PortalPage {
   helpItem(text: ResourceStr, indent: boolean = false, bold: boolean = false) {
     Row({ space: DesignTokens.space.sm }) {
       Circle({ width: 4, height: 4 })
+        .accessibilityLevel('no')
         .fill($r('app.color.brand_solid'))
         .margin({ top: bold ? 8 : 7 })
       Text(text)
@@ -654,6 +714,7 @@ export struct PortalPage {
   riskPoint(text: Resource) {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.font.iconInline)
         .fontColor([$r('app.color.warning_text')])
 
@@ -740,7 +801,14 @@ export struct PortalPage {
       showClose: true,
       title: {
         title: this.sheetTitle()
+      },
+      onDisappear: (): void => {
+        requestFocusAfterLayout(this, this.sheetReturnFocusId, 150);
       }
+    })
+    .onHidden((): void => {
+      // 子页面被其他详情覆盖时 NavDestination 不一定触发 aboutToDisappear，取消待执行焦点回归
+      cancelFocusRequests(this);
     })
     .onBackPressed((): boolean => {
       return this.onBackPress();

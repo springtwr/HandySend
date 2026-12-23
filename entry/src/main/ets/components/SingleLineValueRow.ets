@@ -13,6 +13,12 @@ import { WidthBreakpointType } from '../common/Breakpoints';
 import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { copyText } from '../utils/ClipboardUtil';
 import { resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 import { SingleValueDialogContent } from './SingleValueDialogContent';
 
 // 标签列与值列的间距：窄屏紧凑，平板/宽屏逐档放宽，避免超长值紧贴项目名
@@ -56,11 +62,13 @@ export struct SingleLineValueRow {
         message: $r('app.string.copy_success'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.copy_success'));
     } else {
       this.getUIContext().getPromptAction().showToast({
         message: $r('app.string.copy_failed'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.copy_failed'));
     }
   }
 
@@ -128,6 +136,10 @@ export struct SingleLineValueRow {
     SingleValueDialogContent({ value: this.value })
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     // 值为空：不渲染该行，也不产生任何可点击 / 长按区域
     if (this.value.length > 0) {
@@ -153,18 +165,32 @@ export struct SingleLineValueRow {
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.valueAccessibilityText())
           .accessibilityDescription($r('app.string.a11y_view_full_value'))
+          .responseRegion({
+            x: 0,
+            y: -14,
+            width: '100%',
+            height: DesignTokens.size.thumbSm
+          })
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
           .gesture(
             LongPressGesture()
               .onAction(() => {
                 this.copyValue();
               })
           )
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'single_line_value_row', (): void => {
+              this.openDialog();
+            });
+          })
           .onClick(() => {
             this.openDialog();
           })
       }
       .width('100%')
       .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
       .id('single_line_value_row')
     }

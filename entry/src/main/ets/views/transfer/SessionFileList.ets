@@ -26,6 +26,11 @@ import { isSaveToGalleryCandidate } from '../../utils/GallerySavePolicy';
 import { isTextPreviewable, needsOverLimitHint } from '../../utils/FilePreviewPolicy';
 import { FileEntryMenuItems, FileEntryMenuOptions } from '../../components/FileEntryActions';
 import { FileEntryThumb } from '../../components/FileEntryThumb';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 import { sessionFileStageBgColor, sessionFileStageColor, sessionFileStageLabel } from './SessionStatusBadge';
 
 /** 首屏之后预加载缩略图的行数与错峰间隔：滚动时缩略图已就绪，不再逐张冒出 */
@@ -37,6 +42,10 @@ const THUMB_PRELOAD_STEP_MS: number = 90;
  * 缩略图、文件名（最多两行）、大小与状态列在该高度内垂直居中，单行与两行文件名首行保持等高。
  */
 const ENTRY_FIRST_ROW_MIN_HEIGHT: number = 48;
+
+export function sessionFileEntryNodeId(file: SessionFile): string {
+  return 'session_detail_file_item_' + file.fileId + '#' + file.occurrence;
+}
 
 @ComponentV2
 export struct SessionFileList {
@@ -60,6 +69,8 @@ export struct SessionFileList {
   // 文件夹行的「查看失败文件」动作；undefined 表示摘要说明行的全量失败入口
   @Event onShowFailedFiles: (file: SessionFile | undefined) => void = (_file: SessionFile | undefined) => {
   }
+  // 条目菜单当前展开的条目键（键盘/点击/读屏统一以显隐状态打开菜单）
+  @Local entryMenuKey: string = ''
   // 查看完整文件名（列表最多两行会省略，由详情页弹出完整值弹窗）
   @Event onShowFullName: (file: SessionFile) => void = (_file: SessionFile) => {
   }
@@ -233,6 +244,10 @@ export struct SessionFileList {
     return this.viewModel.peerPreviewPath();
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       Repeat(this.viewModel.detailFilesForDisplay())
@@ -305,6 +320,7 @@ export struct SessionFileList {
             if (this.viewModel.hasByteProgress()) {
               Row({ space: DesignTokens.space.sm }) {
                 Progress({ value: this.percentOf(ri.item), total: 100, type: ProgressType.Linear })
+                  .accessibilityLevel('no')
                   .width('100%')
                   .height(DesignTokens.size.progressBarHeight)
                   .color($r('app.color.brand_solid'))
@@ -323,13 +339,26 @@ export struct SessionFileList {
           }
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
-          .bindMenu(this.entryMenu(ri.item))
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, sessionFileEntryNodeId(ri.item), (): void => {
+              this.entryMenuKey = this.fileKeyOf(ri.item);
+            });
+          })
+          .onClick(() => {
+            this.entryMenuKey = this.fileKeyOf(ri.item);
+          })
+          .bindMenu(this.entryMenuKey === this.fileKeyOf(ri.item), this.entryMenu(ri.item), {
+            onDisappear: () => {
+              this.entryMenuKey = '';
+            }
+          })
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.entryAccessibilityText(ri.item))
           .accessibilityDescription(this.fileActionsLabel(ri.item))
-          .id(ri.item.fileType === 'folder' ?
-            'session_detail_folder_item_' + ri.item.fileId : 'session_detail_file_item')
+          .id(sessionFileEntryNodeId(ri.item))
         })
         .key((item: SessionFile) => item.fileId + '#' + item.occurrence)
 
@@ -352,9 +381,18 @@ export struct SessionFileList {
             .justifyContent(FlexAlign.Center)
             // 上下内边距与「加载更多」入口同量级，保证点击热区；底部视觉间距由此行提供
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .alignItems(VerticalAlign.Center)
             .accessibilityGroup(true)
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(resolveTextSync(this.getUIContext(), $r('app.string.session_folder_failed_files')))
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'session_detail_failed_files', (): void => {
+                this.onShowFailedFiles(undefined);
+              });
+            })
             .onClick(() => {
               this.onShowFailedFiles(undefined);
             })
@@ -381,10 +419,19 @@ export struct SessionFileList {
         .width('100%')
         .justifyContent(FlexAlign.Center)
         .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText(resolveTextSync(this.getUIContext(),
           $r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles())))
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'session_detail_load_more', (): void => {
+            this.viewModel.loadMoreDetailFiles();
+          });
+        })
         .onClick(() => {
           this.viewModel.loadMoreDetailFiles();
         })

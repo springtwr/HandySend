@@ -34,7 +34,9 @@ export struct SettingsPendingChip {
       },
       elevated: true,
       primaryId: 'settings_pending_restart_btn',
-      loadingId: 'settings_pending_restarting'
+      loadingId: 'settings_pending_restarting',
+      announceOnAppear: true,
+      announceKey: 'settings_pending'
     })
       .id('settings_pending_chip')
   }

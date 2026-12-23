@@ -12,6 +12,11 @@ import {
 } from '../common/PageLayout';
 import { getPort } from '../service/AppService';
 import { resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 // 附加文本的样式：warning 为橙色警告（默认），highlight 为蓝色高亮
 type FaqExtraTone = 'warning' | 'highlight';
@@ -148,6 +153,10 @@ export struct TroubleshootPage {
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     HdsNavDestination() {
       // 垂直主轴容器：Scroll 经 layoutWeight 撑满高度（内容从顶部排列），alignItems 水平居中限宽内容
@@ -188,11 +197,20 @@ export struct TroubleshootPage {
                       .accessibilityLevel('no')
                   }
                   .width('100%')
+                  .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                  .alignItems(VerticalAlign.Center)
                   .accessibilityGroup(true)
                   .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .accessibilityText(this.faqTitleText(item.titleRes))
                   .accessibilityStateDescription(this.expandedItems[index] ?
                     $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+                  .focusable(true)
+                  .focusBox(a11yFocusBoxStyle())
+                  .onKeyEvent((event: KeyEvent): void => {
+                    handleKeyboardActivation(event, this, 'troubleshoot_faq_' + index, (): void => {
+                      this.toggleItem(index);
+                    });
+                  })
                   .onClick(() => {
                     this.toggleItem(index);
                   })

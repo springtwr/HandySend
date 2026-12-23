@@ -35,7 +35,15 @@ import {
 } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
-import { NoticeBanner, NoticeBannerTone } from '../../components/NoticeBanner';
+import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from '../../components/NoticeBanner';
+import {
+  a11yFocusBoxStyle,
+  announceForAccessibility,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网络设置');
 
@@ -43,6 +51,7 @@ const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网�
 // 高级设置折叠（加密传输/创建校验和/端口/组播组/发现超时/网络接口）。
 // LocalSend 总开关已迁至传输方式总览分组；网络警告横幅仍位于本卡片上方。
 // 接口排序/比较、白名单编辑、脏状态检测等业务逻辑已下沉至 networkSettingsViewModel。
+
 @ComponentV2
 export struct NetworkSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -54,6 +63,8 @@ export struct NetworkSettingsSection {
   @Param externalRestarting: boolean = false
   @Local isRestarting: boolean = false
   @Local isShowNetworkInterfaceSheet: boolean = false
+  // 网络接口半屏是否由 overlay 关闭触发：抑制其 onDisappear 的焦点回归
+  private suppressSheetFocusReturn: boolean = false
   @Local localWhitelist: Array<string> = []
   @Local localBlacklist: Array<string> = []
   @Local localInterfaces: Array<NetworkInterface> = []
@@ -74,19 +85,52 @@ export struct NetworkSettingsSection {
   };
   // 当前打开的弹窗 id（关闭时使用）
   private activeDialogId: number = -1
+  // 弹窗关闭后焦点回归的入口节点 id
+  private dialogReturnFocusId: string = ''
   // 网络接口弹层退出确认是否在场：避免多条新请求连续触发时叠加确认框
   private networkInterfaceClosePending: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowNetworkInterfaceSheet;
     this.requestCloseNetworkInterfaceSheet();
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
     subscribeOverlayClose(this.overlayCloseCallback);
+    this.syncNetworkWarningEpisode();
+  }
+
+  @Monitor('viewModel.noWifiWarning', 'viewModel.allInterfacesDisabled', 'viewModel.serverReady')
+  onNetworkWarningStateChange(): void {
+    this.syncNetworkWarningEpisode();
+  }
+
+  // 当前网络警告 episode key（无警告时返回空串）
+  private currentNetworkWarningKey(): string {
+    if (this.viewModel.noWifiWarning && this.viewModel.serverReady) {
+      return 'network_no_wifi';
+    }
+    if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
+      return 'network_all_interfaces_disabled';
+    }
+    return '';
+  }
+
+  // 按当前有效展示 key 结束非当前共享 episode（含页面关闭期间发生切换后的首次挂载）
+  private syncNetworkWarningEpisode(): void {
+    let currentKey: string = this.currentNetworkWarningKey();
+    if (currentKey !== 'network_no_wifi') {
+      endNoticeEpisode('network_no_wifi');
+    }
+    if (currentKey !== 'network_all_interfaces_disabled') {
+      endNoticeEpisode('network_all_interfaces_disabled');
+    }
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -108,6 +152,7 @@ export struct NetworkSettingsSection {
       this.isShowNetworkInterfaceSheet = false;
     }, (): void => {
       this.networkInterfaceClosePending = false;
+      this.suppressSheetFocusReturn = false;
     });
   }
 
@@ -179,9 +224,13 @@ export struct NetworkSettingsSection {
   }
 
   private showEncryptionNotice(): void {
+    this.dialogReturnFocusId = 'settings_encryption_entry';
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.encryptionNoticeDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -235,6 +284,9 @@ export struct NetworkSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.inputDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -259,18 +311,38 @@ export struct NetworkSettingsSection {
     }
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      if (this.dialogReturnFocusId.length > 0) {
+        requestFocusAfterLayout(this, this.dialogReturnFocusId, 150);
+      }
+      this.dialogReturnFocusId = '';
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus && this.dialogReturnFocusId.length > 0) {
+        requestFocusAfterLayout(this, this.dialogReturnFocusId, 150);
+      }
+      this.dialogReturnFocusId = '';
     }
   }
 
   private refreshInputDialogValidity(value: string): void {
+    let previousError: string = this.inputDialogErrorText();
     let error: ResourceStr = this.inputDialogValidate(value);
     this.inputDialogError = error;
     // 合法时返回空串（string），非法时返回 Resource：与文案解析是否成功解耦
     this.inputDialogValid = typeof error === 'string';
+    let nextError: string = this.inputDialogErrorText();
+    if (nextError.length > 0 && nextError !== previousError) {
+      announceForAccessibility(nextError);
+    }
   }
 
   @Builder
@@ -322,6 +394,8 @@ export struct NetworkSettingsSection {
     Column({ space: DesignTokens.space.xxs }) {
       TextInput({ placeholder: this.inputDialogPlaceholder, text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .defaultFocus(true)
         .accessibilityText(this.inputDialogTitle)
         .accessibilityDescription(this.inputDialogErrorText())
         .id('settings_input_dialog_input')
@@ -439,6 +513,7 @@ export struct NetworkSettingsSection {
               Row({ space: DesignTokens.space.sm }) {
                 // 网络类型图标
                 SymbolGlyph(networkTypeSymbol(netIf.type))
+                  .accessibilityLevel('no')
                   .fontSize(DesignTokens.size.iconSm)
                   .fontColor([$r('app.color.text_primary')])
 
@@ -475,6 +550,12 @@ export struct NetworkSettingsSection {
                 // Toggle 开关：开=允许扫描（白名单，或按类型默认放行），关=不扫描（黑名单）
                 // 每个接口独立控制
                 Toggle({ type: ToggleType.Switch, isOn: this.isInterfaceEnabled(netIf.name, netIf.type) })
+                  .responseRegion({
+                    x: -8,
+                    y: -14,
+                    width: 52,
+                    height: DesignTokens.size.thumbSm
+                  })
                   .onChange((isOn: boolean) => {
                     let name = netIf.name;
                     logger.debug('网络接口 ' + name + (isOn ? ' 加入白名单' : ' 移入黑名单'));
@@ -564,6 +645,81 @@ export struct NetworkSettingsSection {
     })
   }
 
+  /** 高级设置展开/收起（点击与键盘确认共用）。 */
+  private toggleAdvancedExpanded(): void {
+    this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
+      this.isAdvancedExpanded = !this.isAdvancedExpanded;
+    });
+  }
+
+  /** 加密传输入口：当前开启先提示确认，关闭时直接开启。 */
+  private activateEncryptionEntry(): void {
+    if (this.viewModel.encryptedTransfer) {
+      // 当前开启：关闭前显示确认
+      this.showEncryptionNotice();
+    } else {
+      // 当前关闭：直接打开
+      this.viewModel.setEncryptionEnabled(true);
+    }
+  }
+
+  private openPortInputDialog(): void {
+    this.dialogReturnFocusId = 'settings_port_entry';
+    this.openInputDialog($r('app.string.port_label'), this.viewModel.port.toString(), DEFAULT_PORT.toString(),
+      (value: string): ResourceStr => this.validatePortInput(value),
+      (value: string): void => {
+        let trimmed: string = value.trim();
+        let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_PORT.toString();
+        this.viewModel.setPortValue(raw);
+      });
+  }
+
+  private openMulticastInputDialog(): void {
+    this.dialogReturnFocusId = 'settings_multicast_entry';
+    this.openInputDialog($r('app.string.multicast_group_label'), this.viewModel.multicastGroup,
+      DEFAULT_MULTICAST_GROUP, (value: string): ResourceStr => this.validateMulticastInput(value),
+      (value: string): void => {
+        let trimmed: string = value.trim();
+        let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_MULTICAST_GROUP;
+        this.viewModel.setMulticastGroupValue(raw);
+      });
+  }
+
+  private openDiscoveryTimeoutInputDialog(): void {
+    this.dialogReturnFocusId = 'settings_discovery_timeout_entry';
+    this.openInputDialog($r('app.string.discovery_timeout_label'), this.viewModel.discoveryTimeout.toString(),
+      DEFAULT_DISCOVERY_TIMEOUT.toString(),
+      (value: string): ResourceStr => this.validateDiscoveryTimeoutInput(value),
+      (value: string): void => {
+        let trimmed: string = value.trim();
+        let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_DISCOVERY_TIMEOUT.toString();
+        this.viewModel.setDiscoveryTimeoutValue(raw);
+      });
+  }
+
+  private openNetworkInterfaceSheet(): void {
+    this.suppressSheetFocusReturn = false;
+    // 打开弹窗前刷新接口列表——VPN/隧道等接口变化不会触发系统网络事件，
+    // 必须在用户查看时主动枚举才能保证列表最新
+    this.viewModel.refreshLocalInterfaces();
+    // 将本地临时状态初始化为当前保存值
+    this.localInterfaces = networkSettingsViewModel.sortInterfaces(this.viewModel.getLocalInterfacesList());
+    let savedWhitelist: Array<string> = this.parseList(this.viewModel.networkWhitelist);
+    let savedBlacklist: Array<string> = this.parseList(this.viewModel.networkBlacklist);
+    logger.debug('接口：[' +
+      this.localInterfaces.map((i: NetworkInterface) => i.name + '(' + i.ip + ')').join(', ') + ']');
+    logger.debug(
+      '存储白名单：[' + savedWhitelist.join(', ') + '] 黑名单：[' + savedBlacklist.join(', ') +
+        ']');
+    // 恢复保存的白/黑名单，再统一调用 applySheetInterfaces 将不在保存值中的活跃接口
+    // 按默认规则纳入本地列表（wifi/ethernet → 白名单，其他 → 黑名单，空名接口跳过）。
+    // 由此本地列表与 hasUnsavedChanges() 计算的期望状态对称，未做任何修改直接关闭时不再误报。
+    this.localWhitelist = savedWhitelist;
+    this.localBlacklist = savedBlacklist;
+    this.applySheetInterfaces(this.localInterfaces);
+    this.isShowNetworkInterfaceSheet = true;
+  }
+
   build() {
     Column() {
       // 网络警告横幅（服务器运行中时显示；LocalSend 总开关关闭时分组已隐藏）
@@ -572,14 +728,19 @@ export struct NetworkSettingsSection {
         NoticeBanner({
           tone: NoticeBannerTone.warning,
           title: $r('app.string.no_wifi_warning'),
-          bodyText: $r('app.string.no_wifi_warning_desc')
+          bodyText: $r('app.string.no_wifi_warning_desc'),
+          announceOnAppear: true,
+          // 与发送页同语义本地网络警告共享 episode key：当前可见页签的横幅只播一次，隐藏页签不播
+          announceKey: 'network_no_wifi'
         })
           .margin({ top: DesignTokens.space.md })
       } else if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
         NoticeBanner({
           tone: NoticeBannerTone.warning,
           title: $r('app.string.all_interfaces_disabled_warning'),
-          bodyText: $r('app.string.all_interfaces_disabled_warning_desc')
+          bodyText: $r('app.string.all_interfaces_disabled_warning_desc'),
+          announceOnAppear: true,
+          announceKey: 'network_all_interfaces_disabled'
         })
           .margin({ top: DesignTokens.space.md })
       }
@@ -602,6 +763,7 @@ export struct NetworkSettingsSection {
                 .width(DesignTokens.size.iconXs)
                 .height(DesignTokens.size.iconXs)
                 .color($r('app.color.text_secondary'))
+                .accessibilityText($r('app.string.a11y_loading'))
             }
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
@@ -610,6 +772,12 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
+                .responseRegion({
+                  x: 0,
+                  y: -10,
+                  width: '100%',
+                  height: DesignTokens.size.thumbSm
+                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.startServer());
@@ -622,6 +790,12 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
+                .responseRegion({
+                  x: 0,
+                  y: -10,
+                  width: '100%',
+                  height: DesignTokens.size.thumbSm
+                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.restartServer());
@@ -634,6 +808,12 @@ export struct NetworkSettingsSection {
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_solid'))
                 .borderRadius(DesignTokens.radius.max)
+                .responseRegion({
+                  x: 0,
+                  y: -10,
+                  width: '100%',
+                  height: DesignTokens.size.thumbSm
+                })
                 .enabled(!this.serverActionBusy())
                 .onClick(() => {
                   this.runServerAction(() => this.viewModel.stopServer());
@@ -663,6 +843,7 @@ export struct NetworkSettingsSection {
 
           // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
@@ -675,10 +856,15 @@ export struct NetworkSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.isAdvancedExpanded ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-        .onClick(() => {
-          this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
-            this.isAdvancedExpanded = !this.isAdvancedExpanded;
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_advanced_entry', (): void => {
+            this.toggleAdvancedExpanded();
           });
+        })
+        .onClick(() => {
+          this.toggleAdvancedExpanded();
         })
         .id('settings_advanced_entry')
 
@@ -695,6 +881,7 @@ export struct NetworkSettingsSection {
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.encryptedTransfer })
               .hitTestBehavior(HitTestMode.None)
+              .focusable(false)
           }
           .width('100%')
           .padding({
@@ -708,14 +895,15 @@ export struct NetworkSettingsSection {
           .accessibilityRole(AccessibilityRoleType.SWITCH)
           .accessibilityStateDescription(this.viewModel.encryptedTransfer ?
             $r('app.string.a11y_state_on') : $r('app.string.a11y_state_off'))
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_encryption_entry', (): void => {
+              this.activateEncryptionEntry();
+            });
+          })
           .onClick(() => {
-            if (this.viewModel.encryptedTransfer) {
-              // 当前开启：关闭前显示确认
-              this.showEncryptionNotice();
-            } else {
-              // 当前关闭：直接打开
-              this.viewModel.setEncryptionEnabled(true);
-            }
+            this.activateEncryptionEntry();
           })
           .id('settings_encryption_entry')
 
@@ -734,6 +922,12 @@ export struct NetworkSettingsSection {
             .alignItems(VerticalAlign.Center)
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.createChecksums })
+              .responseRegion({
+                x: -8,
+                y: -14,
+                width: 52,
+                height: DesignTokens.size.thumbSm
+              })
               .onChange((isOn: boolean) => {
                 this.viewModel.setChecksumsEnabled(isOn);
               })
@@ -782,14 +976,15 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_port_entry', (): void => {
+              this.openPortInputDialog();
+            });
+          })
           .onClick(() => {
-            this.openInputDialog($r('app.string.port_label'), this.viewModel.port.toString(), DEFAULT_PORT.toString(),
-              (value: string): ResourceStr => this.validatePortInput(value),
-              (value: string): void => {
-                let trimmed: string = value.trim();
-                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_PORT.toString();
-                this.viewModel.setPortValue(raw);
-              });
+            this.openPortInputDialog();
           })
           .id('settings_port_entry')
 
@@ -823,14 +1018,15 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_multicast_entry', (): void => {
+              this.openMulticastInputDialog();
+            });
+          })
           .onClick(() => {
-            this.openInputDialog($r('app.string.multicast_group_label'), this.viewModel.multicastGroup,
-              DEFAULT_MULTICAST_GROUP, (value: string): ResourceStr => this.validateMulticastInput(value),
-              (value: string): void => {
-                let trimmed: string = value.trim();
-                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_MULTICAST_GROUP;
-                this.viewModel.setMulticastGroupValue(raw);
-              });
+            this.openMulticastInputDialog();
           })
           .id('settings_multicast_entry')
 
@@ -857,15 +1053,15 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_discovery_timeout_entry', (): void => {
+              this.openDiscoveryTimeoutInputDialog();
+            });
+          })
           .onClick(() => {
-            this.openInputDialog($r('app.string.discovery_timeout_label'), this.viewModel.discoveryTimeout.toString(),
-              DEFAULT_DISCOVERY_TIMEOUT.toString(),
-              (value: string): ResourceStr => this.validateDiscoveryTimeoutInput(value),
-              (value: string): void => {
-                let trimmed: string = value.trim();
-                let raw: string = trimmed.length > 0 ? trimmed : DEFAULT_DISCOVERY_TIMEOUT.toString();
-                this.viewModel.setDiscoveryTimeoutValue(raw);
-              });
+            this.openDiscoveryTimeoutInputDialog();
           })
           .id('settings_discovery_timeout_entry')
 
@@ -879,6 +1075,7 @@ export struct NetworkSettingsSection {
               .layoutWeight(1)
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -892,26 +1089,15 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_network_interface_entry', (): void => {
+              this.openNetworkInterfaceSheet();
+            });
+          })
           .onClick(() => {
-            // 打开弹窗前刷新接口列表——VPN/隧道等接口变化不会触发系统网络事件，
-            // 必须在用户查看时主动枚举才能保证列表最新
-            this.viewModel.refreshLocalInterfaces();
-            // 将本地临时状态初始化为当前保存值
-            this.localInterfaces = networkSettingsViewModel.sortInterfaces(this.viewModel.getLocalInterfacesList());
-            let savedWhitelist = this.parseList(this.viewModel.networkWhitelist);
-            let savedBlacklist = this.parseList(this.viewModel.networkBlacklist);
-            logger.debug('接口：[' +
-              this.localInterfaces.map((i: NetworkInterface) => i.name + '(' + i.ip + ')').join(', ') + ']');
-            logger.debug(
-              '存储白名单：[' + savedWhitelist.join(', ') + '] 黑名单：[' + savedBlacklist.join(', ') +
-                ']');
-            // 恢复保存的白/黑名单，再统一调用 applySheetInterfaces 将不在保存值中的活跃接口
-            // 按默认规则纳入本地列表（wifi/ethernet → 白名单，其他 → 黑名单，空名接口跳过）。
-            // 由此本地列表与 hasUnsavedChanges() 计算的期望状态对称，未做任何修改直接关闭时不再误报。
-            this.localWhitelist = savedWhitelist;
-            this.localBlacklist = savedBlacklist;
-            this.applySheetInterfaces(this.localInterfaces);
-            this.isShowNetworkInterfaceSheet = true;
+            this.openNetworkInterfaceSheet();
           })
           .id('settings_network_interface_entry')
           .bindSheet($$this.isShowNetworkInterfaceSheet, this.networkInterfaceSheetBuilder(), {
@@ -945,6 +1131,13 @@ export struct NetworkSettingsSection {
                 // 无修改，直接关闭
                 dismissSheetAction.dismiss();
               }
+            },
+            onDisappear: (): void => {
+              if (this.suppressSheetFocusReturn) {
+                this.suppressSheetFocusReturn = false;
+                return;
+              }
+              requestFocusAfterLayout(this, 'settings_network_interface_entry', 150);
             }
           })
         }

@@ -24,6 +24,13 @@ import { uiObserver, window } from '@kit.ArkUI';
 import { DEFAULT_THEME } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 interface ThemeOption {
   value: string
@@ -38,6 +45,7 @@ const THEME_OPTIONS: Array<ThemeOption> = [
 ];
 
 // 外观设置分组（单卡片）：主题 / 语言 / 滚动隐藏页签；行间使用分隔线，选项说明收进标题后的问号气泡。
+
 @ComponentV2
 export struct AppearanceSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -47,10 +55,14 @@ export struct AppearanceSettingsSection {
   @Require @Param viewModel: SettingsViewModel
   @Local isShowLanguageSheet: boolean = false
   @Local isShowThemeSheet: boolean = false
+  // overlay 关闭半屏时抑制 onDisappear 的焦点回归，避免抢走新详情页焦点
+  private suppressSheetFocusReturn: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的两个半模态
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowThemeSheet || this.isShowLanguageSheet;
     this.isShowLanguageSheet = false;
     this.isShowThemeSheet = false;
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -58,6 +70,7 @@ export struct AppearanceSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -75,6 +88,16 @@ export struct AppearanceSettingsSection {
       }
     }
     return THEME_OPTIONS[0].label;
+  }
+
+  private selectThemeOption(value: string): void {
+    this.applyTheme(value);
+    this.isShowThemeSheet = false;
+  }
+
+  private selectLanguageOption(value: string): void {
+    this.viewModel.setLocaleValue(value);
+    this.isShowLanguageSheet = false;
   }
 
   private sheetLayout(): SheetLayout {
@@ -134,9 +157,15 @@ export struct AppearanceSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.theme === item.value)
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'settings_theme_option_' + item.value, (): void => {
+                    this.selectThemeOption(item.value);
+                  });
+                })
                 .onClick(() => {
-                  this.applyTheme(item.value);
-                  this.isShowThemeSheet = false;
+                  this.selectThemeOption(item.value);
                 })
                 .id('settings_theme_option')
 
@@ -190,9 +219,15 @@ export struct AppearanceSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.locale === item.value)
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'settings_language_option_' + item.value, (): void => {
+                    this.selectLanguageOption(item.value);
+                  });
+                })
                 .onClick(() => {
-                  this.viewModel.setLocaleValue(item.value);
-                  this.isShowLanguageSheet = false;
+                  this.selectLanguageOption(item.value);
                 })
                 .id('settings_language_option')
 
@@ -242,6 +277,7 @@ export struct AppearanceSettingsSection {
               .layoutWeight(1)
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -254,6 +290,13 @@ export struct AppearanceSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_theme_entry', (): void => {
+            this.isShowThemeSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowThemeSheet = true;
         })
@@ -269,7 +312,14 @@ export struct AppearanceSettingsSection {
             title: $r('app.string.theme_label'),
             subtitle: ''
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_theme_entry', 150);
+          }
         })
 
         Divider().color($r('app.color.border_light'))
@@ -291,6 +341,7 @@ export struct AppearanceSettingsSection {
               .layoutWeight(1)
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -303,6 +354,13 @@ export struct AppearanceSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_language_entry', (): void => {
+            this.isShowLanguageSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowLanguageSheet = true;
         })
@@ -318,7 +376,14 @@ export struct AppearanceSettingsSection {
             subtitle: ''
           },
           showClose: true,
-          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_SCROLL,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_language_entry', 150);
+          }
         })
 
         if (this.shouldShowHideTabBarSetting()) {
@@ -337,6 +402,12 @@ export struct AppearanceSettingsSection {
             .alignItems(VerticalAlign.Center)
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.hideTabBarOnScroll })
+              .responseRegion({
+                x: -8,
+                y: -14,
+                width: 52,
+                height: DesignTokens.size.thumbSm
+              })
               .onChange((isOn: boolean) => {
                 this.viewModel.setHideTabBarOnScrollEnabled(isOn);
               })

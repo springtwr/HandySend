@@ -4,6 +4,11 @@ import { WebAddress } from '../model/WebAddress';
 import { NetworkType } from '../model/Types';
 import { networkTypeLabel } from '../utils/NetworkPresentation';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 /**
  * WebAccessEntryCard — 网页服务入口区。
@@ -32,6 +37,8 @@ export struct WebAccessEntryCard {
   }
   @Event onSelectAddress: (ip: string) => void = (_ip: string) => {
   }
+  // 多网卡地址菜单显隐：点击、读屏与键盘确认键统一走该状态打开菜单
+  @Local addressMenuShown: boolean = false
 
   /** 手动访问用的裸地址：去掉二维码链接里的能力令牌参数。 */
   private manualUrl(): string {
@@ -132,12 +139,21 @@ export struct WebAccessEntryCard {
         top: DesignTokens.space.mini,
         bottom: DesignTokens.space.mini
       })
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .alignItems(VerticalAlign.Center)
       // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
       .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.md)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.copyAccessCodeLabel())
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'web_access_code', (): void => {
+          this.onCopyAccessCode(this.accessCode);
+        });
+      })
       .onClick(() => {
         this.onCopyAccessCode(this.accessCode);
       })
@@ -158,12 +174,29 @@ export struct WebAccessEntryCard {
               .id('web_access_manual_url')
 
             SymbolGlyph($r('sys.symbol.chevron_down'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.iconXs)
               .fontColor([$r('app.color.text_tertiary')])
           }
           .padding(DesignTokens.space.mini)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .borderRadius(DesignTokens.radius.sm)
-          .bindMenu(this.addressMenu)
+          .alignItems(VerticalAlign.Center)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'web_access_address_selector', (): void => {
+              this.addressMenuShown = true;
+            });
+          })
+          .onClick(() => {
+            this.addressMenuShown = true;
+          })
+          .bindMenu(this.addressMenuShown, this.addressMenu, {
+            onDisappear: () => {
+              this.addressMenuShown = false;
+            }
+          })
           .gesture(LongPressGesture().onAction(() => {
             this.onCopy(this.manualUrl());
           }))
@@ -185,8 +218,23 @@ export struct WebAccessEntryCard {
         Text(this.manualUrl())
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.brand_text'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .responseRegion({
+            x: 0,
+            y: -16,
+            width: '100%',
+            height: DesignTokens.size.thumbSm
+          })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.copyManualUrlLabel())
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'web_access_manual_url', (): void => {
+              this.onCopy(this.manualUrl());
+            });
+          })
           .onClick(() => {
             this.onCopy(this.manualUrl());
           })
@@ -254,10 +302,18 @@ export struct WebAccessEntryCard {
         }
         .width('100%')
         .justifyContent(FlexAlign.Start)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText(this.copyAccessCodeLabel())
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'web_access_code_2', (): void => {
+            this.onCopyAccessCode(this.accessCode);
+          });
+        })
         .onClick(() => {
           this.onCopyAccessCode(this.accessCode);
         })
@@ -284,14 +340,30 @@ export struct WebAccessEntryCard {
               .id('web_access_manual_url')
 
             SymbolGlyph($r('sys.symbol.chevron_down'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.iconXs)
               .fontColor([$r('app.color.text_tertiary')])
           }
           .width('100%')
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .justifyContent(FlexAlign.Start)
           .alignItems(VerticalAlign.Center)
-          .bindMenu(this.addressMenu)
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'web_access_address_selector_2', (): void => {
+              this.addressMenuShown = true;
+            });
+          })
+          .onClick(() => {
+            this.addressMenuShown = true;
+          })
+          .bindMenu(this.addressMenuShown, this.addressMenu, {
+            onDisappear: () => {
+              this.addressMenuShown = false;
+            }
+          })
           .gesture(LongPressGesture().onAction(() => {
             this.onCopy(this.manualUrl());
           }))
@@ -313,8 +385,21 @@ export struct WebAccessEntryCard {
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')
             .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+            .responseRegion({
+              x: 0,
+              y: -12,
+              width: '100%',
+              height: DesignTokens.size.thumbSm
+            })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.copyManualUrlLabel())
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'web_access_manual_url_2', (): void => {
+                this.onCopy(this.manualUrl());
+              });
+            })
             .onClick(() => {
               this.onCopy(this.manualUrl());
             })
@@ -331,6 +416,10 @@ export struct WebAccessEntryCard {
     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       if (this.compact) {

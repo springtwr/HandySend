@@ -17,6 +17,12 @@ import { abbreviateMiddle } from '../../utils/FormatUtil';
 import { SessionStatusBadge } from './SessionStatusBadge';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { getStringSync } from '../../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 
 // 指纹缩略保留的首/尾字符数（中间以省略号连接，避免仅末尾截断丢失尾段信息）
 const FINGERPRINT_HEAD_LEN: number = 11;
@@ -39,6 +45,7 @@ export struct SessionHeader {
   // 新传输直达详情前的弹层收起：关闭本组件打开的指纹弹窗
   private overlayCloseCallback: () => void = (): void => {
     this.closeFingerprintDialog();
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -46,6 +53,7 @@ export struct SessionHeader {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -174,6 +182,7 @@ export struct SessionHeader {
   build() {
     Row({ space: DesignTokens.space.sm }) {
       Image(getPeerDeviceIconResource(this.display.deviceType, this.display.mtaBrandId))
+        .accessibilityLevel('no')
         .width(DesignTokens.size.iconLg)
         .height(DesignTokens.size.iconLg)
         .fillColor($r('app.color.text_primary'))
@@ -213,11 +222,19 @@ export struct SessionHeader {
               .layoutWeight(1)
           }
           .width('100%')
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .margin({ top: DesignTokens.space.tiny })
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.fingerprintRowLabel())
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'session_detail_header', (): void => {
+              this.showFullFingerprint();
+            });
+          })
           .onClick(() => {
             this.showFullFingerprint();
           })

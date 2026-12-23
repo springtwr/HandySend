@@ -13,7 +13,12 @@
 
 import { DesignTokens } from '../common/DesignTokens';
 import { EmptyStateLink } from '../model/Types';
-import { getStringSync } from '../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct EmptyState {
@@ -41,10 +46,26 @@ export struct EmptyState {
   @Param useCard: boolean = false
   /** 是否占满可用高度并垂直居中（整页空态开启） */
   @Param fillHeight: boolean = false
+  /** 焦点重定位目标 id：传入时标题节点可获焦并汇总主副提示文本 */
+  @Param focusId: string = ''
 
   /** 地址列表（缺省时为空数组，便于渲染条件判断）。 */
   private linkItems(): Array<EmptyStateLink> {
     return this.links ?? [];
+  }
+
+  /** 标题节点朗读文本：需要承接焦点时合并主副提示，避免只读出半句。 */
+  private titleAnnouncement(): string {
+    let main: string = resolveTextSync(this.getUIContext(), this.mainText);
+    if (this.focusId.length === 0 || this.hintText === undefined) {
+      return main;
+    }
+    let hint: string = resolveTextSync(this.getUIContext(), this.hintText);
+    if (hint.length === 0) {
+      return main;
+    }
+    let separator: string = resolveTextSync(this.getUIContext(), $r('app.string.a11y_sentence_separator'));
+    return main + separator + hint;
   }
 
   /** 操作入口按钮的无障碍名称：解析 ResourceStr 为字符串以适配 accessibilityText 重载。 */
@@ -59,16 +80,35 @@ export struct EmptyState {
     return getStringSync(this.getUIContext(), text);
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     // 外层只负责占位与居中：卡片装饰落在内层，避免 fillHeight 开启时卡片被拉伸成整页高的面板
     Column() {
       Column({ space: DesignTokens.space.tiny }) {
-        Text(this.mainText)
-          .fontSize(DesignTokens.font.subtitleM)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .width('100%')
-          .textAlign(TextAlign.Center)
+        if (this.focusId.length > 0) {
+          Text(this.mainText)
+            .fontSize(DesignTokens.font.subtitleM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .accessibilityGroup(true)
+            .accessibilityText(this.titleAnnouncement())
+            .accessibilityLevel('yes')
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .id(this.focusId)
+        } else {
+          Text(this.mainText)
+            .fontSize(DesignTokens.font.subtitleM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+        }
 
         if (this.hintText !== undefined) {
           Text(this.hintText)
@@ -76,6 +116,7 @@ export struct EmptyState {
             .fontColor(this.hintColor ?? $r('app.color.text_secondary'))
             .width('100%')
             .textAlign(TextAlign.Center)
+            .accessibilityLevel(this.focusId.length > 0 ? 'no' : 'auto')
         }
 
         // 可选操作入口：浅蓝底胶囊 + 蓝色图标文字，与页面内的次级按钮同款；
@@ -85,6 +126,7 @@ export struct EmptyState {
             Row({ space: DesignTokens.space.xxs }) {
               if (this.actionIcon !== undefined) {
                 SymbolGlyph(this.actionIcon)
+                  .accessibilityLevel('no')
                   .fontSize(DesignTokens.font.subtitleM)
                   .fontColor([$r('app.color.brand_text')])
               }
@@ -139,11 +181,20 @@ export struct EmptyState {
                   .wordBreak(WordBreak.BREAK_ALL)
               }
               .width('100%')
+              .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+              .justifyContent(FlexAlign.Center)
               .alignItems(HorizontalAlign.Center)
               // 底部留少量内边距扩大点按范围；顶部不额外留白，使地址标签与上方文案的间距同主/副提示间距
               .padding({ bottom: DesignTokens.space.xxs })
               .accessibilityGroup(true)
               .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .focusable(true)
+              .focusBox(a11yFocusBoxStyle())
+              .onKeyEvent((event: KeyEvent): void => {
+                handleKeyboardActivation(event, this, 'empty_state_link_' + index, (): void => {
+                  this.onLinkClick(link.url);
+                });
+              })
               .onClick(() => {
                 this.onLinkClick(link.url);
               })

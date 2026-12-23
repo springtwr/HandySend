@@ -3,6 +3,11 @@ import { SendViewModel } from '../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../viewmodel/DeviceItemViewModel';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 import { canFavoriteDevice, favoriteKeyOf } from '../model/DeviceIdentity';
 
 // 徽标统一样式（IP 短码 / 型号 / MTA 来源 / 品牌四个徽标共用，保证样式与 DesignToken 完全一致）。
@@ -83,6 +88,10 @@ export struct DeviceListItem {
       .replace('%s', this.device.alias);
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       Row({ space: DesignTokens.space.sm }) {
@@ -137,6 +146,13 @@ export struct DeviceListItem {
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.favoriteLabel())
             .accessibilityLevel('yes')
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_device_favorite', (): void => {
+                this.viewModel.toggleFavorite(this.device.item);
+              });
+            })
             .onClick(() => {
               this.viewModel.toggleFavorite(this.device.item);
             })
@@ -157,6 +173,13 @@ export struct DeviceListItem {
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.deviceDetailsLabel())
           .accessibilityLevel('yes')
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'send_device_info', (): void => {
+              this.onInfo(this.device);
+            });
+          })
           .onClick(() => {
             this.onInfo(this.device);
           })
@@ -171,6 +194,13 @@ export struct DeviceListItem {
     .backgroundColor($r('app.color.card_background'))
     .borderRadius(DesignTokens.radius.lg)
     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'send_device_item', (): void => {
+        this.onSend(this.device);
+      });
+    })
     .onClick(() => {
       this.onSend(this.device);
     })

@@ -62,6 +62,7 @@ export struct SendFailureCard {
       primaryId: 'send_failure_action',
       secondaryId: 'send_failure_refresh',
       dismissId: 'send_failure_close'
+      // 发送失败终态统一由 TransferCenterViewModel 按会话播报一次，浮卡出现不再重复播报
     })
       .id('send_failure_card')
   }

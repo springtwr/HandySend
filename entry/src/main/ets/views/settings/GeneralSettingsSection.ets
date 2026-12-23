@@ -5,10 +5,18 @@ import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver
 import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 // 接收与发送设置分组（单卡片）：允许后台接收 / 保存到图库 / 发送原图 /
 // 自动进入任务详情 / 自动清空选中文件 / 通知与「设备发现和连接」权限。
 // 行间使用分隔线，选项说明以问号图标气泡呈现；发送原图说明仍走既有弹窗。
+
 @ComponentV2
 export struct GeneralSettingsSection {
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
@@ -21,7 +29,8 @@ export struct GeneralSettingsSection {
   private activeDialogId: number = -1
   // 新传输直达详情前的弹层收起：本组件只处理发送原图说明弹窗
   private overlayCloseCallback: () => void = (): void => {
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -29,6 +38,7 @@ export struct GeneralSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -44,10 +54,21 @@ export struct GeneralSettingsSection {
     }
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_send_original_help', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_send_original_help', 150);
+      }
     }
   }
 
@@ -58,6 +79,9 @@ export struct GeneralSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.sendOriginalHelpDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -125,6 +149,12 @@ export struct GeneralSettingsSection {
         .alignItems(VerticalAlign.Center)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.backgroundReceive })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .enabled(this.viewModel.notificationGranted)
           .opacity(this.viewModel.notificationGranted ? 1 : 0.4)
           .onChange((isOn: boolean) => {
@@ -156,6 +186,12 @@ export struct GeneralSettingsSection {
         .alignItems(VerticalAlign.Center)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.saveToGallery })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setGallerySaveEnabled(isOn);
           })
@@ -191,6 +227,13 @@ export struct GeneralSettingsSection {
             .accessibilityText($r('app.string.portal_help'))
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityLevel('yes')
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'settings_send_original_help', (): void => {
+                this.showSendOriginalHelp();
+              });
+            })
             .onClick(() => {
               this.showSendOriginalHelp();
             })
@@ -200,6 +243,12 @@ export struct GeneralSettingsSection {
         .alignItems(VerticalAlign.Center)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.sendOriginal })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setSendOriginalValue(isOn);
           })
@@ -229,6 +278,12 @@ export struct GeneralSettingsSection {
         .alignItems(VerticalAlign.Center)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.autoOpenSessionDetail })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setAutoOpenSessionDetailEnabled(isOn);
           })
@@ -258,6 +313,12 @@ export struct GeneralSettingsSection {
         .alignItems(VerticalAlign.Center)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.autoClearStaged })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setAutoClearStagedAfterSendEnabled(isOn);
           })
@@ -289,6 +350,7 @@ export struct GeneralSettingsSection {
               $r('app.color.warning_text'))
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -299,6 +361,13 @@ export struct GeneralSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_notification_permission_entry', (): void => {
+          this.viewModel.applyNotificationPermission();
+        });
+      })
       .onClick(() => {
         this.viewModel.applyNotificationPermission();
       })
@@ -322,6 +391,7 @@ export struct GeneralSettingsSection {
               $r('app.color.warning_text'))
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -332,6 +402,13 @@ export struct GeneralSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_bluetooth_permission_entry', (): void => {
+          this.viewModel.applyBluetoothPermission();
+        });
+      })
       .onClick(() => {
         this.viewModel.applyBluetoothPermission();
       })

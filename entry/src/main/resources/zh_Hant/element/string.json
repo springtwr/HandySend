@@ -2843,6 +2843,38 @@
     {
       "name": "a11y_view_full_value",
       "value": "檢視完整值"
+    },
+    {
+      "name": "a11y_device_renamed",
+      "value": "已重新命名為 %s"
+    },
+    {
+      "name": "a11y_favorites_removed",
+      "value": "已移除收藏"
+    },
+    {
+      "name": "a11y_history_deleted",
+      "value": "已刪除記錄"
+    },
+    {
+      "name": "a11y_multi_select_entered",
+      "value": "已進入多選模式"
+    },
+    {
+      "name": "a11y_multi_select_exited",
+      "value": "已退出多選模式"
+    },
+    {
+      "name": "a11y_default_alias_restored",
+      "value": "已恢復預設名稱"
+    },
+    {
+      "name": "a11y_transfer_terminal",
+      "value": "%s：%s"
+    },
+    {
+      "name": "a11y_sentence_separator",
+      "value": "。"
     }
   ]
 }

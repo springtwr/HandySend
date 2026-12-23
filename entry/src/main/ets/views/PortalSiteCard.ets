@@ -9,6 +9,11 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { getStringSync } from '../utils/ResourceUtil';
 import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
+import {
   PortalSite,
   PORTAL_BADGE_LARGE_FILE,
   PORTAL_BADGE_LOGIN,
@@ -92,7 +97,9 @@ export struct PortalSiteCard {
   @Event onEdit: (site: PortalSite) => void = (_site: PortalSite): void => {
   };
   @Event onDelete: (site: PortalSite) => void = (_site: PortalSite): void => {
-  };
+  }
+  // “更多”菜单显隐：点击、读屏与键盘确认键统一走该状态打开菜单
+  @Local moreMenuShown: boolean = false;
 
   /** 站点“更多”按钮的无障碍名称，包含站点名。 */
   private siteActionsLabel(): string {
@@ -128,6 +135,7 @@ export struct PortalSiteCard {
   @Builder
   iconImage(icon: Resource) {
     Image(icon)
+      .accessibilityLevel('no')
       .width(DesignTokens.size.iconLg)
       .height(DesignTokens.size.iconLg)
       .borderRadius(DesignTokens.radius.md)
@@ -167,6 +175,10 @@ export struct PortalSiteCard {
     .width('100%')
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Row({ space: DesignTokens.space.sm }) {
       if (this.site.id === 'airportal') {
@@ -230,7 +242,21 @@ export struct PortalSiteCard {
           width: 48,
           height: 48
         })
-        .bindMenu(this.siteMoreMenu)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'portal_site_more_btn', (): void => {
+            this.moreMenuShown = true;
+          });
+        })
+        .onClick((): void => {
+          this.moreMenuShown = true;
+        })
+        .bindMenu(this.moreMenuShown, this.siteMoreMenu, {
+          onDisappear: (): void => {
+            this.moreMenuShown = false;
+          }
+        })
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText(this.siteActionsLabel())
         .accessibilityLevel('yes')
@@ -245,6 +271,13 @@ export struct PortalSiteCard {
       color: $r('app.color.border_light')
     })
     .alignItems(VerticalAlign.Center)
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'portal_site_card_' + this.site.id, (): void => {
+        this.onOpen(this.site);
+      });
+    })
     .onClick((): void => {
       this.onOpen(this.site);
     })
@@ -253,5 +286,6 @@ export struct PortalSiteCard {
     .bindContextMenuWithResponse(this.cardMenu)
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .id('portal_site_card_' + this.site.id)
   }
 }

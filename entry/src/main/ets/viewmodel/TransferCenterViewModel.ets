@@ -47,6 +47,9 @@ import { isLargeTransfer } from '../utils/LargeTransferUtil';
 import { SPEED_STALE_MS, SpeedEstimator } from '../utils/SpeedEstimator';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
+import { getAppContext } from '../service/repository/AppCore';
+import { announceForAccessibility } from '../utils/AccessibilityUtil';
+import { getStringSyncFromContext } from '../utils/ResourceUtil';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:TransferCenter', '任务');
 
@@ -726,6 +729,9 @@ export class TransferCenterViewModel {
   private speedEstimators: Map<string, SpeedEstimator> = new Map<string, SpeedEstimator>()
   // 走时定时器句柄（-1 表示未运行）：仅订阅期间且存在已有字节进度的进行中会话时运行
   private liveClockTimer: number = -1
+  // 屏幕朗读阶段播报镜像：仅在阶段变化到待确认/终态时播报一次，进度刷新不触发
+  private announcedStages: Map<string, SessionStage> = new Map<string, SessionStage>()
+  private stageMonitorReady: boolean = false
 
   /** 订阅注册表变化并首次加载。 */
   start(): void {
@@ -747,9 +753,68 @@ export class TransferCenterViewModel {
     this.stopLiveClockTimer();
   }
 
+  /** 终态文案资源（用于阶段变化播报）。 */
+  private stageAnnouncementLabel(stage: SessionStage): Resource {
+    if (stage === SessionStage.succeeded) {
+      return $r('app.string.session_stage_succeeded');
+    }
+    if (stage === SessionStage.failed) {
+      return $r('app.string.session_stage_failed');
+    }
+    if (stage === SessionStage.partiallyFailed) {
+      return $r('app.string.session_stage_partial');
+    }
+    if (stage === SessionStage.cancelled) {
+      return $r('app.string.session_stage_cancelled');
+    }
+    if (stage === SessionStage.declined) {
+      return $r('app.string.session_stage_declined');
+    }
+    return $r('app.string.session_stage_active');
+  }
+
+  /**
+   * 关键阶段变化播报：首次刷新只建立基线；之后仅在会话进入待确认或进入终态时播报一次。
+   * 进度/速度刷新保持同一 stage，不触发播报。
+   */
+  private announceStageTransitions(sessions: Array<TransferSession>): void {
+    let context = getAppContext();
+    let nextStages: Map<string, SessionStage> = new Map<string, SessionStage>();
+    for (let i = 0; i < sessions.length; i++) {
+      let session: TransferSession = sessions[i];
+      nextStages.set(session.id, session.stage);
+      if (!this.stageMonitorReady || context === undefined) {
+        continue;
+      }
+      let previous: SessionStage | undefined = this.announcedStages.get(session.id);
+      if (previous === session.stage) {
+        continue;
+      }
+      let peerName: string = session.peer.displayName.length > 0 ? session.peer.displayName :
+        getStringSyncFromContext(context, $r('app.string.session_peer_unknown_device'));
+      if (session.stage === SessionStage.awaitingConfirmation) {
+        let message: string = getStringSyncFromContext(context,
+          $r('app.string.a11y_transfer_awaiting', peerName));
+        if (message.length > 0) {
+          announceForAccessibility(message);
+        }
+      } else if (isTerminalStage(session.stage) && (previous === undefined || !isTerminalStage(previous))) {
+        let label: string = getStringSyncFromContext(context, this.stageAnnouncementLabel(session.stage));
+        if (label.length > 0) {
+          let template: string = getStringSyncFromContext(context, $r('app.string.a11y_transfer_terminal'));
+          let message: string = template.replace('%s', peerName).replace('%s', label);
+          announceForAccessibility(message);
+        }
+      }
+    }
+    this.announcedStages = nextStages;
+    this.stageMonitorReady = true;
+  }
+
   /** 从注册表重新读取并重建合并列表（数据变更时调用一次，不在渲染中重算）。 */
   refresh(): void {
     let allSessions: Array<TransferSession> = getAllSessions();
+    this.announceStageTransitions(allSessions);
     let now: number = Date.now();
     // 实时速度按进度事件采样，走时定时器按秒推进展示时钟；两者共同驱动速度/剩余时间展示
     this.syncLiveSpeeds(allSessions, now);

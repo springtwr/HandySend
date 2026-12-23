@@ -6,6 +6,7 @@ import { ComponentContent, uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { MediaFileInfo, GallerySaveResult } from '../model/Types';
 import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
+import { announceResource } from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct SaveToGalleryDialog {
@@ -41,6 +42,7 @@ export struct SaveToGalleryDialog {
         .fontColor($r('app.color.text_primary'))
         .width('100%')
         .textAlign(TextAlign.Center)
+        .accessibilityDefaultFocus(true)
         .id('transfer_gallery_dialog_title')
 
       // 媒体数量描述
@@ -51,6 +53,20 @@ export struct SaveToGalleryDialog {
         .width('100%')
         .textAlign(TextAlign.Center)
         .id('transfer_gallery_media_count')
+
+      // 保存进行中状态：可读加载提示，避免仅靠按钮禁用表达
+      if (this.saving) {
+        Row() {
+          LoadingProgress()
+            .width(DesignTokens.font.subtitleM)
+            .height(DesignTokens.font.subtitleM)
+            .color($r('app.color.brand_solid'))
+            .accessibilityText($r('app.string.a11y_loading'))
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .margin({ top: DesignTokens.space.sm })
+      }
 
       // 按钮区域
       Row({ space: DesignTokens.space.md }) {
@@ -119,6 +135,7 @@ export struct SaveToGalleryDialog {
       return;
     }
     this.saving = true;
+    announceResource(this.getUIContext(), $r('app.string.a11y_loading'));
     try {
       let result: GallerySaveResult = await this.onPerformSave(this.mediaFiles);
       this.onCloseDialog();

@@ -35,7 +35,7 @@ import {
 import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { SessionDetailParams, SessionDetailViewModel } from '../viewmodel/SessionDetailViewModel';
 import { SessionHeader } from '../views/transfer/SessionHeader';
-import { SessionFileList } from '../views/transfer/SessionFileList';
+import { SessionFileList, sessionFileEntryNodeId } from '../views/transfer/SessionFileList';
 import { SessionActions } from '../views/transfer/SessionActions';
 import { SessionMetaSection } from '../views/transfer/SessionMetaSection';
 import { SessionTimeline } from '../views/transfer/SessionTimeline';
@@ -63,6 +63,12 @@ import { isUrl } from '../utils/IPValidator';
 import { copyText } from '../utils/ClipboardUtil';
 import { readTextOfLocation, TEXT_READ_MAX_BYTES } from '../utils/FileTextUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  requestFocusAfterLayout
+} from '../utils/AccessibilityUtil';
 import {
   FileOpenResult,
   isFileMissing,
@@ -111,6 +117,8 @@ export struct SessionDetailPage {
   private fullNameDialogId: number = -1
   // 单文件保存到相册弹窗节点（ComponentContent 方式自带 customStyle=true，避免系统背板叠加成两层弹窗）
   private galleryContentNode: ComponentContent<GallerySaveDialogParams> | null = null
+  // 相册保存弹窗关闭后焦点回归的文件条目节点 id
+  private galleryReturnFocusId: string = ''
   // 本页是否已登记到会话详情栈（避免重复 aboutToAppear 造成重复记录）
   private detailMarkedOpen: boolean = false
   // 新传输直达详情前的弹层收起：关闭本页自己打开的文件预览/校验和/失败文件/完整文件名/相册保存弹窗
@@ -120,6 +128,7 @@ export struct SessionDetailPage {
     this.closeFailedFilesDialog();
     this.closeFullNameDialog();
     this.closeGallerySaveDialog();
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -134,6 +143,7 @@ export struct SessionDetailPage {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
     let params: SessionDetailParams = this.pageParam as SessionDetailParams;
     if (this.detailMarkedOpen) {
@@ -145,10 +155,11 @@ export struct SessionDetailPage {
 
   // ── 多文件条目操作菜单的三项执行与提示 ──
 
-  /** 统一提示文案 toast（展示失败不影响流程）。 */
+  /** 统一提示文案 toast（展示失败不影响流程），同步做屏幕朗读播报。 */
   private showToast(message: ResourceStr): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+      announceResource(this.getUIContext(), message);
     } catch (_e) {
       // toast 展示失败不影响流程
     }
@@ -226,6 +237,7 @@ export struct SessionDetailPage {
     let params = new GallerySaveDialogParams();
     params.mediaFiles = [mediaFile];
     params.mediaCountText = this.buildGalleryMediaCountText(1);
+    this.galleryReturnFocusId = sessionFileEntryNodeId(file);
     params.onPerformSave = (files: Array<MediaFileInfo>): Promise<GallerySaveResult> => {
       let hostContext = this.context;
       if (hostContext === undefined) {
@@ -241,9 +253,11 @@ export struct SessionDetailPage {
         // 回写接收历史：接收历史页的文件级条目据此显示相册图标并置灰保存项
         this.viewModel.markSavedToGallery(file);
       }
+      requestFocusAfterLayout(this, this.galleryReturnFocusId);
     };
     params.onDismiss = (): void => {
       this.galleryContentNode = null;
+      requestFocusAfterLayout(this, this.galleryReturnFocusId);
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -656,9 +670,7 @@ export struct SessionDetailPage {
       return;
     }
     if (!copyText(result.text)) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.copy_failed'), duration: 2000 });
+      this.showToast($r('app.string.copy_failed'));
       return;
     }
     // 协议收尾：文本消息会话经适配器 confirm 回接受 ack，不进入下载流程
@@ -669,9 +681,7 @@ export struct SessionDetailPage {
       this.showToast(hint);
       return;
     }
-    this.getUIContext()
-      .getPromptAction()
-      .showToast({ message: $r('app.string.copy_success'), duration: 2000 });
+    this.showToast($r('app.string.copy_success'));
   }
 
   /** 指纹验证：跳转验证页（本地指纹 ↔ 对端指纹）。 */

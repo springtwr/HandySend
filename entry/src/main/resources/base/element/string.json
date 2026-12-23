@@ -2843,6 +2843,38 @@
     {
       "name": "a11y_view_full_value",
       "value": "View full value"
+    },
+    {
+      "name": "a11y_device_renamed",
+      "value": "Renamed to %s"
+    },
+    {
+      "name": "a11y_favorites_removed",
+      "value": "Removed from favorites"
+    },
+    {
+      "name": "a11y_history_deleted",
+      "value": "Record deleted"
+    },
+    {
+      "name": "a11y_multi_select_entered",
+      "value": "Multi-select mode entered"
+    },
+    {
+      "name": "a11y_multi_select_exited",
+      "value": "Multi-select mode exited"
+    },
+    {
+      "name": "a11y_default_alias_restored",
+      "value": "Default name restored"
+    },
+    {
+      "name": "a11y_transfer_terminal",
+      "value": "%s: %s"
+    },
+    {
+      "name": "a11y_sentence_separator",
+      "value": ". "
     }
   ]
 }

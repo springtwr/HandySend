@@ -18,7 +18,7 @@ import { DiscoveredDevice, StagedFile, FavoriteDevice } from '../model/Types';
 import { isMtaFavorite } from '../model/DeviceIdentity';
 import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
-import { NoticeBanner, NoticeBannerTone } from './NoticeBanner';
+import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from './NoticeBanner';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
@@ -50,6 +50,7 @@ import { isValidIpAddress } from '../utils/IPValidator';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import { announceForAccessibility, announceResource, cancelFocusRequests } from '../utils/AccessibilityUtil';
 import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
 import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
 import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
@@ -70,9 +71,20 @@ const WIDE_LAYOUT_TRANSITION_MS: number = 220;
 
 // 连接警告横幅文案：短标题 + 一句说明
 interface ConnectionWarningCopy {
+  // 警告种类 episode key：仅语义相同的警告在发送页与设置页之间共享
+  key: string
   title: ResourceStr
   body: ResourceStr
 }
+
+// 发送页专用的连接警告 key（不含与设置页共享的本地网络两个 key）
+const SEND_PRIVATE_WARNING_KEYS: Array<string> = [
+  'send_wifi_off_lan_and_mta',
+  'send_mta_wifi_off_standalone',
+  'send_mta_bt_wifi_off',
+  'send_mta_wifi_off_lan_ok',
+  'send_mta_bluetooth_off'
+];
 
 @ComponentV2
 export struct SendContent {
@@ -142,6 +154,8 @@ export struct SendContent {
     this.settleLargeFileConfirm(false);
     this.closePlaintextConfirmDialog();
     this.closeActiveDialog();
+    // 新详情即将接焦：取消本组件尚未执行的焦点请求，避免延迟回调抢焦点
+    cancelFocusRequests(this);
   }
   @Local favoritesPanelViewModel: FavoriteDevicesViewModel = new FavoriteDevicesViewModel()
   // 明文发送风险确认：辅助标题（含设备名）与确认后要执行的动作
@@ -202,6 +216,7 @@ export struct SendContent {
       text = text.replace('%d', String(count));
     }
     this.getUIContext().getPromptAction().showToast({ message: text, duration: 3000 });
+    announceForAccessibility(text);
   }
 
   // 面板关闭时退出多选：面板视图模型的生命周期跟随发送页（@Local 字段）而非面板本身，
@@ -211,6 +226,27 @@ export struct SendContent {
   onFavoritesSheetVisibilityChange(): void {
     if (!this.isShowFavoritesSheet) {
       this.favoritesPanelViewModel.exitSelection();
+    }
+  }
+
+  // 连接警告/服务器离线/外部分享截断状态变化：条件真正消失时结束对应 episode，保持复发可再次播报
+  @Monitor('viewModel.mtaEnabled', 'viewModel.mtaConnectionWarnings', 'viewModel.mtaWifiOn',
+    'viewModel.mtaBluetoothOn', 'viewModel.noWifiWarning', 'viewModel.localSendEnabled',
+    'viewModel.serverReady', 'viewModel.allInterfacesDisabled')
+  onConnectionWarningStateChange(): void {
+    this.clearInactiveConnectionWarningEpisodes();
+    this.syncServerOfflineEpisode();
+  }
+
+  @Monitor('viewModel.serverRestarting')
+  onServerRestartingChange(): void {
+    this.syncServerOfflineEpisode();
+  }
+
+  @Monitor('viewModel.shareTruncatedCount')
+  onShareTruncatedCountChange(): void {
+    if (this.viewModel.shareTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_truncated');
     }
   }
 
@@ -227,6 +263,11 @@ export struct SendContent {
     };
     subscribe(this.refreshCallback);
     this.viewModel.refresh();
+    this.clearInactiveConnectionWarningEpisodes();
+    this.syncServerOfflineEpisode();
+    if (this.viewModel.shareTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_truncated');
+    }
     // 方式区动作分发：方式描述符的 action 交由发送页执行真实副作用（弹窗/导航/分享链接）
     setTransferMethodDispatcher((key: string): void => {
       this.onMethodAction(key);
@@ -281,21 +322,25 @@ export struct SendContent {
       if (!this.viewModel.mtaWifiOn && this.viewModel.noWifiWarning) {
         // 该合并提示只在 LocalSend 与互传均开启时成立；LocalSend 已关闭时只说明互传自身的 WLAN 依赖
         return this.viewModel.localSendEnabled ? {
+          key: 'send_wifi_off_lan_and_mta',
           title: $r('app.string.wifi_off_lan_and_mta_warning'),
           body: $r('app.string.wifi_off_lan_and_mta_warning_desc')
         } : {
+          key: 'send_mta_wifi_off_standalone',
           title: $r('app.string.mta_wifi_off_standalone_warning'),
           body: $r('app.string.mta_wifi_off_standalone_warning_desc')
         };
       }
       if (!this.viewModel.mtaWifiOn && !this.viewModel.mtaBluetoothOn) {
         return {
+          key: 'send_mta_bt_wifi_off',
           title: $r('app.string.mta_bt_wifi_off_warning'),
           body: $r('app.string.mta_bt_wifi_off_warning_desc')
         };
       }
       if (!this.viewModel.mtaWifiOn) {
         return {
+          key: 'send_mta_wifi_off_lan_ok',
           title: $r('app.string.mta_wifi_off_lan_ok_warning'),
           body: $r('app.string.mta_wifi_off_lan_ok_warning_desc')
         };
@@ -303,23 +348,60 @@ export struct SendContent {
     }
     if (this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady) {
       return {
+        key: 'network_no_wifi',
         title: $r('app.string.no_wifi_warning'),
         body: $r('app.string.no_wifi_warning_desc')
       };
     }
     if (this.viewModel.localSendEnabled && this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
       return {
+        key: 'network_all_interfaces_disabled',
         title: $r('app.string.all_interfaces_disabled_warning'),
         body: $r('app.string.all_interfaces_disabled_warning_desc')
       };
     }
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings && !this.viewModel.mtaBluetoothOn) {
       return {
+        key: 'send_mta_bluetooth_off',
         title: $r('app.string.mta_bluetooth_off_warning'),
         body: $r('app.string.mta_bluetooth_off_warning_desc')
       };
     }
     return undefined;
+  }
+
+  // 当前连接警告种类 key（无警告时返回空串）
+  private connectionWarningKey(): string {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.key : '';
+  }
+
+  // 以当前实际展示的优先级警告 key 为准结束发送页专用旧 episode；
+  // 共享 key 仅在设置页同口径条件也不再展示时清理，避免误清设置页仍在显示的警告
+  private clearInactiveConnectionWarningEpisodes(): void {
+    let activeKey: string = this.connectionWarningKey();
+    for (let i = 0; i < SEND_PRIVATE_WARNING_KEYS.length; i++) {
+      if (SEND_PRIVATE_WARNING_KEYS[i] !== activeKey) {
+        endNoticeEpisode(SEND_PRIVATE_WARNING_KEYS[i]);
+      }
+    }
+    if (activeKey !== 'network_no_wifi' &&
+      !(this.viewModel.noWifiWarning && this.viewModel.serverReady)) {
+      endNoticeEpisode('network_no_wifi');
+    }
+    if (activeKey !== 'network_all_interfaces_disabled' &&
+      !(!this.viewModel.noWifiWarning && this.viewModel.allInterfacesDisabled &&
+        this.viewModel.serverReady)) {
+      endNoticeEpisode('network_all_interfaces_disabled');
+    }
+  }
+
+  // 服务器离线提示条件不再成立时结束其 episode
+  private syncServerOfflineEpisode(): void {
+    if (!(this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
+      !this.viewModel.serverRestarting)) {
+      endNoticeEpisode('send_server_offline');
+    }
   }
 
   // 连接警告标题（无警告时返回空串；渲染条件仍由 getConnectionWarning() 判定）
@@ -355,11 +437,13 @@ export struct SendContent {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_clipboard_pasted'), duration: 2000 });
+      announceResource(this.getUIContext(), $r('app.string.send_clipboard_pasted'));
     } catch (e) {
       logger.error('粘贴数据处理失败：' + JSON.stringify(e));
     }
@@ -485,6 +569,7 @@ export struct SendContent {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       // 预检：剪贴板仅含非文本内容（图片/文件/HTML 等）时同样按空处理
@@ -492,6 +577,7 @@ export struct SendContent {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       let pasteData: pasteboard.PasteData = await systemPasteboard.getData();
@@ -504,6 +590,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.clipboard_read_failed'), duration: 2000 });
+      announceResource(this.getUIContext(), $r('app.string.clipboard_read_failed'));
     }
   }
 
@@ -529,6 +616,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_preparing_files'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_preparing_files'));
       return;
     }
     // 未暂存内容时提示并中断发送（点击设备即发送的统一拦截）
@@ -536,6 +624,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
       return;
     }
     // 本机启用加密而对方未启用：发送前逐次确认，取消则不建任务
@@ -612,12 +701,14 @@ export struct SendContent {
 
   /** 发送结果轻提示（%s 为目标设备名）。 */
   private showSendToast(text: Resource, alias: string): void {
+    let message: string = getStringSync(this.getUIContext(), text).replace('%s', alias);
     this.getUIContext()
       .getPromptAction()
       .showToast({
-        message: getStringSync(this.getUIContext(), text).replace('%s', alias),
+        message: message,
         duration: 1500
       });
+    announceForAccessibility(message);
   }
 
   // 发送发起结果的可见反馈：被拦截/无内容给出轻提示，已发起保持正常路径（无提示）
@@ -626,10 +717,12 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_device_busy'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_device_busy'));
     } else if (result === SendInitiateResult.noContent) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
     }
   }
 
@@ -803,6 +896,7 @@ export struct SendContent {
   plaintextConfirmPoint(text: Resource) {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.font.iconInline)
         .fontColor([$r('app.color.warning_text')])
 
@@ -823,6 +917,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.mta_transfer_busy'));
       return;
     }
     let prepared = await this.viewModel.buildMtaSendParams(device);
@@ -833,6 +928,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: message, duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), message);
       return;
     }
     this.beginMtaSend(device, request);
@@ -910,6 +1006,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
       return;
     }
     this.ipInputValue = '';
@@ -1077,6 +1174,7 @@ export struct SendContent {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: $r('app.string.send_mode_ip_placeholder'), text: this.ipInputValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .defaultFocus(true)
         .accessibilityText($r('app.string.a11y_input_ip_address'))
         .id('send_ip_input')
@@ -1098,6 +1196,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_error_connection'), duration: 2000 });
+      announceResource(this.getUIContext(), $r('app.string.send_error_connection'));
       return;
     }
     let device: DiscoveredDevice = result;
@@ -1148,6 +1247,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.favorites_mta_offline'), duration: 3000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.favorites_mta_offline'));
       return true;
     }
     let target: DiscoveredDevice = device;
@@ -1223,14 +1323,17 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.favorites_probe_failed'), duration: 3000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.favorites_probe_failed'));
     } else if (result === FavoriteSendResult.busy) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_device_busy'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_device_busy'));
     } else if (result === FavoriteSendResult.noContent) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
     }
   }
 
@@ -1298,6 +1401,8 @@ export struct SendContent {
         tone: NoticeBannerTone.warning,
         title: $r('app.string.server_offline_warning'),
         primaryText: $r('app.string.start_server_short'),
+        announceOnAppear: true,
+        announceKey: 'send_server_offline',
         onPrimary: (): void => {
           this.viewModel.startServer().then(() => {
           }).catch((_e: Error) => {
@@ -1317,6 +1422,8 @@ export struct SendContent {
         bodyText: $r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
           this.viewModel.shareTruncatedCount),
         dismissible: true,
+        announceOnAppear: true,
+        announceKey: 'send_share_truncated',
         onDismiss: (): void => {
           this.viewModel.clearShareTruncatedCount();
         },
@@ -1373,7 +1480,10 @@ export struct SendContent {
       NoticeBanner({
         tone: NoticeBannerTone.warning,
         title: this.connectionWarningTitle(),
-        bodyText: this.connectionWarningBody()
+        bodyText: this.connectionWarningBody(),
+        announceOnAppear: true,
+        // 按警告种类使用独立 episode key；语义相同的本地网络警告与设置页共享
+        announceKey: this.connectionWarningKey()
       })
         .margin({ top: DesignTokens.space.md })
     }

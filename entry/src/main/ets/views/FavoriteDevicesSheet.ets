@@ -22,6 +22,13 @@ import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
 import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  clearComponentAccessibilityState
+} from '../utils/AccessibilityUtil';
 import { FavoriteDevice } from '../model/Types';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { FavoriteDeviceItemViewModel, FavoriteDevicesViewModel } from '../viewmodel/FavoriteDevicesViewModel';
@@ -54,18 +61,50 @@ export struct FavoriteDevicesSheet {
   @Local contextMenuFingerprint: string = ''
   @Local contextMenuX: number = 0
   @Local contextMenuY: number = 0
+  // 条目右侧「更多」菜单当前展开的指纹（键盘/点击/读屏统一以显隐状态打开菜单）
+  @Local moreMenuFingerprint: string = ''
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     // 面板关闭时收起右键菜单状态，避免面板复用后残留
     this.contextMenuShown = false;
     this.contextMenuFingerprint = '';
+    this.moreMenuFingerprint = '';
   }
 
-  private closeActiveDialog(): void {
+  private closeActiveDialog(focusId?: string): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
+      let dialogId: number = this.activeDialogId;
       this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (focusId !== undefined) {
+        requestFocusAfterLayout(this, focusId, 150);
+      }
     }
+  }
+
+  // 收藏条目焦点目标：条目已不存在（如删除后或面板清空）时回退空态
+  private favoriteFocusId(fingerprint: string): string {
+    if (fingerprint.length > 0) {
+      for (let i = 0; i < this.panelViewModel.items.length; i++) {
+        if (this.panelViewModel.items[i].fingerprint === fingerprint) {
+          return 'favorite_device_item_' + fingerprint;
+        }
+      }
+    }
+    return 'favorites_empty_state';
+  }
+
+  // 重命名弹窗关闭后的焦点回归目标
+  private renameReturnFocusId(): string {
+    return this.favoriteFocusId(this.renameTargetFingerprint);
+  }
+
+  // 删除确认取消/遮罩关闭后的焦点回归目标（取本次待删首项；已不存在回空态）
+  private deleteReturnFocusId(): string {
+    let fingerprint: string = this.pendingDeleteFingerprints.length > 0 ?
+      this.pendingDeleteFingerprints[0] : '';
+    return this.favoriteFocusId(fingerprint);
   }
 
   /** 条目“更多”按钮的无障碍名称，包含设备别名。 */
@@ -111,6 +150,12 @@ export struct FavoriteDevicesSheet {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.renameDialog();
+      },
+      onDidDisappear: (): void => {
+        if (this.activeDialogId >= 0) {
+          this.activeDialogId = -1;
+          requestFocusAfterLayout(this, this.renameReturnFocusId(), 150);
+        }
       }
     };
     this.getUIContext()
@@ -134,7 +179,7 @@ export struct FavoriteDevicesSheet {
         new AdvancedDialogV2Button({
           content: $r('app.string.dialog_cancel'),
           action: () => {
-            this.closeActiveDialog();
+            this.closeActiveDialog(this.renameReturnFocusId());
           }
         }),
         new AdvancedDialogV2Button({
@@ -143,8 +188,10 @@ export struct FavoriteDevicesSheet {
           action: () => {
             if (this.renameValid) {
               this.panelViewModel.renameFavorite(this.renameTargetFingerprint, this.renameValue);
+              announceResource(this.getUIContext(),
+                $r('app.string.a11y_device_renamed', this.renameValue.trim()));
             }
-            this.closeActiveDialog();
+            this.closeActiveDialog(this.renameReturnFocusId());
           }
         })
       ]
@@ -160,6 +207,7 @@ export struct FavoriteDevicesSheet {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: $r('app.string.favorites_rename_placeholder'), text: this.renameValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .defaultFocus(true)
         .accessibilityText($r('app.string.favorites_rename_title'))
         .onChange((value: string) => {
@@ -180,6 +228,12 @@ export struct FavoriteDevicesSheet {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.deleteConfirmDialog();
+      },
+      onDidDisappear: (): void => {
+        if (this.activeDialogId >= 0) {
+          this.activeDialogId = -1;
+          requestFocusAfterLayout(this, this.deleteReturnFocusId(), 150);
+        }
       }
     };
     this.getUIContext()
@@ -202,12 +256,27 @@ export struct FavoriteDevicesSheet {
   }
 
   private confirmDelete(): void {
+    let firstRemovedIndex: number = -1;
+    for (let i = 0; i < this.panelViewModel.items.length; i++) {
+      if (this.pendingDeleteFingerprints.indexOf(this.panelViewModel.items[i].fingerprint) >= 0) {
+        firstRemovedIndex = i;
+        break;
+      }
+    }
     if (this.pendingDeleteIsSingleMenu) {
       if (this.pendingDeleteFingerprints.length > 0) {
         this.panelViewModel.removeOne(this.pendingDeleteFingerprints[0]);
       }
     } else {
       this.panelViewModel.removeSelected();
+    }
+    announceResource(this.getUIContext(), $r('app.string.a11y_favorites_removed'));
+    let remaining: Array<FavoriteDeviceItemViewModel> = this.panelViewModel.items;
+    if (remaining.length === 0) {
+      requestFocusAfterLayout(this, 'favorites_empty_state', 150);
+    } else {
+      let targetIndex: number = firstRemovedIndex >= 0 ? Math.min(firstRemovedIndex, remaining.length - 1) : 0;
+      requestFocusAfterLayout(this, 'favorite_device_item_' + remaining[targetIndex].fingerprint, 150);
     }
     this.pendingDeleteFingerprints = [];
     this.pendingDeleteSingleAlias = '';
@@ -222,14 +291,15 @@ export struct FavoriteDevicesSheet {
       primaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_cancel'),
         action: () => {
-          this.closeActiveDialog();
+          this.closeActiveDialog(this.deleteReturnFocusId());
         }
       }),
       secondaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_confirm'),
         action: () => {
-          this.confirmDelete();
+          // 确认删除由 confirmDelete 统一安排剩余条目/空态焦点，避免与弹窗关闭重复
           this.closeActiveDialog();
+          this.confirmDelete();
         }
       })
     })
@@ -270,6 +340,7 @@ export struct FavoriteDevicesSheet {
         .enabled(this.panelViewModel.canRestoreDefaultAlias(item.fingerprint))
         .onClick(() => {
           this.panelViewModel.restoreDefaultAlias(item.fingerprint);
+          announceResource(this.getUIContext(), $r('app.string.a11y_default_alias_restored'));
         })
       // 广播名不可得时紧随其后说明原因（该项不可点）
       if (!this.panelViewModel.canRestoreDefaultAlias(item.fingerprint)) {
@@ -299,6 +370,9 @@ export struct FavoriteDevicesSheet {
         .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .onClick(() => {
           this.panelViewModel.exitSelection();
+          announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_exited'));
+          requestFocusAfterLayout(this, this.panelViewModel.hasFavorites ?
+            'favorites_selection_enter' : 'favorites_empty_state');
         })
         .id('favorites_selection_cancel')
 
@@ -316,6 +390,8 @@ export struct FavoriteDevicesSheet {
         .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .onClick(() => {
           this.panelViewModel.toggleSelectAll();
+          announceResource(this.getUIContext(),
+            $r('app.string.multi_select_count', this.panelViewModel.selectedCount));
         })
         .id('favorites_selection_all')
 
@@ -371,6 +447,7 @@ export struct FavoriteDevicesSheet {
           .shape(CheckBoxShape.ROUNDED_SQUARE)
           .margin(0)
           .hitTestBehavior(HitTestMode.None)
+          .focusable(false)
           .id('favorite_device_checkbox_' + item.fingerprint)
       }
 
@@ -441,7 +518,23 @@ export struct FavoriteDevicesSheet {
             width: 48,
             height: 48
           })
-          .bindMenu(this.itemMenu(item))
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'favorite_device_more_' + item.fingerprint, (): void => {
+              this.moreMenuFingerprint = item.fingerprint;
+            });
+          })
+          .onClick(() => {
+            this.moreMenuFingerprint = item.fingerprint;
+          })
+          .bindMenu(this.moreMenuFingerprint === item.fingerprint, this.itemMenu(item), {
+            onDisappear: () => {
+              if (this.moreMenuFingerprint === item.fingerprint) {
+                this.moreMenuFingerprint = '';
+              }
+            }
+          })
           .id('favorite_device_more')
       }
     }
@@ -456,9 +549,24 @@ export struct FavoriteDevicesSheet {
     })
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText(this.itemAccessibilityText(item))
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'favorite_device_item_' + item.fingerprint, (): void => {
+        if (this.panelViewModel.selectionMode) {
+          this.panelViewModel.toggleSelect(item.fingerprint);
+          announceResource(this.getUIContext(),
+            $r('app.string.multi_select_count', this.panelViewModel.selectedCount));
+        } else if (this.panelViewModel.probingFingerprint.length === 0) {
+          this.onRequestSend(item.item);
+        }
+      });
+    })
     .onClick(() => {
       if (this.panelViewModel.selectionMode) {
         this.panelViewModel.toggleSelect(item.fingerprint);
+        announceResource(this.getUIContext(),
+          $r('app.string.multi_select_count', this.panelViewModel.selectedCount));
       } else if (this.panelViewModel.probingFingerprint.length === 0) {
         this.onRequestSend(item.item);
       }
@@ -467,6 +575,7 @@ export struct FavoriteDevicesSheet {
       if (!this.panelViewModel.selectionMode) {
         this.contextMenuShown = false;
         this.panelViewModel.enterSelection(item.fingerprint);
+        announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
       }
     }))
     // PC/2in1：鼠标右键打开行内「更多」菜单，与右侧更多入口共用同一份菜单；
@@ -490,7 +599,7 @@ export struct FavoriteDevicesSheet {
           }
         }
       })
-    .id('favorite_device_item')
+    .id('favorite_device_item_' + item.fingerprint)
   }
 
   /** 非多选态顶部入口：显式“多选”按钮，避免仅依赖长按/右键。 */
@@ -509,6 +618,8 @@ export struct FavoriteDevicesSheet {
         .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .onClick(() => {
           this.panelViewModel.enterSelection('');
+          announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
+          requestFocusAfterLayout(this, 'favorites_selection_all');
         })
         .id('favorites_selection_enter')
     }
@@ -548,7 +659,8 @@ export struct FavoriteDevicesSheet {
       } else {
         EmptyState({
           mainText: $r('app.string.favorites_empty_title'),
-          fillHeight: true
+          fillHeight: true,
+          focusId: 'favorites_empty_state'
         })
       }
     }

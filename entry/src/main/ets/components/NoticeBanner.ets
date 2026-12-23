@@ -14,6 +14,13 @@
  */
 
 import { DesignTokens } from '../common/DesignTokens';
+import {
+  a11yFocusBoxStyle,
+  announceForAccessibility,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
+import { resolveTextSync } from '../utils/ResourceUtil';
 
 /** 横幅语义：警告（待处理/待确认）、错误（危险/失败）、信息（中性/禁用引导）。 */
 export enum NoticeBannerTone {
@@ -28,6 +35,16 @@ const NOTICE_COMPACT_ICON_SIZE: number = DesignTokens.font.iconInline;
 const NOTICE_TITLE_LINE_HEIGHT: number = DesignTokens.font.iconInline;
 // 说明行缩进到标题左缘：图标宽度 + 图标与标题间距
 const NOTICE_TEXT_INDENT: number = NOTICE_ICON_SIZE + DesignTokens.space.inner;
+// 稳定 key 的已播记录：同一持久警告 episode 集中在一个可见横幅播报；
+// 由调用方在警告条件真正消失时显式结束 episode，避免 UI 重建/多实例导致重复或漏抑制
+const lastAnnouncedByKey: Map<string, string> = new Map<string, string>();
+
+/** 警告条件真正消失时由调用方结束 episode，使同一警告后续复发可再次播报。 */
+export function endNoticeEpisode(key: string): void {
+  if (key.length > 0) {
+    lastAnnouncedByKey.delete(key);
+  }
+}
 
 /** 语义前景色：图标、次要文字动作与主按钮文字。 */
 export function noticeBannerTextColor(tone: NoticeBannerTone): ResourceColor {
@@ -109,6 +126,63 @@ export struct NoticeBanner {
   @Param dismissId: string = ''
   /** 主操作加载态节点 id */
   @Param loadingId: string = ''
+  /** 可见且出现时是否主动播报标题/说明（仅用于动态出现的失败/警告/待处理横幅） */
+  @Param announceOnAppear: boolean = false
+  /** 稳定 episode key（可选）：同一持久警告在多个可见入口/实例间只播报一次，条件消失由调用方结束 episode */
+  @Param announceKey: string = ''
+  // 当前横幅是否处于可见区域：隐藏页签不播报，切到可见页签时再补播一次
+  @Local private isBannerVisible: boolean = false
+  // 本实例上次播报内容签名：同一实例内容重复触发/文本不变时不重复
+  @Local private lastAnnouncedText: string = ''
+
+  @Monitor('title', 'bodyText', 'hintText', 'announceOnAppear', 'announceKey')
+  onAnnounceInputsChanged(): void {
+    this.announceIfVisible();
+  }
+
+  /** 拼接当前横幅完整播报文本。 */
+  private announceText(): string {
+    let parts: Array<string> = [];
+    let title: string = resolveTextSync(this.getUIContext(), this.title);
+    if (title.length > 0) {
+      parts.push(title);
+    }
+    if (this.bodyText !== undefined) {
+      let body: string = resolveTextSync(this.getUIContext(), this.bodyText);
+      if (body.length > 0) {
+        parts.push(body);
+      }
+    }
+    if (this.hintText !== undefined) {
+      let hint: string = resolveTextSync(this.getUIContext(), this.hintText);
+      if (hint.length > 0) {
+        parts.push(hint);
+      }
+    }
+    return parts.join(resolveTextSync(this.getUIContext(), $r('app.string.a11y_sentence_separator')));
+  }
+
+  /** 仅横幅可见时播报完整标题/说明；同实例按上次文本去重，跨实例按稳定 episode key 去重。 */
+  private announceIfVisible(): void {
+    if (!this.announceOnAppear || !this.isBannerVisible) {
+      return;
+    }
+    let text: string = this.announceText();
+    if (text.length === 0 || this.lastAnnouncedText === text) {
+      return;
+    }
+    if (this.announceKey.length > 0) {
+      let keyedRecord: string | undefined = lastAnnouncedByKey.get(this.announceKey);
+      // 同一 episode 的相同文本已在另一可见横幅播报：同步本实例文本基准，不重复播报
+      if (keyedRecord !== undefined && keyedRecord === text) {
+        this.lastAnnouncedText = text;
+        return;
+      }
+      lastAnnouncedByKey.set(this.announceKey, text);
+    }
+    this.lastAnnouncedText = text;
+    announceForAccessibility(text);
+  }
 
   /** 是否存在底部操作行内容（关闭图标归标题行，不计入底部操作）。 */
   private hasActions(): boolean {
@@ -191,6 +265,13 @@ export struct NoticeBanner {
       })
       .accessibilityText($r('app.string.close'))
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'notice_dismiss', (): void => {
+          this.onDismiss();
+        });
+      })
       .onClick(() => {
         this.onDismiss();
       })
@@ -208,6 +289,7 @@ export struct NoticeBanner {
       .backgroundColor(Color.Transparent)
       .borderRadius(0)
       .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
+      .constraintSize({ minWidth: DesignTokens.size.thumbSm })
       .responseRegion({
         x: 0,
         y: -10,
@@ -230,6 +312,7 @@ export struct NoticeBanner {
       .fontColor(noticeBannerTextColor(this.tone))
       .backgroundColor(noticeBannerSoftBgColor(this.tone))
       .borderRadius(DesignTokens.radius.max)
+      .constraintSize({ minWidth: DesignTokens.size.thumbSm })
       .responseRegion({
         x: 0,
         y: -10,
@@ -265,6 +348,10 @@ export struct NoticeBanner {
     }
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       if (this.useCompactLayout()) {
@@ -359,5 +446,11 @@ export struct NoticeBanner {
       offsetY: 4
     } : { radius: 0, color: Color.Transparent, offsetY: 0 })
     .alignItems(HorizontalAlign.Start)
+    .onVisibleAreaChange([0.0, 0.01], (_isExpanding: boolean, currentRatio: number): void => {
+      this.isBannerVisible = currentRatio > 0;
+      if (this.isBannerVisible) {
+        this.announceIfVisible();
+      }
+    })
   }
 }

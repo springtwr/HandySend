@@ -8,7 +8,7 @@ import { WebQrCodeCard } from '../views/WebQrCodeCard';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
-import { NoticeBanner, NoticeBannerTone } from '../components/NoticeBanner';
+import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from '../components/NoticeBanner';
 import { getPageMargin, isNarrowWidth, PageTitlePadding, WidthBreakpointType } from '../common/Breakpoints';
 import { compactQrSize, isCompactWebWindow } from '../model/WebShareLayout';
 import {
@@ -21,6 +21,7 @@ import { WEB_UPLOAD_KEY } from '../service/transfer/adapters/WebUploadAdapter';
 import { cancelSessions, confirmDisableDirection } from '../service/transfer/ProtocolDisableGuard';
 import { TransferSession } from '../model/transfer/TransferSession';
 import { getStringSync } from '../utils/ResourceUtil';
+import { announceResource } from '../utils/AccessibilityUtil';
 
 // 二维码边长（vp）：sm/md 取设计令牌基准，lg/xl 逐档放大，避免大屏上相对过小
 const QR_SIZE_BY_BREAKPOINT: WidthBreakpointType<number> =
@@ -53,6 +54,8 @@ export struct ShareLinkPage {
   private pathStack: NavPathStack = new NavPathStack()
   // 内容滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
+  // 当前生效的顶部警告 episode key：条件切换/消失时结束旧 episode
+  private activeTopWarningKey: string = ''
 
   onBackPress(): boolean {
     if (this.isNavigatingBack) {
@@ -68,11 +71,24 @@ export struct ShareLinkPage {
     this.viewModel.loadShareInfo();
     // 总开关开启而服务尚未恢复时补一次启动；关闭时页面只出示已关闭提示
     this.viewModel.ensureWebService();
+    this.syncTopWarningEpisode();
   }
 
   aboutToDisappear(): void {
     // 只退订：服务在面板关闭后继续运行
     this.viewModel.unsubscribeFromRepository();
+    // 离开页面时结束当前顶部警告 episode 并复位，重进时同一警告仍存在允许再播一次，避免关闭期间切换残留抑制
+    if (this.activeTopWarningKey.length > 0) {
+      endNoticeEpisode(this.activeTopWarningKey);
+      this.activeTopWarningKey = '';
+    }
+  }
+
+  // 顶部警告相关状态变化：条件真正切换/消失时结束旧 episode，使同一警告复发可再次播报
+  @Monitor('viewModel.webPortFallback', 'viewModel.sendDisabled', 'viewModel.shareUrl',
+    'viewModel.sharedFileCount', 'viewModel.suppressNoFileWarning', 'viewModel.showHttpsHint')
+  onTopWarningStateChange(): void {
+    this.syncTopWarningEpisode();
   }
 
   // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
@@ -148,6 +164,7 @@ export struct ShareLinkPage {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+      announceResource(this.getUIContext(), $r('app.string.copy_success'));
     } catch (_e) {
       // 提示展示失败不影响复制结果
     }
@@ -188,12 +205,19 @@ export struct ShareLinkPage {
       .alignItems(HorizontalAlign.Start)
 
       Toggle({ type: ToggleType.Switch, isOn: this.viewModel.autoAcceptUpload })
+        .responseRegion({
+          x: -8,
+          y: -14,
+          width: 52,
+          height: DesignTokens.size.thumbSm
+        })
         .onChange((isOn: boolean) => {
           this.viewModel.setAutoAcceptUpload(isOn);
         })
         .id('web_access_auto_accept_upload_toggle')
     }
     .width('100%')
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
     .alignItems(VerticalAlign.Center)
     .accessibilityGroup(true, {
       stateControllerId: 'web_access_auto_accept_upload_toggle',
@@ -229,15 +253,35 @@ export struct ShareLinkPage {
       .id(id)
   }
 
-  /** 顶部是否会出现警告横幅：端口回退优先，其次是无文件/证书提示。 */
-  private hasTopWarning(): boolean {
+  /** 当前顶部警告的 episode key（无警告时返回空串）：端口回退优先，其次是无文件/证书提示。 */
+  private topWarningKey(): string {
     if (this.viewModel.webPortFallback) {
-      return true;
+      return 'share_port_fallback';
     }
     if (this.viewModel.sendDisabled || !this.isSendRunning()) {
-      return false;
+      return '';
     }
-    return this.viewModel.shouldShowNoFileWarning() || this.viewModel.showHttpsHint;
+    if (this.viewModel.shouldShowNoFileWarning()) {
+      return 'share_no_file';
+    }
+    if (this.viewModel.showHttpsHint) {
+      return 'share_https_hint';
+    }
+    return '';
+  }
+
+  /** 顶部是否会出现警告横幅：端口回退优先，其次是无文件/证书提示。 */
+  private hasTopWarning(): boolean {
+    return this.topWarningKey().length > 0;
+  }
+
+  // 仅在顶部警告条件真正切换/消失时结束旧 episode，避免页面重建/切换导致重复或漏抑制
+  private syncTopWarningEpisode(): void {
+    let nextKey: string = this.topWarningKey();
+    if (this.activeTopWarningKey.length > 0 && this.activeTopWarningKey !== nextKey) {
+      endNoticeEpisode(this.activeTopWarningKey);
+    }
+    this.activeTopWarningKey = nextKey;
   }
 
   /** 端口回退标题：默认端口被占用。 */
@@ -263,19 +307,25 @@ export struct ShareLinkPage {
       NoticeBanner({
         tone: NoticeBannerTone.warning,
         title: this.portFallbackTitle(),
-        bodyText: this.portFallbackBody()
+        bodyText: this.portFallbackBody(),
+        announceOnAppear: true,
+        announceKey: 'share_port_fallback'
       })
     } else if (!this.viewModel.sendDisabled && this.isSendRunning()) {
       if (this.viewModel.shouldShowNoFileWarning()) {
         NoticeBanner({
           tone: NoticeBannerTone.warning,
-          title: $r('app.string.web_access_no_file_warning')
+          title: $r('app.string.web_access_no_file_warning'),
+          announceOnAppear: true,
+          announceKey: 'share_no_file'
         })
       } else if (this.viewModel.showHttpsHint) {
         NoticeBanner({
           tone: NoticeBannerTone.warning,
           title: $r('app.string.web_share_https_title'),
-          bodyText: $r('app.string.web_share_https_hint')
+          bodyText: $r('app.string.web_share_https_hint'),
+          announceOnAppear: true,
+          announceKey: 'share_https_hint'
         })
       }
     }
@@ -338,6 +388,12 @@ export struct ShareLinkPage {
       .alignItems(HorizontalAlign.Start)
 
       Toggle({ type: ToggleType.Switch, isOn: this.viewModel.uploadAllowed })
+        .responseRegion({
+          x: -8,
+          y: -14,
+          width: 52,
+          height: DesignTokens.size.thumbSm
+        })
         .onChange((isOn: boolean) => {
           this.viewModel.setUploadAllowed(isOn).catch((_e: Error) => {
           });
@@ -345,6 +401,7 @@ export struct ShareLinkPage {
         .id('web_access_allow_upload_toggle')
     }
     .width('100%')
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
     .alignItems(VerticalAlign.Center)
     .accessibilityGroup(true, {
       stateControllerId: 'web_access_allow_upload_toggle',

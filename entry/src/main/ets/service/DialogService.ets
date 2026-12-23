@@ -20,11 +20,21 @@ import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { DesignTokens } from '../common/DesignTokens';
 import { DIALOG_WIDTH_COMPACT_VP, DIALOG_WIDTH_STANDARD_VP } from '../common/PopupLayout';
+import { announceForAccessibility, announceResource } from '../utils/AccessibilityUtil';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:DialogService', '弹窗');
 
 export class DialogService {
   private static ctx: UIContext | null = null;
+  // PIN 错误提示延后播报定时器：弹窗取消/关闭/重开时清理，避免播报过期错误
+  private static pinErrorTimer: number = -1;
+
+  private static clearPinErrorTimer(): void {
+    if (DialogService.pinErrorTimer >= 0) {
+      clearTimeout(DialogService.pinErrorTimer);
+      DialogService.pinErrorTimer = -1;
+    }
+  }
 
   static init(uiContext: UIContext): void {
     DialogService.ctx = uiContext;
@@ -63,12 +73,14 @@ export class DialogService {
   // 取消语义：取消按钮回调空串；同时注册 onWillDismiss——用户点击弹窗外空白/系统返回键等
   // 交互式关闭时也回调空串再关闭，保证发送流程的 PIN 等待方始终能收到结果，不会挂起。
   static showPinDialog(deviceName: string, errorHint: string, callback: (pin: string) => void): void {
+    DialogService.clearPinErrorTimer();
     let settled: boolean = false;
     let settleOnce = (pin: string): void => {
       if (settled) {
         return;
       }
       settled = true;
+      DialogService.clearPinErrorTimer();
       callback(pin);
     };
     let params = new PinParams(deviceName, errorHint, settleOnce);
@@ -84,6 +96,14 @@ export class DialogService {
     // 打开失败（UIContext 未就绪）时按取消语义回调，保证 PIN 等待方不挂起
     if (!opened) {
       settleOnce('');
+    } else if (errorHint.length > 0) {
+      // 延后播报，避免与标题/输入框默认焦点朗读抢占；输入框同时以 accessibilityDescription 携带错误原因
+      DialogService.pinErrorTimer = setTimeout(() => {
+        DialogService.pinErrorTimer = -1;
+        if (!settled) {
+          announceForAccessibility(errorHint);
+        }
+      }, 350);
     }
   }
 
@@ -208,6 +228,9 @@ export class DialogService {
       return;
     }
     promptAction.showToast({ message: message, duration: duration, alignment: Alignment.Center });
+    if (DialogService.ctx !== null) {
+      announceResource(DialogService.ctx, message);
+    }
   }
 
   // ── 通用关闭方法: 使用存储在 params 中的 contentNode 关闭弹窗 ──
@@ -286,6 +309,7 @@ function buildPinDialog(params: PinParams) {
       .fontSize(DesignTokens.font.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.sm })
+      .accessibilityDefaultFocus(true)
       .id('pin_dialog_title')
     Text(params.deviceName)
       .fontSize(DesignTokens.font.subtitleM)
@@ -304,8 +328,10 @@ function buildPinDialog(params: PinParams) {
     TextInput({ placeholder: $r('app.string.pin_dialog_placeholder') })
       .type(InputType.Password)
       .borderRadius(DesignTokens.radius.max)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .margin({ bottom: DesignTokens.space.md })
       .accessibilityText($r('app.string.a11y_input_pin'))
+      .accessibilityDescription(params.errorHint.length > 0 ? params.errorHint : '')
       .id('pin_input')
       .defaultFocus(true)
       .enableKeyboardOnFocus(true)
@@ -357,6 +383,7 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
       .fontSize(DesignTokens.font.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.lg })
+      .accessibilityDefaultFocus(true)
       .id('close_confirm_title')
     Row({ space: DesignTokens.space.sm }) {
       // 次要操作按钮采用无填充样式（ButtonStyleMode.NORMAL），底色即所在卡片背景
@@ -401,6 +428,7 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
       .fontSize(DesignTokens.font.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.md })
+      .accessibilityDefaultFocus(true)
       .id('protocol_disable_confirm_title')
     Text(params.messageText)
       .fontSize(DesignTokens.font.bodyM)

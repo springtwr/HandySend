@@ -45,9 +45,16 @@ import {
 import { SessionStatusBadge, sessionBadgeText } from './SessionStatusBadge';
 import { copyText } from '../../utils/ClipboardUtil';
 import { resolveTextSync } from '../../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation,
+  stopActivationKeyBubble
+} from '../../utils/AccessibilityUtil';
 
-// 放大卡片动作按钮高度（vp）：较紧凑卡片更易触达，同时保持轻巧
-const EXPANDED_ACTION_BUTTON_HEIGHT: number = 34;
+// 放大卡片动作按钮高度（vp）：与全局触控热区一致
+const EXPANDED_ACTION_BUTTON_HEIGHT: number = DesignTokens.size.thumbSm;
 
 @ComponentV2
 export struct TransferCenterList {
@@ -109,15 +116,19 @@ export struct TransferCenterList {
       return;
     }
     if (!copyText(textPreview)) {
+      let failed = $r('app.string.copy_failed');
       this.getUIContext()
         .getPromptAction()
-        .showToast({ message: $r('app.string.copy_failed'), duration: 2000 });
+        .showToast({ message: failed, duration: 2000 });
+      announceResource(this.getUIContext(), failed);
       return;
     }
     this.viewModel.confirm(sessionId);
+    let success = $r('app.string.copy_success');
     this.getUIContext()
       .getPromptAction()
-      .showToast({ message: $r('app.string.copy_success'), duration: 2000 });
+      .showToast({ message: success, duration: 2000 });
+    announceResource(this.getUIContext(), success);
   }
 
   /** 空态（合并列表无任何条目）：与条目并列的列表行级空态，套用同款卡片。 */
@@ -126,9 +137,9 @@ export struct TransferCenterList {
     EmptyState({
       mainText: $r('app.string.transfer_center_empty_title'),
       hintText: $r('app.string.transfer_center_empty_hint'),
-      useCard: true
+      useCard: true,
+      focusId: 'transfer_center_empty_state'
     })
-      .id('transfer_center_empty_state')
   }
 
   /**
@@ -146,8 +157,28 @@ export struct TransferCenterList {
           duration: 2000,
           alignment: Alignment.Center
         });
+      announceResource(this.getUIContext(), $r('app.string.transfer_center_select_not_deletable'));
     } catch (_e) {
       // 提示展示失败不影响流程
+    }
+  }
+
+  /** 行点击/键盘确认：多选模式下切换勾选并播报数量；不可勾选行给出提示；否则打开会话。 */
+  private activateSessionRow(row: SessionRowModel | undefined): void {
+    if (row === undefined) {
+      return;
+    }
+    let sessionId: string = row.sessionId;
+    if (this.viewModel.selectionMode) {
+      if (rowDeletable(row)) {
+        this.viewModel.toggleSelect(sessionId);
+        announceResource(this.getUIContext(),
+          $r('app.string.multi_select_count', this.viewModel.selectedCount));
+      } else {
+        this.showNotDeletableHint();
+      }
+    } else {
+      this.onOpenSession(sessionId);
     }
   }
 
@@ -160,6 +191,10 @@ export struct TransferCenterList {
     return actions.canConfirm || actions.canDecline || actions.canCancel;
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       List({ space: DesignTokens.space.tiny, scroller: this.scroller }) {
@@ -184,6 +219,7 @@ export struct TransferCenterList {
                     .margin(0)
                     .enabled(rowDeletable(ri.item.session))
                     .hitTestBehavior(HitTestMode.None)
+                    .focusable(false)
                     .id('transfer_center_session_checkbox_' + ri.item.session.sessionId)
                 }
 
@@ -196,7 +232,7 @@ export struct TransferCenterList {
                         SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
                           .fontSize(DesignTokens.font.bodyL)
                           .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_text') :
-                            $r('app.color.brand_solid')])
+                            $r('app.color.brand_text')])
                           .accessibilityLevel('no')
                       }
                       .width(28)
@@ -329,7 +365,7 @@ export struct TransferCenterList {
                         Text(rowStageText(ri.item.session))
                           .fontSize(DesignTokens.font.bodyS)
                           .fontWeight(FontWeight.Medium)
-                          .fontColor($r('app.color.brand_solid'))
+                          .fontColor($r('app.color.brand_text'))
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
                           .padding({
@@ -349,7 +385,7 @@ export struct TransferCenterList {
                           Text(Math.round(rowPercent(ri.item.session)) + '%')
                             .fontSize(DesignTokens.font.titleM)
                             .fontWeight(FontWeight.Medium)
-                            .fontColor($r('app.color.brand_solid'))
+                            .fontColor($r('app.color.brand_text'))
                             .maxLines(1)
                           Blank()
                           if (this.viewModel.liveSpeedText(ri.item.session).length > 0) {
@@ -380,6 +416,7 @@ export struct TransferCenterList {
                           total: 100,
                           type: ProgressType.Linear
                         })
+                          .accessibilityLevel('no')
                           .width('100%')
                           .height(DesignTokens.size.progressBarHeightLarge)
                           .color($r('app.color.brand_solid'))
@@ -408,6 +445,9 @@ export struct TransferCenterList {
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.text_secondary'))
+                              .onKeyEvent((event: KeyEvent): void => {
+                                stopActivationKeyBubble(event);
+                              })
                               .onClick(() => {
                                 this.viewModel.confirm(ri.item.session?.sessionId ?? '');
                               })
@@ -416,6 +456,9 @@ export struct TransferCenterList {
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                               .accessibilityLevel('yes')
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                              .onKeyEvent((event: KeyEvent): void => {
+                                stopActivationKeyBubble(event);
+                              })
                               .onClick(() => {
                                 this.copyTextInRow(ri.item.session?.textPreview ?? '',
                                   ri.item.session?.sessionId ?? '');
@@ -428,6 +471,9 @@ export struct TransferCenterList {
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.danger_text'))
+                              .onKeyEvent((event: KeyEvent): void => {
+                                stopActivationKeyBubble(event);
+                              })
                               .onClick(() => {
                                 this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                               })
@@ -441,6 +487,9 @@ export struct TransferCenterList {
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
                             .accessibilityLevel('yes')
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+                            .onKeyEvent((event: KeyEvent): void => {
+                              stopActivationKeyBubble(event);
+                            })
                             .onClick(() => {
                               this.viewModel.confirm(ri.item.session?.sessionId ?? '');
                             })
@@ -451,6 +500,9 @@ export struct TransferCenterList {
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.text_secondary'))
+                            .onKeyEvent((event: KeyEvent): void => {
+                              stopActivationKeyBubble(event);
+                            })
                             .onClick(() => {
                               this.viewModel.decline(ri.item.session?.sessionId ?? '');
                             })
@@ -463,6 +515,9 @@ export struct TransferCenterList {
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.danger_text'))
+                            .onKeyEvent((event: KeyEvent): void => {
+                              stopActivationKeyBubble(event);
+                            })
                             .onClick(() => {
                               this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                             })
@@ -561,27 +616,23 @@ export struct TransferCenterList {
               .borderRadius(DesignTokens.radius.lg)
               .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
               .alignItems(rowIsExpanded(ri.item.session) ? VerticalAlign.Top : VerticalAlign.Center)
+              .focusable(true)
+              .focusBox(a11yFocusBoxStyle())
+              .onKeyEvent((event: KeyEvent): void => {
+                handleKeyboardActivation(event, this,
+                  'transfer_center_session_item_' + (ri.item.session !== undefined ? ri.item.session.sessionId : ''),
+                  (): void => {
+                    this.activateSessionRow(ri.item.session);
+                  });
+              })
               .onClick(() => {
-                // 行标识与可勾选判定在行作用域内先行取定：ArkTS 不保留闭包内的判空收窄，
-                // 回调内直接读 ri.item.session 会退化为可选类型
-                let sessionId: string = ri.item.session?.sessionId ?? '';
-                let deletable: boolean = rowDeletable(ri.item.session);
-                // 多选模式下切换勾选；不可勾选行（进行中 / 待确认）给出明确提示而不静默无响应。
-                // 非多选模式进入详情——注册表内可见会话进入实时详情，持久化历史条目进入只读摘要详情
-                if (this.viewModel.selectionMode) {
-                  if (deletable) {
-                    this.viewModel.toggleSelect(sessionId);
-                  } else {
-                    this.showNotDeletableHint();
-                  }
-                } else {
-                  this.onOpenSession(sessionId);
-                }
+                this.activateSessionRow(ri.item.session);
               })
               // 长按进入多选模式（可勾选行同时选中自身），已在多选模式中时不重复响应
               .gesture(LongPressGesture().onAction(() => {
                 if (!this.viewModel.selectionMode) {
                   this.viewModel.enterSelection(ri.item.session?.sessionId ?? '');
+                  announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
                 }
               }))
               // PC/2in1：鼠标右键与触摸长按等价，右键点击（抬起）即进入多选；其他按键不处理
@@ -589,6 +640,7 @@ export struct TransferCenterList {
                 if (event.button === MouseButton.Right && event.action === MouseAction.Release &&
                   !this.viewModel.selectionMode) {
                   this.viewModel.enterSelection(ri.item.session?.sessionId ?? '');
+                  announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
                 }
               })
               // 多选态由复选框子组件提供 checked 状态；非多选态无复选框，不显式设置 checked 语义
@@ -599,7 +651,7 @@ export struct TransferCenterList {
               .accessibilityText(this.rowAccessibilityText(ri.item.session))
               .accessibilityStateDescription(this.viewModel.selectionMode && !rowDeletable(ri.item.session) ?
                 $r('app.string.transfer_center_select_not_deletable') : undefined)
-              .id('transfer_center_session_item')
+              .id('transfer_center_session_item_' + ri.item.session.sessionId)
             }
           }
         })

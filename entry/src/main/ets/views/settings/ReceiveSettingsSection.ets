@@ -26,6 +26,13 @@ import {
 import { DEFAULT_AUTO_CONFIRM_MODE } from '../../model/SettingsDefaults';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 interface AutoConfirmOption {
   value: string
@@ -56,6 +63,7 @@ const AUTO_CONFIRM_OPTIONS: Array<AutoConfirmOption> = [
 // LocalSend 接收设置片段（无卡片容器）：自动确认请求与接收 PIN。
 // 作为 LocalSend 卡片内容嵌入；自动确认说明位于选择弹层，PIN 说明以标题后问号气泡展示。
 // 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
+
 @ComponentV2
 export struct ReceiveSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -70,10 +78,17 @@ export struct ReceiveSettingsSection {
   @Local pendingPinValue: string = ''
   // 当前打开的弹窗 id（关闭时使用）
   private activeDialogId: number = -1
+  // 弹窗关闭后焦点回归的入口节点 id
+  private dialogReturnFocusId: string = 'settings_auto_confirm_entry'
+  // 自动确认半屏关闭后将立即弹出警告确认框：此时跳过半屏自身的焦点回归，交由警告弹窗关闭时统一回归
+  private suppressSheetFocusReturn: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
+    // 保留已置位的转场抑制标记（选高风险项先隐藏半屏再弹确认的竞态）
+    this.suppressSheetFocusReturn = this.suppressSheetFocusReturn || this.isShowAutoConfirmSheet;
     this.isShowAutoConfirmSheet = false;
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -81,6 +96,7 @@ export struct ReceiveSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -100,6 +116,13 @@ export struct ReceiveSettingsSection {
     return AUTO_CONFIRM_OPTIONS[0].label;
   }
 
+  private selectAutoConfirmOption(value: string): void {
+    // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值；普通选择复位残留抑制标记
+    this.isShowAutoConfirmSheet = false;
+    this.suppressSheetFocusReturn = false;
+    this.applyAutoConfirm(value);
+  }
+
   // 切换自动确认模式：off 直接生效；paired/on 需先弹确认
   private applyAutoConfirm(next: string): void {
     if (next === this.viewModel.autoConfirmMode) {
@@ -111,6 +134,7 @@ export struct ReceiveSettingsSection {
     }
     // paired / on：先弹确认，确认回调里才落地
     this.pendingAutoConfirmMode = next;
+    this.suppressSheetFocusReturn = true;
     this.openAutoConfirmDialog();
   }
 
@@ -149,10 +173,15 @@ export struct ReceiveSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.autoConfirmMode === item.value)
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'settings_auto_confirm_option_' + item.value, (): void => {
+                    this.selectAutoConfirmOption(item.value);
+                  });
+                })
                 .onClick(() => {
-                  // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
-                  this.isShowAutoConfirmSheet = false;
-                  this.applyAutoConfirm(item.value);
+                  this.selectAutoConfirmOption(item.value);
                 })
                 .id('settings_auto_confirm_option')
 
@@ -184,9 +213,13 @@ export struct ReceiveSettingsSection {
   // ── DialogV2 弹窗：自动确认警告（A 类 ConfirmDialogV2） ──
 
   private openAutoConfirmDialog(): void {
+    this.dialogReturnFocusId = 'settings_auto_confirm_entry';
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.autoConfirmWarningDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -196,13 +229,27 @@ export struct ReceiveSettingsSection {
         this.activeDialogId = id;
       })
       .catch(() => {
+        // 弹窗打开失败：复位转场抑制标记并安排入口焦点，避免残留或丢失回归
+        this.suppressSheetFocusReturn = false;
+        requestFocusAfterLayout(this, 'settings_auto_confirm_entry', 150);
       });
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, this.dialogReturnFocusId, 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, this.dialogReturnFocusId, 150);
+      }
     }
   }
 
@@ -236,9 +283,13 @@ export struct ReceiveSettingsSection {
 
   private openPinInputDialog(): void {
     this.pendingPinValue = this.viewModel.receivePin;
+    this.dialogReturnFocusId = 'settings_pin_entry';
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.pinInputDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -286,6 +337,8 @@ export struct ReceiveSettingsSection {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: $r('app.string.receive_pin_placeholder'), text: this.pendingPinValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .defaultFocus(true)
         .accessibilityText($r('app.string.receive_pin_label'))
         .id('settings_pin_input')
         .onChange((value: string) => {
@@ -314,6 +367,7 @@ export struct ReceiveSettingsSection {
             .layoutWeight(1)
             .margin({ right: DesignTokens.space.xxs })
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -326,6 +380,13 @@ export struct ReceiveSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_auto_confirm_entry', (): void => {
+          this.isShowAutoConfirmSheet = true;
+        });
+      })
       .onClick(() => {
         this.isShowAutoConfirmSheet = true;
       })
@@ -341,7 +402,14 @@ export struct ReceiveSettingsSection {
           title: $r('app.string.auto_confirm_title'),
           subtitle: ''
         },
-        showClose: true
+        showClose: true,
+        onDisappear: (): void => {
+          if (this.suppressSheetFocusReturn) {
+            this.suppressSheetFocusReturn = false;
+            return;
+          }
+          requestFocusAfterLayout(this, 'settings_auto_confirm_entry', 150);
+        }
       })
 
       Divider().color($r('app.color.border_light'))
@@ -370,6 +438,7 @@ export struct ReceiveSettingsSection {
           }
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([$r('app.color.text_secondary')])
         }
@@ -381,6 +450,13 @@ export struct ReceiveSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_pin_entry', (): void => {
+          this.openPinInputDialog();
+        });
+      })
       .onClick(() => {
         this.openPinInputDialog();
       })

@@ -4,6 +4,11 @@ import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { CertificateViewModel } from '../../viewmodel/CertificateViewModel';
 import { AlertDialogV2, AdvancedDialogV2Button, promptAction, uiObserver, window } from '@kit.ArkUI';
 import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
+import {
+  announceResource,
+  requestFocusAfterLayout,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 // @Builder 按引用传递所需的参数类（对象字面量需显式类型，禁止匿名对象）
 // 按值传递时状态变量变化不会触发 @Builder 内部 UI 刷新，因此封装为对象传参。
@@ -35,6 +40,9 @@ export struct CertificateSheet {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.resetCertConfirmDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -47,10 +55,19 @@ export struct CertificateSheet {
       });
   }
 
+  private handleDialogDismissed(): void {
+    if (this.activeDialogId >= 0) {
+      this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_reset_certificate_btn', 150);
+    }
+  }
+
   private closeActiveDialog(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
+      let dialogId: number = this.activeDialogId;
       this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      requestFocusAfterLayout(this, 'settings_reset_certificate_btn', 150);
     }
   }
 
@@ -69,6 +86,7 @@ export struct CertificateSheet {
   private showToast(message: ResourceStr): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message });
+      announceResource(this.getUIContext(), message);
     } catch (_e) {
       // 忽略
     }
@@ -134,6 +152,10 @@ export struct CertificateSheet {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.sm })
+  }
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
   }
 
   build() {

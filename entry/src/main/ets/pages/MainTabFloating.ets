@@ -111,6 +111,14 @@ import { MainTabViewModel } from '../viewmodel/MainTabViewModel';
 import { TransferCenterViewModel } from '../viewmodel/TransferCenterViewModel';
 import { SendViewModel, shouldShowPartialProtocolDisabledHint } from '../viewmodel/SendViewModel';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  requestFocusForAccessibility,
+  runAfterLayout
+} from '../utils/AccessibilityUtil';
+import { endNoticeEpisode } from '../components/NoticeBanner';
 import { requestCloseOverlays } from '../utils/OverlayCloseBus';
 import { isSessionDetailOpen } from '../utils/SessionDetailStack';
 import { getLogger } from '../utils/Logger';
@@ -356,6 +364,7 @@ struct MainTabFloating {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     clearLocalSendRestartConfirmPresenter();
     this.viewModel.stop();
     this.sendViewModel.unsubscribeFavorites();
@@ -439,6 +448,7 @@ struct MainTabFloating {
       } catch (e) {
         logger.warn('收起主页弹层异常：' + String(e));
       }
+      cancelFocusRequests(this);
       requestCloseOverlays();
     }
     if (pending.target === NAV_TARGET_SESSION_DETAIL && pending.sessionId.length > 0) {
@@ -468,6 +478,14 @@ struct MainTabFloating {
   @Monitor('viewModel.autoOpenSessionVersion')
   onAutoOpenSessionChanged(): void {
     this.tryOpenPendingSessionDetail();
+  }
+
+  // 设置待生效警告消失时结束 episode，下一次真实出现可再次播报
+  @Monitor('pendingReasonCount')
+  onPendingReasonCountChange(): void {
+    if (this.pendingReasonCount <= 0) {
+      endNoticeEpisode('settings_pending');
+    }
   }
 
   /**
@@ -518,6 +536,7 @@ struct MainTabFloating {
     } catch (e) {
       logger.warn('收起主页弹层异常：' + String(e));
     }
+    cancelFocusRequests(this);
     requestCloseOverlays();
     // 按到达顺序逐条推入：后打开的页面覆盖先打开的页面，用户返回时逐条处理
     for (let i = 0; i < validIds.length; i++) {
@@ -574,6 +593,7 @@ struct MainTabFloating {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.drag_drop_unsupported'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.drag_drop_unsupported'));
         return;
       }
       // 放下即跳转发送页：回到主页根并切到发送页签，让用户看到刚加入的内容
@@ -596,6 +616,7 @@ struct MainTabFloating {
     } catch (e) {
       logger.warn('收起主页弹层异常：' + String(e));
     }
+    cancelFocusRequests(this);
     requestCloseOverlays();
     // 子页面全部退出（与通知深链一致：先收弹层再清栈，避免残留弹层失去宿主）
     this.pathStack.clear(false);
@@ -804,6 +825,7 @@ struct MainTabFloating {
     this.getUIContext()
       .getPromptAction()
       .showToast({ message: message, duration: 2000 });
+    announceResource(this.getUIContext(), message);
   }
 
   // 互传发现扫描随发送页可见性启停：仅首页 Tab 区域可见且发送页激活时扫描，其余情况停止。
@@ -859,10 +881,105 @@ struct MainTabFloating {
    */
   onBackPress(): boolean {
     if (this.pathStack.size() === 0 && this.transferSelectionActive()) {
-      this.transferViewModel.exitSelection();
+      this.exitTransferSelectionMode();
       return true;
     }
     return false;
+  }
+
+  /** 退出任务多选并播报模式变化，随后把焦点移回列表首项或空态。 */
+  private exitTransferSelectionMode(): void {
+    this.transferViewModel.exitSelection();
+    announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_exited'));
+    this.focusFirstTaskRow();
+  }
+
+  /** 进入任务多选并播报模式变化，随后把焦点移回列表首项或空态。 */
+  private enterTransferSelectionMode(): void {
+    this.transferViewModel.enterSelection('');
+    announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
+    this.focusFirstTaskRow();
+  }
+
+  /** 记录当前可见窗口内优先保留的会话行（避开即将被删除的勾选项）。 */
+  private visibleTaskAnchorId(): string {
+    let rows = this.transferViewModel.rows;
+    if (rows.length === 0) {
+      return '';
+    }
+    let start: number = Math.max(0, Math.min(this.taskFirstVisibleIndex, rows.length - 1));
+    for (let offset = 0; offset <= 4; offset++) {
+      let forward: number = start + offset;
+      if (forward < rows.length) {
+        let row = rows[forward];
+        if (row.session !== undefined && !this.transferViewModel.isSelected(row.session.sessionId)) {
+          return row.session.sessionId;
+        }
+      }
+      if (offset > 0) {
+        let backward: number = start - offset;
+        if (backward >= 0) {
+          let row = rows[backward];
+          if (row.session !== undefined && !this.transferViewModel.isSelected(row.session.sessionId)) {
+            return row.session.sessionId;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  /** 删除/切换多选后在延迟回调中读取最新可见行并聚焦已挂载窗口内会话行；无会话时回空态。 */
+  private focusFirstTaskRow(delayMs: number = 60, preferredSessionId: string = ''): void {
+    runAfterLayout(this, (): void => {
+      let rows = this.transferViewModel.rows;
+      if (rows.length === 0) {
+        requestFocusForAccessibility('transfer_center_empty_state');
+        return;
+      }
+      let start: number = Math.max(0, Math.min(this.taskFirstVisibleIndex, rows.length - 1));
+      // 只在当前可见/已挂载窗口附近（列表 cachedCount(4)）使用删除前锚点，避免跨屏删除后锚点未挂载
+      let windowStart: number = Math.max(0, start - 4);
+      let windowEnd: number = Math.min(rows.length - 1, start + 4);
+      if (preferredSessionId.length > 0) {
+        for (let i = windowStart; i <= windowEnd; i++) {
+          let row = rows[i];
+          if (row.session !== undefined && row.session.sessionId === preferredSessionId) {
+            requestFocusForAccessibility('transfer_center_session_item_' + preferredSessionId);
+            return;
+          }
+        }
+      }
+      // 只选当前可见/已挂载窗口附近（列表 cachedCount(4)）会话行
+      for (let offset = 0; offset <= 4; offset++) {
+        let forward: number = start + offset;
+        if (forward < rows.length) {
+          let row = rows[forward];
+          if (row.session !== undefined) {
+            requestFocusForAccessibility('transfer_center_session_item_' + row.session.sessionId);
+            return;
+          }
+        }
+        if (offset > 0) {
+          let backward: number = start - offset;
+          if (backward >= 0) {
+            let row = rows[backward];
+            if (row.session !== undefined) {
+              requestFocusForAccessibility('transfer_center_session_item_' + row.session.sessionId);
+              return;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < rows.length; i++) {
+        let row = rows[i];
+        if (row.session !== undefined) {
+          requestFocusForAccessibility('transfer_center_session_item_' + row.session.sessionId);
+          return;
+        }
+      }
+      requestFocusForAccessibility('transfer_center_empty_state');
+    }, delayMs);
   }
 
   /** 从服务运行快照刷新壳层待生效状态；会话变化也走这里更新“传输中”。 */
@@ -1158,6 +1275,7 @@ struct MainTabFloating {
       message: $r('app.string.send_refreshing_devices_toast'),
       duration: 1500
     });
+    announceResource(this.getUIContext(), $r('app.string.send_refreshing_devices_toast'));
   }
 
   /**
@@ -1212,7 +1330,7 @@ struct MainTabFloating {
         this.openClearHistoryConfirmDialog();
       },
       onEnterSelection: () => {
-        this.transferViewModel.enterSelection('');
+        this.enterTransferSelectionMode();
       }
     };
   }
@@ -1301,9 +1419,12 @@ struct MainTabFloating {
       secondaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_confirm'),
         action: () => {
-          // 先关闭弹窗再执行删除，避免删除刷新与弹窗关闭竞争
+          // 先记录删除前可见锚点，再关闭弹窗执行删除，避免刷新与弹窗关闭竞争
+          let anchorId: string = this.visibleTaskAnchorId();
           this.closeDeleteSelectedDialog();
           this.transferViewModel.deleteSelected();
+          announceResource(this.getUIContext(), $r('app.string.a11y_history_deleted'));
+          this.focusFirstTaskRow(150, anchorId);
         }
       })
     })
@@ -1329,9 +1450,12 @@ struct MainTabFloating {
       secondaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_confirm'),
         action: () => {
-          // 先关闭弹窗再执行清空，避免清空刷新与弹窗关闭竞争
+          // 先记录清空前可见锚点，再关闭弹窗执行清空，避免刷新与弹窗关闭竞争
+          let anchorId: string = this.visibleTaskAnchorId();
           this.closeClearHistoryDialog();
           this.transferViewModel.clearHistory();
+          announceResource(this.getUIContext(), $r('app.string.a11y_history_deleted'));
+          this.focusFirstTaskRow(150, anchorId);
         }
       })
     })
@@ -1390,6 +1514,8 @@ struct MainTabFloating {
           this.transferViewModel.allSelected, {
           onSelectAll: () => {
             this.transferViewModel.toggleSelectAll();
+            announceResource(this.getUIContext(),
+              $r('app.string.multi_select_count', this.transferViewModel.selectedCount));
           },
           onDeleteSelected: () => {
             this.openDeleteSelectedConfirmDialog();
@@ -1442,7 +1568,7 @@ struct MainTabFloating {
         icon: $r('sys.symbol.chevron_backward'),
         label: $r('app.string.multi_select_cancel'),
         action: () => {
-          this.transferViewModel.exitSelection();
+          this.exitTransferSelectionMode();
         }
       };
     }
@@ -1567,16 +1693,17 @@ struct MainTabFloating {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     // 切走前保存滚动位置，供切回时恢复
     .onWillHide(() => {
+      cancelFocusRequests(this);
       this.saveTabScroll(0);
     })
   }
 
-  // 页签栏统一样式：选中色显式取品牌实底，避免 HdsTabs 深色默认选中色偏浅；
+  // 页签栏统一样式：选中色取品牌文字色（深色下比 brand_solid 更亮、满足文字对比度）；
   // 未选中态沿用系统默认，保持与原有图标/文字灰阶一致
   private tabBarStyle(icon: ResourceStr, label: ResourceStr): BottomTabBarStyle {
     return new BottomTabBarStyle(icon, label)
-      .labelStyle({ selectedColor: $r('app.color.brand_solid') })
-      .iconStyle({ selectedColor: $r('app.color.brand_solid') });
+      .labelStyle({ selectedColor: $r('app.color.brand_text') })
+      .iconStyle({ selectedColor: $r('app.color.brand_text') });
   }
 
   // 任务页签标签：存在活跃会话时附带数量角标
@@ -1623,6 +1750,7 @@ struct MainTabFloating {
     .clip(false)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onWillHide(() => {
+      cancelFocusRequests(this);
       this.saveTabScroll(1);
     })
   }
@@ -1659,6 +1787,7 @@ struct MainTabFloating {
     .clip(false)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onWillHide(() => {
+      cancelFocusRequests(this);
       this.saveTabScroll(2);
     })
   }

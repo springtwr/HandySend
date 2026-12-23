@@ -39,6 +39,12 @@ import {
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
 import { getStringSync } from '../../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 // 类型入口磁贴：高度、图标与字号随宽度断点放大，避免宽屏下六格被压成扁条
 const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(96, 96, 112, 128);
@@ -177,6 +183,7 @@ export struct SendContentZone {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     if (this.stagingLoadingTimer >= 0) {
       clearTimeout(this.stagingLoadingTimer);
       this.stagingLoadingTimer = -1;
@@ -400,6 +407,7 @@ export struct SendContentZone {
     action: () => void) {
     Column() {
       SymbolGlyph(icon)
+        .accessibilityLevel('no')
         .fontSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
         .fontColor([emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary')])
       Text(label)
@@ -415,6 +423,13 @@ export struct SendContentZone {
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, itemId, (): void => {
+        action();
+      });
+    })
     .onClick(() => {
       action();
     })
@@ -525,8 +540,15 @@ export struct SendContentZone {
               width: 64,
               height: 48
             })
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_add_files', (): void => {
+                this.togglePickerPopup();
+              });
+            })
             .onClick(() => {
-              this.isShowPickerPopup = !this.isShowPickerPopup;
+              this.togglePickerPopup();
             })
             .id('send_add_files')
           Text($r('app.string.send_clear_files'))
@@ -545,8 +567,15 @@ export struct SendContentZone {
               width: 52,
               height: 48
             })
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_clear_files', (): void => {
+                this.clearStagedFilesAndFocus();
+              });
+            })
             .onClick(() => {
-              this.viewModel.clearStagedFiles();
+              this.clearStagedFilesAndFocus();
             })
             .id('send_clear_files')
         }
@@ -611,11 +640,57 @@ export struct SendContentZone {
       .replace('%s', this.stagedRowName(item));
   }
 
+  /** 暂存条目节点 id 前缀：主列表与全量半模态共用条目构建器，用宿主区分避免 id 重复。 */
+  private stagedHostKey(inSheet: boolean): string {
+    return inSheet ? 'sheet' : 'main';
+  }
+
+  private stagedRemoveNodeId(inSheet: boolean, index: number): string {
+    return 'send_staged_remove_' + this.stagedHostKey(inSheet) + '_' + index;
+  }
+
+  /** 暂存行键盘控件 token：以条目稳定 uri 区分，删除中间项后索引平移不串用旧按下状态。 */
+  private stagedControlKey(inSheet: boolean, item: StagedFile, action: string): string {
+    return 'send_staged_' + action + '_' + this.stagedHostKey(inSheet) + '_' + item.uri;
+  }
+
+  /** 半模态关闭后按主列表实际渲染条件选择回归节点，避免指向不存在的“查看全部” */
+  private sheetDismissFocusId(): string {
+    if (this.viewModel.stagedFiles.length === 0) {
+      return 'send_pick_file';
+    }
+    if (!this.wideLayout && !this.wideLanding && this.narrowIsOverflow()) {
+      return 'send_view_all_files';
+    }
+    return this.stagedRemoveNodeId(false, 0);
+  }
+
+  private togglePickerPopup(): void {
+    this.isShowPickerPopup = !this.isShowPickerPopup;
+  }
+
+  private clearStagedFilesAndFocus(): void {
+    this.viewModel.clearStagedFiles();
+    requestFocusAfterLayout(this, 'send_pick_file');
+  }
+
+  /** 移除暂存条目并聚焦同宿主下一逻辑项：半模态内留在半模态，主列表留在主列表，清空后回空态入口。 */
+  private removeStagedAt(index: number, inSheet: boolean): void {
+    this.viewModel.removeStagedFile(index);
+    let remainingCount: number = this.viewModel.stagedFiles.length;
+    if (remainingCount === 0) {
+      requestFocusAfterLayout(this, 'send_pick_file');
+      return;
+    }
+    let nextIndex: number = Math.min(index, remainingCount - 1);
+    requestFocusAfterLayout(this, this.stagedRemoveNodeId(inSheet, nextIndex));
+  }
+
   // ── 暂存列表条目与列表 ──
 
   // 暂存列表条目：行内容（缩略图 / 文件名 / 大小 / 移除按钮）
   @Builder
-  stagedRow(ri: RepeatItem<StagedFile>) {
+  stagedRow(ri: RepeatItem<StagedFile>, inSheet: boolean = false) {
     Row({ space: DesignTokens.space.sm }) {
       // 缩略图 40vp（行高 48）：文件夹用目录图标；图片源直显，视频用异步生成的缩略图，
       // 其余回退类型图标
@@ -681,10 +756,23 @@ export struct SendContentZone {
           .layoutWeight(1)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityDescription($r('app.string.a11y_edit_text_message'))
+          .responseRegion({
+            x: 0,
+            y: -8,
+            width: '100%',
+            height: DesignTokens.size.thumbSm
+          })
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, this.stagedControlKey(inSheet, ri.item, 'edit'), (): void => {
+              this.onEditText(ri.index);
+            });
+          })
           .onClick(() => {
             this.onEditText(ri.index);
           })
-          .id('send_staged_file_edit')
+          .id('send_staged_edit_' + this.stagedHostKey(inSheet) + '_' + ri.index)
       } else {
         Text(ri.item.isFolder === true ?
           ri.item.fileName + '（' + (ri.item.folderFileCount ?? 0) + ' 个文件）' :
@@ -695,7 +783,7 @@ export struct SendContentZone {
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-          .id('send_staged_file_edit')
+          .id('send_staged_edit_' + this.stagedHostKey(inSheet) + '_' + ri.index)
       }
 
       // 暂存文件真实大小（异步补全；未就绪时显示占位）
@@ -725,10 +813,17 @@ export struct SendContentZone {
       })
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.removeFileLabel(ri.item))
-      .onClick(() => {
-        this.viewModel.removeStagedFile(ri.index);
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, this.stagedControlKey(inSheet, ri.item, 'remove'), (): void => {
+          this.removeStagedAt(ri.index, inSheet);
+        });
       })
-      .id('send_staged_file_remove')
+      .onClick(() => {
+        this.removeStagedAt(ri.index, inSheet);
+      })
+      .id(this.stagedRemoveNodeId(inSheet, ri.index))
     }
     .width('100%')
     .height(STAGED_ROW_HEIGHT)
@@ -748,7 +843,7 @@ export struct SendContentZone {
           delay: Math.min(ri.index, MAX_STAGGERED_ITEM_COUNT) * DesignTokens.animation.listAppearDelay
         })
     )
-    .id('send_staged_file_item')
+    .id('send_staged_row_' + this.stagedHostKey(inSheet) + '_' + ri.index)
   }
 
   /** 暂存列表 Repeat 的稳定键：身份取稳定字段，缩略图/大小/显示名/动态照片就绪时重建对应行。 */
@@ -782,6 +877,13 @@ export struct SendContentZone {
     .margin({ top: DesignTokens.space.xxs })
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'send_continue_add_area', (): void => {
+        this.isShowPickerPopup = true;
+      });
+    })
     .onClick(() => {
       this.isShowPickerPopup = true;
     })
@@ -931,14 +1033,26 @@ export struct SendContentZone {
         .fontSize(DesignTokens.font.bodyS)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_secondary'))
-        .opacity(0.62)
     }
     .width('100%')
     .height(VIEW_ALL_FOOTER_HEIGHT)
+    .responseRegion({
+      x: 0,
+      y: 0,
+      width: '100%',
+      height: DesignTokens.size.thumbSm
+    })
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'send_view_all_files', (): void => {
+        this.isShowStagedSheet = true;
+      });
+    })
     .onClick(() => {
       this.isShowStagedSheet = true;
     })
@@ -1230,7 +1344,7 @@ export struct SendContentZone {
           .each((ri: RepeatItem<StagedFile>) => {
             ListItem() {
               Column() {
-                this.stagedRow(ri)
+                this.stagedRow(ri, true)
               }
               .width('100%')
               .padding({
@@ -1291,7 +1405,10 @@ export struct SendContentZone {
       title: {
         title: $r('app.string.send_all_files_title')
       },
-      showClose: true
+      showClose: true,
+      onDisappear: (): void => {
+        requestFocusAfterLayout(this, this.sheetDismissFocusId(), 150);
+      }
     })
     .id('send_content_zone')
   }

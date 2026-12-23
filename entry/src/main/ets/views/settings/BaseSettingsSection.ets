@@ -5,10 +5,19 @@ import { CustomContentDialogV2, AdvancedDialogV2Button, promptAction, uiObserver
 import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 // 本机设置分组（单卡片）：昵称与文件保存目录。
 // 当前昵称左侧提供随机名称 / 系统名称图标按钮，整行点击打开输入弹窗；
 // 目录行默认无说明，自定义或受限时以标题后问号气泡展示说明，自定义目录的恢复默认操作位于气泡内。
+
 @ComponentV2
 export struct BaseSettingsSection {
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
@@ -24,7 +33,8 @@ export struct BaseSettingsSection {
   private activeDialogId: number = -1
   // 新传输直达详情前的弹层收起：本组件只处理昵称输入弹窗
   private overlayCloseCallback: () => void = (): void => {
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -32,6 +42,7 @@ export struct BaseSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -79,6 +90,7 @@ export struct BaseSettingsSection {
         message: $r('app.string.receive_directory_pick_failed'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.receive_directory_pick_failed'));
     }
   }
 
@@ -91,6 +103,9 @@ export struct BaseSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.inputDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -115,10 +130,22 @@ export struct BaseSettingsSection {
     }
   }
 
-  private closeActiveDialog(): void {
+  // 交互式关闭（遮罩/返回键）时清理 id 并回归入口；按钮关闭已先清零 id，不重复处理
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_alias_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_alias_entry', 150);
+      }
     }
   }
 
@@ -157,6 +184,8 @@ export struct BaseSettingsSection {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: this.getDefaultAlias(), text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .defaultFocus(true)
         .accessibilityText($r('app.string.input_alias_title'))
         .id('settings_identity_input_dialog_input')
         .onChange((value: string) => {
@@ -164,6 +193,14 @@ export struct BaseSettingsSection {
         })
     }
     .width('100%')
+  }
+
+  private randomizeAliasAction(): void {
+    this.viewModel.randomizeAlias();
+  }
+
+  private useSystemAliasAction(): void {
+    this.viewModel.useSystemAlias();
   }
 
   build() {
@@ -176,39 +213,57 @@ export struct BaseSettingsSection {
           .layoutWeight(1)
 
         Row({ space: DesignTokens.space.sm }) {
-          SymbolGlyph($r('sys.symbol.shuffle'))
-            .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_primary')])
-            .responseRegion({
-              x: -8,
-              y: -8,
-              width: DesignTokens.size.thumbSm,
-              height: DesignTokens.size.thumbSm
-            })
-            .accessibilityText($r('app.string.alias_random_action'))
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .accessibilityLevel('yes')
-            .onClick(() => {
-              this.viewModel.randomizeAlias();
-            })
-            .id('settings_alias_random_btn')
+          Row() {
+            SymbolGlyph($r('sys.symbol.shuffle'))
+              .fontSize(DesignTokens.font.subtitleL)
+              .fontColor([$r('app.color.text_primary')])
+              .accessibilityLevel('no')
+          }
+          .width(DesignTokens.size.thumbSm)
+          .height(DesignTokens.size.thumbSm)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityText($r('app.string.alias_random_action'))
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityLevel('yes')
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_alias_random_btn', (): void => {
+              this.randomizeAliasAction();
+            });
+          })
+          .onClick(() => {
+            this.randomizeAliasAction();
+          })
+          .id('settings_alias_random_btn')
 
-          SymbolGlyph($r('sys.symbol.computer_fill'))
-            .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_primary')])
-            .responseRegion({
-              x: -8,
-              y: -8,
-              width: DesignTokens.size.thumbSm,
-              height: DesignTokens.size.thumbSm
-            })
-            .accessibilityText($r('app.string.alias_system_action'))
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .accessibilityLevel('yes')
-            .onClick(() => {
-              this.viewModel.useSystemAlias();
-            })
-            .id('settings_alias_system_btn')
+          Row() {
+            SymbolGlyph($r('sys.symbol.computer_fill'))
+              .fontSize(DesignTokens.font.subtitleL)
+              .fontColor([$r('app.color.text_primary')])
+              .accessibilityLevel('no')
+          }
+          .width(DesignTokens.size.thumbSm)
+          .height(DesignTokens.size.thumbSm)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityText($r('app.string.alias_system_action'))
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityLevel('yes')
+          .focusable(true)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_alias_system_btn', (): void => {
+              this.useSystemAliasAction();
+            });
+          })
+          .onClick(() => {
+            this.useSystemAliasAction();
+          })
+          .id('settings_alias_system_btn')
 
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.viewModel.customAlias || this.getDefaultAlias())
@@ -219,6 +274,7 @@ export struct BaseSettingsSection {
               .constraintSize({ maxWidth: '62%' })
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -232,6 +288,13 @@ export struct BaseSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_alias_entry', (): void => {
+          this.showAliasDialog();
+        });
+      })
       .onClick(() => {
         this.showAliasDialog();
       })
@@ -273,6 +336,7 @@ export struct BaseSettingsSection {
             .margin({ right: DesignTokens.space.xxs })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
             .fontSize(DesignTokens.font.subtitleL)
             .fontColor([this.viewModel.receiveDirectorySupported ? $r('app.color.text_secondary') :
               $r('app.color.text_tertiary')])
@@ -287,6 +351,13 @@ export struct BaseSettingsSection {
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       // 不对整行 enabled(false)：会连带禁用设备不支持时用于解释原因的问号气泡，点击由 selectReceiveDirectory 提前返回兜底
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'settings_receive_directory_entry', (): void => {
+          this.selectReceiveDirectory();
+        });
+      })
       .onClick(() => {
         this.selectReceiveDirectory();
       })

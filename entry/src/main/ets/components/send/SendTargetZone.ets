@@ -18,6 +18,11 @@ import { filterEnabledDeviceSources, listSources } from '../../service/transfer/
 import { LOCALSEND_DOWNLOAD_LINKS } from '../../service/transfer/DefaultRegistrations';
 import { getAppContext } from '../../service/repository/AppCore';
 import { getLogger } from '../../utils/Logger';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../../viewmodel/DeviceItemViewModel';
 import { DeviceListItem } from '../../views/DeviceListItem';
@@ -407,6 +412,10 @@ export struct SendTargetZone {
     }
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       // ── 目标区标题行（自定义区标题 + 方式区图标菜单 + 刷新） ──
@@ -444,6 +453,13 @@ export struct SendTargetZone {
             })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText($r('app.string.a11y_scanning_refresh'))
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_refresh_loading', (): void => {
+                this.onRefresh();
+              });
+            })
             .onClick(() => {
               this.onRefresh();
             })
@@ -461,6 +477,13 @@ export struct SendTargetZone {
             })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText($r('app.string.a11y_refresh_devices'))
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_refresh_btn', (): void => {
+                this.onRefresh();
+              });
+            })
             .onClick(() => {
               this.onRefresh();
             })

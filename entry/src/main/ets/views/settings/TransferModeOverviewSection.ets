@@ -17,6 +17,12 @@ export struct TransferModeOverviewSection {
           .layoutWeight(1)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.localSendEnabled })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setLocalSendEnabledValue(isOn);
           })
@@ -41,6 +47,12 @@ export struct TransferModeOverviewSection {
           .layoutWeight(1)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaEnabled })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setMtaEnabledValue(isOn);
           })
@@ -65,6 +77,12 @@ export struct TransferModeOverviewSection {
           .layoutWeight(1)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webSendAllowed })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setWebSendAllowedValue(isOn);
           })

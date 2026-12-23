@@ -27,6 +27,13 @@ import {
 import { common } from '@kit.AbilityKit';
 import { getStringSyncFromContext } from '../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 /**
  * HttpLogsPage
@@ -51,6 +58,7 @@ export struct HttpLogsPage {
   // 新传输直达详情前的弹层收起：本页只处理日志设置半模态
   private overlayCloseCallback: () => void = (): void => {
     this.showLogSettings = false;
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -60,6 +68,7 @@ export struct HttpLogsPage {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     // 成对退订，防止页面销毁后仍被日志通道回调持有
     unsubscribeOverlayClose(this.overlayCloseCallback);
     this.viewModel.unsubscribeLogs();
@@ -131,6 +140,12 @@ export struct HttpLogsPage {
         .alignItems(HorizontalAlign.Start)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.debugLogEnabled })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setDebugLogEnabled(isOn);
           })
@@ -138,7 +153,8 @@ export struct HttpLogsPage {
           .id('logs_debug_log_toggle')
       }
       .width('100%')
-      .alignItems(VerticalAlign.Top)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true, {
         stateControllerId: 'logs_debug_log_toggle',
         actionControllerId: 'logs_debug_log_toggle'
@@ -182,21 +198,22 @@ export struct HttpLogsPage {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.no_logs'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.no_logs'));
         break;
       case 'success':
+        let successMessage: Resource = $r('app.string.save_success',
+          getStringSyncFromContext(this.context, $r('app.string.EntryAbility_label')),
+          result.fileName);
         this.getUIContext()
           .getPromptAction()
-          .showToast({
-            message: $r('app.string.save_success',
-              getStringSyncFromContext(this.context, $r('app.string.EntryAbility_label')),
-              result.fileName),
-            duration: 3500
-          });
+          .showToast({ message: successMessage, duration: 3500 });
+        announceResource(this.getUIContext(), successMessage);
         break;
       case 'failed':
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.save_failed'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.save_failed'));
         break;
       case 'cancelled':
         // 用户取消选择器，不弹 Toast
@@ -342,6 +359,7 @@ export struct HttpLogsPage {
                   top: DesignTokens.space.sm,
                   bottom: DesignTokens.space.sm
                 })
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .shadow(ShadowStyle.OUTER_DEFAULT_SM)
@@ -349,6 +367,14 @@ export struct HttpLogsPage {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilityText($r('app.string.log_back_to_bottom'))
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'log_back_to_bottom_btn', (): void => {
+                    this.isFollowing = true;
+                    this.scroller.scrollEdge(Edge.Bottom);
+                  });
+                })
                 .onClick(() => {
                   this.isFollowing = true;
                   this.scroller.scrollEdge(Edge.Bottom);

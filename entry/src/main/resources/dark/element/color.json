@@ -30,7 +30,7 @@
     },
     {
       "name": "text_tertiary",
-      "value": "#9A9A9A"
+      "value": "#9F9F9F"
     },
     {
       "name": "text_on_color",
@@ -38,7 +38,7 @@
     },
     {
       "name": "brand_solid",
-      "value": "#317AF7"
+      "value": "#2B6FE0"
     },
     {
       "name": "brand_text",
@@ -54,7 +54,7 @@
     },
     {
       "name": "success_text",
-      "value": "#5BA854"
+      "value": "#65B35E"
     },
     {
       "name": "success_bg",
@@ -62,7 +62,7 @@
     },
     {
       "name": "warning_text",
-      "value": "#ED6F21"
+      "value": "#F47C34"
     },
     {
       "name": "warning_bg",
@@ -74,7 +74,7 @@
     },
     {
       "name": "danger_text",
-      "value": "#FF5C52"
+      "value": "#FF6D65"
     },
     {
       "name": "danger_solid",

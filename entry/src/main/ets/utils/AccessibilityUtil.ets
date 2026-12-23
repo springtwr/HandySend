@@ -5,10 +5,13 @@
  * 依赖 AppCore 已注入的 UIAbilityContext 获取应用包名；取包名、构造事件与发送失败只记录日志，不向业务抛错。
  */
 import { accessibility } from '@kit.AccessibilityKit';
+import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { KeyCode } from '@kit.InputKit';
 import { LogDomains } from '../common/LogDomains';
 import { getAppContext } from '../service/repository/AppCore';
 import { getLogger } from './Logger';
+import { resolveTextSync } from './ResourceUtil';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:AccessibilityUtil', '无障碍');
 
@@ -55,6 +58,188 @@ export function announceForAccessibility(message: string): void {
   } catch (error) {
     logger.warn('无障碍播报构造失败 error=' + String(error));
   }
+}
+
+/** 播报一条资源文案（自动按当前语言与占位符解析）。 */
+export function announceResource(uiContext: UIContext, message: ResourceStr): void {
+  announceForAccessibility(resolveTextSync(uiContext, message));
+}
+
+/** 判断键值是否为键盘确认键：Enter（含小键盘回车）、Space、DPAD_CENTER。 */
+function isActivationKeyCode(keyCode: number): boolean {
+  return keyCode === KeyCode.KEYCODE_ENTER || keyCode === KeyCode.KEYCODE_NUMPAD_ENTER ||
+    keyCode === KeyCode.KEYCODE_SPACE || keyCode === KeyCode.KEYCODE_DPAD_CENTER;
+}
+
+/** 按键确认动作只阻止确认键冒泡，不影响 Tab/方向键走焦。 */
+export function stopActivationKeyBubble(event: KeyEvent): void {
+  if (event.type === KeyType.Down && isActivationKeyCode(event.keyCode)) {
+    event.stopPropagation();
+  }
+}
+
+interface ActivationControlState {
+  keys: Set<number>
+  timer: number
+}
+
+// 按组件实例 → 控件稳定 token 隔离按下状态：同一组件内不同入口互不吞键，
+// 确认键动作可能切换焦点/打开弹层导致 Up 不再回到本控件
+const activationStates: Map<Object, Map<string, ActivationControlState>> =
+  new Map<Object, Map<string, ActivationControlState>>();
+
+function clearActivationControlState(owner: Object, controlKey: string): void {
+  let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);
+  if (controls === undefined) {
+    return;
+  }
+  let state: ActivationControlState | undefined = controls.get(controlKey);
+  if (state === undefined) {
+    return;
+  }
+  if (state.timer >= 0) {
+    clearTimeout(state.timer);
+  }
+  state.keys.clear();
+  controls.delete(controlKey);
+  if (controls.size === 0) {
+    activationStates.delete(owner);
+  }
+}
+
+function clearActivationOwnerState(owner: Object): void {
+  let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);
+  if (controls === undefined) {
+    return;
+  }
+  controls.forEach((state: ActivationControlState): void => {
+    if (state.timer >= 0) {
+      clearTimeout(state.timer);
+    }
+    state.keys.clear();
+  });
+  activationStates.delete(owner);
+}
+
+function scheduleActivationControlReset(owner: Object, controlKey: string,
+  state: ActivationControlState): void {
+  if (state.timer >= 0) {
+    clearTimeout(state.timer);
+  }
+  // 仅作为焦点切换丢失 Up 时的兜底清理，期间同一控件重复 Down 会被过滤
+  state.timer = setTimeout(() => {
+    state.keys.clear();
+    let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);
+    if (controls !== undefined && controls.get(controlKey) === state) {
+      controls.delete(controlKey);
+      if (controls.size === 0) {
+        activationStates.delete(owner);
+      }
+    }
+  }, 800);
+}
+
+/** 组件销毁时清理自身按下状态与待执行焦点请求。 */
+export function clearComponentAccessibilityState(owner: Object): void {
+  clearActivationOwnerState(owner);
+  cancelFocusRequests(owner);
+}
+
+/** 自绘可点击元素的键盘激活：确认键按下时消费事件并触发与点击一致的动作，等待抬起前忽略同控件重复 Down。 */
+export function handleKeyboardActivation(event: KeyEvent, owner: Object, controlKey: string,
+  action: () => void): void {
+  let keyCode: number = event.keyCode;
+  if (!isActivationKeyCode(keyCode)) {
+    return;
+  }
+  let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);
+  if (event.type === KeyType.Up) {
+    if (controls !== undefined) {
+      let state: ActivationControlState | undefined = controls.get(controlKey);
+      if (state !== undefined) {
+        state.keys.delete(keyCode);
+        if (state.keys.size === 0) {
+          clearActivationControlState(owner, controlKey);
+        }
+      }
+    }
+    return;
+  }
+  if (event.type !== KeyType.Down) {
+    return;
+  }
+  let state: ActivationControlState | undefined = undefined;
+  if (controls === undefined) {
+    controls = new Map<string, ActivationControlState>();
+    activationStates.set(owner, controls);
+  } else {
+    state = controls.get(controlKey);
+  }
+  if (state === undefined) {
+    state = { keys: new Set<number>(), timer: -1 };
+    controls.set(controlKey, state);
+  }
+  if (state.keys.has(keyCode)) {
+    scheduleActivationControlReset(owner, controlKey, state);
+    event.stopPropagation();
+    return;
+  }
+  state.keys.add(keyCode);
+  scheduleActivationControlReset(owner, controlKey, state);
+  event.stopPropagation();
+  action();
+}
+
+/** 自绘可点击元素的系统焦点框样式：品牌色 2vp，配合键盘 Tab 走焦可见。 */
+export function a11yFocusBoxStyle(): FocusBoxStyle {
+  return {
+    strokeWidth: LengthMetrics.vp(2),
+    strokeColor: ColorMetrics.resourceColor($r('app.color.brand_solid'))
+  };
+}
+
+interface PendingFocusRequest {
+  timer: number
+  action: () => void
+}
+
+// 按组件实例隔离待执行焦点请求：同组件新请求覆盖旧请求，不同组件互不取消
+const pendingFocusRequests: Map<Object, PendingFocusRequest> = new Map<Object, PendingFocusRequest>();
+
+/** 取消某组件尚未执行的焦点请求/延迟回调。 */
+export function cancelFocusRequests(owner: Object): void {
+  let pending: PendingFocusRequest | undefined = pendingFocusRequests.get(owner);
+  if (pending !== undefined) {
+    clearTimeout(pending.timer);
+    pendingFocusRequests.delete(owner);
+  }
+}
+
+/** 布局刷新后执行回调（按组件实例管理，后一次请求覆盖前一次；组件销毁时可取消）。 */
+export function runAfterLayout(owner: Object, action: () => void, delayMs: number = 60): void {
+  cancelFocusRequests(owner);
+  let request: PendingFocusRequest = { timer: -1, action: action };
+  request.timer = setTimeout(() => {
+    let current: PendingFocusRequest | undefined = pendingFocusRequests.get(owner);
+    if (current !== request) {
+      return;
+    }
+    pendingFocusRequests.delete(owner);
+    // 延迟布局回调（含直接焦点请求）执行前释放本组件挂起的确认键状态，避免焦点转移后吞键
+    clearActivationOwnerState(owner);
+    action();
+  }, delayMs);
+  pendingFocusRequests.set(owner, request);
+}
+
+/** 延迟到布局刷新后再请求焦点，避免目标节点尚未因删除/切换渲染；同组件新请求覆盖旧请求。 */
+export function requestFocusAfterLayout(owner: Object, componentId: string, delayMs: number = 60): void {
+  if (componentId.length === 0) {
+    return;
+  }
+  runAfterLayout(owner, (): void => {
+    requestFocusForAccessibility(componentId);
+  }, delayMs);
 }
 
 /**

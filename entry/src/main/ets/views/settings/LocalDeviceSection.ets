@@ -50,6 +50,11 @@ import { resolveMtaBrandDisplayName } from '../../model/mta/MtaBrandRegistry';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { SingleLineValueRow } from '../../components/SingleLineValueRow';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 
 /** 接口列表项：随刷新快照推进，避免逐项重算启用状态。 */
 interface LocalDeviceInterfaceEntry {
@@ -58,6 +63,7 @@ interface LocalDeviceInterfaceEntry {
 }
 
 /** 网络接口折叠行：标签 + 右栏启用数摘要 + 旋转箭头。 */
+
 @ComponentV2
 struct LocalDeviceInterfaceFoldRow {
   @Param entryId: string = ''
@@ -66,6 +72,10 @@ struct LocalDeviceInterfaceFoldRow {
   @Event onToggle: () => void = (): void => {
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Row({ space: DesignTokens.space.tiny }) {
       Text($r('app.string.network_interface_label'))
@@ -79,6 +89,7 @@ struct LocalDeviceInterfaceFoldRow {
           .maxLines(1)
       }
       SymbolGlyph($r('sys.symbol.chevron_forward'))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.font.subtitleL)
         .fontColor([$r('app.color.text_secondary')])
         .rotate({ angle: this.expanded ? 90 : 0 })
@@ -94,6 +105,13 @@ struct LocalDeviceInterfaceFoldRow {
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityStateDescription(this.expanded ?
       $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+    .focusable(true)
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'local_device_entry_' + this.entryId, (): void => {
+        this.onToggle();
+      });
+    })
     .onClick(() => {
       this.onToggle();
     })
@@ -123,6 +141,7 @@ struct LocalDeviceInterfaceItem {
   build() {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph(networkTypeSymbol(this.item.type))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.size.iconSm)
         .fontColor([$r('app.color.text_primary')])
       Column({ space: DesignTokens.space.mini }) {

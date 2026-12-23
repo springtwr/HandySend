@@ -48,6 +48,16 @@ import {
 } from '../utils/FileLocationUtil';
 import { resolveSingleLineTextAlign } from '../utils/TextAlignUtil';
 import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  requestFocusForAccessibility,
+  runAfterLayout
+} from '../utils/AccessibilityUtil';
 
 // 无障碍摘要中的预览长度上限：避免单焦点朗读整段长文本
 const A11Y_PREVIEW_MAX_CHARS: number = 80;
@@ -69,12 +79,18 @@ export struct ReceiveHistoryPage {
   @Local deleteDialogCheckLabel: ResourceStr = $r('app.string.history_delete_files_label')
   // 当前打开的弹窗 id（关闭时使用）
   private activeDialogId: number = -1
+  // 全文弹窗关闭后焦点回归的触发条目 id（原始条目 id）
+  private fullTextReturnItemId: string = ''
   // 单文件保存到相册弹窗节点（ComponentContent 方式自带 customStyle=true，避免系统背板叠加成两层弹窗）
   private galleryContentNode: ComponentContent<GallerySaveDialogParams> | null = null
+  // 相册保存弹窗关闭后焦点回归的条目节点 id（打开弹窗时记录触发条目）
+  private galleryReturnFocusId: string = ''
   // 新传输直达详情前的弹层收起：本页只处理自己打开的确认/全文/相册弹窗
   private overlayCloseCallback: () => void = (): void => {
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
     this.closeGallerySaveDialog();
+    // 新详情即将接焦：取消本页尚未执行的焦点请求，避免延迟回调抢焦点
+    cancelFocusRequests(this);
   }
   // 文本消息完整内容弹窗：打开时暂存当前条目的完整文本，关闭时清空
   @Local fullTextDialogContent: string = ''
@@ -89,6 +105,10 @@ export struct ReceiveHistoryPage {
   @Local contextMenuRowId: string = ''
   @Local contextMenuX: number = 0
   @Local contextMenuY: number = 0
+  // 行右侧「更多」菜单当前展开的条目 id（键盘/点击/读屏统一以显隐状态打开菜单）
+  @Local moreMenuRowId: string = ''
+  // 历史列表当前首个可见条目下标：多选/删除后的焦点定位以此为基准，避免虚拟滚动下指向离屏首项
+  private historyFirstVisibleIndex: number = 0
   // 确认回调（打开时暂存，确认时执行）
   private deleteConfirmCallback: (deleteFiles: boolean) => void = (_deleteFiles: boolean) => {
   }
@@ -106,10 +126,46 @@ export struct ReceiveHistoryPage {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
     // 页面离开时收起右键菜单状态，避免页面复用后残留
     this.contextMenuShown = false;
     this.contextMenuRowId = '';
+    this.moreMenuRowId = '';
+  }
+
+  /** 聚焦当前可见区域附近的条目；空列表回退空态。 */
+  private focusVisibleHistoryItem(delayMs: number = 60): void {
+    this.focusHistoryItemOrVisible('', delayMs);
+  }
+
+  /** 优先聚焦指定条目（仍存在时），否则回退当前可见条目或空态。 */
+  private focusHistoryItemOrVisible(itemId: string, delayMs: number = 150): void {
+    runAfterLayout(this, (): void => {
+      let items: Array<ReceiveHistoryItemViewModel> = this.viewModel.historyItems;
+      if (itemId.length > 0 && this.historyContainsId(items, itemId)) {
+        requestFocusForAccessibility('receive_history_item_' + itemId);
+        return;
+      }
+      if (items.length === 0) {
+        requestFocusForAccessibility('receive_history_empty');
+        return;
+      }
+      let index: number = Math.max(0, Math.min(this.historyFirstVisibleIndex, items.length - 1));
+      requestFocusForAccessibility('receive_history_item_' + items[index].id);
+    }, delayMs);
+  }
+
+  /** 条目主操作：多选模式切换勾选并播报已选数量；否则打开文件夹或查看文本内容。 */
+  private activateHistoryItem(item: ReceiveHistoryItemViewModel): void {
+    if (this.viewModel.selectionMode) {
+      this.viewModel.toggleSelect(item.id);
+      announceResource(this.getUIContext(), $r('app.string.multi_select_count', this.viewModel.selectedCount));
+    } else if (item.isFolder) {
+      this.handleOpenLocation(item);
+    } else {
+      this.requestFullText(item);
+    }
   }
 
   private withAnimation(action: () => void): void {
@@ -134,6 +190,8 @@ export struct ReceiveHistoryPage {
         label: $r('app.string.a11y_multi_select_enter'),
         action: () => {
           this.viewModel.enterSelection('');
+          announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
+          this.focusVisibleHistoryItem();
         }
       }
     };
@@ -186,6 +244,7 @@ export struct ReceiveHistoryPage {
         type: TextStyleMode.NORMAL,
         action: () => {
           this.viewModel.toggleSelectAll();
+          announceResource(this.getUIContext(), $r('app.string.multi_select_count', this.viewModel.selectedCount));
         }
       }
     };
@@ -206,16 +265,60 @@ export struct ReceiveHistoryPage {
   // ── DialogV2 弹窗：历史删除/清空确认（A 类 CustomContentDialogV2，正文强制左对齐） ──
 
   private showHistoryDeleteConfirmDialog(title: ResourceStr, message: string,
-    onConfirm: (deleteFiles: boolean) => void, checkLabel?: ResourceStr): void {
+    onConfirm: (deleteFiles: boolean) => void, checkLabel?: ResourceStr, anchorItemId?: string): void {
     this.deleteDialogTitle = typeof title === 'string' ? title : this.resolveTitleString(title);
     this.deleteDialogMessage = message;
     this.deleteDialogCheck = false;
     this.deleteDialogCheckLabel = checkLabel !== undefined ? checkLabel :
       $r('app.string.history_delete_files_label');
-    this.deleteConfirmCallback = onConfirm;
+    let beforeIds: Array<string> = [];
+    for (let i = 0; i < this.viewModel.historyItems.length; i++) {
+      beforeIds.push(this.viewModel.historyItems[i].id);
+    }
+    let deleteAnchorId: string = anchorItemId !== undefined ? anchorItemId : '';
+    this.deleteConfirmCallback = (deleteFiles: boolean): void => {
+      onConfirm(deleteFiles);
+      announceResource(this.getUIContext(), $r('app.string.a11y_history_deleted'));
+      runAfterLayout(this, (): void => {
+        let remaining: Array<ReceiveHistoryItemViewModel> = this.viewModel.historyItems;
+        if (remaining.length === 0) {
+          requestFocusForAccessibility('receive_history_empty');
+          return;
+        }
+        let targetId: string = '';
+        if (deleteAnchorId.length > 0) {
+          let anchorIndex: number = beforeIds.indexOf(deleteAnchorId);
+          if (anchorIndex >= 0) {
+            // 单项删除：优先聚焦被删项之后仍存活的下一逻辑项，其次前一项
+            for (let i = anchorIndex + 1; i < beforeIds.length && targetId.length === 0; i++) {
+              if (this.historyContainsId(remaining, beforeIds[i])) {
+                targetId = beforeIds[i];
+              }
+            }
+            for (let i = anchorIndex - 1; i >= 0 && targetId.length === 0; i--) {
+              if (this.historyContainsId(remaining, beforeIds[i])) {
+                targetId = beforeIds[i];
+              }
+            }
+          }
+        }
+        if (targetId.length === 0) {
+          // 批量删除/清空：布局更新后按最新可见索引选择当前挂载区内的条目
+          let targetIndex: number = Math.max(0, Math.min(this.historyFirstVisibleIndex, remaining.length - 1));
+          targetId = remaining[targetIndex].id;
+        }
+        requestFocusForAccessibility('receive_history_item_' + targetId);
+      }, 150);
+    };
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.historyDeleteConfirmDialog();
+      },
+      onDidDisappear: (): void => {
+        if (this.activeDialogId >= 0) {
+          this.activeDialogId = -1;
+          this.focusVisibleHistoryItem(150);
+        }
       }
     };
     this.getUIContext()
@@ -228,14 +331,27 @@ export struct ReceiveHistoryPage {
       });
   }
 
+  private historyContainsId(items: Array<ReceiveHistoryItemViewModel>, id: string): boolean {
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private resolveTitleString(res: Resource): string {
     return getStringSync(this.getUIContext(), res);
   }
 
-  private closeActiveDialog(): void {
+  private closeActiveDialog(restoreFocus: boolean = true): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
+      let dialogId: number = this.activeDialogId;
       this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        this.focusVisibleHistoryItem(150);
+      }
     }
   }
 
@@ -256,8 +372,8 @@ export struct ReceiveHistoryPage {
         new AdvancedDialogV2Button({
           content: $r('app.string.dialog_confirm'),
           action: () => {
+            this.closeActiveDialog(false);
             this.deleteConfirmCallback(this.deleteDialogCheck);
-            this.closeActiveDialog();
           }
         })
       ]
@@ -285,16 +401,25 @@ export struct ReceiveHistoryPage {
           .select(this.deleteDialogCheck)
           .margin(0)
           .hitTestBehavior(HitTestMode.None)
+          .focusable(false)
         Text(this.deleteDialogCheckLabel)
           .fontSize(DesignTokens.font.subtitleM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
       }
       .width('100%')
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.CHECKBOX)
       .accessibilityText(resolveTextSync(this.getUIContext(), this.deleteDialogCheckLabel))
       .accessibilityChecked(this.deleteDialogCheck)
+      .focusable(true)
+      .focusBox(a11yFocusBoxStyle())
+      .onKeyEvent((event: KeyEvent): void => {
+        handleKeyboardActivation(event, this, 'receive_history_delete_check', (): void => {
+          this.deleteDialogCheck = !this.deleteDialogCheck;
+        });
+      })
       .onClick(() => {
         this.deleteDialogCheck = !this.deleteDialogCheck;
       })
@@ -344,10 +469,11 @@ export struct ReceiveHistoryPage {
     return $r('app.string.session_file_open_failed');
   }
 
-  /** 提示文案 toast（展示失败静默忽略，不影响流程）。 */
+  /** 提示文案 toast（展示失败静默忽略，不影响流程），同步做屏幕朗读播报。 */
   private showMessage(message: ResourceStr): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+      announceResource(this.getUIContext(), message);
     } catch (_e) {
       // toast 展示失败不影响流程
     }
@@ -415,6 +541,7 @@ export struct ReceiveHistoryPage {
     let params = new GallerySaveDialogParams();
     params.mediaFiles = [mediaFile];
     params.mediaCountText = this.buildGalleryMediaCountText(1);
+    this.galleryReturnFocusId = 'receive_history_item_' + item.id;
     params.onPerformSave = (files: Array<MediaFileInfo>): Promise<GallerySaveResult> => {
       let context = this.getUIContext().getHostContext();
       if (context === undefined) {
@@ -430,9 +557,11 @@ export struct ReceiveHistoryPage {
         // 按条目精确回写：同会话中未保存的其他文件不被误标，相册图标随即出现
         this.viewModel.markSavedToGallery(item.id);
       }
+      requestFocusAfterLayout(this, this.galleryReturnFocusId);
     };
     params.onDismiss = (): void => {
       this.galleryContentNode = null;
+      requestFocusAfterLayout(this, this.galleryReturnFocusId);
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -468,23 +597,13 @@ export struct ReceiveHistoryPage {
   private copyItemText(item: ReceiveHistoryItemViewModel): void {
     let content = readTextOfLocation(item.path);
     if (content === undefined) {
-      this.getUIContext().getPromptAction().showToast({
-        message: $r('app.string.session_file_preview_unavailable'),
-        duration: 2000
-      });
+      this.showMessage($r('app.string.session_file_preview_unavailable'));
       return;
     }
     if (item.fileSize > TEXT_READ_MAX_BYTES) {
       copyText(content);
-      try {
-        this.getUIContext().getPromptAction().showToast({
-          message: getStringSync(this.getUIContext(), $r('app.string.copy_truncated_message'))
-            .replace('%s', formatSizeDetailed(TEXT_READ_MAX_BYTES)),
-          duration: 2000
-        });
-      } catch (_e) {
-        // toast 展示失败不影响流程
-      }
+      this.showMessage(getStringSync(this.getUIContext(), $r('app.string.copy_truncated_message'))
+        .replace('%s', formatSizeDetailed(TEXT_READ_MAX_BYTES)));
       return;
     }
     this.copyMessageText(content);
@@ -493,14 +612,7 @@ export struct ReceiveHistoryPage {
   // 复制已读取的文本内容到剪贴板
   private copyMessageText(text: string): void {
     copyText(text);
-    try {
-      this.getUIContext().getPromptAction().showToast({
-        message: $r('app.string.copy_success'),
-        duration: 1500
-      });
-    } catch (_e) {
-      // toast 展示失败不影响流程
-    }
+    this.showMessage($r('app.string.copy_success'));
   }
 
   // ── DialogV2 弹窗：文本消息完整内容（B 类 CustomContentDialogV2） ──
@@ -526,16 +638,22 @@ export struct ReceiveHistoryPage {
     this.fullTextDialogUnavailable = content === undefined;
     this.fullTextDialogContent = content !== undefined ? content : '';
     this.fullTextDialogTruncated = content !== undefined && item.isPreviewOverLimit;
+    this.fullTextReturnItemId = item.id;
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.fullTextDialog();
       },
       onDidDisappear: () => {
-        // 弹窗关闭（含点击遮罩/返回键）后清空暂存内容
+        // 弹窗关闭（含点击遮罩/返回键）后清空暂存内容；非按钮关闭时清理活动 id 并回归该项或可见项
         this.fullTextDialogContent = '';
         this.fullTextDialogUnavailable = false;
         this.fullTextDialogTruncated = false;
         this.fullTextDialogContentWidth = 0;
+        if (this.activeDialogId >= 0) {
+          this.activeDialogId = -1;
+          this.focusHistoryItemOrVisible(this.fullTextReturnItemId, 150);
+        }
+        this.fullTextReturnItemId = '';
       }
     };
     this.getUIContext()
@@ -545,15 +663,23 @@ export struct ReceiveHistoryPage {
         this.activeDialogId = id;
       })
       .catch(() => {
+        this.fullTextReturnItemId = '';
       });
   }
 
   // 关闭文本弹窗并清空暂存内容
   private closeFullTextDialog(): void {
-    this.closeActiveDialog();
+    let focusItemId: string = this.fullTextReturnItemId;
+    let hadDialog: boolean = this.activeDialogId >= 0;
+    this.closeActiveDialog(false);
     this.fullTextDialogContent = '';
+    this.fullTextDialogUnavailable = false;
     this.fullTextDialogTruncated = false;
     this.fullTextDialogContentWidth = 0;
+    this.fullTextReturnItemId = '';
+    if (hadDialog) {
+      this.focusHistoryItemOrVisible(focusItemId, 150);
+    }
   }
 
   @Builder
@@ -691,7 +817,7 @@ export struct ReceiveHistoryPage {
                 this.viewModel.deleteEntry(item.id, deleteFiles);
               });
             },
-            $r('app.string.history_delete_folder_label'));
+            $r('app.string.history_delete_folder_label'), item.id);
         })
     }
   }
@@ -731,7 +857,8 @@ export struct ReceiveHistoryPage {
               this.withAnimation(() => {
                 this.viewModel.deleteEntry(item.id, deleteFiles);
               });
-            });
+            },
+            undefined, item.id);
         })
       }
     }
@@ -816,9 +943,9 @@ export struct ReceiveHistoryPage {
             // （左右沿用列表页边距，顶部沿用列表的 16vp 首元素间距），不再以底部页签栏避让高度充当顶部偏移
             EmptyState({
               mainText: $r('app.string.receive_history_empty'),
-              useCard: true
+              useCard: true,
+              focusId: 'receive_history_empty'
             })
-              .id('receive_history_empty')
               .padding({
                 left: getPageMargin(this.breakpointInfo.widthBreakpoint),
                 right: getPageMargin(this.breakpointInfo.widthBreakpoint),
@@ -837,6 +964,7 @@ export struct ReceiveHistoryPage {
                           .shape(CheckBoxShape.ROUNDED_SQUARE)
                           .margin(0)
                           .hitTestBehavior(HitTestMode.None)
+                          .focusable(false)
                           .id('receive_history_checkbox_' + ri.item.id)
                       }
 
@@ -935,7 +1063,24 @@ export struct ReceiveHistoryPage {
                             width: 48,
                             height: 48
                           })
-                          .bindMenu(this.historyMenuBuilder(ri.item))
+                          .focusable(true)
+                          .focusBox(a11yFocusBoxStyle())
+                          .onKeyEvent((event: KeyEvent): void => {
+                            handleKeyboardActivation(event, this, 'receive_history_more_' + ri.item.id, (): void => {
+                              this.moreMenuRowId = ri.item.id;
+                            });
+                          })
+                          .onClick(() => {
+                            this.moreMenuRowId = ri.item.id;
+                          })
+                          .bindMenu(this.moreMenuRowId === ri.item.id,
+                            this.historyMenuBuilder(ri.item), {
+                              onDisappear: () => {
+                                if (this.moreMenuRowId === ri.item.id) {
+                                  this.moreMenuRowId = '';
+                                }
+                              }
+                            })
                           .accessibilityRole(AccessibilityRoleType.BUTTON)
                           .accessibilityText(this.moreActionsLabel(ri.item))
                           .accessibilityLevel('yes')
@@ -947,7 +1092,7 @@ export struct ReceiveHistoryPage {
                     .borderRadius(DesignTokens.radius.lg)
                     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
                     .margin({ bottom: DesignTokens.space.tiny })
-                    .id('receive_history_item')
+                    .id('receive_history_item_' + ri.item.id)
                     // 多选态由复选框子组件提供 checked 状态；非多选态无复选框，不显式设置 checked 语义
                     .accessibilityGroup(true, {
                       stateControllerId: 'receive_history_checkbox_' + ri.item.id
@@ -956,20 +1101,22 @@ export struct ReceiveHistoryPage {
                     .accessibilityText(this.itemAccessibilityText(ri.item))
                     // 点击：多选模式下切换勾选；否则查看文本类记录内容
                     // （超阈值截断预览前 128KB 并挂截断说明），其余由判定拦截，不产生任何副作用
+                    .focusable(true)
+                    .focusBox(a11yFocusBoxStyle())
+                    .onKeyEvent((event: KeyEvent): void => {
+                      handleKeyboardActivation(event, this, 'receive_history_item_' + ri.item.id, (): void => {
+                        this.activateHistoryItem(ri.item);
+                      });
+                    })
                     .onClick(() => {
-                      if (this.viewModel.selectionMode) {
-                        this.viewModel.toggleSelect(ri.item.id);
-                      } else if (ri.item.isFolder) {
-                        this.handleOpenLocation(ri.item);
-                      } else {
-                        this.requestFullText(ri.item);
-                      }
+                      this.activateHistoryItem(ri.item);
                     })
                     // 长按进入多选模式并选中本条（已在多选模式中时不重复响应）
                     .gesture(LongPressGesture().onAction(() => {
                       if (!this.viewModel.selectionMode) {
                         this.contextMenuShown = false;
                         this.viewModel.enterSelection(ri.item.id);
+                        announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
                       }
                     }))
                     // PC/2in1：鼠标右键打开行内「更多」菜单，与右侧下拉入口共用同一份菜单；
@@ -1030,6 +1177,9 @@ export struct ReceiveHistoryPage {
                 top: DesignTokens.space.md
               })
               .divider({ strokeWidth: 0 })
+              .onScrollIndex((first: number, _last: number) => {
+                this.historyFirstVisibleIndex = first;
+              })
               .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
             }
             .width('100%')
@@ -1070,6 +1220,8 @@ export struct ReceiveHistoryPage {
     .onBackPressed((): boolean => {
       if (this.viewModel.selectionMode) {
         this.viewModel.exitSelection();
+        announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_exited'));
+        this.focusVisibleHistoryItem();
         return true;
       }
       return false;

@@ -26,6 +26,13 @@ import {
 } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 interface MtaAutoConfirmOption {
   value: string
@@ -54,6 +61,7 @@ const MTA_AUTO_CONFIRM_OPTIONS: Array<MtaAutoConfirmOption> = [
 
 // 互传联盟（MTA）设置分组详情态：允许接收 + 自动确认请求 + 显示互传提醒 + 模拟品牌选择。
 // MTA 总开关已迁至传输方式总览分组；数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
+
 @ComponentV2
 export struct MtaSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
@@ -69,11 +77,17 @@ export struct MtaSettingsSection {
   @Local pendingMtaAutoConfirmMode: string = ''
   // 当前打开的确认弹窗 id（关闭时使用）
   private activeDialogId: number = -1
+  // 自动确认半屏关闭后立即弹出警告确认框：跳过半屏焦点回归，交由弹窗关闭时统一回归
+  private suppressSheetFocusReturn: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
+    // 保留已置位的转场抑制标记（选高风险项先隐藏半屏再弹确认的竞态）
+    this.suppressSheetFocusReturn = this.suppressSheetFocusReturn ||
+      this.isShowBrandSheet || this.isShowAutoConfirmSheet;
     this.isShowBrandSheet = false;
     this.isShowAutoConfirmSheet = false;
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -81,12 +95,26 @@ export struct MtaSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
   // 可模拟品牌清单（构造时取一次，保证顺序稳定且避免重复计算）
   private brandOptions: Array<MtaSelectableBrand> = mtaSelectableBrands()
 
   // ── 自动确认请求（半屏三选一 + 高风险确认弹窗） ──
+
+  private selectMtaAutoConfirmOption(value: string): void {
+    // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值；普通选择复位残留抑制标记
+    this.isShowAutoConfirmSheet = false;
+    this.suppressSheetFocusReturn = false;
+    this.applyMtaAutoConfirm(value);
+  }
+
+  private selectMtaBrandOption(value: number): void {
+    this.viewModel.setMtaSimulatedBrandValue(value);
+    this.suppressSheetFocusReturn = false;
+    this.isShowBrandSheet = false;
+  }
 
   private getMtaAutoConfirmLabel(): ResourceStr {
     for (let i = 0; i < MTA_AUTO_CONFIRM_OPTIONS.length; i++) {
@@ -107,6 +135,7 @@ export struct MtaSettingsSection {
       return;
     }
     this.pendingMtaAutoConfirmMode = next;
+    this.suppressSheetFocusReturn = true;
     this.openMtaAutoConfirmDialog();
   }
 
@@ -114,6 +143,9 @@ export struct MtaSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.mtaAutoConfirmWarningDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -123,13 +155,27 @@ export struct MtaSettingsSection {
         this.activeDialogId = id;
       })
       .catch(() => {
+        // 弹窗打开失败：复位转场抑制标记并安排入口焦点，避免残留或丢失回归
+        this.suppressSheetFocusReturn = false;
+        requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
       });
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
+      }
     }
   }
 
@@ -193,10 +239,15 @@ export struct MtaSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.mtaAutoConfirmMode === item.value)
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'settings_mta_auto_confirm_option_' + item.value, (): void => {
+                    this.selectMtaAutoConfirmOption(item.value);
+                  });
+                })
                 .onClick(() => {
-                  // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
-                  this.isShowAutoConfirmSheet = false;
-                  this.applyMtaAutoConfirm(item.value);
+                  this.selectMtaAutoConfirmOption(item.value);
                 })
                 .id('settings_mta_auto_confirm_option')
 
@@ -237,6 +288,7 @@ export struct MtaSettingsSection {
               Column() {
                 Row({ space: DesignTokens.space.sm }) {
                   Image(item.iconRes)
+                    .accessibilityLevel('no')
                     .width(DesignTokens.size.iconSm)
                     .height(DesignTokens.size.iconSm)
 
@@ -256,9 +308,15 @@ export struct MtaSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.mtaSimulatedBrandId === item.canonical)
+                .focusable(true)
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'settings_mta_brand_option_' + item.canonical, (): void => {
+                    this.selectMtaBrandOption(item.canonical);
+                  });
+                })
                 .onClick(() => {
-                  this.viewModel.setMtaSimulatedBrandValue(item.canonical);
-                  this.isShowBrandSheet = false;
+                  this.selectMtaBrandOption(item.canonical);
                 })
                 .id('settings_mta_brand_option')
 
@@ -303,6 +361,12 @@ export struct MtaSettingsSection {
           .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaReceiveEnabled })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
             .onChange((isOn: boolean) => {
               this.viewModel.setMtaReceiveEnabledValue(isOn);
             })
@@ -336,6 +400,7 @@ export struct MtaSettingsSection {
               .layoutWeight(1)
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -348,6 +413,13 @@ export struct MtaSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_mta_auto_confirm_entry', (): void => {
+            this.isShowAutoConfirmSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowAutoConfirmSheet = true;
         })
@@ -363,7 +435,14 @@ export struct MtaSettingsSection {
             title: $r('app.string.auto_confirm_title'),
             subtitle: ''
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
+          }
         })
 
         Divider().color($r('app.color.border_light'))
@@ -381,6 +460,12 @@ export struct MtaSettingsSection {
           .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.mtaConnectionWarnings })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
             .onChange((isOn: boolean) => {
               this.viewModel.setMtaConnectionWarningsValue(isOn);
             })
@@ -411,6 +496,7 @@ export struct MtaSettingsSection {
 
           Row() {
             Image(resolveMtaBrandIcon(this.viewModel.mtaSimulatedBrandId))
+              .accessibilityLevel('no')
               .width(DesignTokens.size.iconSm)
               .height(DesignTokens.size.iconSm)
               // 图标与品牌名之间保留较大间距，文字与箭头统一为 4vp
@@ -424,6 +510,7 @@ export struct MtaSettingsSection {
               .margin({ right: DesignTokens.space.xxs })
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
               .fontSize(DesignTokens.font.subtitleL)
               .fontColor([$r('app.color.text_secondary')])
           }
@@ -434,6 +521,13 @@ export struct MtaSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusable(true)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_mta_simulated_brand_entry', (): void => {
+            this.isShowBrandSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowBrandSheet = true;
         })
@@ -449,7 +543,14 @@ export struct MtaSettingsSection {
             title: $r('app.string.mta_brand_picker_title'),
             subtitle: ''
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_mta_simulated_brand_entry', 150);
+          }
         })
       }
       .width('100%')
