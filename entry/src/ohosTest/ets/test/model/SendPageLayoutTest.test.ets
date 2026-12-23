@@ -1,9 +1,14 @@
 import { describe, it, expect } from '@ohos/hypium'
 import {
   SEND_COMPACT_ASPECT_RATIO,
+  SEND_PICKER_POPUP_EDGE_MARGIN_VP,
+  SEND_PICKER_POPUP_FALLBACK_WIDTH_VP,
   SEND_STAGED_MAX_VISIBLE_ROWS,
   SEND_WIDE_MIN_COLUMN_WIDTH_VP,
   deviceGridColumnCount,
+  resolveSendPickerPopupEdgeMarginVp,
+  resolveSendPickerPopupLayout,
+  resolveSendPickerPopupOffsetXVp,
   hasStagedSpareSpace,
   isCompactSendHeight,
   isCompactSendWindowHeight,
@@ -11,6 +16,7 @@ import {
   isWideSendContentWidth,
   largePortraitStagedRows,
   shouldUseSixColumnEntry,
+  shouldUseSixColumnWidePickerPopup,
   stagedListContentHeight,
   stagedVisibleRowCapacity
 } from '../../../../main/ets/model/SendPageLayout'
@@ -72,6 +78,82 @@ export default function SendPageLayoutTest() {
       expect(deviceGridColumnCount(2000)).assertEqual(3)
     })
 
+
+    it('pickerPopupLayout_mirrorsZoneAndEmptyTile', 0, () => {
+      // 宽度未知时按兜底尺寸；内边距与间距沿用空态卡片口径
+      let unknown = resolveSendPickerPopupLayout(0, 0, false)
+      expect(unknown.width).assertEqual(SEND_PICKER_POPUP_FALLBACK_WIDTH_VP)
+      expect(unknown.tileHeight).assertEqual(72)
+      expect(unknown.sixColumns).assertFalse()
+      expect(unknown.padding).assertEqual(16)
+      expect(unknown.gap).assertEqual(10)
+
+      // 手机竖屏内容区 328：扣除左右边距封顶、三列两行、空态 96 高磁贴
+      let phone = resolveSendPickerPopupLayout(328, 96, false)
+      expect(phone.width).assertEqual(328 - 2 * SEND_PICKER_POPUP_EDGE_MARGIN_VP)
+      expect(phone.tileHeight).assertEqual(96)
+      expect(phone.sixColumns).assertFalse()
+
+      // 13 寸竖屏内容区 1136：宽屏边距 48、扣除左右边距封顶、六列一行、空态 128 高磁贴
+      let large = resolveSendPickerPopupLayout(1136, 128, true)
+      expect(large.width).assertEqual(1136 - 2 * 48)
+      expect(large.tileHeight).assertEqual(128)
+      expect(large.sixColumns).assertTrue()
+
+      // 双栏最小总宽 lg 756 / 磁贴 112：边距 32、气泡按总宽扣边距封顶、六列一行
+      let wide = resolveSendPickerPopupLayout(756, 112, true)
+      expect(wide.width).assertEqual(756 - 2 * 32)
+      expect(wide.tileHeight).assertEqual(112)
+      expect(wide.sixColumns).assertTrue()
+
+      // 极窄可用宽度不为负
+      expect(resolveSendPickerPopupLayout(20, 96, false).width).assertEqual(0)
+    })
+
+    it('pickerPopupEdgeMargin_byAvailableWidthTiers', 0, () => {
+      // 手机竖屏 16vp；420 起 24vp；640 起 32vp；960 起 48vp
+      expect(resolveSendPickerPopupEdgeMarginVp(0)).assertEqual(16)
+      expect(resolveSendPickerPopupEdgeMarginVp(328)).assertEqual(16)
+      expect(resolveSendPickerPopupEdgeMarginVp(419)).assertEqual(16)
+      expect(resolveSendPickerPopupEdgeMarginVp(420)).assertEqual(24)
+      expect(resolveSendPickerPopupEdgeMarginVp(639)).assertEqual(24)
+      expect(resolveSendPickerPopupEdgeMarginVp(640)).assertEqual(32)
+      expect(resolveSendPickerPopupEdgeMarginVp(752)).assertEqual(32)
+      expect(resolveSendPickerPopupEdgeMarginVp(959)).assertEqual(32)
+      expect(resolveSendPickerPopupEdgeMarginVp(960)).assertEqual(48)
+      expect(resolveSendPickerPopupEdgeMarginVp(1136)).assertEqual(48)
+    })
+
+    it('widePickerSixColumns_byTotalContentWidth', 0, () => {
+      // 13 寸竖屏 / 双栏总宽 1136 / 磁贴 128：气泡宽 1040，六列单格约 160×128，达标
+      expect(shouldUseSixColumnWidePickerPopup(1136, 128)).assertTrue()
+      // 双栏最小总宽 lg 756 / 磁贴 112：气泡宽 692，六列单格约 102×112，面积与宽度均达标
+      expect(shouldUseSixColumnWidePickerPopup(756, 112)).assertTrue()
+      // 总宽 756 / 紧凑磁贴 80：单格约 102×80，面积约 8133 小于 92×96 参考面积，不启用六列
+      expect(shouldUseSixColumnWidePickerPopup(756, 80)).assertFalse()
+      // 10 寸竖屏 752 / 磁贴 96：气泡宽 688，单格约 101×96，达标
+      expect(shouldUseSixColumnWidePickerPopup(752, 96)).assertTrue()
+      // 单栏左列宽度 552 与手机竖屏 328 不满足
+      expect(shouldUseSixColumnWidePickerPopup(552, 128)).assertFalse()
+      expect(shouldUseSixColumnWidePickerPopup(328, 96)).assertFalse()
+      // 非法输入不启用六列
+      expect(shouldUseSixColumnWidePickerPopup(0, 128)).assertFalse()
+      expect(shouldUseSixColumnWidePickerPopup(1136, 0)).assertFalse()
+    })
+
+    it('pickerPopupOffset_centersOnTotalContentWidth', 0, () => {
+      // 单栏：锚点即整块内容区，无水平偏移
+      expect(resolveSendPickerPopupOffsetXVp(328, 328)).assertEqual(0)
+      // 双栏 xl：总宽 1136、左栏 552，中心右移 292
+      expect(resolveSendPickerPopupOffsetXVp(552, 1136)).assertEqual(292)
+      // 双栏 lg：总宽 756、左栏 370，中心右移 193
+      expect(resolveSendPickerPopupOffsetXVp(370, 756)).assertEqual(193)
+      // 宽度未知或总宽不大于锚点宽时不做偏移
+      expect(resolveSendPickerPopupOffsetXVp(0, 1136)).assertEqual(0)
+      expect(resolveSendPickerPopupOffsetXVp(552, 0)).assertEqual(0)
+      expect(resolveSendPickerPopupOffsetXVp(552, 552)).assertEqual(0)
+      expect(resolveSendPickerPopupOffsetXVp(552, 500)).assertEqual(0)
+    })
 
     it('stagedListContentHeight_emptyAndRows', 0, () => {
       expect(stagedListContentHeight(0, 48, 2)).assertEqual(0)
