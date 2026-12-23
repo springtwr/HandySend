@@ -149,7 +149,6 @@ export struct WebAccessEntryCard {
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.copyAccessCodeLabel())
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'web_access_code', (): void => {
@@ -159,6 +158,7 @@ export struct WebAccessEntryCard {
       .onClick(() => {
         this.onCopyAccessCode(this.accessCode);
       })
+      .focusable(true)
       .id('web_access_code')
 
       Text($r('app.string.web_access_code_hint'))
@@ -184,7 +184,6 @@ export struct WebAccessEntryCard {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .borderRadius(DesignTokens.radius.sm)
           .alignItems(VerticalAlign.Center)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'web_access_address_selector', (): void => {
@@ -194,6 +193,7 @@ export struct WebAccessEntryCard {
           .onClick(() => {
             this.addressMenuShown = true;
           })
+          .focusable(true)
           .bindMenu(this.addressMenuShown, this.addressMenu, {
             onDisappear: () => {
               this.addressMenuShown = false;
@@ -225,7 +225,6 @@ export struct WebAccessEntryCard {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.copyManualUrlLabel())
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'web_access_manual_url', (): void => {
@@ -235,6 +234,7 @@ export struct WebAccessEntryCard {
           .onClick(() => {
             this.onCopy(this.manualUrl());
           })
+          .focusable(true)
           .id('web_access_manual_url')
       }
     }
@@ -304,7 +304,6 @@ export struct WebAccessEntryCard {
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText(this.copyAccessCodeLabel())
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'web_access_code_2', (): void => {
@@ -314,6 +313,7 @@ export struct WebAccessEntryCard {
         .onClick(() => {
           this.onCopyAccessCode(this.accessCode);
         })
+        .focusable(true)
         .id('web_access_code')
 
         Divider()
@@ -346,7 +346,6 @@ export struct WebAccessEntryCard {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .justifyContent(FlexAlign.Start)
           .alignItems(VerticalAlign.Center)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'web_access_address_selector_2', (): void => {
@@ -356,6 +355,7 @@ export struct WebAccessEntryCard {
           .onClick(() => {
             this.addressMenuShown = true;
           })
+          .focusable(true)
           .bindMenu(this.addressMenuShown, this.addressMenu, {
             onDisappear: () => {
               this.addressMenuShown = false;
@@ -385,7 +385,6 @@ export struct WebAccessEntryCard {
             .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.copyManualUrlLabel())
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'web_access_manual_url_2', (): void => {
@@ -395,6 +394,7 @@ export struct WebAccessEntryCard {
             .onClick(() => {
               this.onCopy(this.manualUrl());
             })
+            .focusable(true)
             .id('web_access_manual_url')
         }
       }

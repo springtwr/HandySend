@@ -372,7 +372,6 @@ export struct HttpLogsPage {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilityText($r('app.string.log_back_to_bottom'))
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'log_back_to_bottom_btn', (): void => {
@@ -384,6 +383,7 @@ export struct HttpLogsPage {
                   this.isFollowing = true;
                   this.scroller.scrollEdge(Edge.Bottom);
                 })
+                .focusable(true)
                 .id('log_back_to_bottom_btn')
               }
             }

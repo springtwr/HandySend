@@ -453,7 +453,6 @@ export struct SendTargetZone {
             })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText($r('app.string.a11y_scanning_refresh'))
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'send_refresh_loading', (): void => {
@@ -463,6 +462,7 @@ export struct SendTargetZone {
             .onClick(() => {
               this.onRefresh();
             })
+            .focusable(true)
             .id('send_refresh_loading')
         } else {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
@@ -477,7 +477,6 @@ export struct SendTargetZone {
             })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText($r('app.string.a11y_refresh_devices'))
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'send_refresh_btn', (): void => {
@@ -487,6 +486,7 @@ export struct SendTargetZone {
             .onClick(() => {
               this.onRefresh();
             })
+            .focusable(true)
             .id('send_refresh_btn')
         }
       }

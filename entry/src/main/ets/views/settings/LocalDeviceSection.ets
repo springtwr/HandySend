@@ -105,7 +105,6 @@ struct LocalDeviceInterfaceFoldRow {
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityStateDescription(this.expanded ?
       $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'local_device_entry_' + this.entryId, (): void => {
@@ -115,6 +114,7 @@ struct LocalDeviceInterfaceFoldRow {
     .onClick(() => {
       this.onToggle();
     })
+    .focusable(true)
     .id(this.entryId)
   }
 }

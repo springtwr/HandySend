@@ -555,7 +555,6 @@ export struct WebSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.isAdvancedExpanded ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_web_advanced_entry', (): void => {
@@ -569,6 +568,7 @@ export struct WebSettingsSection {
             this.isAdvancedExpanded = !this.isAdvancedExpanded;
           });
         })
+        .focusable(true)
         .id('settings_web_advanced_entry')
 
         if (this.isAdvancedExpanded) {
@@ -641,16 +641,17 @@ export struct WebSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_web_port_entry', (): void => {
               this.openPortDialog();
-            });
+            }, false);
           })
           .onClick(() => {
             this.openPortDialog();
           })
+          .focusable(true)
+          .tabStop(true)
           .id('settings_web_port_entry')
 
           Divider().color($r('app.color.border_light'))
@@ -677,7 +678,6 @@ export struct WebSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_web_interface_entry', (): void => {
@@ -687,6 +687,7 @@ export struct WebSettingsSection {
           .onClick(() => {
             this.openInterfaceSheet();
           })
+          .focusable(true)
           .id('settings_web_interface_entry')
         }
       }

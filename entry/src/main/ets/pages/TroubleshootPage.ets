@@ -204,7 +204,6 @@ export struct TroubleshootPage {
                   .accessibilityText(this.faqTitleText(item.titleRes))
                   .accessibilityStateDescription(this.expandedItems[index] ?
                     $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-                  .focusable(true)
                   .focusBox(a11yFocusBoxStyle())
                   .onKeyEvent((event: KeyEvent): void => {
                     handleKeyboardActivation(event, this, 'troubleshoot_faq_' + index, (): void => {
@@ -214,6 +213,7 @@ export struct TroubleshootPage {
                   .onClick(() => {
                     this.toggleItem(index);
                   })
+                  .focusable(true)
 
                   // 展开内容
                   if (this.expandedItems[index]) {

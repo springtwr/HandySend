@@ -227,7 +227,6 @@ export struct GeneralSettingsSection {
             .accessibilityText($r('app.string.portal_help'))
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityLevel('yes')
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'settings_send_original_help', (): void => {
@@ -237,6 +236,7 @@ export struct GeneralSettingsSection {
             .onClick(() => {
               this.showSendOriginalHelp();
             })
+            .focusable(true)
             .id('settings_send_original_help')
         }
         .layoutWeight(1)
@@ -361,7 +361,6 @@ export struct GeneralSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_notification_permission_entry', (): void => {
@@ -371,6 +370,7 @@ export struct GeneralSettingsSection {
       .onClick(() => {
         this.viewModel.applyNotificationPermission();
       })
+      .focusable(true)
       .id('settings_notification_permission_entry')
 
       Divider().color($r('app.color.border_light'))
@@ -402,7 +402,6 @@ export struct GeneralSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_bluetooth_permission_entry', (): void => {
@@ -412,6 +411,7 @@ export struct GeneralSettingsSection {
       .onClick(() => {
         this.viewModel.applyBluetoothPermission();
       })
+      .focusable(true)
       .id('settings_bluetooth_permission_entry')
     }
     .width('100%')

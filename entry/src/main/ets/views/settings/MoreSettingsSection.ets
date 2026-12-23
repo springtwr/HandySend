@@ -120,7 +120,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_feedback_email_entry', (): void => {
@@ -130,6 +129,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.openContactDeveloperDialog();
         })
+        .focusable(true)
         .id('settings_feedback_email_entry')
 
         Divider().color($r('app.color.border_light'))
@@ -159,7 +159,6 @@ export struct MoreSettingsSection {
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText($r('app.string.feedback_repo'))
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'feedback_repo', (): void => {
@@ -169,6 +168,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.openFeedbackRepo();
         })
+        .focusable(true)
       }
       .width('100%')
       .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
@@ -255,7 +255,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_sponsor_afdian_btn', (): void => {
@@ -265,6 +264,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.openSponsorAfdian();
         })
+        .focusable(true)
         .id('settings_sponsor_afdian_btn')
 
         Divider().color($r('app.color.border_light'))
@@ -296,7 +296,6 @@ export struct MoreSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.sponsorShowWechat ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_sponsor_wechat_btn', (): void => {
@@ -306,6 +305,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.setSponsorWechatExpanded(!this.sponsorShowWechat);
         })
+        .focusable(true)
         .id('settings_sponsor_wechat_btn')
       }
       .width('100%')
@@ -595,7 +595,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_rate_go_btn', (): void => {
@@ -605,6 +604,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.openAppGalleryRate();
         })
+        .focusable(true)
         .id('settings_rate_go_btn')
       }
       .width('100%')
@@ -867,7 +867,6 @@ export struct MoreSettingsSection {
             .borderRadius(DesignTokens.radius.md)
             .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'about_project_url', (): void => {
@@ -877,6 +876,7 @@ export struct MoreSettingsSection {
             .onClick(() => {
               this.openProjectUrl();
             })
+            .focusable(true)
             .gesture(
               LongPressGesture().onAction(() => {
                 if (copyText('https://gitcode.com/springtwr/HandySend')) {
@@ -910,7 +910,6 @@ export struct MoreSettingsSection {
             .borderRadius(DesignTokens.radius.md)
             .constraintSize({ minHeight: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'about_localsend_url', (): void => {
@@ -920,6 +919,7 @@ export struct MoreSettingsSection {
             .onClick(() => {
               this.openLocalSendUrl();
             })
+            .focusable(true)
             .gesture(
               LongPressGesture().onAction(() => {
                 if (copyText('https://github.com/localsend/localsend')) {
@@ -1055,7 +1055,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_about_entry', (): void => {
@@ -1065,6 +1064,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.isShowAboutSheet = true;
         })
+        .focusable(true)
         .id('settings_about_entry')
         .bindSheet($$this.isShowAboutSheet, this.aboutSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -1107,7 +1107,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_rate_entry', (): void => {
@@ -1117,6 +1116,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.isShowRateSheet = true;
         })
+        .focusable(true)
         .id('settings_rate_entry')
         .bindSheet($$this.isShowRateSheet, this.rateSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -1159,7 +1159,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_feedback_entry', (): void => {
@@ -1169,6 +1168,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.isShowFeedbackSheet = true;
         })
+        .focusable(true)
         .id('settings_feedback_entry')
         .bindSheet($$this.isShowFeedbackSheet, this.feedbackSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -1211,7 +1211,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_sponsor_entry', (): void => {
@@ -1225,6 +1224,7 @@ export struct MoreSettingsSection {
           this.sponsorShowWechat = false;
           this.isShowSponsorSheet = true;
         })
+        .focusable(true)
         .id('settings_sponsor_entry')
         .bindSheet($$this.isShowSponsorSheet, this.sponsorSheetBuilder(), {
           // 居中/矮屏收起按内容自适应；底部非矮屏收起用 MEDIUM，展开用 LARGE 并支持滚动
@@ -1285,7 +1285,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_clear_cache_entry', (): void => {
@@ -1295,6 +1294,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.requestClearCache();
         })
+        .focusable(true)
         .id('settings_clear_cache_entry')
 
         Divider().color($r('app.color.border_light'))
@@ -1317,7 +1317,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_certificate_entry', (): void => {
@@ -1327,6 +1326,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.isShowCertificateSheet = true;
         })
+        .focusable(true)
         .id('settings_certificate_entry')
         .bindSheet($$this.isShowCertificateSheet, this.certificateSheetBuilder(),
           this.buildCertificateSheetOptions(this.breakpointInfo.widthBreakpoint))
@@ -1351,7 +1351,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_diagnostic_logs_entry', (): void => {
@@ -1361,6 +1360,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.onOpenDiagnosticLogs();
         })
+        .focusable(true)
         .id('settings_diagnostic_logs_entry')
 
         Divider().color($r('app.color.border_light'))
@@ -1378,7 +1378,6 @@ export struct MoreSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_restore_defaults_btn', (): void => {
@@ -1388,6 +1387,7 @@ export struct MoreSettingsSection {
         .onClick(() => {
           this.confirmRestoreDefaults();
         })
+        .focusable(true)
         .id('settings_restore_defaults_btn')
       }
       .width('100%')

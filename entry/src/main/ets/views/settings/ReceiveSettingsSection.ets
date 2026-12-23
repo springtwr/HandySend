@@ -173,7 +173,6 @@ export struct ReceiveSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.autoConfirmMode === item.value)
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'settings_auto_confirm_option_' + item.value, (): void => {
@@ -183,6 +182,7 @@ export struct ReceiveSettingsSection {
                 .onClick(() => {
                   this.selectAutoConfirmOption(item.value);
                 })
+                .focusable(true)
                 .id('settings_auto_confirm_option')
 
                 if (index < AUTO_CONFIRM_OPTIONS.length - 1) {
@@ -380,7 +380,6 @@ export struct ReceiveSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_auto_confirm_entry', (): void => {
@@ -390,6 +389,7 @@ export struct ReceiveSettingsSection {
       .onClick(() => {
         this.isShowAutoConfirmSheet = true;
       })
+      .focusable(true)
       .id('settings_auto_confirm_entry')
       .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
         // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -450,16 +450,17 @@ export struct ReceiveSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_pin_entry', (): void => {
           this.openPinInputDialog();
-        });
+        }, false);
       })
       .onClick(() => {
         this.openPinInputDialog();
       })
+      .focusable(true)
+      .tabStop(true)
       .id('settings_pin_entry')
     }
     .width('100%')

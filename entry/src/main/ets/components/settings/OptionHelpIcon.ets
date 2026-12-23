@@ -91,7 +91,6 @@ export struct OptionHelpIcon {
       .accessibilityText($r('app.string.portal_help'))
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityLevel('yes')
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'option_help', (): void => {
@@ -103,6 +102,7 @@ export struct OptionHelpIcon {
         // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
         this.isShowPopup = !this.isShowPopup;
       })
+      .focusable(true)
       .bindPopup(this.isShowPopup, {
         builder: () => {
           this.helpPopupContent();

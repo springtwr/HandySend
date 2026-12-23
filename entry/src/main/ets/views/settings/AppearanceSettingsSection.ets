@@ -157,7 +157,6 @@ export struct AppearanceSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.theme === item.value)
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'settings_theme_option_' + item.value, (): void => {
@@ -167,6 +166,7 @@ export struct AppearanceSettingsSection {
                 .onClick(() => {
                   this.selectThemeOption(item.value);
                 })
+                .focusable(true)
                 .id('settings_theme_option')
 
                 if (index < THEME_OPTIONS.length - 1) {
@@ -219,7 +219,6 @@ export struct AppearanceSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.locale === item.value)
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'settings_language_option_' + item.value, (): void => {
@@ -229,6 +228,7 @@ export struct AppearanceSettingsSection {
                 .onClick(() => {
                   this.selectLanguageOption(item.value);
                 })
+                .focusable(true)
                 .id('settings_language_option')
 
                 if (index < LANGUAGE_LIST.length - 1) {
@@ -290,7 +290,6 @@ export struct AppearanceSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_theme_entry', (): void => {
@@ -300,6 +299,7 @@ export struct AppearanceSettingsSection {
         .onClick(() => {
           this.isShowThemeSheet = true;
         })
+        .focusable(true)
         .id('settings_theme_entry')
         .bindSheet($$this.isShowThemeSheet, this.themeSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -354,7 +354,6 @@ export struct AppearanceSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_language_entry', (): void => {
@@ -364,6 +363,7 @@ export struct AppearanceSettingsSection {
         .onClick(() => {
           this.isShowLanguageSheet = true;
         })
+        .focusable(true)
         .id('settings_language_entry')
         .bindSheet($$this.isShowLanguageSheet, this.languageSheetBuilder(), {
           height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?

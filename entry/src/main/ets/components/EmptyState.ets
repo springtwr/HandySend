@@ -198,7 +198,6 @@ export struct EmptyState {
               .accessibilityGroup(true)
               .accessibilityRole(AccessibilityRoleType.BUTTON)
               .accessibilityText(this.linkAccessibilityText(link))
-              .focusable(true)
               .focusBox(a11yFocusBoxStyle())
               .onKeyEvent((event: KeyEvent): void => {
                 handleKeyboardActivation(event, this, 'empty_state_link_' + index, (): void => {
@@ -208,6 +207,7 @@ export struct EmptyState {
               .onClick(() => {
                 this.onLinkClick(link.url);
               })
+              .focusable(true)
               .id('empty_state_link_' + index)
             }, (link: EmptyStateLink) => link.url)
           }

@@ -79,7 +79,6 @@ export struct SendMethodZone {
         width: 48,
         height: 48
       })
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'send_method_web', (): void => {
@@ -89,6 +88,7 @@ export struct SendMethodZone {
       .onClick(() => {
         this.onOpenWeb();
       })
+      .focusable(true)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText($r('app.string.discovery_source_web'))
@@ -107,7 +107,6 @@ export struct SendMethodZone {
         width: 48,
         height: 48
       })
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'send_method_portal', (): void => {
@@ -117,6 +116,7 @@ export struct SendMethodZone {
       .onClick(() => {
         this.onOpenPortal();
       })
+      .focusable(true)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText($r('app.string.portal_title'))
@@ -132,7 +132,6 @@ export struct SendMethodZone {
           width: 48,
           height: 48
         })
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'send_method_entry', (): void => {
@@ -142,6 +141,7 @@ export struct SendMethodZone {
         .onClick(() => {
           this.otherMenuShown = true;
         })
+        .focusable(true)
         .bindMenu(this.otherMenuShown, otherMenu, {
           onDisappear: () => {
             this.otherMenuShown = false;

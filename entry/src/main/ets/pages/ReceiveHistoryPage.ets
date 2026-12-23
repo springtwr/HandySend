@@ -414,7 +414,6 @@ export struct ReceiveHistoryPage {
       .accessibilityRole(AccessibilityRoleType.CHECKBOX)
       .accessibilityText(resolveTextSync(this.getUIContext(), this.deleteDialogCheckLabel))
       .accessibilityChecked(this.deleteDialogCheck)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'receive_history_delete_check', (): void => {
@@ -424,6 +423,7 @@ export struct ReceiveHistoryPage {
       .onClick(() => {
         this.deleteDialogCheck = !this.deleteDialogCheck;
       })
+      .focusable(true)
     }
     .width('100%')
   }
@@ -1061,7 +1061,6 @@ export struct ReceiveHistoryPage {
                             width: 48,
                             height: 48
                           })
-                          .focusable(true)
                           .focusBox(a11yFocusBoxStyle())
                           .onKeyEvent((event: KeyEvent): void => {
                             handleKeyboardActivation(event, this, 'receive_history_more_' + ri.item.id, (): void => {
@@ -1071,6 +1070,7 @@ export struct ReceiveHistoryPage {
                           .onClick(() => {
                             this.moreMenuRowId = ri.item.id;
                           })
+                          .focusable(true)
                           .bindMenu(this.moreMenuRowId === ri.item.id,
                             this.historyMenuBuilder(ri.item), {
                               onDisappear: () => {
@@ -1099,16 +1099,17 @@ export struct ReceiveHistoryPage {
                     .accessibilityText(this.itemAccessibilityText(ri.item))
                     // 点击：多选模式下切换勾选；否则查看文本类记录内容
                     // （超阈值截断预览前 128KB 并挂截断说明），其余由判定拦截，不产生任何副作用
-                    .focusable(true)
                     .focusBox(a11yFocusBoxStyle())
                     .onKeyEvent((event: KeyEvent): void => {
                       handleKeyboardActivation(event, this, 'receive_history_item_' + ri.item.id, (): void => {
                         this.activateHistoryItem(ri.item);
-                      });
+                      }, this.viewModel.selectionMode);
                     })
                     .onClick(() => {
                       this.activateHistoryItem(ri.item);
                     })
+                    .focusable(true)
+                    .tabStop(!this.viewModel.selectionMode)
                     // 长按进入多选模式并选中本条（已在多选模式中时不重复响应）
                     .gesture(LongPressGesture().onAction(() => {
                       if (!this.viewModel.selectionMode) {

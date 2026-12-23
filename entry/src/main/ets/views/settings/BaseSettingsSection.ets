@@ -227,7 +227,6 @@ export struct BaseSettingsSection {
           .accessibilityText($r('app.string.alias_random_action'))
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityLevel('yes')
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_alias_random_btn', (): void => {
@@ -237,6 +236,7 @@ export struct BaseSettingsSection {
           .onClick(() => {
             this.randomizeAliasAction();
           })
+          .focusable(true)
           .id('settings_alias_random_btn')
 
           Row() {
@@ -253,7 +253,6 @@ export struct BaseSettingsSection {
           .accessibilityText($r('app.string.alias_system_action'))
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityLevel('yes')
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_alias_system_btn', (): void => {
@@ -263,6 +262,7 @@ export struct BaseSettingsSection {
           .onClick(() => {
             this.useSystemAliasAction();
           })
+          .focusable(true)
           .id('settings_alias_system_btn')
 
           Row({ space: DesignTokens.space.xxs }) {
@@ -288,16 +288,17 @@ export struct BaseSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_alias_entry', (): void => {
           this.showAliasDialog();
-        });
+        }, false);
       })
       .onClick(() => {
         this.showAliasDialog();
       })
+      .focusable(true)
+      .tabStop(true)
       .id('settings_alias_entry')
 
       Divider().color($r('app.color.border_light'))
@@ -351,16 +352,17 @@ export struct BaseSettingsSection {
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       // 不对整行 enabled(false)：会连带禁用设备不支持时用于解释原因的问号气泡，点击由 selectReceiveDirectory 提前返回兜底
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_receive_directory_entry', (): void => {
           this.selectReceiveDirectory();
-        });
+        }, !this.showReceiveDirectoryDesc());
       })
       .onClick(() => {
         this.selectReceiveDirectory();
       })
+      .focusable(true)
+      .tabStop(this.showReceiveDirectoryDesc())
       .id('settings_receive_directory_entry')
     }
     .width('100%')

@@ -266,7 +266,6 @@ export struct NoticeBanner {
       })
       .accessibilityText($r('app.string.close'))
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'notice_dismiss', (): void => {
@@ -276,6 +275,7 @@ export struct NoticeBanner {
       .onClick(() => {
         this.onDismiss();
       })
+      .focusable(true)
       .id(this.dismissId)
   }
 

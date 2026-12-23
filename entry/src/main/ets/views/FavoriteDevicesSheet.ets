@@ -465,6 +465,12 @@ export struct FavoriteDevicesSheet {
       .borderRadius(DesignTokens.radius.sm)
   }
 
+  /** 行内“更多”按钮当前是否渲染并可聚焦（多选态或探测当前条目时隐藏）。 */
+  private hasFocusableRowChild(item: FavoriteDeviceItemViewModel): boolean {
+    return !this.panelViewModel.selectionMode &&
+      this.panelViewModel.probingFingerprint !== item.fingerprint;
+  }
+
   @Builder
   favoriteItem(item: FavoriteDeviceItemViewModel) {
     Row({ space: DesignTokens.space.sm }) {
@@ -546,7 +552,6 @@ export struct FavoriteDevicesSheet {
             width: 48,
             height: 48
           })
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'favorite_device_more_' + item.fingerprint, (): void => {
@@ -556,6 +561,7 @@ export struct FavoriteDevicesSheet {
           .onClick(() => {
             this.moreMenuFingerprint = item.fingerprint;
           })
+          .focusable(true)
           .bindMenu(this.moreMenuFingerprint === item.fingerprint, this.itemMenu(item), {
             onDisappear: () => {
               if (this.moreMenuFingerprint === item.fingerprint) {
@@ -577,7 +583,6 @@ export struct FavoriteDevicesSheet {
     })
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText(this.itemAccessibilityText(item))
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'favorite_device_item_' + item.fingerprint, (): void => {
@@ -588,7 +593,7 @@ export struct FavoriteDevicesSheet {
         } else if (this.panelViewModel.probingFingerprint.length === 0) {
           this.onRequestSend(item.item);
         }
-      });
+      }, !this.hasFocusableRowChild(item));
     })
     .onClick(() => {
       if (this.panelViewModel.selectionMode) {
@@ -599,6 +604,8 @@ export struct FavoriteDevicesSheet {
         this.onRequestSend(item.item);
       }
     })
+    .focusable(true)
+    .tabStop(this.hasFocusableRowChild(item))
     .gesture(LongPressGesture().onAction(() => {
       if (!this.panelViewModel.selectionMode) {
         this.contextMenuShown = false;

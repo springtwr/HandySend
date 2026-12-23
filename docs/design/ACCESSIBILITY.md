@@ -45,11 +45,17 @@
 
 ## 5. 键盘可达
 
-- 自绘交互控件通过 `handleKeyboardActivation(event, owner, controlKey, action)` 处理 Enter、小键盘 Enter、Space 与 DPAD_CENTER；
+- 自绘交互控件通过 `handleKeyboardActivation(event, owner, controlKey, action, allowEnter)` 处理 Enter、小键盘 Enter、Space 与 DPAD_CENTER；
+  `allowEnter` 默认 `true`，`tabStop` 容器传 `false` 将 Enter 留给系统进入内部子控件；
   `controlKey` 使用控件稳定标识或条目身份（条目 URI、会话 ID、指纹等），同一控件过滤长按重复 Down，Up 释放，兜底定时清理。
 - 组件销毁时调用 `clearComponentAccessibilityState(owner)` 清理按下状态与待执行焦点请求；焦点转移及 `runAfterLayout` 执行回调前释放挂起确认键状态，避免焦点切换后吞掉下一次确认键。
 - 行内动作按钮在确认键 Down 时通过 `stopActivationKeyBubble` 阻止冒泡，避免触发行点击；不拦截 Tab、方向键等普通导航按键，系统 Button 自身的 Enter/Space click 行为保持不变。
 - 菜单类入口以显隐状态支持键盘打开，并在 `onDisappear` 中收起；纯视觉指示控件（非整行点击的 Checkbox、加密行视觉 Toggle）设为 `focusable(false)`，由宿主行承接焦点与动作。
+- 自绘可点击容器必须在 `.onClick`（或同义点击/手势处理）之后设置 `.focusable(true)`；实测在 2in1 1.45x 下，`.focusable(true)` 置于 `.onClick` 之前会被 Tab 走焦跳过，Space/Enter 激活也不会被容器承接。
+- 含内部独立可聚焦控件（帮助图标、更多、收藏/信息、随机/系统、行内动作按钮等）的自绘行或卡片，仅在子控件实际可聚焦时设置 `.tabStop(true)`；
+  条件与子控件渲染条件一致，多选态、探测态、紧凑无动作卡等没有可聚焦子控件的状态不启用，此时依赖 `.focusable(true)` 直接进入 Tab 顺序。
+- `tabStop` 容器遵循 ArkUI 焦点语义：Enter 进入内部第一个可聚焦子控件、Tab 在子控件间移动、Space/DPAD_CENTER 激活容器行动作；
+  容器 `onKeyEvent` 不消费 Enter，避免与系统进入子控件冲突，并只处理父行 Space/DPAD_CENTER 以防重复触发。单层自绘行仍由 Enter/Space/DPAD_CENTER 直接激活。
 
 ## 6. 触控热区
 
@@ -106,6 +112,6 @@
 - [ ] 屏幕朗读可完成发送、接收确认/拒绝/取消、任务中心、会话详情、接收历史、收藏、设置分组与弹层、门户/网页分享、日志、排障与验证页等主流程；无空名称/乱码、无重复播报、无丢焦点。
 - [ ] 动态状态与操作结果按约定播报一次；隐藏页签、弹层遮挡、断点重建与警告复发切换无重复或漏播；系统 Toast 不重复。
 - [ ] 所有独立触控目标达到最小热区且无相邻热区冲突；列表行与嵌套操作按钮在真机可分别点击与聚焦。
-- [ ] 键盘 Tab 顺序符合视觉顺序、焦点框可见、Enter/Space 激活与触摸一致、长按不重复触发、行内动作按钮不误触发行点击。
+- [ ] 键盘 Tab 顺序符合视觉顺序、焦点框可见；单层自绘行 Enter/Space/DPAD_CENTER 激活与触摸一致，含独立子控件的 `tabStop` 行按 Enter 进入子控件、Space/DPAD_CENTER 激活父行；长按不重复触发、行内动作按钮不误触发行点击。
 - [ ] 系统大字体档位（含 1.75 倍及更高系统档位）下主要页面、弹层、列表、按钮不重叠、不截断、不溢出；显式 `maxFontScale` 项目保持可读。
 - [ ] 三语资源键集/占位符一致，无硬编码文案；`devecocli check arkts`、`devecocli build` 与 `devecocli check lint` 无新增错误，豁免项均有记录与真机复核结论。

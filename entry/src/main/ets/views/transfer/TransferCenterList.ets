@@ -191,6 +191,11 @@ export struct TransferCenterList {
     return actions.canConfirm || actions.canDecline || actions.canCancel;
   }
 
+  /** 会话行当前是否含可聚焦的行内动作按钮。 */
+  private rowHasFocusableAction(row?: SessionRowModel): boolean {
+    return row !== undefined && rowIsExpanded(row) && this.hasExpandedActions(row);
+  }
+
 
   aboutToDisappear(): void {
     clearComponentAccessibilityState(this);
@@ -661,18 +666,19 @@ export struct TransferCenterList {
               .borderRadius(DesignTokens.radius.lg)
               .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
               .alignItems(rowIsExpanded(ri.item.session) ? VerticalAlign.Top : VerticalAlign.Center)
-              .focusable(true)
               .focusBox(a11yFocusBoxStyle())
               .onKeyEvent((event: KeyEvent): void => {
                 handleKeyboardActivation(event, this,
                   'transfer_center_session_item_' + (ri.item.session !== undefined ? ri.item.session.sessionId : ''),
                   (): void => {
                     this.activateSessionRow(ri.item.session);
-                  });
+                  }, !this.rowHasFocusableAction(ri.item.session));
               })
               .onClick(() => {
                 this.activateSessionRow(ri.item.session);
               })
+              .focusable(true)
+              .tabStop(this.rowHasFocusableAction(ri.item.session))
               // 长按进入多选模式（可勾选行同时选中自身），已在多选模式中时不重复响应
               .gesture(LongPressGesture().onAction(() => {
                 if (!this.viewModel.selectionMode) {

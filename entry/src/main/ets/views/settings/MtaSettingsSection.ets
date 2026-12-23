@@ -239,7 +239,6 @@ export struct MtaSettingsSection {
                 .accessibilityGroup(true)
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilitySelected(this.viewModel.mtaAutoConfirmMode === item.value)
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'settings_mta_auto_confirm_option_' + item.value, (): void => {
@@ -249,6 +248,7 @@ export struct MtaSettingsSection {
                 .onClick(() => {
                   this.selectMtaAutoConfirmOption(item.value);
                 })
+                .focusable(true)
                 .id('settings_mta_auto_confirm_option')
 
                 if (index < MTA_AUTO_CONFIRM_OPTIONS.length - 1) {
@@ -309,7 +309,6 @@ export struct MtaSettingsSection {
                 .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .accessibilityText(item.displayNameRes)
                 .accessibilitySelected(this.viewModel.mtaSimulatedBrandId === item.canonical)
-                .focusable(true)
                 .focusBox(a11yFocusBoxStyle())
                 .onKeyEvent((event: KeyEvent): void => {
                   handleKeyboardActivation(event, this, 'settings_mta_brand_option_' + item.canonical, (): void => {
@@ -319,6 +318,7 @@ export struct MtaSettingsSection {
                 .onClick(() => {
                   this.selectMtaBrandOption(item.canonical);
                 })
+                .focusable(true)
                 .id('settings_mta_brand_option')
 
                 if (index < this.brandOptions.length - 1) {
@@ -414,7 +414,6 @@ export struct MtaSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_mta_auto_confirm_entry', (): void => {
@@ -424,6 +423,7 @@ export struct MtaSettingsSection {
         .onClick(() => {
           this.isShowAutoConfirmSheet = true;
         })
+        .focusable(true)
         .id('settings_mta_auto_confirm_entry')
         .bindSheet($$this.isShowAutoConfirmSheet, this.autoConfirmSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
@@ -522,16 +522,17 @@ export struct MtaSettingsSection {
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_mta_simulated_brand_entry', (): void => {
             this.isShowBrandSheet = true;
-          });
+          }, false);
         })
         .onClick(() => {
           this.isShowBrandSheet = true;
         })
+        .focusable(true)
+        .tabStop(true)
         .id('settings_mta_simulated_brand_entry')
         .bindSheet($$this.isShowBrandSheet, this.brandSheetBuilder(), {
           // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 供长列表滚动

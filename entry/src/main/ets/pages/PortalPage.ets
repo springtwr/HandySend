@@ -383,7 +383,6 @@ export struct PortalPage {
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText($r('app.string.portal_add'))
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'portal_add_card', (): void => {
@@ -399,6 +398,7 @@ export struct PortalPage {
       this.sheetReturnFocusId = 'portal_add_card';
       this.showSheet = true;
     })
+    .focusable(true)
     .id('portal_add_card')
   }
 

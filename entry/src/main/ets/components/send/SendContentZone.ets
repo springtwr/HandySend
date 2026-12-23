@@ -427,7 +427,6 @@ export struct SendContentZone {
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText(this.actionAccessibilityText(label))
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, itemId, (): void => {
@@ -437,6 +436,7 @@ export struct SendContentZone {
     .onClick(() => {
       action();
     })
+    .focusable(true)
     .id(itemId)
   }
 
@@ -543,7 +543,6 @@ export struct SendContentZone {
               width: 64,
               height: 48
             })
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'send_add_files', (): void => {
@@ -553,6 +552,7 @@ export struct SendContentZone {
             .onClick(() => {
               this.togglePickerPopup();
             })
+            .focusable(true)
             .id('send_add_files')
           Text($r('app.string.send_clear_files'))
             .fontSize(DesignTokens.font.bodyS)
@@ -570,7 +570,6 @@ export struct SendContentZone {
               width: 52,
               height: 48
             })
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'send_clear_files', (): void => {
@@ -580,6 +579,7 @@ export struct SendContentZone {
             .onClick(() => {
               this.clearStagedFilesAndFocus();
             })
+            .focusable(true)
             .id('send_clear_files')
         }
       }
@@ -767,7 +767,6 @@ export struct SendContentZone {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityDescription($r('app.string.a11y_edit_text_message'))
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, this.stagedControlKey(inSheet, ri.item, 'edit'), (): void => {
@@ -777,6 +776,7 @@ export struct SendContentZone {
           .onClick(() => {
             this.onEditText(ri.index);
           })
+          .focusable(true)
           .id('send_staged_edit_' + this.stagedHostKey(inSheet) + '_' + ri.index)
       } else {
         Text(ri.item.isFolder === true ?
@@ -818,7 +818,6 @@ export struct SendContentZone {
       })
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.removeFileLabel(ri.item))
-      .focusable(true)
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, this.stagedControlKey(inSheet, ri.item, 'remove'), (): void => {
@@ -828,6 +827,7 @@ export struct SendContentZone {
       .onClick(() => {
         this.removeStagedAt(ri.index, inSheet);
       })
+      .focusable(true)
       .id(this.stagedRemoveNodeId(inSheet, ri.index))
     }
     .width('100%')
@@ -882,7 +882,6 @@ export struct SendContentZone {
     .margin({ top: DesignTokens.space.xxs })
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'send_continue_add_area', (): void => {
@@ -892,6 +891,7 @@ export struct SendContentZone {
     .onClick(() => {
       this.isShowPickerPopup = true;
     })
+    .focusable(true)
     .id('send_continue_add_area')
   }
 
@@ -1056,7 +1056,6 @@ export struct SendContentZone {
     .alignItems(VerticalAlign.Center)
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'send_view_all_files', (): void => {
@@ -1066,6 +1065,7 @@ export struct SendContentZone {
     .onClick(() => {
       this.isShowStagedSheet = true;
     })
+    .focusable(true)
     .id('send_view_all_files')
   }
 

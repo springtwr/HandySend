@@ -245,7 +245,6 @@ export struct PortalSiteCard {
           width: 48,
           height: 48
         })
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'portal_site_more_btn', (): void => {
@@ -255,6 +254,7 @@ export struct PortalSiteCard {
         .onClick((): void => {
           this.moreMenuShown = true;
         })
+        .focusable(true)
         .bindMenu(this.moreMenuShown, this.siteMoreMenu, {
           onDisappear: (): void => {
             this.moreMenuShown = false;
@@ -274,16 +274,17 @@ export struct PortalSiteCard {
       color: $r('app.color.border_light')
     })
     .alignItems(VerticalAlign.Center)
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'portal_site_card_' + this.site.id, (): void => {
         this.onOpen(this.site);
-      });
+      }, false);
     })
     .onClick((): void => {
       this.onOpen(this.site);
     })
+    .focusable(true)
+    .tabStop(true)
     // 长按（触摸）与鼠标右键共用同一菜单：
     // ResponseType.LongPress 不响应鼠标长按，PC 上需由右键触发
     .bindContextMenuWithResponse(this.cardMenu)

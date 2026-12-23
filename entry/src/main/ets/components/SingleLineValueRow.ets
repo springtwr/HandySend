@@ -171,7 +171,6 @@ export struct SingleLineValueRow {
             width: '100%',
             height: DesignTokens.size.thumbSm
           })
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .gesture(
             LongPressGesture()
@@ -187,6 +186,7 @@ export struct SingleLineValueRow {
           .onClick(() => {
             this.openDialog();
           })
+          .focusable(true)
       }
       .width('100%')
       .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })

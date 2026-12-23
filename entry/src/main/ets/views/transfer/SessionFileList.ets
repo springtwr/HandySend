@@ -339,7 +339,6 @@ export struct SessionFileList {
           }
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, sessionFileEntryNodeId(ri.item), (): void => {
@@ -349,6 +348,7 @@ export struct SessionFileList {
           .onClick(() => {
             this.entryMenuKey = this.fileKeyOf(ri.item);
           })
+          .focusable(true)
           .bindMenu(this.entryMenuKey === this.fileKeyOf(ri.item), this.entryMenu(ri.item), {
             onDisappear: () => {
               this.entryMenuKey = '';
@@ -386,7 +386,6 @@ export struct SessionFileList {
             .accessibilityGroup(true)
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(resolveTextSync(this.getUIContext(), $r('app.string.session_folder_failed_files')))
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'session_detail_failed_files', (): void => {
@@ -396,6 +395,7 @@ export struct SessionFileList {
             .onClick(() => {
               this.onShowFailedFiles(undefined);
             })
+            .focusable(true)
             .id('session_detail_failed_files')
           }
         }
@@ -425,7 +425,6 @@ export struct SessionFileList {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityText(resolveTextSync(this.getUIContext(),
           $r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles())))
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'session_detail_load_more', (): void => {
@@ -435,6 +434,7 @@ export struct SessionFileList {
         .onClick(() => {
           this.viewModel.loadMoreDetailFiles();
         })
+        .focusable(true)
         .id('session_detail_load_more')
       }
     }

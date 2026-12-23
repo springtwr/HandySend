@@ -146,7 +146,6 @@ export struct DeviceListItem {
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.favoriteLabel())
             .accessibilityLevel('yes')
-            .focusable(true)
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
               handleKeyboardActivation(event, this, 'send_device_favorite', (): void => {
@@ -156,6 +155,7 @@ export struct DeviceListItem {
             .onClick(() => {
               this.viewModel.toggleFavorite(this.device.item);
             })
+            .focusable(true)
             .id('send_device_favorite')
         }
 
@@ -173,7 +173,6 @@ export struct DeviceListItem {
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.deviceDetailsLabel())
           .accessibilityLevel('yes')
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'send_device_info', (): void => {
@@ -183,6 +182,7 @@ export struct DeviceListItem {
           .onClick(() => {
             this.onInfo(this.device);
           })
+          .focusable(true)
           .id('send_device_info')
       }
       .width('100%')
@@ -194,16 +194,17 @@ export struct DeviceListItem {
     .backgroundColor($r('app.color.card_background'))
     .borderRadius(DesignTokens.radius.lg)
     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-    .focusable(true)
     .focusBox(a11yFocusBoxStyle())
     .onKeyEvent((event: KeyEvent): void => {
       handleKeyboardActivation(event, this, 'send_device_item', (): void => {
         this.onSend(this.device);
-      });
+      }, false);
     })
     .onClick(() => {
       this.onSend(this.device);
     })
+    .focusable(true)
+    .tabStop(true)
     .accessibilityGroup(true)
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityText(this.sendToLabel())

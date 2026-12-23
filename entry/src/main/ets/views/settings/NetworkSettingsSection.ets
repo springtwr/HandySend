@@ -776,7 +776,12 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
-                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                .padding({
+                  left: DesignTokens.space.tiny,
+                  right: DesignTokens.space.tiny,
+                  top: DesignTokens.space.xxs,
+                  bottom: DesignTokens.space.xxs
+                })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
@@ -791,7 +796,12 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
-                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                .padding({
+                  left: DesignTokens.space.tiny,
+                  right: DesignTokens.space.tiny,
+                  top: DesignTokens.space.xxs,
+                  bottom: DesignTokens.space.xxs
+                })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
@@ -806,7 +816,12 @@ export struct NetworkSettingsSection {
                 .fontSize(DesignTokens.font.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
-                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                .padding({
+                  left: DesignTokens.space.tiny,
+                  right: DesignTokens.space.tiny,
+                  top: DesignTokens.space.xxs,
+                  bottom: DesignTokens.space.xxs
+                })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_solid'))
                 .borderRadius(DesignTokens.radius.max)
@@ -853,7 +868,6 @@ export struct NetworkSettingsSection {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityStateDescription(this.isAdvancedExpanded ?
           $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
-        .focusable(true)
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_advanced_entry', (): void => {
@@ -863,6 +877,7 @@ export struct NetworkSettingsSection {
         .onClick(() => {
           this.toggleAdvancedExpanded();
         })
+        .focusable(true)
         .id('settings_advanced_entry')
 
         // 高级设置项（展开时显示）
@@ -892,7 +907,6 @@ export struct NetworkSettingsSection {
           .accessibilityRole(AccessibilityRoleType.SWITCH)
           .accessibilityStateDescription(this.viewModel.encryptedTransfer ?
             $r('app.string.a11y_state_on') : $r('app.string.a11y_state_off'))
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_encryption_entry', (): void => {
@@ -902,6 +916,7 @@ export struct NetworkSettingsSection {
           .onClick(() => {
             this.activateEncryptionEntry();
           })
+          .focusable(true)
           .id('settings_encryption_entry')
 
           Divider().color($r('app.color.border_light'))
@@ -973,16 +988,17 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_port_entry', (): void => {
               this.openPortInputDialog();
-            });
+            }, this.viewModel.port === DEFAULT_PORT);
           })
           .onClick(() => {
             this.openPortInputDialog();
           })
+          .focusable(true)
+          .tabStop(this.viewModel.port !== DEFAULT_PORT)
           .id('settings_port_entry')
 
           Divider().color($r('app.color.border_light'))
@@ -1015,16 +1031,17 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_multicast_entry', (): void => {
               this.openMulticastInputDialog();
-            });
+            }, this.viewModel.multicastGroup === DEFAULT_MULTICAST_GROUP);
           })
           .onClick(() => {
             this.openMulticastInputDialog();
           })
+          .focusable(true)
+          .tabStop(this.viewModel.multicastGroup !== DEFAULT_MULTICAST_GROUP)
           .id('settings_multicast_entry')
 
           Divider().color($r('app.color.border_light'))
@@ -1050,7 +1067,6 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_discovery_timeout_entry', (): void => {
@@ -1060,6 +1076,7 @@ export struct NetworkSettingsSection {
           .onClick(() => {
             this.openDiscoveryTimeoutInputDialog();
           })
+          .focusable(true)
           .id('settings_discovery_timeout_entry')
 
           Divider().color($r('app.color.border_light'))
@@ -1086,7 +1103,6 @@ export struct NetworkSettingsSection {
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'settings_network_interface_entry', (): void => {
@@ -1096,6 +1112,7 @@ export struct NetworkSettingsSection {
           .onClick(() => {
             this.openNetworkInterfaceSheet();
           })
+          .focusable(true)
           .id('settings_network_interface_entry')
           .bindSheet($$this.isShowNetworkInterfaceSheet, this.networkInterfaceSheetBuilder(), {
             // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮

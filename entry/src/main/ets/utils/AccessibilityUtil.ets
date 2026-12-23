@@ -156,9 +156,12 @@ export function clearComponentAccessibilityState(owner: Object): void {
 
 /** 自绘可点击元素的键盘激活：确认键按下时消费事件并触发与点击一致的动作，等待抬起前忽略同控件重复 Down。 */
 export function handleKeyboardActivation(event: KeyEvent, owner: Object, controlKey: string,
-  action: () => void): void {
+  action: () => void, allowEnter: boolean = true): void {
   let keyCode: number = event.keyCode;
   if (!isActivationKeyCode(keyCode)) {
+    return;
+  }
+  if (!allowEnter && (keyCode === KeyCode.KEYCODE_ENTER || keyCode === KeyCode.KEYCODE_NUMPAD_ENTER)) {
     return;
   }
   let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);

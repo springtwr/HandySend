@@ -228,7 +228,6 @@ export struct SessionHeader {
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.fingerprintRowLabel())
-          .focusable(true)
           .focusBox(a11yFocusBoxStyle())
           .onKeyEvent((event: KeyEvent): void => {
             handleKeyboardActivation(event, this, 'session_detail_header', (): void => {
@@ -238,6 +237,7 @@ export struct SessionHeader {
           .onClick(() => {
             this.showFullFingerprint();
           })
+          .focusable(true)
         }
       }
       .layoutWeight(1)
