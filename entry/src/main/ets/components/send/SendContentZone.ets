@@ -7,6 +7,8 @@
  * 宽屏 0 文件且满足两栏条件时渲染全宽落地形态：六列一行入口卡 + 全宽设备区；有暂存文件时作为两栏工作台左栏，
  * 卡片只包摘要与列表内容，按卡片实际可用高度决定剩余空间提示区是否显示。
  * 六格入口默认三列两行；单栏空态按磁贴面积不小于手机竖屏磁贴（或横向矮窗）切六列一行；「文件」是唯一主入口。
+ * 添加文件气泡跟随同屏空态入口的形态（三列两行 / 六列一行）与磁贴尺寸，宽度按实际可用内容宽度扣除左右边距封顶；
+ * 双栏按两栏总宽度计算并居中于整块内容区，跨过左栏临时覆盖右栏。
  */
 
 import { uiObserver } from '@kit.ArkUI';
@@ -28,7 +30,11 @@ import {
   largePortraitStagedRows,
   shouldUseSixColumnEntry,
   stagedListContentHeight,
-  stagedVisibleRowCapacity
+  stagedVisibleRowCapacity,
+  resolveSendPickerPopupLayout,
+  SendPickerPopupLayout,
+  shouldUseSixColumnWidePickerPopup,
+  resolveSendPickerPopupOffsetXVp
 } from '../../model/SendPageLayout';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
@@ -37,14 +43,6 @@ import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
 const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(96, 96, 112, 128);
 const ACTION_ICON_SIZE: WidthBreakpointType<number> = new WidthBreakpointType<number>(24, 28, 32, 32);
 const ACTION_LABEL_FONT: WidthBreakpointType<number> = new WidthBreakpointType<number>(12, 12, 14, 14);
-
-// 添加文件气泡内固定三列两行紧凑磁贴（与默认空态同布局，仅尺寸收紧）
-const POPUP_TILE_HEIGHT: number = 72;
-const POPUP_ICON_SIZE: number = 24;
-const POPUP_LABEL_FONT: number = 12;
-const POPUP_PREFERRED_WIDTH: number = 300;
-// 气泡与内容区左右边缘的最小留白（窄屏按可用宽度收窄，避免超出屏幕）
-const POPUP_EDGE_MARGIN: number = 12;
 
 // 暂存行高（含 40vp 缩略图、最多两行文件名、大小、移除按钮）与行间距（对齐 DesignTokens.space.mini）
 const STAGED_ROW_HEIGHT: number = 48;
@@ -88,14 +86,18 @@ export struct SendContentZone {
   // 窗口宽高（vp）：窄屏结合宽度断点、窗口高宽比与窗口高度选择暂存槽可见行数
   @Param windowWidthVp: number = 0
   @Param windowHeightVp: number = 0
+  // 整块内容区实际可用宽度（vp）：单栏即当前内容区，双栏为两栏总宽（含栏间距），用于气泡宽度与居中偏移
+  @Param contentWidthVp: number = 0
   // 系统宽度断点（随窗口尺寸变化自动刷新，入口磁贴尺寸取值用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
   // 「添加文件」气泡显隐：统一锚在区标题头部下方
   @Local isShowPickerPopup: boolean = false
   // 全量暂存列表半模态显隐（窄屏列表溢出时由「查看全部」末行打开）
   @Local isShowStagedSheet: boolean = false
-  // 内容区宽度（vp）：用于按可用宽度收窄气泡宽度；由根节点 onAreaChange 更新
+  // 内容区宽度（vp）：用于气泡宽度与形态判定；由根节点 onAreaChange 更新
   @Local private zoneWidthVp: number = 0
+  // 添加文件气泡当前布局：随内容区宽度、窗口尺寸与形态更新，对齐空态入口
+  @Local private popupLayout: SendPickerPopupLayout = resolveSendPickerPopupLayout(0, 0, false)
   // 宽屏左栏列表内容区高度（vp，不含卡片内摘要行）：按实际可用高度计算可容纳行数，决定是否显示虚线提示区
   @Local private wideListAreaHeightVp: number = 0
   // 延迟显示的处理中动画状态：避免元数据补全瞬时完成时加载动画一闪而过
@@ -126,6 +128,42 @@ export struct SendContentZone {
     // 跨形态重建时关闭页内气泡与全量列表，避免旧锚点/旧高度口径残留
     this.isShowPickerPopup = false;
     this.isShowStagedSheet = false;
+  }
+
+  @Monitor('zoneWidthVp', 'windowWidthVp', 'windowHeightVp', 'contentWidthVp', 'wideLayout')
+  onPopupLayoutInputChanged(): void {
+    this.popupLayout = this.resolvePopupLayout();
+  }
+
+  /** 气泡按实际可用内容宽度布局：双栏取两栏总宽，其余取单栏内容区宽度。 */
+  private popupAvailableWidthVp(): number {
+    if (this.wideLayout && this.contentWidthVp > 0) {
+      return this.contentWidthVp;
+    }
+    return this.zoneWidthVp;
+  }
+
+  /**
+   * 计算添加文件气泡布局：单栏直接继承空态六格入口的形态与磁贴高度判定（气泡左右边距使实际单格略窄）；
+   * 双栏工作台与宽屏落地页共用宽度断点磁贴高度，按两栏总宽度判断形态（通常为六列一行），宽度与居中同样按整块内容区计算。
+   */
+  private resolvePopupLayout(): SendPickerPopupLayout {
+    let availableWidth: number = this.popupAvailableWidthVp();
+    if (this.wideLayout) {
+      let tileHeight: number = ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint);
+      let sixColumns: boolean = shouldUseSixColumnWidePickerPopup(availableWidth, tileHeight);
+      return resolveSendPickerPopupLayout(availableWidth, tileHeight, sixColumns);
+    }
+    return resolveSendPickerPopupLayout(availableWidth, this.narrowEmptyTileHeight(),
+      this.narrowUsesSixColumns());
+  }
+
+  /** 气泡相对左栏标题行锚点的水平偏移：双栏时右移至整块内容区中心，单栏保持居中无偏移。 */
+  private popupOffsetXVp(): number {
+    if (!this.wideLayout) {
+      return 0;
+    }
+    return resolveSendPickerPopupOffsetXVp(this.zoneWidthVp, this.popupAvailableWidthVp());
   }
 
   @Monitor('viewModel.isFillingStagedMeta')
@@ -175,7 +213,7 @@ export struct SendContentZone {
     Grid() {
       GridItem() {
         this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
-          compact, true, () => {
+          true, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFiles();
             });
@@ -186,7 +224,7 @@ export struct SendContentZone {
       // 入口在所有 API 版本展示以保持磁贴栅格完整；不具备能力的设备点击时只提示，不拉起选择器
       GridItem() {
         this.pickAction($r('sys.symbol.folder_fill'), $r('app.string.send_folder'), 'send_pick_folder',
-          compact, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFolder();
             });
@@ -196,7 +234,7 @@ export struct SendContentZone {
       // 下载：文件选择器直接定位到 Download 目录
       GridItem() {
         this.pickAction($r('sys.symbol.arrowshape_down_to_line_fill'), $r('app.string.send_download'),
-          'send_pick_download', compact, false, () => {
+          'send_pick_download', false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickDownload();
             });
@@ -206,7 +244,7 @@ export struct SendContentZone {
       // 图库：图库选择器不设 MIMEType 即同时展示图片与视频并可混选
       GridItem() {
         this.pickAction($r('sys.symbol.picture_fill'), $r('app.string.send_media'), 'send_pick_media',
-          compact, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickMedia();
             });
@@ -220,10 +258,8 @@ export struct SendContentZone {
           PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
             .width('100%')
             .height('100%')
-            .iconSize(compact ? POPUP_ICON_SIZE :
-              ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-            .fontSize(compact ? POPUP_LABEL_FONT :
-              ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+            .iconSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
+            .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
             .borderRadius(DesignTokens.radius.md)
             .backgroundColor($r('app.color.bg_inset'))
             .iconColor($r('app.color.text_primary'))
@@ -247,20 +283,21 @@ export struct SendContentZone {
 
       GridItem() {
         this.pickAction($r('sys.symbol.text_aligncenter'), $r('app.string.send_justify'), 'send_pick_justify',
-          compact, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.onTextInput();
             });
           })
       }
     }
-    // 默认空态与气泡固定三列两行
-    .columnsTemplate('1fr 1fr 1fr')
-    .rowsTemplate('1fr 1fr')
-    .columnsGap(DesignTokens.space.inner)
-    .rowsGap(DesignTokens.space.inner)
+    // 空态固定三列两行；气泡形态跟随同屏空态入口，可能为三列两行或六列一行
+    .columnsTemplate(compact && this.popupLayout.sixColumns ? '1fr 1fr 1fr 1fr 1fr 1fr' : '1fr 1fr 1fr')
+    .rowsTemplate(compact && this.popupLayout.sixColumns ? '1fr' : '1fr 1fr')
+    .columnsGap(compact ? this.popupLayout.gap : DesignTokens.space.inner)
+    .rowsGap(compact ? this.popupLayout.gap : DesignTokens.space.inner)
     .width('100%')
-    .height(compact ? POPUP_TILE_HEIGHT * 2 + DesignTokens.space.inner : '100%')
+    .height(compact ? (this.popupLayout.sixColumns ? this.popupLayout.tileHeight :
+      this.popupLayout.tileHeight * 2 + this.popupLayout.gap) : '100%')
     .id(compact ? 'send_type_picker_compact' : 'send_type_picker')
   }
 
@@ -269,7 +306,7 @@ export struct SendContentZone {
     Grid() {
       GridItem() {
         this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
-          false, true, () => {
+          true, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFiles();
             });
@@ -280,7 +317,7 @@ export struct SendContentZone {
       // 入口在所有 API 版本展示以保持磁贴栅格完整；不具备能力的设备点击时只提示，不拉起选择器
       GridItem() {
         this.pickAction($r('sys.symbol.folder_fill'), $r('app.string.send_folder'), 'send_pick_folder',
-          false, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickFolder();
             });
@@ -290,7 +327,7 @@ export struct SendContentZone {
       // 下载：文件选择器直接定位到 Download 目录
       GridItem() {
         this.pickAction($r('sys.symbol.arrowshape_down_to_line_fill'), $r('app.string.send_download'),
-          'send_pick_download', false, false, () => {
+          'send_pick_download', false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickDownload();
             });
@@ -300,7 +337,7 @@ export struct SendContentZone {
       // 图库：图库选择器不设 MIMEType 即同时展示图片与视频并可混选
       GridItem() {
         this.pickAction($r('sys.symbol.picture_fill'), $r('app.string.send_media'), 'send_pick_media',
-          false, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.viewModel.pickMedia();
             });
@@ -339,7 +376,7 @@ export struct SendContentZone {
 
       GridItem() {
         this.pickAction($r('sys.symbol.text_aligncenter'), $r('app.string.send_justify'), 'send_pick_justify',
-          false, false, () => {
+          false, () => {
             this.dispatchPick(() => {
               this.onTextInput();
             });
@@ -358,16 +395,14 @@ export struct SendContentZone {
 
   // 磁贴入口：图标 + 文字，尺寸随宽度断点放大；「文件」为唯一主入口（品牌浅底 + 品牌色图标文字）
   @Builder
-  pickAction(icon: Resource, label: ResourceStr, itemId: string, compact: boolean, emphasized: boolean,
+  pickAction(icon: Resource, label: ResourceStr, itemId: string, emphasized: boolean,
     action: () => void) {
     Column() {
       SymbolGlyph(icon)
-        .fontSize(compact ? POPUP_ICON_SIZE :
-          ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
+        .fontSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
         .fontColor([emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary')])
       Text(label)
-        .fontSize(compact ? POPUP_LABEL_FONT :
-          ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+        .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
         .fontColor(emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary'))
         .margin({ top: DesignTokens.space.tiny })
     }
@@ -403,22 +438,14 @@ export struct SendContentZone {
     }
   }
 
-  // 气泡宽度：优先 300vp，窄屏按内容区宽度扣除左右留白收窄，保证三列磁贴不被屏幕裁切
-  private popupWidthVp(): number {
-    if (this.zoneWidthVp <= 0) {
-      return POPUP_PREFERRED_WIDTH;
-    }
-    return Math.min(POPUP_PREFERRED_WIDTH, Math.max(0, this.zoneWidthVp - POPUP_EDGE_MARGIN * 2));
-  }
-
-  // 「添加文件」气泡内容：固定三列两行紧凑入口
+  // 「添加文件」气泡内容：形态与磁贴尺寸跟随同屏空态入口，宽度按可用内容宽度扣除分档左右边距
   @Builder
   pickerPopup() {
     Column() {
       this.typePicker(true)
     }
     .width('100%')
-    .padding(DesignTokens.space.md)
+    .padding(this.popupLayout.padding)
     // 白底气泡落在白色卡片上易混在一起：加细描边明确浮层边界（箭头关闭仍能看清归属）
     .borderRadius(DesignTokens.radius.lg)
     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_medium') })
@@ -530,12 +557,12 @@ export struct SendContentZone {
         this.pickerPopup();
       },
       placement: Placement.Bottom,
-      width: this.popupWidthVp(),
+      width: this.popupLayout.width,
       radius: DesignTokens.radius.lg,
       popupColor: $r('app.color.card_background'),
       enableArrow: false,
       autoCancel: true,
-      offset: { x: 0, y: 6 },
+      offset: { x: this.popupOffsetXVp(), y: 6 },
       // 显隐状态由气泡回调回写：点空白收起时也能复位，否则再次点击无法重新弹出；
       // 收起后再执行所选动作，避免系统选择器/对话框与气泡叠层
       onStateChange: (event: PopupStateChangeParam) => {

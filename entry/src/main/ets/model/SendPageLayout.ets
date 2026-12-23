@@ -93,6 +93,76 @@ export function deviceGridColumnCount(contentWidthVp: number): number {
   return Math.min(SEND_DEVICE_GRID_MAX_COLUMNS, Math.max(1, columns));
 }
 
+/** 添加文件气泡：最窄档左右边距、兜底宽度与磁贴高度（vp），以及六列单格最小宽度 */
+export const SEND_PICKER_POPUP_EDGE_MARGIN_VP: number = 16;
+export const SEND_PICKER_POPUP_FALLBACK_WIDTH_VP: number = 300;
+const SEND_PICKER_POPUP_FALLBACK_TILE_HEIGHT_VP: number = 72;
+const SEND_PICKER_POPUP_SIX_COLUMN_MIN_TILE_WIDTH_VP: number = 92;
+
+export interface SendPickerPopupLayout {
+  width: number
+  padding: number
+  gap: number
+  tileHeight: number
+  sixColumns: boolean
+}
+
+/** 添加文件气泡左右边距按可用内容宽度分档：窄屏加密紧凑，宽屏随内容宽度加大留白。 */
+export function resolveSendPickerPopupEdgeMarginVp(availableWidthVp: number): number {
+  if (availableWidthVp >= 960) {
+    return 48;
+  }
+  if (availableWidthVp >= 640) {
+    return 32;
+  }
+  if (availableWidthVp >= 420) {
+    return 24;
+  }
+  return SEND_PICKER_POPUP_EDGE_MARGIN_VP;
+}
+
+/**
+ * 添加文件气泡布局：气泡宽度按实际可用内容宽度扣除分档左右边距封顶（双栏传两栏总宽），
+ * 内边距与间距沿用空态入口口径；排列形态与磁贴高度由调用方按空态入口规则取得后传入。
+ */
+export function resolveSendPickerPopupLayout(availableWidthVp: number, tileHeightVp: number,
+  sixColumns: boolean): SendPickerPopupLayout {
+  let edgeMargin: number = resolveSendPickerPopupEdgeMarginVp(availableWidthVp);
+  let width: number = availableWidthVp > 0 ?
+    Math.max(0, availableWidthVp - 2 * edgeMargin) : SEND_PICKER_POPUP_FALLBACK_WIDTH_VP;
+  return {
+    width: width,
+    padding: SEND_EMPTY_CARD_PAD_H_VP,
+    gap: SEND_TILE_GAP_VP,
+    tileHeight: tileHeightVp > 0 ? tileHeightVp : SEND_PICKER_POPUP_FALLBACK_TILE_HEIGHT_VP,
+    sixColumns: sixColumns
+  };
+}
+
+/**
+ * 宽屏工作台气泡是否用六列一行：按整块内容区可用宽度（两栏总宽）换算真实气泡网格，
+ * 单格宽度不小于空态参考磁贴宽且单格面积不小于参考面积时才启用。
+ */
+export function shouldUseSixColumnWidePickerPopup(contentWidthVp: number, tileHeightVp: number): boolean {
+  if (contentWidthVp <= 0 || tileHeightVp <= 0) {
+    return false;
+  }
+  let edgeMargin: number = resolveSendPickerPopupEdgeMarginVp(contentWidthVp);
+  let popupWidth: number = Math.max(0, contentWidthVp - 2 * edgeMargin);
+  let tileWidth: number =
+    (popupWidth - 2 * SEND_EMPTY_CARD_PAD_H_VP - 5 * SEND_TILE_GAP_VP) / 6;
+  return tileWidth >= SEND_PICKER_POPUP_SIX_COLUMN_MIN_TILE_WIDTH_VP &&
+    tileWidth * tileHeightVp >= SEND_PHONE_TILE_AREA_VP2;
+}
+
+/** 气泡相对左栏锚点标题行中心的水平右移量：使气泡中心对齐整块内容区中心，单栏或未知宽度为 0。 */
+export function resolveSendPickerPopupOffsetXVp(anchorWidthVp: number, contentWidthVp: number): number {
+  if (anchorWidthVp <= 0 || contentWidthVp <= anchorWidthVp) {
+    return 0;
+  }
+  return (contentWidthVp - anchorWidthVp) / 2;
+}
+
 /** 暂存列表纵向占位：rowCount 行、行间距 rowGap（空列表返回 0）。 */
 export function stagedListContentHeight(rowCount: number, rowHeight: number, rowGap: number): number {
   if (rowCount <= 0) {

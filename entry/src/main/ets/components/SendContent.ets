@@ -1390,6 +1390,7 @@ export struct SendContent {
           scroller: this.scroller,
           windowWidthVp: this.windowWidthVp,
           windowHeightVp: this.windowHeightVp,
+          contentWidthVp: this.contentWidthVp,
           onTextInput: () => {
             this.openTextSendDialog();
           },
@@ -1466,6 +1467,7 @@ export struct SendContent {
             scroller: this.scroller,
             windowWidthVp: this.windowWidthVp,
             windowHeightVp: this.windowHeightVp,
+            contentWidthVp: this.contentWidthVp,
             onTextInput: () => {
               this.openTextSendDialog();
             },
@@ -1549,6 +1551,7 @@ export struct SendContent {
             scroller: this.scroller,
             windowWidthVp: this.windowWidthVp,
             windowHeightVp: this.windowHeightVp,
+            contentWidthVp: this.contentWidthVp,
             onTextInput: () => {
               this.openTextSendDialog();
             },
