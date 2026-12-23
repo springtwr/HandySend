@@ -58,6 +58,8 @@
 子页面（`HdsNavDestination`）在宽屏侧边栏形态下不全屏，内容列左侧让出侧边栏宽度，在右侧内容列内推入；点击侧边栏其他模块清空子页面栈并切到目标模块根页面，点击当前模块回到当前模块根页面，系统返回只回退子页面栈；非侧边栏形态子页面保持全屏推入。
 侧边栏宽度取 `DesignTokens.size.widescreenSideBarWidth`（固定宽度，不折叠、不拖拽调宽），顶部留小间距（`DesignTokens.space.sm`）后直接排布导航菜单，底色与页面背景一致（`app.color.page_background`）、右侧以 `border_medium` 细竖线分隔（与页面背景同色系时 `border_light` 对比过弱）；不再重复绘制应用图标与应用名（PC/2in1 应用名由系统窗口标题栏承载）。
 导航菜单为 `HdsSideMenu`，其导航图标以系统符号（`sys.symbol.*`）+ `SymbolGlyphModifier` 承载，随选中 / 未选中态着色；内容区页签栏隐藏（`barHeight` 0、`divider({ mode: DividerMode.NONE })` 关闭默认分隔线且不可滑动切换）。
+`HdsSideMenu` 首次挂载时会以当前选中项回调一次 `action` 与 `$selectedIndex`（非用户操作）；侧边栏须等挂载回调结束后才接受选择回调，否则窗口在底部页签与侧边栏形态间切换、侧边栏条件挂载时会误触发侧边栏选择回调并清空子页面栈。
+当前通过 `setTimeout(..., 0)` 延后启用，依赖挂载初始化回调先于该定时器触发；若 `HdsSideMenu` 回调时机变化需重新确认。
 隐藏页签栏时 HdsTabs 仍会绘制 TabBar 与 TabContent 的 1px 默认分隔线，带底部系统导航条安全区的设备会在安全区上沿露出横线，须显式关闭。
 
 宽屏下标题栏不再对内容区做自动避让（`enableComponentSafeArea` 关闭），滚动模糊与背板与窄屏一致（内容滚动经过标题栏下方时呈现渐变模糊背板，不再出现内容与标题直接重叠）；右侧内容列自行预留等于标题栏高度的顶部避让（`DesignTokens.size.widescreenTitleBarHeight`）并左侧让出侧边栏宽度。

@@ -28,9 +28,26 @@ export struct WidescreenSideBar {
   @Local private menuItems: Array<HdsSideMenuMainItem> = []
   // 「任务」菜单项引用：角标刷新时定点更新，不重建整个菜单项集合
   private transferItem: HdsSideMenuMainItem | undefined = undefined
+  // HdsSideMenu 挂载时会以当前选中项回调一次 action 与 $selectedIndex（非用户操作），
+  // 须延后到挂载回调结束后才接受选择；当前用 0ms 定时器实现，依赖回调先于该定时器触发，
+  // 若 HdsSideMenu 回调时机变化需重新确认；组件销毁时清理定时器
+  private selectReady: boolean = false
+  private selectReadyTimer: number = -1
 
   aboutToAppear(): void {
+    this.selectReady = false;
     this.menuItems = this.createMenuItems();
+    this.selectReadyTimer = setTimeout((): void => {
+      this.selectReadyTimer = -1;
+      this.selectReady = true;
+    }, 0);
+  }
+
+  aboutToDisappear(): void {
+    if (this.selectReadyTimer >= 0) {
+      clearTimeout(this.selectReadyTimer);
+      this.selectReadyTimer = -1;
+    }
   }
 
   /** 活跃会话数变化时刷新「任务」项角标（无需切换页面）。 */
@@ -82,11 +99,12 @@ export struct WidescreenSideBar {
   }
 
   /**
-   * 菜单项点击动作：$selectedIndex 仅在选中项变化时回调，点击当前已选模块需由 item.action 触发，
+   * 菜单项点击动作：选中项变化由 $selectedIndex 处理，点击当前已选模块需由 item.action 触发，
    * 以便子页面内点击当前模块时回到该模块根页面；点击其它模块交由 $selectedIndex 更换选中项。
+   * HdsSideMenu 挂载阶段也会对当前选中项回调 action 与 $selectedIndex，由 selectReady 过滤。
    */
   private handleItemAction(index: number): void {
-    if (this.selectedIndex !== index) {
+    if (!this.selectReady || this.selectedIndex !== index) {
       return;
     }
     this.onSelect(index);
@@ -110,6 +128,10 @@ export struct WidescreenSideBar {
         items: this.menuItems,
         selectedIndex: this.selectedIndex,
         $selectedIndex: (index: number): void => {
+          // 忽略挂载阶段回调与同索引回传（点击当前项由 action 处理，避免重复回调）
+          if (!this.selectReady || index === this.selectedIndex) {
+            return;
+          }
           this.onSelect(index);
         }
       })
