@@ -48,6 +48,7 @@ import SendProgressTest from './model/SendProgressTest.test'
 import DragDropParserTest from './model/DragDropParserTest.test'
 import HistorySegmentsTest from './model/HistorySegmentsTest.test'
 import WebAddressTest from './model/WebAddressTest.test'
+import WebShareLayoutTest from './model/WebShareLayoutTest.test'
 import PortalSiteTest from './model/PortalSiteTest.test'
 import WebSettingsTest from './model/WebSettingsTest.test'
 import ServerRunConfigTest from './model/ServerRunConfigTest.test'
@@ -179,6 +180,7 @@ export default function testsuite() {
   SendProgressTest()
   DragDropParserTest()
   WebAddressTest()
+  WebShareLayoutTest()
   PortalSiteTest()
   WebSettingsTest()
   ServerRunConfigTest()

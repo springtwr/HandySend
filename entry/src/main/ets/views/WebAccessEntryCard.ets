@@ -8,7 +8,8 @@ import { getStringSync } from '../utils/ResourceUtil';
 /**
  * WebAccessEntryCard — 网页服务入口区。
  *
- * 访问码组在上（访问码与手动访问地址），二维码组在下。
+ * 常规布局：访问码组在上（访问码与手动访问地址），二维码组在下。
+ * 矮窗紧凑布局（compact=true）：只出示左对齐的访问信息卡片，二维码由页面单独排布。
  * 手动地址：多网卡时单击打开接口下拉菜单，长按/双击复制；
  * 单网卡时单击复制。能力令牌只存在于二维码链接中，普通用户无需感知。
  */
@@ -19,6 +20,8 @@ export struct WebAccessEntryCard {
   @Param accessCode: string = ''
   // 二维码边长：随窗口断点放大，避免大屏上过小
   @Param qrSize: number = DesignTokens.size.qrCodeSize
+  // 是否使用矮窗紧凑布局的卡片式访问信息（左对齐、不含二维码）
+  @Param compact: boolean = false
   // 可展示的网页地址；多于一个时出现地址选择器
   @Param addresses: Array<WebAddress> = []
   // 上次选择/当前展示的地址 IP；为空时取排序后的第一个
@@ -191,19 +194,122 @@ export struct WebAccessEntryCard {
     .width('100%')
   }
 
-  build() {
+  /** 矮窗紧凑布局访问信息卡片：访问码行与手动访问区左对齐，统一卡片内边距。 */
+  @Builder
+  compactCard() {
     Column() {
       if (this.accessCode.length > 0) {
-        this.accessCodeGroup()
+        // 访问码行：点击复制
+        Row() {
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.web_access_code_label'))
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.text_on_color'))
+
+            Text(this.accessCode)
+              .fontSize(DesignTokens.font.titleS)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_on_color'))
+          }
+          .padding({
+            left: DesignTokens.space.md,
+            right: DesignTokens.space.md,
+            top: DesignTokens.space.mini,
+            bottom: DesignTokens.space.mini
+          })
+          // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
+          .backgroundColor($r('app.color.brand_solid'))
+          .borderRadius(DesignTokens.radius.max)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Start)
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          this.onCopyAccessCode(this.accessCode);
+        })
+        .id('web_access_code')
+
+        Divider()
+          .color($r('app.color.border_light'))
+          .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
       }
 
-      Column() {
-        this.qrGroup()
+      Column({ space: DesignTokens.space.xxs }) {
+        Text($r('app.string.web_access_code_hint'))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+
+        if (this.addresses.length > 1) {
+          Row({ space: DesignTokens.space.xxs }) {
+            Text(this.manualUrl())
+              .fontSize(DesignTokens.font.bodyM)
+              .fontColor($r('app.color.brand_text'))
+              .wordBreak(WordBreak.BREAK_ALL)
+              .constraintSize({ maxWidth: '88%' })
+              .id('web_access_manual_url')
+
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(DesignTokens.font.iconXs)
+              .fontColor([$r('app.color.text_tertiary')])
+          }
+          .width('100%')
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .justifyContent(FlexAlign.Start)
+          .alignItems(VerticalAlign.Center)
+          .bindMenu(this.addressMenu)
+          .gesture(LongPressGesture().onAction(() => {
+            this.onCopy(this.manualUrl());
+          }))
+          .accessibilityText($r('app.string.web_address_switch'))
+          .id('web_access_address_selector')
+
+          // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
+          Text($r('app.string.web_address_multi_hint'))
+            .fontSize(DesignTokens.font.bodyS)
+            .fontColor($r('app.color.warning_text'))
+            .width('100%')
+            .id('web_access_address_hint')
+        } else {
+          Text(this.manualUrl())
+            .fontSize(DesignTokens.font.bodyM)
+            .fontColor($r('app.color.brand_text'))
+            .wordBreak(WordBreak.BREAK_ALL)
+            .width('100%')
+            .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+            .onClick(() => {
+              this.onCopy(this.manualUrl());
+            })
+            .id('web_access_manual_url')
+        }
       }
       .width('100%')
-      .margin({ top: this.accessCode.length > 0 ? DesignTokens.space.lg : 0 })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Center)
+    .padding(DesignTokens.space.md)
+    .backgroundColor($r('app.color.card_background'))
+    .borderRadius(DesignTokens.radius.lg)
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+  }
+
+  build() {
+    Column() {
+      if (this.compact) {
+        this.compactCard()
+      } else {
+        if (this.accessCode.length > 0) {
+          this.accessCodeGroup()
+        }
+
+        Column() {
+          this.qrGroup()
+        }
+        .width('100%')
+        .margin({ top: this.accessCode.length > 0 ? DesignTokens.space.lg : 0 })
+      }
+    }
+    .width('100%')
+    .alignItems(this.compact ? HorizontalAlign.Start : HorizontalAlign.Center)
   }
 }

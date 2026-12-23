@@ -4,11 +4,13 @@ import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit'
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { ShareLinkViewModel } from '../viewmodel/ShareLinkViewModel';
 import { WebAccessEntryCard } from '../views/WebAccessEntryCard';
+import { WebQrCodeCard } from '../views/WebQrCodeCard';
 import { DesignTokens } from '../common/DesignTokens';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { NoticeBanner, NoticeBannerTone } from '../components/NoticeBanner';
-import { getPageMargin, PageTitlePadding, WidthBreakpointType } from '../common/Breakpoints';
+import { getPageMargin, isNarrowWidth, PageTitlePadding, WidthBreakpointType } from '../common/Breakpoints';
+import { compactQrSize, isCompactWebWindow } from '../model/WebShareLayout';
 import {
   getSubPageContentMaxWidth,
   getSubPageSidebarInsetVp,
@@ -31,6 +33,7 @@ const QR_SIZE_BY_BREAKPOINT: WidthBreakpointType<number> =
  * 底部提供“允许对方上传”、上传免确认与启停按钮。
  * 总开关关闭时中部提示服务已关闭、底部给出开启按钮；
  * 总开关开启时顶部按需给出警告横幅底部给出停止按钮。
+ * 矮窗（高度低于阈值）且存在可出示的分享内容时切换卡片式紧凑布局（宽矮窗左右两栏 / 窄矮窗上下排布），其余形态保持常规结构。
  *
  * 进行中的传输由统一会话引擎呈现在任务页与详情页。
  * 关闭面板不停服务：服务由面板内的停止按钮显式停止。
@@ -43,6 +46,9 @@ export struct ShareLinkPage {
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: ShareLinkViewModel = new ShareLinkViewModel();
   @Local private isNavigatingBack: boolean = false;
+  // 矮窗紧凑布局二维码可用区域（vp，由内容容器 onAreaChange 获取）：用于按可用高度反算二维码边长
+  @Local private compactQrAreaWidthVp: number = 0;
+  @Local private compactQrAreaHeightVp: number = 0;
   // NavDestination 返回栈（onReady 注入）
   private pathStack: NavPathStack = new NavPathStack()
   // 内容滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
@@ -90,6 +96,47 @@ export struct ShareLinkPage {
   /** 当前断点下的二维码边长。 */
   private qrSize(): number {
     return QR_SIZE_BY_BREAKPOINT.getValue(this.breakpointInfo.widthBreakpoint);
+  }
+
+  /** 是否存在可出示的分享内容（服务开启、有可用接口且已启动）。 */
+  private hasShareContent(): boolean {
+    return !this.viewModel.sendDisabled && this.viewModel.webAddresses.length > 0 && this.isSendRunning();
+  }
+
+  /** 矮窗紧凑布局是否启用：窗口高度低于矮屏阈值且存在可出示的二维码（其余状态维持常规布局）。 */
+  private useCompactLayout(): boolean {
+    return isCompactWebWindow(this.windowSize.height) && this.hasShareContent();
+  }
+
+  /** 紧凑布局是否左右两栏：md 及以上宽度（手机横屏等）；窄屏（阔折叠外屏等）上下排布。 */
+  private isCompactSideBySide(): boolean {
+    return !isNarrowWidth(this.breakpointInfo.widthBreakpoint);
+  }
+
+  /** 记录紧凑布局二维码可用区域尺寸（vp）。 */
+  private recordCompactQrArea(area: Area): void {
+    if (typeof area.width !== 'number' || typeof area.height !== 'number') {
+      return;
+    }
+    if (this.compactQrAreaWidthVp !== area.width) {
+      this.compactQrAreaWidthVp = area.width;
+    }
+    if (this.compactQrAreaHeightVp !== area.height) {
+      this.compactQrAreaHeightVp = area.height;
+    }
+  }
+
+  /** 紧凑布局二维码边长：按可用区域反算，保证卡片与扫码提示在首屏完整可见。 */
+  private compactQrSizeValue(): number {
+    let areaHeight: number = this.compactQrAreaHeightVp;
+    if (this.isCompactSideBySide()) {
+      // 宽矮窗两栏：左栏二维码上下各留出与页面内边距一致的间距
+      areaHeight -= DesignTokens.space.sm * 2;
+    } else {
+      // 窄矮窗单列：滚动内容顶部留出与页面顶部内边距一致的间距
+      areaHeight -= DesignTokens.space.md;
+    }
+    return compactQrSize(this.qrSize(), this.compactQrAreaWidthVp, areaHeight);
   }
 
   /** 复制地址或访问码：成功后给出轻提示。 */
@@ -147,7 +194,6 @@ export struct ShareLinkPage {
         .id('web_access_auto_accept_upload_toggle')
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -295,7 +341,6 @@ export struct ShareLinkPage {
         .id('web_access_allow_upload_toggle')
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -308,9 +353,17 @@ export struct ShareLinkPage {
           this.viewModel.enableWebTransfer();
         }, 'web_access_enable_send_btn')
     } else {
-      this.uploadAllowRow()
+      Column() {
+        this.uploadAllowRow()
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       if (this.viewModel.uploadAllowed) {
-        this.autoAcceptUploadRow()
+        Column() {
+          this.autoAcceptUploadRow()
+        }
+        .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       }
       this.stopButton($r('app.string.web_access_stop'),
         () => {
@@ -319,58 +372,239 @@ export struct ShareLinkPage {
     }
   }
 
-  build() {
-    HdsNavDestination() {
-      Row() {
-        Column() {
-          // 顶部区：警告横幅、访问码组与二维码组
-          Column() {
+  /** 紧凑布局设置卡片：允许上传与上传免确认开关行（复用底栏行，卡片自身提供统一内边距）。 */
+  @Builder
+  compactSettingsCard() {
+    Column() {
+      this.uploadAllowRow()
+      if (this.viewModel.uploadAllowed) {
+        Divider()
+          .color($r('app.color.border_light'))
+          .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        this.autoAcceptUploadRow()
+      }
+    }
+    .width('100%')
+    .padding(DesignTokens.space.md)
+    .backgroundColor($r('app.color.card_background'))
+    .borderRadius(DesignTokens.radius.lg)
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+  }
+
+  /** 紧凑布局访问信息卡片。 */
+  @Builder
+  compactAccessCard() {
+    WebAccessEntryCard({
+      url: this.viewModel.shareUrl,
+      accessCode: this.viewModel.accessCode,
+      compact: true,
+      addresses: this.viewModel.webAddresses,
+      selectedAddressIp: this.viewModel.selectedAddressIp,
+      onCopy: (url: string) => {
+        this.copyToClipboard(url);
+      },
+      onCopyAccessCode: (code: string) => {
+        this.copyToClipboard(code);
+      },
+      onSelectAddress: (ip: string) => {
+        this.viewModel.selectWebAddress(ip);
+      }
+    })
+  }
+
+  /** 紧凑布局停止按钮（通栏红胶囊）。 */
+  @Builder
+  compactStopButton() {
+    this.stopButton($r('app.string.web_access_stop'),
+      () => {
+        this.closeWebTransfer();
+      }, 'web_access_stop_share_btn')
+  }
+
+  /** 紧凑布局·窄宽上下排布（阔折叠外屏等）：二维码卡片置于首位并优先保证首屏完整展示，其余卡片在下方同列滚动。 */
+  @Builder
+  compactNarrowBody() {
+    Row() {
+      Column() {
+        Scroll(this.scroller) {
+          Column({ space: DesignTokens.space.md }) {
+            WebQrCodeCard({
+              url: this.viewModel.shareUrl,
+              qrSize: this.compactQrSizeValue()
+            })
+
             if (this.hasTopWarning()) {
               Column() {
                 this.buildTopWarning()
               }
               .width('100%')
-              .padding({
-                left: getPageMargin(this.breakpointInfo.widthBreakpoint),
-                right: getPageMargin(this.breakpointInfo.widthBreakpoint),
-                top: DesignTokens.space.md
-              })
             }
 
-            Scroll(this.scroller) {
-              Column() {
-                this.buildWebMiddle()
-              }
-              .width('100%')
-              .constraintSize({ minHeight: '100%' })
-              .justifyContent(FlexAlign.Center)
-              .padding({
-                left: getPageMargin(this.breakpointInfo.widthBreakpoint),
-                right: getPageMargin(this.breakpointInfo.widthBreakpoint),
-                top: DesignTokens.space.md,
-                bottom: DesignTokens.space.md
-              })
-            }
-            .layoutWeight(1)
-            .scrollBar(getPageScrollBarState())
-            // 顶部已有警告横幅：裁剪滚动内容，避免访问码/二维码滚过横幅与标题栏
-            .clip(true)
-            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            this.compactAccessCard()
+            this.compactSettingsCard()
+            this.compactStopButton()
           }
           .width('100%')
-          .layoutWeight(1)
+          .padding({
+            top: DesignTokens.space.md,
+            bottom: DesignTokens.space.xl
+          })
+          .alignItems(HorizontalAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .scrollBar(getPageScrollBarState())
+        .clip(true)
+        .align(Alignment.Top)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .onAreaChange((_oldValue: Area, newValue: Area) => {
+        this.recordCompactQrArea(newValue);
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint)
+    })
+  }
 
-          // 底栏：允许上传 / 上传免确认 + 启停按钮（常驻底部，不随内容滚动）
-          Column({ space: DesignTokens.space.md }) {
-            this.buildWebActions()
+  /** 紧凑布局·宽矮窗左右两栏（手机横屏等）：左栏二维码白卡居中，右栏滚动承载信息卡片与操作。 */
+  @Builder
+  compactWideBody() {
+    Row({ space: DesignTokens.space.md }) {
+      Column() {
+        Scroll() {
+          Column() {
+            WebQrCodeCard({
+              url: this.viewModel.shareUrl,
+              qrSize: this.compactQrSizeValue()
+            })
+              .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: '100%' })
+          .justifyContent(FlexAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .scrollBar(getPageScrollBarState())
+        .clip(true)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .onAreaChange((_oldValue: Area, newValue: Area) => {
+        this.recordCompactQrArea(newValue);
+      })
+
+      Scroll(this.scroller) {
+        Column({ space: DesignTokens.space.md }) {
+          if (this.hasTopWarning()) {
+            Column() {
+              this.buildTopWarning()
+            }
+            .width('100%')
+          }
+
+          this.compactAccessCard()
+          this.compactSettingsCard()
+          this.compactStopButton()
+        }
+        .width('100%')
+        .padding({
+          top: DesignTokens.space.sm,
+          bottom: DesignTokens.space.sm
+        })
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .scrollBar(getPageScrollBarState())
+      .clip(true)
+      .align(Alignment.Top)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint)
+    })
+  }
+
+  /** 常规布局：与原页面保持一致（顶部警告与居中展示区、底栏常驻操作区）。 */
+  @Builder
+  regularBody() {
+    Column() {
+      // 顶部区：警告横幅、访问码组与二维码组
+      Column() {
+        if (this.hasTopWarning()) {
+          Column() {
+            this.buildTopWarning()
           }
           .width('100%')
           .padding({
             left: getPageMargin(this.breakpointInfo.widthBreakpoint),
             right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+            top: DesignTokens.space.md
+          })
+        }
+
+        Scroll(this.scroller) {
+          Column() {
+            this.buildWebMiddle()
+          }
+          .width('100%')
+          .constraintSize({ minHeight: '100%' })
+          .justifyContent(FlexAlign.Center)
+          .padding({
+            left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+            right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+            top: DesignTokens.space.md,
             bottom: DesignTokens.space.md
           })
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+        }
+        .layoutWeight(1)
+        .scrollBar(getPageScrollBarState())
+        // 顶部已有警告横幅：裁剪滚动内容，避免访问码/二维码滚过横幅与标题栏
+        .clip(true)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .layoutWeight(1)
+
+      // 底栏：允许上传 / 上传免确认 + 启停按钮（常驻底部，不随内容滚动）
+      Column({ space: DesignTokens.space.md }) {
+        this.buildWebActions()
+      }
+      .width('100%')
+      .padding({
+        left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+        right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+        bottom: DesignTokens.space.md
+      })
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  build() {
+    HdsNavDestination() {
+      Row() {
+        Column() {
+          if (this.useCompactLayout()) {
+            if (this.isCompactSideBySide()) {
+              this.compactWideBody()
+            } else {
+              this.compactNarrowBody()
+            }
+          } else {
+            this.regularBody()
+          }
         }
         .width('100%')
         .height('100%')
