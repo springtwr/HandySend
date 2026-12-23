@@ -38,6 +38,7 @@ import {
 } from '../../model/SendPageLayout';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { getFileTypeIconResource } from '../../utils/FileTypeIconUtil';
+import { getStringSync } from '../../utils/ResourceUtil';
 
 // 类型入口磁贴：高度、图标与字号随宽度断点放大，避免宽屏下六格被压成扁条
 const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(96, 96, 112, 128);
@@ -412,6 +413,8 @@ export struct SendContentZone {
     .borderRadius(DesignTokens.radius.md)
     .backgroundColor(emphasized ? $r('app.color.brand_soft_bg') : $r('app.color.bg_inset'))
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick(() => {
       action();
     })
@@ -464,6 +467,7 @@ export struct SendContentZone {
           .width(DesignTokens.size.iconXs)
           .height(DesignTokens.size.iconXs)
           .color($r('app.color.brand_solid'))
+          .accessibilityText($r('app.string.a11y_loading'))
           .id('send_staging_loading')
       }
       Text(this.stagedSummaryText())
@@ -508,6 +512,7 @@ export struct SendContentZone {
             .fontSize(DesignTokens.font.bodyS)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.brand_text'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .padding({
               left: DesignTokens.space.xxs,
               right: DesignTokens.space.xxs,
@@ -527,6 +532,7 @@ export struct SendContentZone {
           Text($r('app.string.send_clear_files'))
             .fontSize(DesignTokens.font.bodyS)
             .fontColor($r('app.color.text_secondary'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .padding({
               left: DesignTokens.space.xxs,
               right: DesignTokens.space.xxs,
@@ -588,6 +594,23 @@ export struct SendContentZone {
       this.viewModel.getTotalSizeText());
   }
 
+  /** 暂存条目展示名：与文件名行同口径，供移除按钮拼装无障碍名称。 */
+  private stagedRowName(item: StagedFile): string {
+    if (item.isFolder === true) {
+      return item.fileName;
+    }
+    if (item.isManualText === true && item.textPreview !== undefined) {
+      return item.textPreview;
+    }
+    return item.displayName !== undefined ? item.displayName : item.fileName;
+  }
+
+  /** 移除暂存文件的按钮名称，包含对应文件名/文本预览便于区分。 */
+  private removeFileLabel(item: StagedFile): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_remove_file'))
+      .replace('%s', this.stagedRowName(item));
+  }
+
   // ── 暂存列表条目与列表 ──
 
   // 暂存列表条目：行内容（缩略图 / 文件名 / 大小 / 移除按钮）
@@ -603,6 +626,7 @@ export struct SendContentZone {
             .fontColor([$r('app.color.text_secondary')])
             .width(DesignTokens.size.iconLg)
             .height(DesignTokens.size.iconLg)
+            .accessibilityLevel('no')
         } else if (ri.item.isImage) {
           Image(ri.item.uri)
             .width(DesignTokens.size.iconLg)
@@ -610,18 +634,21 @@ export struct SendContentZone {
             .borderRadius(DesignTokens.radius.sm)
             .objectFit(ImageFit.Cover)
             .autoResize(true)
+            .accessibilityLevel('no')
         } else if (ri.item.previewPixelMap !== undefined) {
           Image(ri.item.previewPixelMap)
             .width(DesignTokens.size.iconLg)
             .height(DesignTokens.size.iconLg)
             .borderRadius(DesignTokens.radius.sm)
             .objectFit(ImageFit.Cover)
+            .accessibilityLevel('no')
         } else {
           // 文本消息（isManualText 标记）显示消息图标，与接收历史列表一致；
           // 普通 .txt 文件不带该标记，仍按 MIME 显示文本文件图标
           Image(getFileTypeIconResource(ri.item.isManualText === true, ri.item.fileName, ri.item.fileType))
             .width(DesignTokens.size.iconLg)
             .height(DesignTokens.size.iconLg)
+            .accessibilityLevel('no')
         }
 
         // 动态照片用缩略图角标，不占文件名行，保持普通文件与动态照片的行布局一致
@@ -643,24 +670,33 @@ export struct SendContentZone {
       // 文件名（flex 自适应宽度，最多两行，超出尾部截断）。
       // 文本消息条目不展示沙箱文件名（内部实现细节），直接展示正文预览，便于分辨内容；
       // 文本消息条目可点击进入编辑；普通文件点击无操作（编辑能力仅面向 isManualText 标记的条目）
-      Text(ri.item.isFolder === true ?
-        ri.item.fileName + '（' + (ri.item.folderFileCount ?? 0) + ' 个文件）' :
-        (ri.item.isManualText === true && ri.item.textPreview !== undefined ?
-          ri.item.textPreview :
-          (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName)))
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.text_primary'))
-        // 文件名最多两行，超长尾部截断（48vp 行高内垂直居中）
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-        .onClick(() => {
-          // 仅文本消息条目上抛编辑事件；普通文件（含 .txt）点击保持原行为（无操作）
-          if (ri.item.isManualText === true) {
+      if (ri.item.isManualText === true) {
+        Text(ri.item.textPreview !== undefined ? ri.item.textPreview :
+          (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_primary'))
+          // 文件名最多两行，超长尾部截断（48vp 行高内垂直居中）
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityDescription($r('app.string.a11y_edit_text_message'))
+          .onClick(() => {
             this.onEditText(ri.index);
-          }
-        })
-        .id('send_staged_file_edit')
+          })
+          .id('send_staged_file_edit')
+      } else {
+        Text(ri.item.isFolder === true ?
+          ri.item.fileName + '（' + (ri.item.folderFileCount ?? 0) + ' 个文件）' :
+          (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName))
+          .fontSize(DesignTokens.font.bodyS)
+          .fontColor($r('app.color.text_primary'))
+          // 文件名最多两行，超长尾部截断（48vp 行高内垂直居中）
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .id('send_staged_file_edit')
+      }
 
       // 暂存文件真实大小（异步补全；未就绪时显示占位）
       Text(this.viewModel.getStagedFileSizeText(ri.index))
@@ -673,6 +709,7 @@ export struct SendContentZone {
         SymbolGlyph($r('sys.symbol.xmark'))
           .fontSize(DesignTokens.font.iconXs)
           .fontColor([$r('app.color.text_on_color')])
+          .accessibilityLevel('no')
       }
       .width(DesignTokens.size.iconXs)
       .height(DesignTokens.size.iconXs)
@@ -686,6 +723,8 @@ export struct SendContentZone {
         width: 48,
         height: 48
       })
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText(this.removeFileLabel(ri.item))
       .onClick(() => {
         this.viewModel.removeStagedFile(ri.index);
       })
@@ -741,6 +780,8 @@ export struct SendContentZone {
       style: BorderStyle.Dashed
     })
     .margin({ top: DesignTokens.space.xxs })
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick(() => {
       this.isShowPickerPopup = true;
     })
@@ -896,6 +937,8 @@ export struct SendContentZone {
     .height(VIEW_ALL_FOOTER_HEIGHT)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick(() => {
       this.isShowStagedSheet = true;
     })
@@ -1166,6 +1209,7 @@ export struct SendContentZone {
             .width(DesignTokens.size.iconXs)
             .height(DesignTokens.size.iconXs)
             .color($r('app.color.brand_solid'))
+            .accessibilityText($r('app.string.a11y_loading'))
         }
         Text(this.stagedSummaryText())
           .fontSize(DesignTokens.font.bodyS)

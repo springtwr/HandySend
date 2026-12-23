@@ -190,6 +190,9 @@ export struct MtaSettingsSection {
                 .alignItems(HorizontalAlign.Start)
                 .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilitySelected(this.viewModel.mtaAutoConfirmMode === item.value)
                 .onClick(() => {
                   // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
                   this.isShowAutoConfirmSheet = false;
@@ -250,6 +253,9 @@ export struct MtaSettingsSection {
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
                 .borderRadius(DesignTokens.radius.md)
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilitySelected(this.viewModel.mtaSimulatedBrandId === item.canonical)
                 .onClick(() => {
                   this.viewModel.setMtaSimulatedBrandValue(item.canonical);
                   this.isShowBrandSheet = false;
@@ -306,6 +312,10 @@ export struct MtaSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'settings_mta_receive_toggle',
+          actionControllerId: 'settings_mta_receive_toggle'
+        })
 
         Divider().color($r('app.color.border_light'))
 
@@ -336,6 +346,8 @@ export struct MtaSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowAutoConfirmSheet = true;
         })
@@ -378,6 +390,10 @@ export struct MtaSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'settings_mta_connection_warnings_toggle',
+          actionControllerId: 'settings_mta_connection_warnings_toggle'
+        })
 
         Divider().color($r('app.color.border_light'))
 
@@ -416,6 +432,8 @@ export struct MtaSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowBrandSheet = true;
         })

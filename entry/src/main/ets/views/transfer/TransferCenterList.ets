@@ -20,8 +20,10 @@ import {
   CenterRow,
   ROW_EMPTY,
   ROW_SESSION,
+  SessionRowAccessibilityParts,
   SessionRowModel,
   TransferCenterViewModel,
+  composeSessionRowAccessibilityText,
   directionIconFor,
   rowActions,
   rowCurrentFileInfo,
@@ -40,8 +42,9 @@ import {
   rowTextCurrentLine,
   rowTotalSizeText
 } from '../../viewmodel/TransferCenterViewModel';
-import { SessionStatusBadge } from './SessionStatusBadge';
+import { SessionStatusBadge, sessionBadgeText } from './SessionStatusBadge';
 import { copyText } from '../../utils/ClipboardUtil';
+import { resolveTextSync } from '../../utils/ResourceUtil';
 
 // 放大卡片动作按钮高度（vp）：较紧凑卡片更易触达，同时保持轻巧
 const EXPANDED_ACTION_BUTTON_HEIGHT: number = 34;
@@ -62,9 +65,40 @@ export struct TransferCenterList {
   @Event onFirstVisibleIndexChange: (index: number) => void = (_index: number) => {
   }
 
-  // 会话条目行不在组件内以「对象参数构建方法」产出：行 UI 直接内联在列表行迭代器内，
-  // 由本行数据（ri.item.session）在行作用域内逐字段构建，避免与虚拟滚动的节点复用
-  // 叠加时把同一份构建结果串用到多行。来源协议徽标等行内子块同样就地内联。
+  /** 会话条目行不在组件内以「对象参数构建方法」产出：行 UI 直接内联在列表行迭代器内，
+   * 由本行数据（ri.item.session）在行作用域内逐字段构建，避免与虚拟滚动的节点复用
+   * 叠加时把同一份构建结果串用到多行。来源协议徽标等行内子块同样就地内联。 */
+
+  /** 构建单行会话的无障碍摘要：方向、设备、状态、当前内容、进度、数量、大小与时间。 */
+  private rowAccessibilityText(row: SessionRowModel): string {
+    let stage: ResourceStr = sessionBadgeText(rowDisplayStage(row), rowStageText(row));
+    let currentFile: string = '';
+    if (rowIsTextMessage(row)) {
+      currentFile = resolveTextSync(this.getUIContext(), rowTextCurrentLine(row));
+    } else {
+      let info = rowCurrentFileInfo(row);
+      if (info !== undefined) {
+        currentFile = info.fileName;
+        if (info.countLabel !== undefined) {
+          currentFile = currentFile + ' ' + resolveTextSync(this.getUIContext(), info.countLabel);
+        }
+      }
+    }
+    let progress: string = rowHasByteProgress(row) ? Math.round(rowPercent(row)) + '%' : '';
+    let peerName: string = row.peerName.length > 0 ? row.peerName :
+      resolveTextSync(this.getUIContext(), $r('app.string.session_peer_unknown_device'));
+    let parts: SessionRowAccessibilityParts = {
+      direction: resolveTextSync(this.getUIContext(), row.directionLabel),
+      peerName: peerName,
+      stage: resolveTextSync(this.getUIContext(), stage),
+      currentFile: currentFile,
+      progress: progress,
+      fileCount: resolveTextSync(this.getUIContext(), row.fileCountText),
+      totalSize: rowTotalSizeText(row),
+      time: row.timeText
+    };
+    return composeSessionRowAccessibilityText(parts);
+  }
 
   /**
    * 列表行文本消息复制：写入剪贴板成功后按接受收尾；
@@ -150,6 +184,7 @@ export struct TransferCenterList {
                     .margin(0)
                     .enabled(rowDeletable(ri.item.session))
                     .hitTestBehavior(HitTestMode.None)
+                    .id('transfer_center_session_checkbox_' + ri.item.session.sessionId)
                 }
 
                 if (rowIsExpanded(ri.item.session)) {
@@ -162,6 +197,7 @@ export struct TransferCenterList {
                           .fontSize(DesignTokens.font.bodyL)
                           .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_text') :
                             $r('app.color.brand_solid')])
+                          .accessibilityLevel('no')
                       }
                       .width(28)
                       .height(28)
@@ -199,6 +235,7 @@ export struct TransferCenterList {
                         stage: rowDisplayStage(ri.item.session),
                         stageText: ''
                       })
+                        .accessibilityLevel('no')
                     }
                     .width('100%')
                     .alignItems(VerticalAlign.Center)
@@ -232,6 +269,7 @@ export struct TransferCenterList {
                         Image(getFileTypeIconResource(true, '', ''))
                           .width(DesignTokens.size.iconSm)
                           .height(DesignTokens.size.iconSm)
+                          .accessibilityLevel('no')
                         Text(rowTextCurrentLine(ri.item.session))
                           .fontSize(DesignTokens.font.bodyM)
                           .fontColor($r('app.color.text_primary'))
@@ -251,6 +289,7 @@ export struct TransferCenterList {
                           rowCurrentFileInfo(ri.item.session)?.fileType ?? ''))
                           .width(DesignTokens.size.iconSm)
                           .height(DesignTokens.size.iconSm)
+                          .accessibilityLevel('no')
                         Text(rowCurrentFileInfo(ri.item.session)?.fileName ?? '')
                           .fontSize(DesignTokens.font.bodyM)
                           .fontColor($r('app.color.text_primary'))
@@ -365,6 +404,7 @@ export struct TransferCenterList {
                             Button($r('app.string.close'))
                               .fontSize(DesignTokens.font.bodyS)
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .accessibilityLevel('yes')
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.text_secondary'))
@@ -374,6 +414,7 @@ export struct TransferCenterList {
                             Button($r('app.string.copy'))
                               .fontSize(DesignTokens.font.bodyS)
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .accessibilityLevel('yes')
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                               .onClick(() => {
                                 this.copyTextInRow(ri.item.session?.textPreview ?? '',
@@ -383,6 +424,7 @@ export struct TransferCenterList {
                             Button($r('app.string.session_detail_cancel'))
                               .fontSize(DesignTokens.font.bodyS)
                               .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                              .accessibilityLevel('yes')
                               .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.danger_text'))
@@ -397,6 +439,7 @@ export struct TransferCenterList {
                           Button($r('app.string.session_detail_confirm'))
                             .fontSize(DesignTokens.font.bodyS)
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .accessibilityLevel('yes')
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                             .onClick(() => {
                               this.viewModel.confirm(ri.item.session?.sessionId ?? '');
@@ -404,6 +447,7 @@ export struct TransferCenterList {
                           Button($r('app.string.session_detail_decline'))
                             .fontSize(DesignTokens.font.bodyS)
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .accessibilityLevel('yes')
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.text_secondary'))
@@ -415,6 +459,7 @@ export struct TransferCenterList {
                           Button($r('app.string.session_detail_cancel'))
                             .fontSize(DesignTokens.font.bodyS)
                             .height(EXPANDED_ACTION_BUTTON_HEIGHT)
+                            .accessibilityLevel('yes')
                             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.danger_text'))
@@ -438,6 +483,7 @@ export struct TransferCenterList {
                       SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor([$r('app.color.text_secondary')])
+                        .accessibilityLevel('no')
                       Text(ri.item.session.directionLabel)
                         .fontSize(DesignTokens.font.bodyS)
                         .fontColor($r('app.color.text_secondary'))
@@ -476,6 +522,7 @@ export struct TransferCenterList {
                         stageText: rowStageText(ri.item.session),
                         compact: true
                       })
+                        .accessibilityLevel('no')
                     }
                     .width('100%')
                     .alignItems(VerticalAlign.Center)
@@ -544,7 +591,14 @@ export struct TransferCenterList {
                   this.viewModel.enterSelection(ri.item.session?.sessionId ?? '');
                 }
               })
-              .accessibilityText(ri.item.session.peerName)
+              // 多选态由复选框子组件提供 checked 状态；非多选态无复选框，不显式设置 checked 语义
+              .accessibilityGroup(true, {
+                stateControllerId: 'transfer_center_session_checkbox_' + ri.item.session.sessionId
+              })
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText(this.rowAccessibilityText(ri.item.session))
+              .accessibilityStateDescription(this.viewModel.selectionMode && !rowDeletable(ri.item.session) ?
+                $r('app.string.transfer_center_select_not_deletable') : undefined)
               .id('transfer_center_session_item')
             }
           }

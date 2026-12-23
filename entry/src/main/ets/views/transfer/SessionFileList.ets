@@ -19,7 +19,7 @@ import { DesignTokens } from '../../common/DesignTokens';
 import { SessionFile, SessionFileStage } from '../../model/transfer/TransferSession';
 import { SessionDetailViewModel } from '../../viewmodel/SessionDetailViewModel';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
-import { getStringSync } from '../../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../../utils/ResourceUtil';
 import { isTextFile } from '../../utils/MimeUtils';
 import { isGalleryLocation } from '../../utils/FileLocationUtil';
 import { isSaveToGalleryCandidate } from '../../utils/GallerySavePolicy';
@@ -113,6 +113,36 @@ export struct SessionFileList {
     }
     let pct: number = (file.bytesSent * 100) / file.totalBytes;
     return pct > 100 ? 100 : pct;
+  }
+
+  /** 条目显示名：文件夹名为空时使用统一多文件夹文案。 */
+  private fileDisplayName(file: SessionFile): string {
+    if (file.fileType === 'folder' && file.fileName.length === 0) {
+      return resolveTextSync(this.getUIContext(), $r('app.string.history_folder_multi_name'));
+    }
+    return file.fileName;
+  }
+
+  /** 文件条目操作菜单说明，包含条目显示名。 */
+  private fileActionsLabel(file: SessionFile): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_file_actions'))
+      .replace('%s', this.fileDisplayName(file));
+  }
+
+  /** 文件条目无障碍摘要：文件名、大小/文件数、状态与进度。 */
+  private entryAccessibilityText(file: SessionFile): string {
+    let segments: Array<string> = [this.fileDisplayName(file)];
+    if (file.fileType === 'folder') {
+      segments.push(resolveTextSync(this.getUIContext(),
+        $r('app.string.session_folder_file_count', file.folderFileCount ?? 0)));
+    } else {
+      segments.push(formatSizeDetailed(file.totalBytes));
+    }
+    segments.push(resolveTextSync(this.getUIContext(), sessionFileStageLabel(file.stage)));
+    if (this.viewModel.hasByteProgress()) {
+      segments.push(Math.round(this.percentOf(file)) + '%');
+    }
+    return segments.join(', ');
   }
 
   /** 条目操作菜单选项：由「类型 + 定位 + 来源 + 大小」判定三项可用性，并给出超限说明。 */
@@ -294,6 +324,10 @@ export struct SessionFileList {
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
           .bindMenu(this.entryMenu(ri.item))
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.entryAccessibilityText(ri.item))
+          .accessibilityDescription(this.fileActionsLabel(ri.item))
           .id(ri.item.fileType === 'folder' ?
             'session_detail_folder_item_' + ri.item.fileId : 'session_detail_file_item')
         })
@@ -318,6 +352,9 @@ export struct SessionFileList {
             .justifyContent(FlexAlign.Center)
             // 上下内边距与「加载更多」入口同量级，保证点击热区；底部视觉间距由此行提供
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText(resolveTextSync(this.getUIContext(), $r('app.string.session_folder_failed_files')))
             .onClick(() => {
               this.onShowFailedFiles(undefined);
             })
@@ -344,6 +381,10 @@ export struct SessionFileList {
         .width('100%')
         .justifyContent(FlexAlign.Center)
         .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText(resolveTextSync(this.getUIContext(),
+          $r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles())))
         .onClick(() => {
           this.viewModel.loadMoreDetailFiles();
         })

@@ -13,6 +13,7 @@ import {
 import { DeviceDetailsViewModel } from '../viewmodel/DeviceDetailsViewModel';
 import { ipShortCode } from '../utils/NetworkPresentation';
 import { VerifyPageParams } from '../model/Types';
+import { getStringSync } from '../utils/ResourceUtil';
 
 @ComponentV2
 export struct DeviceDetailsPage {
@@ -79,6 +80,7 @@ export struct DeviceDetailsPage {
                   Image(this.viewModel.mtaBrandIcon)
                     .width(DesignTokens.size.iconLg)
                     .height(DesignTokens.size.iconLg)
+                    .accessibilityLevel('no')
 
                   Text(this.viewModel.deviceAlias)
                     .fontSize(DesignTokens.font.titleM)
@@ -215,6 +217,7 @@ export struct DeviceDetailsPage {
                   color: this.viewModel.isFavoriteDevice ? $r('app.color.danger_solid') : $r('app.color.brand_soft_bg')
                 })
                 .borderRadius(DesignTokens.radius.md)
+                .accessibilityDescription(this.favoriteUnavailableDescription())
                 .onClick(() => {
                   this.viewModel.toggleFavorite();
                 })
@@ -265,6 +268,14 @@ export struct DeviceDetailsPage {
     })
   }
 
+  /** 收藏按钮不可用时的原因说明（可用时为空串，不附加说明）。 */
+  private favoriteUnavailableDescription(): string {
+    if (this.viewModel.canFavoriteDevice) {
+      return '';
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_favorite_unavailable'));
+  }
+
   @Builder
   infoRow(label: ResourceStr, value: ResourceStr): void {
     Row() {
@@ -284,6 +295,7 @@ export struct DeviceDetailsPage {
     .width('100%')
     .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
     .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .accessibilityGroup(true)
   }
 }
 

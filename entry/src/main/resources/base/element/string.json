@@ -2786,7 +2786,7 @@
     },
     {
       "name": "a11y_fingerprint_row",
-      "value": "Fingerprint %s, view full fingerprint"
+      "value": "%s %s, view full fingerprint"
     },
     {
       "name": "a11y_file_actions",
@@ -2831,6 +2831,18 @@
     {
       "name": "a11y_transfer_awaiting",
       "value": "%s wants to send files, awaiting your confirmation"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "More transfer methods"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "This device cannot be favorited because its identifier is unavailable"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "View full value"
     }
   ]
 }

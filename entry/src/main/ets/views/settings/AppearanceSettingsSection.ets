@@ -131,6 +131,9 @@ export struct AppearanceSettingsSection {
                 .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilitySelected(this.viewModel.theme === item.value)
                 .onClick(() => {
                   this.applyTheme(item.value);
                   this.isShowThemeSheet = false;
@@ -184,6 +187,9 @@ export struct AppearanceSettingsSection {
                 .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .alignItems(VerticalAlign.Center)
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilitySelected(this.viewModel.locale === item.value)
                 .onClick(() => {
                   this.viewModel.setLocaleValue(item.value);
                   this.isShowLanguageSheet = false;
@@ -246,6 +252,8 @@ export struct AppearanceSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowThemeSheet = true;
         })
@@ -293,6 +301,8 @@ export struct AppearanceSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowLanguageSheet = true;
         })
@@ -336,6 +346,10 @@ export struct AppearanceSettingsSection {
           .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true, {
+            stateControllerId: 'settings_hide_tab_bar_toggle',
+            actionControllerId: 'settings_hide_tab_bar_toggle'
+          })
         }
       }
       .width('100%')

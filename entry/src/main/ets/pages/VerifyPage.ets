@@ -123,6 +123,8 @@ export struct VerifyPage {
               .backgroundColor($r('app.color.card_background'))
               .borderRadius(DesignTokens.radius.lg)
               .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+              // 图标验证码为图形字符，读屏无意义；需验证时由分段控件切换到文本模式读取指纹
+              .accessibilityLevel('no-hide-descendants')
 
               // 文本模式
               Column() {

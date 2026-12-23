@@ -22,6 +22,7 @@ export struct WebQrCodeCard {
         .height(this.qrSize)
         .color($r('app.color.qr_code_foreground'))
         .backgroundColor($r('app.color.qr_code_background'))
+        .accessibilityLevel('no')
 
       // 提示最多两行，与 WEB_QR_HINT_RESERVED_VP 的两行预留一致，避免长英文或大字体撑破卡片高度预算
       Text($r('app.string.share_link_qr_hint'))

@@ -26,6 +26,10 @@ export struct TransferModeOverviewSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_localsend_enabled_toggle',
+        actionControllerId: 'settings_localsend_enabled_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -46,6 +50,10 @@ export struct TransferModeOverviewSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_mta_enabled_toggle',
+        actionControllerId: 'settings_mta_enabled_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -66,6 +74,10 @@ export struct TransferModeOverviewSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_web_send_toggle',
+        actionControllerId: 'settings_web_send_toggle'
+      })
     }
     .width('100%')
     .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })

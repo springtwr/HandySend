@@ -2786,7 +2786,7 @@
     },
     {
       "name": "a11y_fingerprint_row",
-      "value": "指紋 %s，檢視完整指紋"
+      "value": "%s %s，檢視完整指紋"
     },
     {
       "name": "a11y_file_actions",
@@ -2831,6 +2831,18 @@
     {
       "name": "a11y_transfer_awaiting",
       "value": "來自 %s 的檔案等待確認"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "更多傳輸方式"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "此裝置缺少可用裝置識別碼，無法收藏"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "檢視完整值"
     }
   ]
 }

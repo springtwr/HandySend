@@ -11,6 +11,7 @@ import {
   getSubPageTitlePaddingVp
 } from '../common/PageLayout';
 import { getPort } from '../service/AppService';
+import { resolveTextSync } from '../utils/ResourceUtil';
 
 // 附加文本的样式：warning 为橙色警告（默认），highlight 为蓝色高亮
 type FaqExtraTone = 'warning' | 'highlight';
@@ -124,6 +125,11 @@ export struct TroubleshootPage {
     },
   ];
 
+  /** FAQ 标题的无障碍文案：解析资源为当前语言字符串。 */
+  private faqTitleText(title: ResourceStr): string {
+    return resolveTextSync(this.getUIContext(), title);
+  }
+
   // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
@@ -179,8 +185,14 @@ export struct TroubleshootPage {
                       $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
                       .fontSize(DesignTokens.font.subtitleM)
                       .fontColor([$r('app.color.text_secondary')])
+                      .accessibilityLevel('no')
                   }
                   .width('100%')
+                  .accessibilityGroup(true)
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
+                  .accessibilityText(this.faqTitleText(item.titleRes))
+                  .accessibilityStateDescription(this.expandedItems[index] ?
+                    $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
                   .onClick(() => {
                     this.toggleItem(index);
                   })

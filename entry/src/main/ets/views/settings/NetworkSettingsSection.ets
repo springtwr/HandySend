@@ -305,11 +305,25 @@ export struct NetworkSettingsSection {
       })
   }
 
+  /** 输入校验错误文案：把 ResourceStr 解析为字符串，供无障碍说明使用。 */
+  private inputDialogErrorText(): string {
+    if (this.inputDialogValid) {
+      return '';
+    }
+    let value: ResourceStr = this.inputDialogError;
+    if (typeof value === 'string') {
+      return value;
+    }
+    return this.resolveTitleString(value);
+  }
+
   @Builder
   inputDialogContent() {
     Column({ space: DesignTokens.space.xxs }) {
       TextInput({ placeholder: this.inputDialogPlaceholder, text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
+        .accessibilityText(this.inputDialogTitle)
+        .accessibilityDescription(this.inputDialogErrorText())
         .id('settings_input_dialog_input')
         .onChange((value: string) => {
           this.inputDialogValue = value;
@@ -480,12 +494,16 @@ export struct NetworkSettingsSection {
                     logger.debug('白名单：[' + this.localWhitelist.join(', ') + '] 黑名单：[' +
                       this.localBlacklist.join(', ') + ']');
                   })
-                  .id('settings_interface_toggle')
+                  .id('settings_interface_toggle_' + index)
               }
               .width('100%')
               .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
               .alignItems(VerticalAlign.Center)
+              .accessibilityGroup(true, {
+                stateControllerId: 'settings_interface_toggle_' + index,
+                actionControllerId: 'settings_interface_toggle_' + index
+              })
 
               if (index < this.localInterfaces.length - 1) {
                 Divider().color($r('app.color.border_light'))
@@ -653,6 +671,10 @@ export struct NetworkSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityStateDescription(this.isAdvancedExpanded ?
+          $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
         .onClick(() => {
           this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
             this.isAdvancedExpanded = !this.isAdvancedExpanded;
@@ -682,6 +704,10 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.SWITCH)
+          .accessibilityStateDescription(this.viewModel.encryptedTransfer ?
+            $r('app.string.a11y_state_on') : $r('app.string.a11y_state_off'))
           .onClick(() => {
             if (this.viewModel.encryptedTransfer) {
               // 当前开启：关闭前显示确认
@@ -721,6 +747,10 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true, {
+            stateControllerId: 'settings_checksums_toggle',
+            actionControllerId: 'settings_checksums_toggle'
+          })
 
           Divider().color($r('app.color.border_light'))
 
@@ -750,6 +780,8 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             this.openInputDialog($r('app.string.port_label'), this.viewModel.port.toString(), DEFAULT_PORT.toString(),
               (value: string): ResourceStr => this.validatePortInput(value),
@@ -789,6 +821,8 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             this.openInputDialog($r('app.string.multicast_group_label'), this.viewModel.multicastGroup,
               DEFAULT_MULTICAST_GROUP, (value: string): ResourceStr => this.validateMulticastInput(value),
@@ -821,6 +855,8 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             this.openInputDialog($r('app.string.discovery_timeout_label'), this.viewModel.discoveryTimeout.toString(),
               DEFAULT_DISCOVERY_TIMEOUT.toString(),
@@ -854,6 +890,8 @@ export struct NetworkSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             // 打开弹窗前刷新接口列表——VPN/隧道等接口变化不会触发系统网络事件，
             // 必须在用户查看时主动枚举才能保证列表最新

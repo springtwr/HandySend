@@ -39,6 +39,24 @@ export struct WebAccessEntryCard {
     return index >= 0 ? this.url.substring(0, index) : this.url;
   }
 
+  /** 访问码复制按钮的无障碍名称，包含当前访问码。 */
+  private copyAccessCodeLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_copy_access_code'))
+      .replace('%s', this.accessCode);
+  }
+
+  /** 手动地址复制按钮的无障碍名称，包含当前地址。 */
+  private copyManualUrlLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_copy_manual_url'))
+      .replace('%s', this.manualUrl());
+  }
+
+  /** 多网卡地址切换按钮的无障碍名称，包含当前展示地址。 */
+  private switchAddressLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_web_address_switch'))
+      .replace('%s', this.manualUrl());
+  }
+
   private selectedAddress(): WebAddress | undefined {
     for (let i = 0; i < this.addresses.length; i++) {
       if (this.addresses[i].ip === this.selectedAddressIp) {
@@ -87,6 +105,11 @@ export struct WebAccessEntryCard {
             this.onSelectAddress(address.ip);
           })
       }, (address: WebAddress) => address.name + address.ip)
+      // 显式复制入口替代仅长按/双击的手势，键盘与屏幕朗读用户可操作
+      MenuItem({ content: $r('app.string.a11y_copy_current_url') })
+        .onClick(() => {
+          this.onCopy(this.manualUrl());
+        })
     }
   }
 
@@ -112,6 +135,9 @@ export struct WebAccessEntryCard {
       // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
       .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.md)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText(this.copyAccessCodeLabel())
       .onClick(() => {
         this.onCopyAccessCode(this.accessCode);
       })
@@ -141,7 +167,9 @@ export struct WebAccessEntryCard {
           .gesture(LongPressGesture().onAction(() => {
             this.onCopy(this.manualUrl());
           }))
-          .accessibilityText($r('app.string.web_address_switch'))
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.switchAddressLabel())
           .id('web_access_address_selector')
 
           // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
@@ -157,6 +185,8 @@ export struct WebAccessEntryCard {
         Text(this.manualUrl())
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.brand_text'))
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.copyManualUrlLabel())
           .onClick(() => {
             this.onCopy(this.manualUrl());
           })
@@ -176,6 +206,7 @@ export struct WebAccessEntryCard {
           .height(this.qrSize)
           .color($r('app.color.qr_code_foreground'))
           .backgroundColor($r('app.color.qr_code_background'))
+          .accessibilityLevel('no')
       }
       .width(this.qrSize + DesignTokens.space.md * 2)
       .height(this.qrSize + DesignTokens.space.md * 2)
@@ -224,6 +255,9 @@ export struct WebAccessEntryCard {
         .width('100%')
         .justifyContent(FlexAlign.Start)
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText(this.copyAccessCodeLabel())
         .onClick(() => {
           this.onCopyAccessCode(this.accessCode);
         })
@@ -261,7 +295,9 @@ export struct WebAccessEntryCard {
           .gesture(LongPressGesture().onAction(() => {
             this.onCopy(this.manualUrl());
           }))
-          .accessibilityText($r('app.string.web_address_switch'))
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.switchAddressLabel())
           .id('web_access_address_selector')
 
           // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
@@ -277,6 +313,8 @@ export struct WebAccessEntryCard {
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')
             .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText(this.copyManualUrlLabel())
             .onClick(() => {
               this.onCopy(this.manualUrl());
             })

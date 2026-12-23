@@ -136,6 +136,10 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_background_receive_toggle',
+        actionControllerId: 'settings_background_receive_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -161,6 +165,10 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_gallery_save_toggle',
+        actionControllerId: 'settings_gallery_save_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -181,6 +189,8 @@ export struct GeneralSettingsSection {
               height: DesignTokens.size.thumbSm
             })
             .accessibilityText($r('app.string.portal_help'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityLevel('yes')
             .onClick(() => {
               this.showSendOriginalHelp();
             })
@@ -199,6 +209,10 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_send_original_toggle',
+        actionControllerId: 'settings_send_original_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -224,6 +238,10 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_auto_open_session_detail_toggle',
+        actionControllerId: 'settings_auto_open_session_detail_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -249,6 +267,10 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'settings_auto_clear_staged_toggle',
+        actionControllerId: 'settings_auto_clear_staged_toggle'
+      })
 
       Divider().color($r('app.color.border_light'))
 
@@ -275,6 +297,8 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.viewModel.applyNotificationPermission();
       })
@@ -306,6 +330,8 @@ export struct GeneralSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.viewModel.applyBluetoothPermission();
       })

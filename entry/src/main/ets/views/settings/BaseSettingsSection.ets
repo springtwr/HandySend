@@ -157,6 +157,7 @@ export struct BaseSettingsSection {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: this.getDefaultAlias(), text: this.inputDialogValue })
         .borderRadius(DesignTokens.radius.max)
+        .accessibilityText($r('app.string.input_alias_title'))
         .id('settings_identity_input_dialog_input')
         .onChange((value: string) => {
           this.inputDialogValue = value;
@@ -185,6 +186,8 @@ export struct BaseSettingsSection {
               height: DesignTokens.size.thumbSm
             })
             .accessibilityText($r('app.string.alias_random_action'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityLevel('yes')
             .onClick(() => {
               this.viewModel.randomizeAlias();
             })
@@ -200,6 +203,8 @@ export struct BaseSettingsSection {
               height: DesignTokens.size.thumbSm
             })
             .accessibilityText($r('app.string.alias_system_action'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityLevel('yes')
             .onClick(() => {
               this.viewModel.useSystemAlias();
             })
@@ -225,6 +230,8 @@ export struct BaseSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.showAliasDialog();
       })
@@ -277,6 +284,8 @@ export struct BaseSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       // 不对整行 enabled(false)：会连带禁用设备不支持时用于解释原因的问号气泡，点击由 selectReceiveDirectory 提前返回兜底
       .onClick(() => {
         this.selectReceiveDirectory();

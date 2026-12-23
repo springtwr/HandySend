@@ -828,6 +828,7 @@ export struct SessionDetailPage {
         }
       }
       .width('100%')
+      .accessibilityGroup(true)
     } else if (this.hasStageText()) {
       Text(this.stageTextOf())
         .fontSize(DesignTokens.font.bodyS)

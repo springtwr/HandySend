@@ -16,6 +16,7 @@ import { hasDisplayText } from '../../service/transfer/adapters/SessionAdapter';
 import { abbreviateMiddle } from '../../utils/FormatUtil';
 import { SessionStatusBadge } from './SessionStatusBadge';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { getStringSync } from '../../utils/ResourceUtil';
 
 // 指纹缩略保留的首/尾字符数（中间以省略号连接，避免仅末尾截断丢失尾段信息）
 const FINGERPRINT_HEAD_LEN: number = 11;
@@ -99,6 +100,21 @@ export struct SessionHeader {
     return this.display.mtaBrandId !== undefined ?
       $r('app.string.device_identifier_label') :
       $r('app.string.device_fingerprint_label');
+  }
+
+  /** 指纹行无障碍名称：标识类型 + 缩略指纹值 + 查看完整指纹动作。 */
+  private fingerprintRowLabel(): string {
+    let abbrev: string = abbreviateMiddle(this.peerFingerprint, FINGERPRINT_HEAD_LEN, FINGERPRINT_TAIL_LEN);
+    let label: ResourceStr = this.identifierLabel();
+    let labelText: string = '';
+    if (typeof label === 'string') {
+      labelText = label;
+    } else {
+      labelText = getStringSync(this.getUIContext(), label);
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_fingerprint_row'))
+      .replace('%s', labelText)
+      .replace('%s', abbrev);
   }
 
   /** 完整设备指纹弹窗（自定义内容区，文本可长按自由选择复制）。 */
@@ -200,6 +216,8 @@ export struct SessionHeader {
           .margin({ top: DesignTokens.space.tiny })
           .alignItems(VerticalAlign.Center)
           .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.fingerprintRowLabel())
           .onClick(() => {
             this.showFullFingerprint();
           })

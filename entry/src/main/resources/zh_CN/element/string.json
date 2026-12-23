@@ -2786,7 +2786,7 @@
     },
     {
       "name": "a11y_fingerprint_row",
-      "value": "指纹 %s，查看完整指纹"
+      "value": "%s %s，查看完整指纹"
     },
     {
       "name": "a11y_file_actions",
@@ -2831,6 +2831,18 @@
     {
       "name": "a11y_transfer_awaiting",
       "value": "来自 %s 的文件等待确认"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "更多传输方式"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "该设备缺少可用设备标识，无法收藏"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "查看完整值"
     }
   ]
 }

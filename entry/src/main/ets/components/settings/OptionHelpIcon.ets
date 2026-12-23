@@ -71,6 +71,8 @@ export struct OptionHelpIcon {
         height: DesignTokens.size.thumbSm
       })
       .accessibilityText($r('app.string.portal_help'))
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityLevel('yes')
       .onClick(() => {
         // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
         this.isShowPopup = !this.isShowPopup;

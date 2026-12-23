@@ -2,6 +2,7 @@ import { DesignTokens } from '../common/DesignTokens';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../viewmodel/DeviceItemViewModel';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
+import { getStringSync } from '../utils/ResourceUtil';
 import { canFavoriteDevice, favoriteKeyOf } from '../model/DeviceIdentity';
 
 // 徽标统一样式（IP 短码 / 型号 / MTA 来源 / 品牌四个徽标共用，保证样式与 DesignToken 完全一致）。
@@ -63,6 +64,25 @@ export struct DeviceListItem {
     return canFavoriteDevice(this.device.item);
   }
 
+  /** 整卡发送按钮的无障碍名称，包含设备名便于区分多个卡片。 */
+  private sendToLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_send_to_device'))
+      .replace('%s', this.device.alias);
+  }
+
+  /** 收藏按钮随收藏状态切换动作名称。 */
+  private favoriteLabel(): string {
+    let resource: Resource = this.isDeviceFavorite() ?
+      $r('app.string.a11y_unfavorite_device_named') : $r('app.string.a11y_favorite_device_named');
+    return getStringSync(this.getUIContext(), resource).replace('%s', this.device.alias);
+  }
+
+  /** 信息按钮的无障碍名称，包含设备名。 */
+  private deviceDetailsLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_device_details_named'))
+      .replace('%s', this.device.alias);
+  }
+
   build() {
     Column() {
       Row({ space: DesignTokens.space.sm }) {
@@ -70,10 +90,12 @@ export struct DeviceListItem {
           // MTA 设备：对端手机品牌彩色图标，保持原图形色彩（不套 fillColor）
           Image(this.device.mtaPhoneBrandIcon)
             .width(DesignTokens.size.iconLg).height(DesignTokens.size.iconLg)
+            .accessibilityLevel('no')
         } else {
           Image(getDeviceIconResource(this.device.deviceType))
             .width(DesignTokens.size.iconLg).height(DesignTokens.size.iconLg)
             .fillColor($r('app.color.text_primary'))
+            .accessibilityLevel('no')
         }
 
         Column() {
@@ -112,6 +134,9 @@ export struct DeviceListItem {
               width: 48,
               height: 48
             })
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText(this.favoriteLabel())
+            .accessibilityLevel('yes')
             .onClick(() => {
               this.viewModel.toggleFavorite(this.device.item);
             })
@@ -129,6 +154,9 @@ export struct DeviceListItem {
             width: 48,
             height: 48
           })
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.deviceDetailsLabel())
+          .accessibilityLevel('yes')
           .onClick(() => {
             this.onInfo(this.device);
           })
@@ -146,6 +174,9 @@ export struct DeviceListItem {
     .onClick(() => {
       this.onSend(this.device);
     })
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(this.sendToLabel())
     .id('send_device_item')
   }
 }

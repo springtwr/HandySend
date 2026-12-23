@@ -190,6 +190,7 @@ export struct NoticeBanner {
         height: DesignTokens.size.thumbSm
       })
       .accessibilityText($r('app.string.close'))
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.onDismiss();
       })
@@ -247,6 +248,7 @@ export struct NoticeBanner {
       .width(DesignTokens.font.iconInline)
       .height(DesignTokens.font.iconInline)
       .color(noticeBannerTextColor(this.tone))
+      .accessibilityText($r('app.string.a11y_loading'))
       .id(this.loadingId)
   }
 

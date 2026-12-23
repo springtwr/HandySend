@@ -1210,6 +1210,9 @@ struct MainTabFloating {
       onClearSessionHistory: () => {
         // 先弹二次确认，确认后才执行清空（取消不产生任何效果）
         this.openClearHistoryConfirmDialog();
+      },
+      onEnterSelection: () => {
+        this.transferViewModel.enterSelection('');
       }
     };
   }

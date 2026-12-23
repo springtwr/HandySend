@@ -361,6 +361,9 @@ export struct PortalPage {
       color: $r('app.color.border_light'),
       style: BorderStyle.Dashed
     })
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText($r('app.string.portal_add'))
     .onClick((): void => {
       this.sheetType = 'add';
       this.resetAddForm();
@@ -380,6 +383,7 @@ export struct PortalPage {
         TextInput({ text: this.inputName, placeholder: $r('app.string.portal_name_placeholder') })
           .height(44)
           .fontSize(DesignTokens.font.bodyM)
+          .accessibilityText($r('app.string.portal_name_label'))
           .onChange((value: string): void => {
             this.inputName = value;
             this.errorText = '';
@@ -397,6 +401,7 @@ export struct PortalPage {
         TextInput({ text: this.inputUrl, placeholder: $r('app.string.portal_url_placeholder') })
           .height(44)
           .fontSize(DesignTokens.font.bodyM)
+          .accessibilityText($r('app.string.portal_url_label'))
           .onChange((value: string): void => {
             this.inputUrl = value;
             this.errorText = '';
@@ -420,6 +425,10 @@ export struct PortalPage {
       .width('100%')
       .constraintSize({ minHeight: 44 })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'portal_need_login_toggle',
+        actionControllerId: 'portal_need_login_toggle'
+      })
 
       Row() {
         Text($r('app.string.portal_large_file'))
@@ -435,6 +444,10 @@ export struct PortalPage {
       .width('100%')
       .constraintSize({ minHeight: 44 })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'portal_large_file_toggle',
+        actionControllerId: 'portal_large_file_toggle'
+      })
 
       Row() {
         Text($r('app.string.portal_badge_temporary'))
@@ -450,6 +463,10 @@ export struct PortalPage {
       .width('100%')
       .constraintSize({ minHeight: 44 })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'portal_temporary_toggle',
+        actionControllerId: 'portal_temporary_toggle'
+      })
 
       Row() {
         Text($r('app.string.portal_badge_p2p'))
@@ -465,6 +482,10 @@ export struct PortalPage {
       .width('100%')
       .constraintSize({ minHeight: 44 })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'portal_p2p_toggle',
+        actionControllerId: 'portal_p2p_toggle'
+      })
 
       if (this.errorText.length > 0) {
         Text(this.errorText)

@@ -21,7 +21,7 @@ import { getPageMargin } from '../common/Breakpoints';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
-import { getStringSync } from '../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
 import { FavoriteDevice } from '../model/Types';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { FavoriteDeviceItemViewModel, FavoriteDevicesViewModel } from '../viewmodel/FavoriteDevicesViewModel';
@@ -66,6 +66,31 @@ export struct FavoriteDevicesSheet {
       this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
     }
+  }
+
+  /** 条目“更多”按钮的无障碍名称，包含设备别名。 */
+  private moreActionsLabel(item: FavoriteDeviceItemViewModel): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_more_actions'))
+      .replace('%s', item.alias);
+  }
+
+  /** 收藏条目无障碍摘要：别名、在线状态、来源/型号徽标与探测状态。 */
+  private itemAccessibilityText(item: FavoriteDeviceItemViewModel): string {
+    let segments: Array<string> = [item.alias];
+    segments.push(resolveTextSync(this.getUIContext(), item.isOnline ?
+      $r('app.string.favorites_online') : $r('app.string.favorites_offline')));
+    if (item.isMta) {
+      segments.push(resolveTextSync(this.getUIContext(), $r('app.string.mta_source_badge')));
+      if (item.mtaBrandBadge.length > 0) {
+        segments.push(item.mtaBrandBadge);
+      }
+    } else if (item.deviceModel.length > 0) {
+      segments.push(item.deviceModel);
+    }
+    if (this.panelViewModel.probingFingerprint === item.fingerprint) {
+      segments.push(resolveTextSync(this.getUIContext(), $r('app.string.favorites_probing')));
+    }
+    return segments.join(', ');
   }
 
   // 解析带占位符（%s/%d）的字符串资源，用于确认弹窗消息文本
@@ -136,6 +161,7 @@ export struct FavoriteDevicesSheet {
       TextInput({ placeholder: $r('app.string.favorites_rename_placeholder'), text: this.renameValue })
         .borderRadius(DesignTokens.radius.max)
         .defaultFocus(true)
+        .accessibilityText($r('app.string.favorites_rename_title'))
         .onChange((value: string) => {
           this.renameValue = value;
           // 联动确认按钮可用性：空白（或仅空白字符）时禁用确认
@@ -262,9 +288,15 @@ export struct FavoriteDevicesSheet {
   @Builder
   selectionBar() {
     Row({ space: DesignTokens.space.md }) {
-      Text($r('app.string.multi_select_cancel'))
+      Button($r('app.string.multi_select_cancel'))
+        .type(ButtonType.Normal)
+        .height(DesignTokens.size.thumbSm)
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_primary'))
+        .backgroundColor(Color.Transparent)
+        .borderRadius(0)
+        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
+        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .onClick(() => {
           this.panelViewModel.exitSelection();
         })
@@ -272,18 +304,31 @@ export struct FavoriteDevicesSheet {
 
       Blank()
 
-      Text($r('app.string.multi_select_all'))
+      Button(this.panelViewModel.allSelected ?
+        $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'))
+        .type(ButtonType.Normal)
+        .height(DesignTokens.size.thumbSm)
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.brand_text'))
+        .backgroundColor(Color.Transparent)
+        .borderRadius(0)
+        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
+        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .onClick(() => {
           this.panelViewModel.toggleSelectAll();
         })
         .id('favorites_selection_all')
 
-      Text($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
+      Button($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
+        .type(ButtonType.Normal)
+        .height(DesignTokens.size.thumbSm)
         .fontSize(DesignTokens.font.bodyM)
         .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_text') :
           $r('app.color.text_tertiary'))
+        .backgroundColor(Color.Transparent)
+        .borderRadius(0)
+        .padding({ left: DesignTokens.space.xxs, right: DesignTokens.space.xxs })
+        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
         .enabled(this.panelViewModel.selectedCount > 0)
         .onClick(() => {
           this.openBatchDeleteConfirm();
@@ -293,9 +338,7 @@ export struct FavoriteDevicesSheet {
     .width('100%')
     .padding({
       left: DesignTokens.space.md,
-      right: DesignTokens.space.md,
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
+      right: DesignTokens.space.md
     })
     .alignItems(VerticalAlign.Center)
   }
@@ -328,6 +371,7 @@ export struct FavoriteDevicesSheet {
           .shape(CheckBoxShape.ROUNDED_SQUARE)
           .margin(0)
           .hitTestBehavior(HitTestMode.None)
+          .id('favorite_device_checkbox_' + item.fingerprint)
       }
 
       if (item.isMta) {
@@ -335,11 +379,13 @@ export struct FavoriteDevicesSheet {
         Image(item.mtaBrandIcon)
           .width(DesignTokens.size.iconLg)
           .height(DesignTokens.size.iconLg)
+          .accessibilityLevel('no')
       } else {
         Image(getDeviceIconResource(item.deviceType))
           .width(DesignTokens.size.iconLg)
           .height(DesignTokens.size.iconLg)
           .fillColor($r('app.color.text_primary'))
+          .accessibilityLevel('no')
       }
 
       Column() {
@@ -376,6 +422,7 @@ export struct FavoriteDevicesSheet {
             .width(DesignTokens.size.iconSm)
             .height(DesignTokens.size.iconSm)
             .color($r('app.color.brand_solid'))
+            .accessibilityLevel('no')
           Text($r('app.string.favorites_probing'))
             .fontSize(DesignTokens.font.bodyS)
             .fontColor($r('app.color.text_secondary'))
@@ -384,7 +431,9 @@ export struct FavoriteDevicesSheet {
         SymbolGlyph($r('sys.symbol.ellipsis_circle'))
           .fontSize(DesignTokens.size.iconSm)
           .fontColor([$r('app.color.text_secondary')])
-          .accessibilityText($r('app.string.favorites_more'))
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.moreActionsLabel(item))
+          .accessibilityLevel('yes')
           .margin({ left: DesignTokens.space.xxs })
           .responseRegion({
             x: -8,
@@ -401,6 +450,12 @@ export struct FavoriteDevicesSheet {
     .backgroundColor($r('app.color.bg_inset'))
     .borderRadius(DesignTokens.radius.md)
     .alignItems(VerticalAlign.Center)
+    // 多选态由复选框子组件提供 checked 状态；非多选态无复选框，不显式设置 checked 语义
+    .accessibilityGroup(true, {
+      stateControllerId: 'favorite_device_checkbox_' + item.fingerprint
+    })
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(this.itemAccessibilityText(item))
     .onClick(() => {
       if (this.panelViewModel.selectionMode) {
         this.panelViewModel.toggleSelect(item.fingerprint);
@@ -438,10 +493,36 @@ export struct FavoriteDevicesSheet {
     .id('favorite_device_item')
   }
 
+  /** 非多选态顶部入口：显式“多选”按钮，避免仅依赖长按/右键。 */
+  @Builder
+  selectionEntryBar() {
+    Row() {
+      Blank()
+      Button($r('app.string.a11y_multi_select_enter'))
+        .type(ButtonType.Normal)
+        .height(DesignTokens.size.thumbSm)
+        .fontSize(DesignTokens.font.bodyM)
+        .fontColor($r('app.color.brand_text'))
+        .backgroundColor(Color.Transparent)
+        .borderRadius(0)
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+        .constraintSize({ minWidth: DesignTokens.size.thumbSm })
+        .onClick(() => {
+          this.panelViewModel.enterSelection('');
+        })
+        .id('favorites_selection_enter')
+    }
+    .width('100%')
+    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+    .alignItems(VerticalAlign.Center)
+  }
+
   build() {
     Column() {
       if (this.panelViewModel.selectionMode) {
         this.selectionBar()
+      } else if (this.panelViewModel.hasFavorites) {
+        this.selectionEntryBar()
       }
 
       if (this.panelViewModel.hasFavorites) {

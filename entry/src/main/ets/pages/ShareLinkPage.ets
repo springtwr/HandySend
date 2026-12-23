@@ -195,6 +195,10 @@ export struct ShareLinkPage {
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true, {
+      stateControllerId: 'web_access_auto_accept_upload_toggle',
+      actionControllerId: 'web_access_auto_accept_upload_toggle'
+    })
   }
 
   /** 方向关闭按钮（红色胶囊，通栏沉底）。 */
@@ -342,6 +346,10 @@ export struct ShareLinkPage {
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true, {
+      stateControllerId: 'web_access_allow_upload_toggle',
+      actionControllerId: 'web_access_allow_upload_toggle'
+    })
   }
 
   /** 网页传输底栏：允许上传、上传免确认与启停按钮。 */

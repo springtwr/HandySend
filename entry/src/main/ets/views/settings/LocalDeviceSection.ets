@@ -90,6 +90,10 @@ struct LocalDeviceInterfaceFoldRow {
       bottom: DesignTokens.space.sm
     })
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityStateDescription(this.expanded ?
+      $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
     .onClick(() => {
       this.onToggle();
     })

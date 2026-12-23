@@ -305,6 +305,7 @@ function buildPinDialog(params: PinParams) {
       .type(InputType.Password)
       .borderRadius(DesignTokens.radius.max)
       .margin({ bottom: DesignTokens.space.md })
+      .accessibilityText($r('app.string.a11y_input_pin'))
       .id('pin_input')
       .defaultFocus(true)
       .enableKeyboardOnFocus(true)

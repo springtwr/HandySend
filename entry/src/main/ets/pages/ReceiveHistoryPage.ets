@@ -47,7 +47,10 @@ import {
   openWithOtherApp
 } from '../utils/FileLocationUtil';
 import { resolveSingleLineTextAlign } from '../utils/TextAlignUtil';
-import { getStringSync } from '../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+
+// 无障碍摘要中的预览长度上限：避免单焦点朗读整段长文本
+const A11Y_PREVIEW_MAX_CHARS: number = 80;
 
 @ComponentV2
 export struct ReceiveHistoryPage {
@@ -117,7 +120,7 @@ export struct ReceiveHistoryPage {
   }
 
   /**
-   * 标题栏结束端入口：清空接收历史。无历史时返回空菜单，标题栏结束端不占位。
+   * 标题栏结束端入口：进入多选清空历史菜单与清空接收历史。无历史时返回空菜单，标题栏结束端不占位。
    * 图标以资源引用传入、档位留空（组件默认档位），尺寸与返回箭头相当；
    * 返回箭头由组件承载，保持系统默认尺寸。
    */
@@ -125,6 +128,15 @@ export struct ReceiveHistoryPage {
     if (this.viewModel.historyItems.length === 0) {
       return { value: [] };
     }
+    let selectItem: HdsNavigationMenuItemOptions = {
+      content: {
+        icon: $r('sys.symbol.checkmark'),
+        label: $r('app.string.a11y_multi_select_enter'),
+        action: () => {
+          this.viewModel.enterSelection('');
+        }
+      }
+    };
     let clearItem: HdsNavigationMenuItemOptions = {
       content: {
         icon: $r('sys.symbol.trash'),
@@ -143,7 +155,7 @@ export struct ReceiveHistoryPage {
         }
       }
     };
-    let items: Array<HdsNavigationMenuItemOptions> = [clearItem];
+    let items: Array<HdsNavigationMenuItemOptions> = [selectItem, clearItem];
     return { value: items };
   }
 
@@ -279,6 +291,10 @@ export struct ReceiveHistoryPage {
           .layoutWeight(1)
       }
       .width('100%')
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.CHECKBOX)
+      .accessibilityText(resolveTextSync(this.getUIContext(), this.deleteDialogCheckLabel))
+      .accessibilityChecked(this.deleteDialogCheck)
       .onClick(() => {
         this.deleteDialogCheck = !this.deleteDialogCheck;
       })
@@ -721,6 +737,58 @@ export struct ReceiveHistoryPage {
     }
   }
 
+  /** 折叠文本预览中的换行并截断，避免无障碍摘要一次朗读过长。 */
+  private a11yPreviewText(text: string): string {
+    let folded: string = text.split('\r').join(' ').split('\n').join(' ').trim();
+    if (folded.length > A11Y_PREVIEW_MAX_CHARS) {
+      return folded.substring(0, A11Y_PREVIEW_MAX_CHARS) + '…';
+    }
+    return folded;
+  }
+
+  /** 条目主名称文案：文件夹名 / 文本消息标签 / 文件名。 */
+  private itemDisplayName(item: ReceiveHistoryItemViewModel): ResourceStr {
+    if (item.isFolder) {
+      return item.fileName.length > 0 ? item.fileName : $r('app.string.history_folder_multi_name');
+    }
+    if (item.isMessage) {
+      return $r('app.string.transfer_center_text_label');
+    }
+    return item.fileName;
+  }
+
+  /** 条目操作菜单按钮的无障碍名称，包含条目名。 */
+  private moreActionsLabel(item: ReceiveHistoryItemViewModel): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_more_actions'))
+      .replace('%s', resolveTextSync(this.getUIContext(), this.itemDisplayName(item)));
+  }
+
+  /** 接收历史条目无障碍摘要：名称、预览、发送者、数量/大小、相册状态与时间。 */
+  private itemAccessibilityText(item: ReceiveHistoryItemViewModel): string {
+    let segments: Array<string> = [resolveTextSync(this.getUIContext(), this.itemDisplayName(item))];
+    if (item.previewText.length > 0) {
+      let preview: string = this.a11yPreviewText(item.previewText);
+      if (preview.length > 0) {
+        segments.push(preview);
+      }
+    }
+    if (item.senderAlias.length > 0) {
+      segments.push(item.senderAlias);
+    }
+    if (item.isFolder) {
+      segments.push(resolveTextSync(this.getUIContext(),
+        $r('app.string.history_folder_file_count', item.fileCount)));
+    }
+    if (item.fileSize > 0) {
+      segments.push(item.formattedSize);
+    }
+    if (item.savedToGallery && !item.isFolder) {
+      segments.push(resolveTextSync(this.getUIContext(), $r('app.string.gallery_save_success')));
+    }
+    segments.push(item.formattedTime);
+    return segments.join(', ');
+  }
+
   // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
@@ -769,6 +837,7 @@ export struct ReceiveHistoryPage {
                           .shape(CheckBoxShape.ROUNDED_SQUARE)
                           .margin(0)
                           .hitTestBehavior(HitTestMode.None)
+                          .id('receive_history_checkbox_' + ri.item.id)
                       }
 
                       // 左侧类型图标区：文件夹用目录图标；图片 / 视频缩略由公共组件按需懒加载
@@ -778,6 +847,7 @@ export struct ReceiveHistoryPage {
                           .fontColor([$r('app.color.text_secondary')])
                           .width(DesignTokens.size.thumbSm)
                           .height(DesignTokens.size.thumbSm)
+                          .accessibilityLevel('no')
                       } else {
                         FileEntryThumb({
                           path: ri.item.path,
@@ -787,6 +857,7 @@ export struct ReceiveHistoryPage {
                           thumbSize: DesignTokens.size.thumbSm,
                           cornerRadius: DesignTokens.radius.md
                         })
+                          .accessibilityLevel('no')
                       }
 
                       // 多行文本：文件名 /（文本类缩略预览）/ 发送者·大小 / 时间。
@@ -840,6 +911,7 @@ export struct ReceiveHistoryPage {
                             Image($r('app.media.ic_more_photoalbums'))
                               .width(DesignTokens.font.subtitleM)
                               .height(DesignTokens.font.subtitleM)
+                              .accessibilityLevel('no')
                           }
                         }
                         .margin({ top: DesignTokens.space.xxs })
@@ -864,6 +936,9 @@ export struct ReceiveHistoryPage {
                             height: 48
                           })
                           .bindMenu(this.historyMenuBuilder(ri.item))
+                          .accessibilityRole(AccessibilityRoleType.BUTTON)
+                          .accessibilityText(this.moreActionsLabel(ri.item))
+                          .accessibilityLevel('yes')
                       }
                     }
                     .width('100%')
@@ -873,6 +948,12 @@ export struct ReceiveHistoryPage {
                     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
                     .margin({ bottom: DesignTokens.space.tiny })
                     .id('receive_history_item')
+                    // 多选态由复选框子组件提供 checked 状态；非多选态无复选框，不显式设置 checked 语义
+                    .accessibilityGroup(true, {
+                      stateControllerId: 'receive_history_checkbox_' + ri.item.id
+                    })
+                    .accessibilityRole(AccessibilityRoleType.BUTTON)
+                    .accessibilityText(this.itemAccessibilityText(ri.item))
                     // 点击：多选模式下切换勾选；否则查看文本类记录内容
                     // （超阈值截断预览前 128KB 并挂截断说明），其余由判定拦截，不产生任何副作用
                     .onClick(() => {

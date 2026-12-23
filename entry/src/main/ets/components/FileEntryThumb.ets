@@ -314,6 +314,7 @@ export struct FileEntryThumb {
           .height(this.thumbSize)
           .objectFit(ImageFit.Cover)
           .borderRadius(this.cornerRadius)
+          .accessibilityLevel('no')
       } else if (this.isMediaLoading()) {
         // 加载中的图片 / 视频：先占位，避免类型图标一闪再换成图片的突兀感
         Column()
@@ -321,15 +322,18 @@ export struct FileEntryThumb {
           .height(this.thumbSize)
           .borderRadius(this.cornerRadius)
           .backgroundColor($r('app.color.border_light'))
+          .accessibilityLevel('no')
       } else if (this.fileType === 'folder') {
         // 文件夹聚合行与普通文件行同构：缩略区使用文件夹图标
         SymbolGlyph($r('sys.symbol.folder'))
           .fontSize(this.thumbSize)
           .fontColor([$r('app.color.text_secondary')])
+          .accessibilityLevel('no')
       } else {
         Image(getFileTypeIconResource(this.isMessage, this.fileName, this.fileType))
           .width(this.thumbSize)
           .height(this.thumbSize)
+          .accessibilityLevel('no')
       }
     }
     .width(this.thumbSize)

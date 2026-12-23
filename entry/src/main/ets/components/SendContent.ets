@@ -1028,6 +1028,7 @@ export struct SendContent {
         .height(TEXT_DIALOG_INPUT_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint))
         .borderRadius(DesignTokens.radius.md)
         .defaultFocus(true)
+        .accessibilityText($r('app.string.a11y_input_text_message'))
         .id('send_text_input')
         .onChange((value: string) => {
           this.textSendValue = value;
@@ -1077,6 +1078,7 @@ export struct SendContent {
       TextInput({ placeholder: $r('app.string.send_mode_ip_placeholder'), text: this.ipInputValue })
         .borderRadius(DesignTokens.radius.max)
         .defaultFocus(true)
+        .accessibilityText($r('app.string.a11y_input_ip_address'))
         .id('send_ip_input')
         .onChange((value: string) => {
           this.ipInputValue = value;

@@ -101,6 +101,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.openContactDeveloperDialog();
         })
@@ -128,6 +130,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
           context.openLink('https://gitcode.com/springtwr/HandySend/issues').catch((_e: Object) => {
@@ -216,6 +220,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
           context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
@@ -247,6 +253,10 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityStateDescription(this.sponsorShowWechat ?
+          $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
         .onClick(() => {
           this.setSponsorWechatExpanded(!this.sponsorShowWechat);
         })
@@ -516,6 +526,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
           let bundleName = context.abilityInfo.bundleName;
@@ -773,6 +785,7 @@ export struct MoreSettingsSection {
             .width('100%')
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .onClick(() => {
               let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
               context.openLink('https://gitcode.com/springtwr/HandySend').catch((_e: Object) => {
@@ -808,6 +821,7 @@ export struct MoreSettingsSection {
             .width('100%')
             .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .onClick(() => {
               let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
               context.openLink('https://github.com/localsend/localsend').catch((_e: Object) => {
@@ -870,6 +884,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowAboutSheet = true;
         })
@@ -905,6 +921,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowRateSheet = true;
         })
@@ -940,6 +958,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowFeedbackSheet = true;
         })
@@ -975,6 +995,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           // 每次打开都从赞助方式列表开始
           this.sponsorShowWechat = false;
@@ -1030,6 +1052,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.requestClearCache();
         })
@@ -1052,6 +1076,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.isShowCertificateSheet = true;
         })
@@ -1076,6 +1102,8 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.onOpenDiagnosticLogs();
         })
@@ -1094,6 +1122,8 @@ export struct MoreSettingsSection {
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => {
           this.getUIContext().showAlertDialog({
             title: $r('app.string.restore_defaults'),

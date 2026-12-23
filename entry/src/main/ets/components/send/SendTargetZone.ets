@@ -442,7 +442,8 @@ export struct SendTargetZone {
               width: 48,
               height: 48
             })
-            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText($r('app.string.a11y_scanning_refresh'))
             .onClick(() => {
               this.onRefresh();
             })
@@ -458,7 +459,8 @@ export struct SendTargetZone {
               width: 48,
               height: 48
             })
-            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText($r('app.string.a11y_refresh_devices'))
             .onClick(() => {
               this.onRefresh();
             })

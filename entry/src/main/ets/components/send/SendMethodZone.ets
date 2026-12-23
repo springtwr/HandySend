@@ -69,6 +69,8 @@ export function SendMethodZone(options: SendMethodZoneOptions) {
       options.onOpenWeb();
     })
     .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText($r('app.string.discovery_source_web'))
     .id('send_method_web')
 
     // 远程传输入口：进入站点导航页
@@ -87,6 +89,8 @@ export function SendMethodZone(options: SendMethodZoneOptions) {
       options.onOpenPortal();
     })
     .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText($r('app.string.portal_title'))
     .id('send_method_portal')
 
     // 其它方式入口：图标 + 指定 IP 等菜单
@@ -100,7 +104,8 @@ export function SendMethodZone(options: SendMethodZoneOptions) {
         height: 48
       })
       .bindMenu(otherMenu)
-      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText($r('app.string.a11y_more_methods'))
       .id('send_method_entry')
   }
   .alignItems(VerticalAlign.Center)

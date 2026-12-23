@@ -166,6 +166,7 @@ export struct SessionMetaSection {
       .width('100%')
       .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
 
       if (this.errorReasonText().length > 0) {
         SingleLineValueRow({

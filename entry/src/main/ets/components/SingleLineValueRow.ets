@@ -12,6 +12,7 @@ import { DesignTokens } from '../common/DesignTokens';
 import { WidthBreakpointType } from '../common/Breakpoints';
 import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { copyText } from '../utils/ClipboardUtil';
+import { resolveTextSync } from '../utils/ResourceUtil';
 import { SingleValueDialogContent } from './SingleValueDialogContent';
 
 // 标签列与值列的间距：窄屏紧凑，平板/宽屏逐档放宽，避免超长值紧贴项目名
@@ -116,6 +117,11 @@ export struct SingleLineValueRow {
       })
   }
 
+  /** 值区域获焦时的完整朗读文本：标签 + 当前值。 */
+  private valueAccessibilityText(): string {
+    return resolveTextSync(this.getUIContext(), this.label) + ', ' + this.value;
+  }
+
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */
   @Builder
   valueDialogContent() {
@@ -134,6 +140,8 @@ export struct SingleLineValueRow {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ minWidth: this.labelWidth })
+          // 标签并入值按钮的名称朗读，避免拆成两个焦点
+          .accessibilityLevel('no')
         Text(this.value)
           .fontSize(this.rowFontSize)
           .fontColor($r('app.color.text_primary'))
@@ -142,6 +150,9 @@ export struct SingleLineValueRow {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .ellipsisMode(EllipsisMode.CENTER)
           .layoutWeight(1)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.valueAccessibilityText())
+          .accessibilityDescription($r('app.string.a11y_view_full_value'))
           .gesture(
             LongPressGesture()
               .onAction(() => {

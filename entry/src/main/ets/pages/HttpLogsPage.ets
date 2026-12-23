@@ -139,6 +139,10 @@ export struct HttpLogsPage {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
+      .accessibilityGroup(true, {
+        stateControllerId: 'logs_debug_log_toggle',
+        actionControllerId: 'logs_debug_log_toggle'
+      })
 
       Column({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.log_settings_info_title'))
@@ -246,6 +250,7 @@ export struct HttpLogsPage {
               LoadingProgress()
                 .width(48)
                 .height(48)
+                .accessibilityText($r('app.string.a11y_loading'))
             }
             .width('100%')
             .layoutWeight(1)
@@ -291,6 +296,7 @@ export struct HttpLogsPage {
                       top: 6,
                       bottom: 6
                     })
+                    .accessibilityGroup(true)
                   }
                 })
                 // 文件模式使用字节偏移、内存回退使用加载序号作为稳定键，
@@ -324,6 +330,7 @@ export struct HttpLogsPage {
                   SymbolGlyph($r('sys.symbol.arrow_down_circle'))
                     .fontSize(DesignTokens.font.bodyM)
                     .fontColor([$r('app.color.text_on_color')])
+                    .accessibilityLevel('no')
                   Text($r('app.string.log_back_to_bottom'))
                     .fontSize(DesignTokens.font.bodyS)
                     .fontColor($r('app.color.text_on_color'))
@@ -339,6 +346,9 @@ export struct HttpLogsPage {
                 .borderRadius(DesignTokens.radius.max)
                 .shadow(ShadowStyle.OUTER_DEFAULT_SM)
                 .margin({ right: DesignTokens.space.lg, bottom: DesignTokens.space.lg })
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilityText($r('app.string.log_back_to_bottom'))
                 .onClick(() => {
                   this.isFollowing = true;
                   this.scroller.scrollEdge(Edge.Bottom);

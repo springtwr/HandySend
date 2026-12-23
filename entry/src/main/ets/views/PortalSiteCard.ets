@@ -7,6 +7,7 @@
 
 import { LengthMetrics } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
+import { getStringSync } from '../utils/ResourceUtil';
 import {
   PortalSite,
   PORTAL_BADGE_LARGE_FILE,
@@ -93,6 +94,12 @@ export struct PortalSiteCard {
   @Event onDelete: (site: PortalSite) => void = (_site: PortalSite): void => {
   };
 
+  /** 站点“更多”按钮的无障碍名称，包含站点名。 */
+  private siteActionsLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_site_actions'))
+      .replace('%s', this.site.name);
+  }
+
   /**
    * 站点操作菜单：编辑与删除。
    * 参数为触发方式（触摸长按 / 鼠标右键），菜单内容不区分触发方式。
@@ -109,6 +116,12 @@ export struct PortalSiteCard {
           this.onDelete(this.site);
         })
     }
+  }
+
+  /** 纯图标“更多”按钮的菜单入口：与长按/右键复用同一菜单内容。 */
+  @Builder
+  siteMoreMenu() {
+    this.cardMenu(ResponseType.LongPress)
   }
 
   /** 本地图标：预设站点随包携带，用户站点回退首字母。 */
@@ -172,6 +185,7 @@ export struct PortalSiteCard {
             .fontSize(DesignTokens.font.subtitleL)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.brand_text'))
+            .accessibilityLevel('no')
         }
         .width(DesignTokens.size.iconLg)
         .height(DesignTokens.size.iconLg)
@@ -204,6 +218,23 @@ export struct PortalSiteCard {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .justifyContent(FlexAlign.Center)
+
+      // 纯图标“更多”按钮：为读屏/键盘/鼠标提供编辑与删除菜单入口，保留卡片长按与右键
+      SymbolGlyph($r('sys.symbol.ellipsis_circle'))
+        .fontSize(DesignTokens.size.iconSm)
+        .fontColor([$r('app.color.text_secondary')])
+        .margin({ left: DesignTokens.space.xxs })
+        .responseRegion({
+          x: -12,
+          y: -12,
+          width: 48,
+          height: 48
+        })
+        .bindMenu(this.siteMoreMenu)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText(this.siteActionsLabel())
+        .accessibilityLevel('yes')
+        .id('portal_site_more_btn')
     }
     .width('100%')
     .padding(DesignTokens.space.md)
@@ -221,5 +252,6 @@ export struct PortalSiteCard {
     // ResponseType.LongPress 不响应鼠标长按，PC 上需由右键触发
     .bindContextMenuWithResponse(this.cardMenu)
     .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
   }
 }

@@ -13,6 +13,7 @@
 
 import { DesignTokens } from '../common/DesignTokens';
 import { EmptyStateLink } from '../model/Types';
+import { getStringSync } from '../utils/ResourceUtil';
 
 @ComponentV2
 export struct EmptyState {
@@ -44,6 +45,18 @@ export struct EmptyState {
   /** 地址列表（缺省时为空数组，便于渲染条件判断）。 */
   private linkItems(): Array<EmptyStateLink> {
     return this.links ?? [];
+  }
+
+  /** 操作入口按钮的无障碍名称：解析 ResourceStr 为字符串以适配 accessibilityText 重载。 */
+  private actionLabel(): string {
+    let text: ResourceStr | undefined = this.actionText;
+    if (text === undefined) {
+      return '';
+    }
+    if (typeof text === 'string') {
+      return text;
+    }
+    return getStringSync(this.getUIContext(), text);
   }
 
   build() {
@@ -87,6 +100,7 @@ export struct EmptyState {
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.xxs })
+          .accessibilityText(this.actionLabel())
           .responseRegion({
             x: 0,
             y: -8,
@@ -128,6 +142,8 @@ export struct EmptyState {
               .alignItems(HorizontalAlign.Center)
               // 底部留少量内边距扩大点按范围；顶部不额外留白，使地址标签与上方文案的间距同主/副提示间距
               .padding({ bottom: DesignTokens.space.xxs })
+              .accessibilityGroup(true)
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .onClick(() => {
                 this.onLinkClick(link.url);
               })

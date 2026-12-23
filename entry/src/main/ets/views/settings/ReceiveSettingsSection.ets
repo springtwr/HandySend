@@ -146,6 +146,9 @@ export struct ReceiveSettingsSection {
                 .alignItems(HorizontalAlign.Start)
                 .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilitySelected(this.viewModel.autoConfirmMode === item.value)
                 .onClick(() => {
                   // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值
                   this.isShowAutoConfirmSheet = false;
@@ -283,6 +286,7 @@ export struct ReceiveSettingsSection {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: $r('app.string.receive_pin_placeholder'), text: this.pendingPinValue })
         .borderRadius(DesignTokens.radius.max)
+        .accessibilityText($r('app.string.receive_pin_label'))
         .id('settings_pin_input')
         .onChange((value: string) => {
           this.pendingPinValue = value;
@@ -320,6 +324,8 @@ export struct ReceiveSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.isShowAutoConfirmSheet = true;
       })
@@ -373,6 +379,8 @@ export struct ReceiveSettingsSection {
       .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .onClick(() => {
         this.openPinInputDialog();
       })

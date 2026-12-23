@@ -160,6 +160,8 @@ export struct WebSettingsSection {
       TextInput({ placeholder: DEFAULT_WEB_PORT.toString(), text: this.pendingPort })
         .type(InputType.Number)
         .borderRadius(DesignTokens.radius.max)
+        .accessibilityText($r('app.string.web_port_label'))
+        .accessibilityDescription(this.portErrorText.length > 0 ? this.portErrorText : '')
         .id('settings_web_port_input')
         .onChange((value: string) => {
           this.pendingPort = value;
@@ -359,12 +361,16 @@ export struct WebSettingsSection {
                   .onChange((isOn: boolean) => {
                     this.setInterfaceEnabled(netIf.name, isOn);
                   })
-                  .id('settings_web_interface_toggle')
+                  .id('settings_web_interface_toggle_' + index)
               }
               .width('100%')
               .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
               .alignItems(VerticalAlign.Center)
+              .accessibilityGroup(true, {
+                stateControllerId: 'settings_web_interface_toggle_' + index,
+                actionControllerId: 'settings_web_interface_toggle_' + index
+              })
 
               if (index < this.sheetInterfaces.length - 1) {
                 Divider().color($r('app.color.border_light'))
@@ -462,6 +468,10 @@ export struct WebSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'settings_web_receive_toggle',
+          actionControllerId: 'settings_web_receive_toggle'
+        })
 
         Divider().color($r('app.color.border_light'))
 
@@ -482,6 +492,10 @@ export struct WebSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityStateDescription(this.isAdvancedExpanded ?
+          $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
         .onClick(() => {
           this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
             this.isAdvancedExpanded = !this.isAdvancedExpanded;
@@ -513,6 +527,10 @@ export struct WebSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true, {
+            stateControllerId: 'settings_web_https_toggle',
+            actionControllerId: 'settings_web_https_toggle'
+          })
 
           Divider().color($r('app.color.border_light'))
 
@@ -546,6 +564,8 @@ export struct WebSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             this.openPortDialog();
           })
@@ -572,6 +592,8 @@ export struct WebSettingsSection {
           })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .onClick(() => {
             this.openInterfaceSheet();
           })

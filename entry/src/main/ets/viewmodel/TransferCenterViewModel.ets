@@ -187,6 +187,31 @@ function fileCountTextOf(fileCount: number, isTextMessage: boolean): ResourceStr
 
 // ── 行模型 ──
 
+/** 会话行无障碍摘要输入：各字段已解析为字符串，空串字段不参与拼接。 */
+export interface SessionRowAccessibilityParts {
+  direction: string
+  peerName: string
+  stage: string
+  currentFile: string
+  progress: string
+  fileCount: string
+  totalSize: string
+  time: string
+}
+
+/** 拼装任务中心会话行的无障碍摘要（纯函数，过滤空字段与重复片段，便于单测）。 */
+export function composeSessionRowAccessibilityText(parts: SessionRowAccessibilityParts): string {
+  let values: Array<string> = [parts.direction, parts.peerName, parts.stage, parts.currentFile, parts.progress,
+    parts.fileCount, parts.totalSize, parts.time];
+  let segments: Array<string> = [];
+  for (let i = 0; i < values.length; i++) {
+    if (values[i].length > 0 && segments.indexOf(values[i]) < 0) {
+      segments.push(values[i]);
+    }
+  }
+  return segments.join(', ');
+}
+
 /**
  * 统一会话行：注册表内可见会话（进行中/待确认/终态窗口）与持久化历史条目同构。
  * 稳定展示值（时间戳/方向/来源/昵称/排序键）在构建时预计算；
