@@ -215,105 +215,32 @@ export struct SendContentZone {
 
   // ── 六格类型入口（空态与添加气泡共用） ──
 
-  @Builder
-  typePicker(compact: boolean) {
-    Grid() {
-      GridItem() {
-        this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
-          true, () => {
-            this.dispatchPick(() => {
-              this.viewModel.pickFiles();
-            });
-          })
-      }
+  /** 类型入口是否采用六列一行：气泡模式跟随 popupLayout，宽屏落地页与单栏横屏强制六列。 */
+  private typePickerUsesSixColumns(compact: boolean, forceSixColumns: boolean): boolean {
+    return compact ? this.popupLayout.sixColumns : forceSixColumns;
+  }
 
-      // 文件夹：聚合为一个暂存条目，发送时展开为逐文件。
-      // 入口在所有 API 版本展示以保持磁贴栅格完整；不具备能力的设备点击时只提示，不拉起选择器
-      GridItem() {
-        this.pickAction($r('sys.symbol.folder_fill'), $r('app.string.send_folder'), 'send_pick_folder',
-          false, () => {
-            this.dispatchPick(() => {
-              this.viewModel.pickFolder();
-            });
-          })
-      }
+  private typePickerGap(compact: boolean): number {
+    return compact ? this.popupLayout.gap : DesignTokens.space.inner;
+  }
 
-      // 下载：文件选择器直接定位到 Download 目录
-      GridItem() {
-        this.pickAction($r('sys.symbol.arrowshape_down_to_line_fill'), $r('app.string.send_download'),
-          'send_pick_download', false, () => {
-            this.dispatchPick(() => {
-              this.viewModel.pickDownload();
-            });
-          })
-      }
-
-      // 图库：图库选择器不设 MIMEType 即同时展示图片与视频并可混选
-      GridItem() {
-        this.pickAction($r('sys.symbol.picture_fill'), $r('app.string.send_media'), 'send_pick_media',
-          false, () => {
-            this.dispatchPick(() => {
-              this.viewModel.pickMedia();
-            });
-          })
-      }
-
-      // 粘贴：系统安全控件（PasteButton）读取剪贴板，无需额外权限；
-      // 与其他磁贴同一底色与圆角（安全控件不支持透明底色，取磁贴底色保持一致）
-      GridItem() {
-        Column() {
-          // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
-          // eslint-disable-next-line @correctness/accessibility-label-check
-          PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
-            .width('100%')
-            .height('100%')
-            .iconSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-            .fontSize(DesignTokens.font.bodyS)
-            .minFontScale(1)
-            .maxFontScale(1)
-            .borderRadius(DesignTokens.radius.md)
-            .backgroundColor($r('app.color.bg_inset'))
-            .iconColor($r('app.color.text_primary'))
-            .fontColor($r('app.color.text_primary'))
-            .layoutDirection(SecurityComponentLayoutDirection.VERTICAL)
-            .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
-              if (result === PasteButtonOnClickResult.SUCCESS) {
-                this.dispatchPick(() => {
-                  this.onPaste();
-                });
-              }
-            })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(DesignTokens.radius.md)
-        .backgroundColor($r('app.color.bg_inset'))
-        .id('send_paste')
-      }
-
-      GridItem() {
-        this.pickAction($r('sys.symbol.text_aligncenter'), $r('app.string.send_justify'), 'send_pick_justify',
-          false, () => {
-            this.dispatchPick(() => {
-              this.onTextInput();
-            });
-          })
-      }
+  private typePickerHeight(compact: boolean): Length {
+    if (!compact) {
+      return '100%';
     }
-    // 空态固定三列两行；气泡形态跟随同屏空态入口，可能为三列两行或六列一行
-    .columnsTemplate(compact && this.popupLayout.sixColumns ? '1fr 1fr 1fr 1fr 1fr 1fr' : '1fr 1fr 1fr')
-    .rowsTemplate(compact && this.popupLayout.sixColumns ? '1fr' : '1fr 1fr')
-    .columnsGap(compact ? this.popupLayout.gap : DesignTokens.space.inner)
-    .rowsGap(compact ? this.popupLayout.gap : DesignTokens.space.inner)
-    .width('100%')
-    .height(compact ? (this.popupLayout.sixColumns ? this.popupLayout.tileHeight :
-      this.popupLayout.tileHeight * 2 + this.popupLayout.gap) : '100%')
-    .id(compact ? 'send_type_picker_compact' : 'send_type_picker')
+    return this.popupLayout.sixColumns ? this.popupLayout.tileHeight :
+      this.popupLayout.tileHeight * 2 + this.popupLayout.gap;
+  }
+
+  private typePickerNodeId(compact: boolean, forceSixColumns: boolean): string {
+    if (compact) {
+      return 'send_type_picker_compact';
+    }
+    return forceSixColumns ? 'send_type_picker_horizontal' : 'send_type_picker';
   }
 
   @Builder
-  typePickerSixColumns() {
+  typePicker(compact: boolean, forceSixColumns: boolean) {
     Grid() {
       GridItem() {
         this.pickAction($r('sys.symbol.doc_text_fill'), $r('app.string.send_file'), 'send_pick_file',
@@ -386,7 +313,7 @@ export struct SendContentZone {
         .justifyContent(FlexAlign.Center)
         .borderRadius(DesignTokens.radius.md)
         .backgroundColor($r('app.color.bg_inset'))
-        .id('send_paste_horizontal')
+        .id(forceSixColumns ? 'send_paste_horizontal' : 'send_paste')
       }
 
       GridItem() {
@@ -398,14 +325,15 @@ export struct SendContentZone {
           })
       }
     }
-    // 宽屏落地页 / 单栏横屏空态：六列一行横向铺开（利用横向宽度、压低纵向占用）
-    .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr')
-    .rowsTemplate('1fr')
-    .columnsGap(DesignTokens.space.inner)
-    .rowsGap(DesignTokens.space.inner)
+    // 空态固定三列两行；气泡形态跟随同屏空态入口，可能为三列两行或六列一行；宽屏/横屏强制六列一行
+    .columnsTemplate(this.typePickerUsesSixColumns(compact, forceSixColumns) ? '1fr 1fr 1fr 1fr 1fr 1fr' :
+      '1fr 1fr 1fr')
+    .rowsTemplate(this.typePickerUsesSixColumns(compact, forceSixColumns) ? '1fr' : '1fr 1fr')
+    .columnsGap(this.typePickerGap(compact))
+    .rowsGap(this.typePickerGap(compact))
     .width('100%')
-    .height('100%')
-    .id('send_type_picker_horizontal')
+    .height(this.typePickerHeight(compact))
+    .id(this.typePickerNodeId(compact, forceSixColumns))
   }
 
   // 磁贴入口：图标 + 文字，尺寸随宽度断点放大；「文件」为唯一主入口（品牌浅底 + 品牌色图标文字）
@@ -473,7 +401,7 @@ export struct SendContentZone {
   @Builder
   pickerPopup() {
     Column() {
-      this.typePicker(true)
+      this.typePicker(true, false)
     }
     .width('100%')
     .padding(this.popupLayout.padding)
@@ -791,7 +719,7 @@ export struct SendContentZone {
           .id('send_staged_edit_' + this.stagedHostKey(inSheet) + '_' + ri.index)
       } else {
         Text(ri.item.isFolder === true ?
-          ri.item.fileName + '（' + (ri.item.folderFileCount ?? 0) + ' 个文件）' :
+          $r('app.string.send_folder_item_name', ri.item.fileName, ri.item.folderFileCount ?? 0) :
           (ri.item.displayName !== undefined ? ri.item.displayName : ri.item.fileName))
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.text_primary'))
@@ -1188,9 +1116,9 @@ export struct SendContentZone {
     Column() {
       Column() {
         if (this.narrowUsesSixColumns()) {
-          this.typePickerSixColumns()
+          this.typePicker(false, true)
         } else {
-          this.typePicker(false)
+          this.typePicker(false, false)
         }
       }
       .width('100%')
@@ -1319,7 +1247,7 @@ export struct SendContentZone {
       this.contentHeader()
       Column() {
         Column() {
-          this.typePickerSixColumns()
+          this.typePicker(false, true)
         }
         .width('100%')
         .height(ACTION_TILE_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint))

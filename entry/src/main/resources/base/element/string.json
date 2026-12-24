@@ -857,6 +857,10 @@
       "value": "%d folder(s), %d file(s), %s"
     },
     {
+      "name": "send_folder_item_name",
+      "value": "%s (%d files)"
+    },
+    {
       "name": "send_preparing_files",
       "value": "Preparing files, please try again shortly"
     },

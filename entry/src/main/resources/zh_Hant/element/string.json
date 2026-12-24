@@ -857,6 +857,10 @@
       "value": "%d個資料夾，%d個檔案，%s"
     },
     {
+      "name": "send_folder_item_name",
+      "value": "%s（%d 個檔案）"
+    },
+    {
       "name": "send_preparing_files",
       "value": "檔案準備中，請稍後再點擊傳送"
     },

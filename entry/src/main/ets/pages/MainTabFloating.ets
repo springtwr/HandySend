@@ -160,6 +160,17 @@ struct MainTabFloating {
   @Local private windowWidthVp: number = 0;
   // 窗口高度（vp）：发送页按窗口高宽比选择窄屏暂存槽可见行数（阔直屏用紧凑行数）
   @Local private windowHeightVp: number = 0;
+  // 组件存活标记：异步回调/延迟定时器晚于销毁返回时跳过已卸载实例
+  private disposed: boolean = false;
+  // 启动、页签、重启动画与相册提示重检的延迟定时器句柄（销毁时清理）
+  private pendingDetailTimer: number = -1;
+  private pageShowStartupTimer: number = -1;
+  private settingsRestartingTimer: number = -1;
+  private galleryRecheckTimer: number = -1;
+  // 由壳层主动收起相册弹窗（导航/拖入）时抑制关闭后的自动复检，避免在子页面叠加新弹窗
+  private suppressGalleryRecheck: boolean = false;
+  // 窗口监听注册代次：销毁或重新注册时作废旧的在途窗口回调
+  private windowRegistrationToken: number = 0;
   private avoidAreaWindow: window.Window | null = null;
   private avoidAreaChangeCallback: (options: window.AvoidAreaOptions) => void =
     (options: window.AvoidAreaOptions): void => {
@@ -249,6 +260,9 @@ struct MainTabFloating {
   }
 
   aboutToAppear(): void {
+    this.disposed = false;
+    this.clearLifecycleTimers();
+    this.unregisterAvoidAreaListener();
     let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     // 偏好读取保留在首帧路径：首帧布局形态与设置值依赖它
     initAllPreferences(context);
@@ -308,7 +322,7 @@ struct MainTabFloating {
    * 先 initAppService，再启动服务器与订阅，最后绑定滚动控制器。
    */
   private runDeferredStartup(): void {
-    if (this.firstFrameContentReady) {
+    if (this.disposed || this.firstFrameContentReady) {
       return;
     }
     let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -359,13 +373,39 @@ struct MainTabFloating {
     this.firstFrameContentReady = true;
 
     // 启动期间可能已有网页访问提示/待确认会话到达：首帧之后再消费，避免和首屏构建抢页面
-    setTimeout(() => {
-        this.tryOpenPendingSessionDetail();
+    this.pendingDetailTimer = setTimeout(() => {
+      this.pendingDetailTimer = -1;
+      if (this.disposed) {
+        return;
+      }
+      this.tryOpenPendingSessionDetail();
     }, 0);
   }
 
+  private clearLifecycleTimers(): void {
+    if (this.pendingDetailTimer >= 0) {
+      clearTimeout(this.pendingDetailTimer);
+      this.pendingDetailTimer = -1;
+    }
+    if (this.pageShowStartupTimer >= 0) {
+      clearTimeout(this.pageShowStartupTimer);
+      this.pageShowStartupTimer = -1;
+    }
+    if (this.settingsRestartingTimer >= 0) {
+      clearTimeout(this.settingsRestartingTimer);
+      this.settingsRestartingTimer = -1;
+    }
+    if (this.galleryRecheckTimer >= 0) {
+      clearTimeout(this.galleryRecheckTimer);
+      this.galleryRecheckTimer = -1;
+    }
+  }
+
   aboutToDisappear(): void {
+    this.disposed = true;
     clearComponentAccessibilityState(this);
+    this.clearLifecycleTimers();
+    this.closeGallerySaveDialog();
     clearLocalSendRestartConfirmPresenter();
     this.viewModel.stop();
     this.sendViewModel.unsubscribeFavorites();
@@ -390,7 +430,12 @@ struct MainTabFloating {
     if (!context) {
       return;
     }
+    let token: number = this.windowRegistrationToken + 1;
+    this.windowRegistrationToken = token;
     window.getLastWindow(context).then((win: window.Window): void => {
+      if (this.disposed || token !== this.windowRegistrationToken) {
+        return;
+      }
       this.avoidAreaWindow = win;
       this.applyNaviIndicatorHeight(win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR));
       let windowRect: window.Rect = win.getWindowProperties().windowRect;
@@ -398,11 +443,15 @@ struct MainTabFloating {
       win.on('avoidAreaChange', this.avoidAreaChangeCallback);
       win.on('windowSizeChange', this.windowSizeChangeCallback);
     }).catch((e: BusinessError): void => {
+      if (this.disposed || token !== this.windowRegistrationToken) {
+        return;
+      }
       logger.warn('获取窗口失败，页签底部间距与内容居中偏移沿用回退值：' + JSON.stringify(e));
     });
   }
 
   private unregisterAvoidAreaListener(): void {
+    this.windowRegistrationToken = this.windowRegistrationToken + 1;
     if (this.avoidAreaWindow !== null) {
       this.avoidAreaWindow.off('avoidAreaChange', this.avoidAreaChangeCallback);
       this.avoidAreaWindow.off('windowSizeChange', this.windowSizeChangeCallback);
@@ -558,7 +607,7 @@ struct MainTabFloating {
     }
     this.closeClearHistoryDialog();
     this.closeDeleteSelectedDialog();
-    this.closeGallerySaveDialog();
+    this.closeGallerySaveDialog(true);
     this.closeDropNoticeDialog();
   }
 
@@ -687,7 +736,7 @@ struct MainTabFloating {
    * 文本消息会话不提示。
    */
   private detectAutoGalleryPrompt(): void {
-    if (!isSaveToGallery()) {
+    if (this.disposed || !isSaveToGallery()) {
       return;
     }
     // 已有弹窗在场：本次不弹，且不把命中会话计入去重集合——若此刻再开一个，
@@ -778,9 +827,12 @@ struct MainTabFloating {
         updateGallerySavedStatus(sessionId, true);
       }
     };
-    // 用户跳过或点击遮罩关闭：仅复位节点引用（关闭按钮路径经 closeGallerySaveDialog 关闭并复位）
+    // 用户跳过：仅复位节点引用（关闭按钮路径经 closeGallerySaveDialog 关闭并复位）；
+    // 遮罩/返回关闭由 openCustomDialog 的 onDidDisappear 统一复位并复检后续会话
     params.onDismiss = (): void => {
-      this.clearGallerySaveDialogNode();
+      if (this.galleryContentNode === contentNode) {
+        this.clearGallerySaveDialogNode();
+      }
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -789,14 +841,21 @@ struct MainTabFloating {
     // closeCustomDialog 必须复用与 openCustomDialog 相同的 ComponentContent 实例。
     // 先置引用再打开：上方守卫据此判定「已有弹窗在场」；若改为打开成功后再置引用，
     // 同一轮内的第二次会话变更可能再开一个弹窗，造成叠加与引用覆盖
+    this.suppressGalleryRecheck = false;
     this.galleryContentNode = contentNode;
     this.getUIContext()
       .getPromptAction()
       .openCustomDialog(contentNode, {
         autoCancel: true,
-        alignment: DialogAlignment.Center
+        alignment: DialogAlignment.Center,
+        onDidDisappear: (): void => {
+          this.handleGalleryDialogDisappeared(contentNode);
+        }
       })
       .catch(() => {
+        if (this.galleryContentNode !== contentNode) {
+          return;
+        }
         // 打开失败：复位节点引用，避免「引用非空但实际未展示」使守卫此后永久拦截弹窗；
         // 同时撤销本次的已提示标记——媒体信号已被消费，若不撤销该会话会永久失去提示机会
         this.clearGallerySaveDialogNode();
@@ -807,10 +866,18 @@ struct MainTabFloating {
       });
   }
 
-  private closeGallerySaveDialog(): void {
-    if (this.galleryContentNode !== null) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.galleryContentNode);
-      this.clearGallerySaveDialogNode();
+  private closeGallerySaveDialog(suppressRecheck: boolean = false): void {
+    let contentNode: ComponentContent<GallerySaveDialogParams> | null = this.galleryContentNode;
+    this.clearGallerySaveDialogNode();
+    if (contentNode !== null) {
+      if (suppressRecheck) {
+        this.suppressGalleryRecheck = true;
+      }
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(contentNode).catch(() => {
+        });
+      } catch (_e) {
+      }
     }
   }
 
@@ -820,6 +887,28 @@ struct MainTabFloating {
    */
   private clearGallerySaveDialogNode(): void {
     this.galleryContentNode = null;
+  }
+
+  /** 相册保存弹窗消失（含遮罩/返回关闭）：按需复位节点并延迟一拍复检其它已完成的待提示会话。 */
+  private handleGalleryDialogDisappeared(contentNode: ComponentContent<GallerySaveDialogParams>): void {
+    if (this.galleryContentNode === contentNode) {
+      this.clearGallerySaveDialogNode();
+    }
+    if (this.suppressGalleryRecheck) {
+      this.suppressGalleryRecheck = false;
+      return;
+    }
+    // 已有新弹窗在场（旧弹窗消失晚到）时不抢清新节点、不再叠加复检
+    if (this.galleryContentNode !== null || this.disposed || this.galleryRecheckTimer >= 0) {
+      return;
+    }
+    this.galleryRecheckTimer = setTimeout((): void => {
+      this.galleryRecheckTimer = -1;
+      if (this.disposed) {
+        return;
+      }
+      this.detectAutoGalleryPrompt();
+    }, 0);
   }
 
   private showGallerySaveResultToast(result: GallerySaveResult): void {
@@ -865,7 +954,14 @@ struct MainTabFloating {
   onPageShow(): void {
     // 首帧的 build 与布局/绘制在主线程上同步执行，此处异步调度可确保
     // 门控标志在首帧构建之后才置真，使首帧只含壳层（标题栏 + 空页签容器）
-    setTimeout(() => {
+    if (this.pageShowStartupTimer >= 0) {
+      clearTimeout(this.pageShowStartupTimer);
+    }
+    this.pageShowStartupTimer = setTimeout(() => {
+      this.pageShowStartupTimer = -1;
+      if (this.disposed) {
+        return;
+      }
       this.runDeferredStartup();
       this.refreshLocalInterfacesIfHomeVisible();
     }, 0);
@@ -1119,12 +1215,25 @@ struct MainTabFloating {
 
   /** 重启加载态至少保留 800ms，与设置页状态行的重启动画保持一致。 */
   private finishSettingsRestarting(startTime: number): void {
+    if (this.disposed) {
+      return;
+    }
     let remaining = 800 - (Date.now() - startTime);
     if (remaining > 0) {
-      setTimeout(() => {
-        this.settingsRestarting = false;
+      if (this.settingsRestartingTimer >= 0) {
+        clearTimeout(this.settingsRestartingTimer);
+      }
+      this.settingsRestartingTimer = setTimeout(() => {
+        this.settingsRestartingTimer = -1;
+        if (!this.disposed) {
+          this.settingsRestarting = false;
+        }
       }, remaining);
     } else {
+      if (this.settingsRestartingTimer >= 0) {
+        clearTimeout(this.settingsRestartingTimer);
+        this.settingsRestartingTimer = -1;
+      }
       this.settingsRestarting = false;
     }
   }
