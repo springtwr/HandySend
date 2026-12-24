@@ -589,11 +589,14 @@ export class SettingsViewModel {
       (confirmed: boolean) => {
         if (confirmed) {
           apply();
-          vm.cancelSessions(active);
+          // 确认弹窗期间可能有新的网页会话创建：重查活跃列表，避免只取消弹窗打开时的快照
+          let latest: Array<TransferSession> =
+            listActiveSessionsByProtocolKeys([WEB_DOWNLOAD_KEY, WEB_UPLOAD_KEY]);
+          vm.cancelSessions(latest);
           restartWebService().catch((e: Error) => {
             logger.error('网页设置变更后重启服务失败：' + errorText(e));
           });
-          logger.info('网页服务设置已应用：' + label + '，已中断 ' + active.length + ' 个任务');
+          logger.info('网页服务设置已应用：' + label + '，已中断 ' + latest.length + ' 个任务');
         } else {
           revert();
           logger.info('网页服务设置变更已取消：' + label);
@@ -882,13 +885,6 @@ export class SettingsViewModel {
     setTheme(DEFAULT_THEME);
     this.hideTabBarOnScroll = DEFAULT_HIDE_TAB_BAR_ON_SCROLL;
     setHideTabBarOnScroll(DEFAULT_HIDE_TAB_BAR_ON_SCROLL);
-    // LocalSend 总开关复位：值变化时才启停服务器，避免无谓重启
-    let localSendWasEnabled: boolean = this.localSendEnabled;
-    this.localSendEnabled = DEFAULT_LOCALSEND_ENABLED;
-    setLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
-    if (localSendWasEnabled !== DEFAULT_LOCALSEND_ENABLED) {
-      this.applyLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
-    }
     // MTA 总开关复位：值变化时才启停接收与扫描，避免无谓重启
     let mtaWasEnabled: boolean = this.mtaEnabled;
     this.mtaEnabled = DEFAULT_MTA_ENABLED;
@@ -962,6 +958,14 @@ export class SettingsViewModel {
     setCreateChecksums(DEFAULT_CREATE_CHECKSUMS);
     setVerifyChecksums(DEFAULT_VERIFY_CHECKSUMS);
 
+    // LocalSend 总开关复位：延后到其余 LocalSend 配置复位后再启停，确保启动时读取新默认值
+    let localSendWasEnabled: boolean = this.localSendEnabled;
+    this.localSendEnabled = DEFAULT_LOCALSEND_ENABLED;
+    setLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
+    if (localSendWasEnabled !== DEFAULT_LOCALSEND_ENABLED) {
+      this.applyLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
+    }
+
     // 详细日志（独立设置项，不经 SettingsDefaults）：恢复默认时一并复位内存态与持久化选择
     setDebugEnabled(false);
     setPersistedDebugEnabled(false);
@@ -970,8 +974,8 @@ export class SettingsViewModel {
     refreshDeviceInfo();
     // 昵称与模拟品牌均已复位后再刷新 MTA 接收对外身份（有活跃会话时由协议层保守跳过）
     applyMtaSimulatedBrand();
-    // 仅当本次未触发 LocalSend 总开关启停时，才把运行中的服务切到默认配置；
-    // 总开关由关恢复为开时，上面的启动流程已直接读取新默认设置，避免叠加并发重启
+    // 仅当 LocalSend 原本已开启时，把运行中的服务切到默认配置；
+    // 原本由关恢复为开时，上面的启动流程已在其余配置复位后读取新默认设置，无需叠加并发重启
     if (localSendWasEnabled === DEFAULT_LOCALSEND_ENABLED) {
       this.applyRestoredLocalSendDefaults();
     }
@@ -984,11 +988,16 @@ export class SettingsViewModel {
 
   /**
    * 恢复默认后让 LocalSend 运行配置立即生效：
-   * 服务运行中且存在待生效差异时，先取消活跃 LocalSend 会话再重启。
-   * 配置本就等于默认或服务未运行时不重启；恢复默认确认已视为接受可能中断传输。
+   * 服务运行中且存在待生效差异时，先取消活跃 LocalSend 会话再重启；
+   * 无待重启差异时仍按当前设置重算发现配置（网络名单复位不在 ServerRunConfig 中）。
+   * 配置本就等于默认且发现未变化时不重启；恢复默认确认已视为接受可能中断传输。
    */
   private applyRestoredLocalSendDefaults(): void {
-    if (!getLocalSendEnabled() || !isServerRunning() || getPendingReasonCount() === 0) {
+    if (!getLocalSendEnabled() || !isServerRunning()) {
+      return;
+    }
+    if (getPendingReasonCount() === 0) {
+      restartDiscovery();
       return;
     }
     let active: Array<TransferSession> = listActiveSessionsByProtocolKeys(LOCALSEND_SESSION_KEYS);

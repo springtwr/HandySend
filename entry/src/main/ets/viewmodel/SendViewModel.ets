@@ -475,6 +475,8 @@ export class SendViewModel {
   private metaFilledUris: Set<string> = new Set()
   // 元数据补全在途链：同一时刻只保留一条，并供发送/分享准备等待其完成
   private metaPrefetchPromise: Promise<void> | undefined = undefined
+  // 补全在途期间又有新条目需要补全：本轮结束后自动再补一轮
+  private metaPrefetchDirty: boolean = false
   // 图库原图元数据补全在途链：发送/分享准备前需要拿到真实展示名
   private galleryMetaPromise: Promise<void> | undefined = undefined
   // 暂存项已打开的只读句柄：发送、网页挂载、校验和据此 dup，避免同一批文件被反复 open
@@ -1357,7 +1359,7 @@ export class SendViewModel {
   }
 
   // 视频暂存项的缩略图懒加载（fire-and-forget）。
-  // 生成成功后重建数组携带新的 item（含缩略图），配合列表 key 含就绪标记实现界面刷新；
+  // 生成成功后原地写入缩略图字段并替换数组引用，配合列表 key 含就绪标记实现界面刷新；
   // 文件不可用/解码失败时静默回退类型图标。
   // 由竖向列表条目的 onAppear 触发；缩略图未就绪的条目先显示视频类型图标。
   async loadVideoPreview(index: number): Promise<void> {
@@ -1397,8 +1399,6 @@ export class SendViewModel {
       }
       return;
     }
-    // 以当前条目为基底重建：await 期间元数据补全可能已写入大小/修改时间，
-    // 沿用调用前的快照会丢失这些字段（表现为该条目大小回退为占位）。
     let base: StagedFile = updated[currentIndex];
     if (base.previewPixelMap !== undefined) {
       // 等待期间已由其他请求写入缩略图：释放本次结果，避免覆盖时旧帧显存泄漏
@@ -1408,20 +1408,8 @@ export class SendViewModel {
       }
       return;
     }
-    let copy: StagedFile = {
-      uri: base.uri,
-      fileName: base.fileName,
-      fileType: base.fileType,
-      isImage: base.isImage,
-      isManualText: base.isManualText,
-      // 透传持久化/源修改时间/大小/文本预览：重建条目不得丢失（发送元数据与列表展示依赖）
-      persisted: base.persisted,
-      lastModified: base.lastModified,
-      size: base.size,
-      textPreview: base.textPreview,
-      previewPixelMap: pixelMap
-    };
-    updated[currentIndex] = copy;
+    // 原地更新字段后替换数组引用，保留 await 期间媒体库补全写入的展示名/大小/动态照片标记等字段
+    base.previewPixelMap = pixelMap;
     this.stagedFiles = updated;
   }
 
@@ -1999,7 +1987,13 @@ export class SendViewModel {
   }
 
   private extractFileNameFromUri(uri: string): string {
-    let decoded = decodeURIComponent(uri);
+    let decoded: string = uri;
+    try {
+      decoded = decodeURIComponent(uri);
+    } catch (_e) {
+      // 畸形百分号编码保持原串，避免选择器/分享暂存因解码异常中断
+      decoded = uri;
+    }
     let idx = decoded.lastIndexOf('/');
     if (idx >= 0 && idx < decoded.length - 1) {
       return decoded.substring(idx + 1);
@@ -2063,10 +2057,6 @@ export class SendViewModel {
       return;
     }
     let helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(this.context);
-    let itemByUri: Map<string, StagedFile> = new Map<string, StagedFile>();
-    for (let k = 0; k < this.stagedFiles.length; k++) {
-      itemByUri.set(this.stagedFiles[k].uri, this.stagedFiles[k]);
-    }
     let changed: boolean = false;
     let liveCount: number = 0;
     let heicCount: number = 0;
@@ -2089,25 +2079,44 @@ export class SendViewModel {
           };
           let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> =
             await helper.getAssets(options);
-          let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
-          let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
-          let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
-          let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
-          let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
-          let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
-          let displayName: string = typeof rawName === 'string' ? rawName : '';
-          let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
-          let title: string = typeof rawTitle === 'string' ? rawTitle : '';
-          let size: number = typeof rawSize === 'number' ? rawSize : 0;
-          let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
-          let finalName: string = this.normalizeAssetDisplayName(displayName, suffix, title);
-          let isLivePhoto: boolean = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+          let finalName: string = '';
+          let size: number = 0;
+          let isLivePhoto: boolean = false;
+          let suffixLower: string = '';
+          try {
+            let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+            let rawName: Object = asset.get(photoAccessHelper.PhotoKeys.DISPLAY_NAME);
+            let rawSuffix: Object = asset.get(photoAccessHelper.PhotoKeys.MEDIA_SUFFIX);
+            let rawTitle: Object = asset.get(photoAccessHelper.PhotoKeys.TITLE);
+            let rawSize: Object = asset.get(photoAccessHelper.PhotoKeys.SIZE);
+            let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
+            let displayName: string = typeof rawName === 'string' ? rawName : '';
+            let suffix: string = typeof rawSuffix === 'string' ? rawSuffix : '';
+            let title: string = typeof rawTitle === 'string' ? rawTitle : '';
+            size = typeof rawSize === 'number' ? rawSize : 0;
+            let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
+            finalName = this.normalizeAssetDisplayName(displayName, suffix, title);
+            isLivePhoto = subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+            suffixLower = suffix.toLowerCase();
+          } finally {
+            try {
+              fetched.close();
+            } catch (_closeErr) {
+            }
+          }
           if (isLivePhoto) {
             liveCount++;
-          } else if (suffix.toLowerCase() === 'heic') {
+          } else if (suffixLower === 'heic') {
             heicCount++;
           }
-          let item: StagedFile | undefined = itemByUri.get(uri);
+          // 等待期间暂存条目可能已被移除或替换，写回前按 uri 重新定位当前条目
+          let item: StagedFile | undefined = undefined;
+          for (let k = 0; k < this.stagedFiles.length; k++) {
+            if (this.stagedFiles[k].uri === uri) {
+              item = this.stagedFiles[k];
+              break;
+            }
+          }
           if (item === undefined) {
             return;
           }
@@ -2315,8 +2324,10 @@ export class SendViewModel {
   // 补全只在暂存内容变化后触发，同一时刻只保留一条补全链。
   private prefetchStagedMeta(): void {
     if (this.metaPrefetchPromise !== undefined) {
+      this.metaPrefetchDirty = true;
       return;
     }
+    this.metaPrefetchDirty = false;
     this.isFillingStagedMeta = true;
     this.metaPrefetchPromise = this.runStagedMetaPrefetch();
   }
@@ -2378,6 +2389,7 @@ export class SendViewModel {
     let filled: number = 0;
     let processed: number = 0;
     let startMs: number = Date.now();
+    let completed: boolean = false;
     try {
       await forEachConcurrently(pending.length, async (index: number): Promise<void> => {
         let uri: string = pending[index];
@@ -2410,13 +2422,22 @@ export class SendViewModel {
         }
       });
       logger.debug('补全暂存元数据耗时=' + (Date.now() - startMs) + 'ms 文件数=' + pending.length);
+      completed = true;
     } finally {
       this.metaPrefetchPromise = undefined;
-      this.isFillingStagedMeta = false;
       if (filled > 0) {
         // 整表替换：Repeat 的键包含已知大小，替换后行内文案与总大小同步刷新
         this.stagedFiles = this.stagedFiles.slice();
         this.updateTotalSizeCache();
+      }
+      // 补全在途期间新增或编辑的条目在本轮结束后自动再补一轮；失败项已记入 metaFilledUris，不会无限重入
+      let shouldContinue: boolean = completed &&
+        (this.metaPrefetchDirty || this.hasUnfilledStagedMeta());
+      this.metaPrefetchDirty = false;
+      if (shouldContinue) {
+        this.prefetchStagedMeta();
+      } else {
+        this.isFillingStagedMeta = false;
       }
     }
   }

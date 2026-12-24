@@ -263,10 +263,17 @@ export async function isMovingPhoto(context: common.Context, uri: string): Promi
       predicates: predicates
     };
     let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> = await helper.getAssets(options);
-    let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
-    let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
-    let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
-    return subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+    try {
+      let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+      let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
+      let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
+      return subtype === photoAccessHelper.PhotoSubtype.MOVING_PHOTO;
+    } finally {
+      try {
+        fetched.close();
+      } catch (_closeErr) {
+      }
+    }
   } catch (_error) {
     return false;
   }
@@ -299,6 +306,7 @@ async function requestMovingPhotoAsset(context: common.Context,
  */
 export async function exportMovingPhoto(context: common.Context, uri: string,
   outDir: string, unique: string): Promise<LivePhotoExport | undefined> {
+  let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> | undefined = undefined;
   try {
     ensureDirectory(outDir);
     let helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
@@ -309,8 +317,9 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
         photoAccessHelper.PhotoKeys.COVER_POSITION],
       predicates: predicates
     };
-    let fetched: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> = await helper.getAssets(options);
-    let asset: photoAccessHelper.PhotoAsset = await fetched.getFirstObject();
+    let result: photoAccessHelper.FetchResult<photoAccessHelper.PhotoAsset> = await helper.getAssets(options);
+    fetched = result;
+    let asset: photoAccessHelper.PhotoAsset = await result.getFirstObject();
     let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
     let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
     if (subtype !== photoAccessHelper.PhotoSubtype.MOVING_PHOTO) {
@@ -366,6 +375,13 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
   } catch (error) {
     logger.warn('动态照片导出失败 uri=' + uri + '：' + String(error));
     return undefined;
+  } finally {
+    if (fetched !== undefined) {
+      try {
+        fetched.close();
+      } catch (_closeErr) {
+      }
+    }
   }
 }
 
