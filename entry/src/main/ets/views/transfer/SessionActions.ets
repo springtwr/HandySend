@@ -34,7 +34,9 @@ export struct SessionActions {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.xmark'))
           .accessibilityLevel('no')
-          .fontSize(DesignTokens.font.subtitleL)
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.danger_text')])
         Text($r('app.string.session_detail_decline'))
           .fontSize(DesignTokens.font.subtitleM)
@@ -65,7 +67,9 @@ export struct SessionActions {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.checkmark'))
           .accessibilityLevel('no')
-          .fontSize(DesignTokens.font.subtitleL)
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_confirm'))
           .fontSize(DesignTokens.font.subtitleM)
@@ -140,7 +144,9 @@ export struct SessionActions {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.xmark'))
           .accessibilityLevel('no')
-          .fontSize(DesignTokens.font.subtitleL)
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_cancel'))
           .fontSize(DesignTokens.font.subtitleM)

@@ -10,9 +10,6 @@ import {
   handleKeyboardActivation
 } from '../utils/AccessibilityUtil';
 
-// 手动链接文本尚未完成首次测量时的单行高度估算（vp），用于首帧热区居中
-const MANUAL_URL_FALLBACK_HEIGHT_VP: number = Math.ceil(DesignTokens.font.bodyS * 1.5);
-
 /**
  * WebAccessEntryCard — 网页服务入口区。
  *
@@ -45,10 +42,15 @@ export struct WebAccessEntryCard {
   // 单地址手动链接文本实际布局高度（vp）：用于按内容自适应扩展热区，兼顾紧凑行距与大字体换行
   @Local manualUrlHeight: number = 0
 
+  /** 手动链接文本尚未完成首次测量时的单行高度估算（vp），按当前字号动态计算。 */
+  private manualUrlFallbackHeight(): number {
+    return Math.ceil(DesignTokens.font.bodyS * 1.5);
+  }
+
   /** 单地址链接触控热区：至少 48vp 且随换行后的实际文本高度增长，不改变布局间距。 */
   private manualUrlTouchRegion(): Rectangle {
     let actualHeight: number = this.manualUrlHeight > 0 ? this.manualUrlHeight :
-      MANUAL_URL_FALLBACK_HEIGHT_VP;
+      this.manualUrlFallbackHeight();
     let regionHeight: number = Math.max(DesignTokens.size.thumbSm, actualHeight);
     return {
       x: 0,
@@ -196,6 +198,8 @@ export struct WebAccessEntryCard {
             SymbolGlyph($r('sys.symbol.chevron_down'))
               .accessibilityLevel('no')
               .fontSize(DesignTokens.font.iconXs)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_tertiary')])
           }
           .padding(DesignTokens.space.mini)
@@ -371,6 +375,8 @@ export struct WebAccessEntryCard {
             SymbolGlyph($r('sys.symbol.chevron_down'))
               .accessibilityLevel('no')
               .fontSize(DesignTokens.font.iconXs)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_tertiary')])
           }
           .width('100%')

@@ -150,6 +150,7 @@ export struct DeviceListItem {
             SymbolGlyph(
               this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
               .fontSize(DesignTokens.size.iconSm)
+              .minFontScale(1)
               .maxFontScale(1)
               .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
                 $r('app.color.text_secondary')])
@@ -172,6 +173,7 @@ export struct DeviceListItem {
 
           SymbolGlyph($r('sys.symbol.info_circle'))
             .fontSize(DesignTokens.size.iconSm)
+            .minFontScale(1)
             .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .responseRegion({ x: -5, y: -12, width: 34, height: DesignTokens.size.thumbSm })

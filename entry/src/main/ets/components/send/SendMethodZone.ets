@@ -62,7 +62,9 @@ export struct SendMethodZone {
       Stack() {
         SymbolGlyph($r('sys.symbol.worldclock'))
           .accessibilityLevel('no')
-          .fontSize(DesignTokens.font.titleM)
+          .fontSize(DesignTokens.size.iconSm)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_primary')])
 
         Circle({ width: DesignTokens.size.badgeDot, height: DesignTokens.size.badgeDot })
@@ -98,7 +100,9 @@ export struct SendMethodZone {
       Stack() {
         SymbolGlyph($r('sys.symbol.icloud'))
           .accessibilityLevel('no')
-          .fontSize(DesignTokens.font.titleM)
+          .fontSize(DesignTokens.size.iconSm)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_primary')])
       }
       .responseRegion({
@@ -124,7 +128,9 @@ export struct SendMethodZone {
 
       // 其它方式入口：图标 + 指定 IP 等菜单；键盘/点击均以显隐状态打开菜单
       SymbolGlyph($r('sys.symbol.ellipsis_circle'))
-        .fontSize(DesignTokens.font.titleM)
+        .fontSize(DesignTokens.size.iconSm)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.text_primary')])
         .responseRegion({
           x: -12,

@@ -353,7 +353,9 @@ export struct HttpLogsPage {
                 // 「回到底部」浮层控件：仅在暂停跟随时出现，点击恢复跟随并滚到最新
                 Row() {
                   SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.size.iconXxs)
+                    .minFontScale(1)
+                    .maxFontScale(1)
                     .fontColor([$r('app.color.text_on_color')])
                     .accessibilityLevel('no')
                   Text($r('app.string.log_back_to_bottom'))

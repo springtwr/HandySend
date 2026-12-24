@@ -32,6 +32,7 @@ import SendOriginalSettingsTest from './repository/SendOriginalSettingsTest.test
 
 // ── model/ 迁移测试（原 Local Test）──
 import BreakpointsTest from './model/BreakpointsTest.test'
+import TypographyTest from './model/TypographyTest.test'
 import PopupLayoutTest from './model/PopupLayoutTest.test'
 import SendPageLayoutTest from './model/SendPageLayoutTest.test'
 import DeviceIdentityTest from './model/DeviceIdentityTest.test'
@@ -166,6 +167,7 @@ export default function testsuite() {
 
   // ── model/ 迁移测试套件 ──
   BreakpointsTest()
+  TypographyTest()
   PopupLayoutTest()
   SendPageLayoutTest()
   DeviceIdentityTest()

@@ -466,7 +466,9 @@ export struct SendTargetZone {
             .id('send_refresh_loading')
         } else {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-            .fontSize(DesignTokens.font.titleM)
+            .fontSize(DesignTokens.size.iconSm)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_primary')])
             .rotate({ angle: this.viewModel.refreshAngle })
             .responseRegion({

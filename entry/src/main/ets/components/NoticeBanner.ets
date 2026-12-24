@@ -7,8 +7,8 @@
  * - 三段式形态（有右上角关闭图标或次要操作）：标题行（图标 + 标题 + 右上角 × 关闭）→
  *   说明行（缩进到标题左缘）→ 操作行（卡片右下角右对齐）。
  *
- * 图标使用语义前景色符号、无背景块：三段式标题行字号与标题文字一致，紧凑形态适当放大，
- * 均与标题或紧凑行文本垂直居中。
+ * 图标使用语义前景色符号、无背景块：两种形态均采用固定图标尺寸并限制字体缩放
+ * （紧凑形态 font.iconInline，三段式 size.iconXs），与标题或紧凑行文本垂直居中。
  * 置于自定义弹窗背板上时传 ownSurface=false，由弹窗外壳绘制底色、描边、圆角与阴影；
  * 页面内浮层卡片传 elevated=true 自带阴影，内嵌横幅保持无阴影。
  */
@@ -230,19 +230,14 @@ export struct NoticeBanner {
     return !this.dismissible && this.secondaryText === undefined;
   }
 
-  /** 三段式标题行图标字号：与标题文字一致并随字体分档更新。 */
-  private noticeIconSize(): number {
-    return DesignTokens.font.bodyM;
-  }
-
   /** 标题行图标容器最小高度（vp）：适配系统字体增长，避免固定行高裁切。 */
   private noticeTitleMinHeight(): number {
     return DesignTokens.font.iconInline;
   }
 
-  /** 说明行缩进到标题左缘：图标宽度 + 图标与标题间距。 */
+  /** 说明行缩进到标题左缘：固定图标宽度 + 图标与标题间距。 */
   private noticeTextIndent(): number {
-    return this.noticeIconSize() + DesignTokens.space.inner;
+    return DesignTokens.size.iconXs + DesignTokens.space.inner;
   }
 
   /** 操作按钮热区：按实测尺寸扩展，并适配单/双操作与有无正文的安全留白。 */
@@ -252,12 +247,14 @@ export struct NoticeBanner {
       this.useCompactLayout(), dualActions);
   }
 
-  /** 三段式标题行图标：字号与标题一致，在标题行高内居中。 */
+  /** 三段式标题行图标：固定图标尺寸，不随标题字号分档或系统字体缩放，在标题行高内居中。 */
   @Builder
   iconSymbol() {
     Row() {
       SymbolGlyph(noticeBannerSymbol(this.tone))
-        .fontSize(this.noticeIconSize())
+        .fontSize(DesignTokens.size.iconXs)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
@@ -272,6 +269,8 @@ export struct NoticeBanner {
     Row() {
       SymbolGlyph(noticeBannerSymbol(this.tone))
         .fontSize(DesignTokens.font.iconInline)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
@@ -312,6 +311,7 @@ export struct NoticeBanner {
   closeAction() {
     SymbolGlyph($r('sys.symbol.xmark'))
       .fontSize(DesignTokens.font.iconInline)
+      .minFontScale(1)
       .maxFontScale(1)
       .fontColor([$r('app.color.text_secondary')])
       .responseRegion({

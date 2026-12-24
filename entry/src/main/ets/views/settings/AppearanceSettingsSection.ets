@@ -278,7 +278,9 @@ export struct AppearanceSettingsSection {
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .layoutWeight(1)
@@ -342,7 +344,9 @@ export struct AppearanceSettingsSection {
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .layoutWeight(1)

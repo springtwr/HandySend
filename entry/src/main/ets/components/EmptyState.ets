@@ -137,7 +137,9 @@ export struct EmptyState {
               if (this.actionIcon !== undefined) {
                 SymbolGlyph(this.actionIcon)
                   .accessibilityLevel('no')
-                  .fontSize(DesignTokens.font.subtitleM)
+                  .fontSize(DesignTokens.size.iconXs)
+                  .minFontScale(1)
+                  .maxFontScale(1)
                   .fontColor([$r('app.color.brand_text')])
               }
               Text(this.actionText)

@@ -491,6 +491,8 @@ export struct NetworkSettingsSection {
                 SymbolGlyph(networkTypeSymbol(netIf.type))
                   .accessibilityLevel('no')
                   .fontSize(DesignTokens.size.iconSm)
+                  .minFontScale(1)
+                  .maxFontScale(1)
                   .fontColor([$r('app.color.text_primary')])
 
                 // 接口名 + IP 地址 + 网络类型标签
@@ -827,7 +829,9 @@ export struct NetworkSettingsSection {
           // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
         }
@@ -1061,7 +1065,9 @@ export struct NetworkSettingsSection {
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .width('100%')

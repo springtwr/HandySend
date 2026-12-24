@@ -327,6 +327,8 @@ export struct FileEntryThumb {
         // 文件夹聚合行与普通文件行同构：缩略区使用文件夹图标
         SymbolGlyph($r('sys.symbol.folder'))
           .fontSize(this.thumbSize)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_secondary')])
           .accessibilityLevel('no')
       } else {

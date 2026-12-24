@@ -197,7 +197,9 @@ export struct PortalSiteCard {
       } else {
         Stack() {
           Text(siteInitial(this.site.name))
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.brand_text'))
             .accessibilityLevel('no')
@@ -237,6 +239,8 @@ export struct PortalSiteCard {
       // 纯图标“更多”按钮：为读屏/键盘/鼠标提供编辑与删除菜单入口，保留卡片长按与右键
       SymbolGlyph($r('sys.symbol.ellipsis_circle'))
         .fontSize(DesignTokens.size.iconSm)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.text_secondary')])
         .margin({ left: DesignTokens.space.xxs })
         .responseRegion({

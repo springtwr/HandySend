@@ -81,10 +81,14 @@
 - 应用通过 `AppScope/app.json5` 的 `configuration` 引用 `AppScope/resources/base/profile/configuration.json`，
   启用 `fontSizeScale: "followSystem"` 与 `fontSizeMaxScale: "1.75"`；配置进入构建产物，设备端系统字体档位切换的实时生效与页面回归作为设备大字体走查项验证。
   构建与配置说明见 [BUILD.md](../BUILD.md) §10.3。
+- 响应式字号在 `common/Typography.ets` 定义三档显示档（手机、`TYPOGRAPHY_TABLET_MIN_SHORT_SIDE_VP` 平板档与 `TYPOGRAPHY_LARGE_MIN_SHORT_SIDE_VP` 大屏档；2in1 按窗口宽度分档），
+  并提供密集档 `DesignTokens.font` 与常规档 `DesignTokens.regularFont` 两套 token：常规档在密集档基础上 `subtitleL/M/S`、`bodyL/M/S`、`captionM` 各 +1fp，标题仅随显示档微调，图标与展示字形固定。
+- 主页面在窗口尺寸变化时经 `TypographyStore.syncTypographyForWindow` 同步显示档，仅档位变化时更新 `@ObservedV2`/`@Trace` 字号 token；旋转、折叠与自由窗口缩放后自动跨档。
+  系统 `followSystem` 与 `fontSizeMaxScale` 在显示档字号之上继续生效；图标使用 `DesignTokens.size.*` 与 `font.iconInline/iconXs` 等固定尺寸 token 并限制字体缩放，不随文字分档膨胀。
 - 文本承载容器采用最小高度与内边距，不使用固定 `lineHeight` 裁切标题、摘要或正文；按钮与行容器允许随字号增高；关键标题、主文案与输入区域允许换行，必要时放宽 `maxLines` 而非截断。
 - `SendContent` 多行文本弹窗的 TextArea 保留 `TEXT_DIALOG_INPUT_HEIGHT` 分档可视高度与内部滚动（属于多行输入区而非单行输入框），字号仍随系统缩放；
   `SendContentZone` 窄屏暂存内容槽与类型磁贴网格仍按既有槽高公式计算布局，文案两行与行高最小化后的挤压/滚动表现列为大字体设备走查重点。
-- 密集元数据在不影响主流程可读性的前提下可限制字号，当前显式 `maxFontScale` 位置如下：
+- 密集元数据在不影响主流程可读性的前提下可限制字号，当前显式限制文本 `maxFontScale` 的位置如下（固定尺寸图标的缩放上下限见上，不逐项列出）：
 
 | 位置 | 组件/字段 | 理由 |
 |---|---|---|
@@ -127,4 +131,5 @@
 - [ ] 主要操作与图标按钮按视觉档位和可用空白扩展热区，相邻热区无重叠、不侵入相邻入口；密集单行信息行按行边界热区且不得向相邻行扩展；列表行与嵌套操作按钮在真机可分别点击与聚焦。
 - [ ] 键盘 Tab 顺序符合视觉顺序、焦点框可见；单层自绘行 Enter/Space/DPAD_CENTER 激活与触摸一致，含独立子控件的 `tabStop` 行按 Enter 进入子控件、Space/DPAD_CENTER 激活父行；长按不重复触发、行内动作按钮不误触发行点击。
 - [ ] 系统大字体档位（含 1.75 倍及更高系统档位）下主要页面、弹层、列表、按钮不重叠、不截断、不溢出；显式 `maxFontScale` 项目保持可读。
+- [ ] 手机、10 寸左右平板、超大平板与 13 寸+ 笔记本/自由窗口在对应显示档下按密集/常规档正确分档；旋转、折叠与跨档缩放后布局无溢出，图标尺寸不随字号档变化。
 - [ ] 三语资源键集/占位符一致，无硬编码文案；`devecocli check arkts`、`devecocli build` 与 `devecocli check lint` 无新增错误，豁免项均有记录与真机复核结论。

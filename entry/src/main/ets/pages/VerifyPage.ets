@@ -107,6 +107,8 @@ export struct VerifyPage {
                   Repeat(this.viewModel.combinedIcons).each((ri: RepeatItem<string>) => {
                     Text(ri.item)
                       .fontSize(DesignTokens.font.displayS)
+                      .minFontScale(1)
+                      .maxFontScale(1)
                       .fontFamily('MaterialIcons')
                       .fontColor($r('app.color.text_primary'))
                       .width('25%')

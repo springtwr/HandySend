@@ -107,6 +107,7 @@ import { GallerySaveDialogParams, buildGallerySaveDialog } from '../views/SaveTo
 import { GallerySaveResult, MediaFileInfo } from '../model/Types';
 import { DragDropParseResult, fetchDroppedUnifiedData, parseDroppedRecords } from '../model/DragDropParser';
 import { DesignTokens } from '../common/DesignTokens';
+import { syncTypographyForWindow } from '../common/TypographyStore';
 import { MainTabViewModel } from '../viewmodel/MainTabViewModel';
 import { TransferCenterViewModel } from '../viewmodel/TransferCenterViewModel';
 import { SendViewModel, shouldShowPartialProtocolDisabledHint } from '../viewmodel/SendViewModel';
@@ -418,6 +419,8 @@ struct MainTabFloating {
   private applyWindowSize(widthPx: number, heightPx: number): void {
     this.windowWidthVp = this.getUIContext().px2vp(widthPx);
     this.windowHeightVp = this.getUIContext().px2vp(heightPx);
+    // 窗口信息异步返回前保持默认手机档；取到实际尺寸后立即同步显示档并刷新字号
+    syncTypographyForWindow(deviceInfo.deviceType, this.windowWidthVp, this.windowHeightVp);
   }
 
   /**

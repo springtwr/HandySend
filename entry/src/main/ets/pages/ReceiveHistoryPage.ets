@@ -970,6 +970,8 @@ export struct ReceiveHistoryPage {
                       if (ri.item.isFolder) {
                         SymbolGlyph($r('sys.symbol.folder'))
                           .fontSize(DesignTokens.size.thumbSm)
+                          .minFontScale(1)
+                          .maxFontScale(1)
                           .fontColor([$r('app.color.text_secondary')])
                           .width(DesignTokens.size.thumbSm)
                           .height(DesignTokens.size.thumbSm)
@@ -1035,8 +1037,8 @@ export struct ReceiveHistoryPage {
 
                           if (ri.item.savedToGallery && !ri.item.isFolder) {
                             Image($r('app.media.ic_more_photoalbums'))
-                              .width(DesignTokens.font.subtitleM)
-                              .height(DesignTokens.font.subtitleM)
+                              .width(DesignTokens.size.iconXs)
+                              .height(DesignTokens.size.iconXs)
                               .accessibilityLevel('no')
                           }
                         }
@@ -1054,7 +1056,9 @@ export struct ReceiveHistoryPage {
                       // 更多操作菜单（下拉）：公共项 + 复制文本 / 删除记录；多选模式下不展示
                       if (!this.viewModel.selectionMode) {
                         SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-                          .fontSize(DesignTokens.font.subtitleM)
+                          .fontSize(DesignTokens.size.iconXs)
+                          .minFontScale(1)
+                          .maxFontScale(1)
                           .fontColor([$r('app.color.text_secondary')])
                           .responseRegion({
                             x: -16,

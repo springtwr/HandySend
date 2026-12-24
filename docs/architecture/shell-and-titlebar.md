@@ -41,6 +41,9 @@
 
 - **断点工具**（`common/Breakpoints.ets`）：`WidthBreakpointType<T>`（四档取值，xs 归入 sm 档）、`isNarrowWidth`/`isWideWidth`、`getPageMargin`（页面边距）、`isTabletPortrait`（平板竖屏，发送页保持单栏）、`isWidescreenSideBarLayout`（宽 lg/xl 即侧边栏，13 寸等大平板竖屏同样适用，md 及以下与窄屏用底部页签，窗口高度不参与判定）；`WIDESCREEN_CONTENT_MAX_WIDTH_VP`（宽屏侧边栏右侧列内容容器上限 1200vp）、`getPageContentMaxWidth`、`getPageContentOffsetVp`、`getPageTitlePaddingVp`（触摸贴边/指针跟随内容的标题栏内边距）、`isPointerInput`
 - **弹窗布局**（`common/PopupLayout.ets`）：`getSheetLayout`（呈现类型与宽屏侧边栏形态一致：有侧边栏时居中，宽度按断点档位并受窗口宽封顶；无侧边栏时底部全宽；半模态高度不设自定义上限）、`useFitContentSheetHeight`（居中/底部矮屏用 `FIT_CONTENT`，底部非矮屏用 `MEDIUM`）、`getDialogMaxWidthVp`（确认/输入/长文本对话框宽度档位并受窗口宽封顶）、`getDialogContentMaxHeightVp`、`getHelpPopupWidthVp`
+- **响应式字号**（`common/Typography.ets` / `TypographyStore.ets`）：按手机、10 寸左右平板、超大平板/13 寸+ 笔记本三档显示档
+  （阈值取 `TYPOGRAPHY_TABLET_MIN_SHORT_SIDE_VP`、`TYPOGRAPHY_LARGE_MIN_SHORT_SIDE_VP` 与 `TYPOGRAPHY_LARGE_MIN_2IN1_WIDTH_VP`）提供密集/常规两套响应式字号；
+  主页面窗口尺寸变化时经 `syncTypographyForWindow` 同步，仅显示档变化时更新 `@ObservedV2`/`@Trace` token；图标尺寸使用固定 `DesignTokens.size.*` token 并限制字体缩放
 - **页面壳层辅助**（`common/PageLayout.ets`）：`isWidescreenSideBarActive`（套件能力 + 宽屏侧边栏判定）、`getSubPageSidebarInsetVp`（子页面内容列左侧让出侧边栏宽度）、`getSubPageContentMaxWidth`（仅侧边栏右侧列限宽 1200vp，其余全宽）、`getSubPageTitlePaddingVp`（子页面标题栏起止内边距）
 - **导航形态**：宽度为 lg/xl 且 `canIUse('SystemCapability.UIDesign.HDSPattern.Standard')` 可用 → 首页栏为「常驻宽侧边栏 + 隐藏页签栏的内容区」两段式布局（见 §3），13 寸等大平板竖屏同样适用；其余情况（手机 / md 及以下平板竖屏 / 能力缺失）→ 底部浮动水平页签栏（见 §4）
 - **子页面形态**：宽屏侧边栏形态下侧边栏常驻（含子页面），子页面不全屏，在右侧内容列内推入并让出左侧侧边栏宽度；标题栏同样让出侧边栏宽度（触摸贴边、指针跟随内容偏移）；非侧边栏形态子页面保持全屏推入。操作型页面不做整页居中限宽（10 寸平板竖屏等 md 及以下不再强制 800vp 限宽），页面内文本随卡片/内容区铺满，不做文本块内部限宽

@@ -364,7 +364,9 @@ export struct PortalPage {
     Column({ space: DesignTokens.space.xxs }) {
       SymbolGlyph($r('sys.symbol.plus'))
         .accessibilityLevel('no')
-        .fontSize(DesignTokens.font.titleM)
+        .fontSize(DesignTokens.size.iconSm)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.brand_text')])
       Text($r('app.string.portal_add'))
         .fontSize(DesignTokens.font.bodyS)
@@ -720,6 +722,8 @@ export struct PortalPage {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .accessibilityLevel('no')
         .fontSize(DesignTokens.font.iconInline)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.warning_text')])
 
       Text(text)

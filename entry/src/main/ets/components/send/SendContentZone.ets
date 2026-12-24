@@ -409,6 +409,8 @@ export struct SendContentZone {
       SymbolGlyph(icon)
         .accessibilityLevel('no')
         .fontSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary')])
       Text(label)
         .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
@@ -706,6 +708,8 @@ export struct SendContentZone {
         if (ri.item.isFolder === true) {
           SymbolGlyph($r('sys.symbol.folder_fill'))
             .fontSize(DesignTokens.size.iconLg)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .width(DesignTokens.size.iconLg)
             .height(DesignTokens.size.iconLg)
@@ -801,6 +805,8 @@ export struct SendContentZone {
       Row() {
         SymbolGlyph($r('sys.symbol.xmark'))
           .fontSize(DesignTokens.font.iconXs)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
           .accessibilityLevel('no')
       }

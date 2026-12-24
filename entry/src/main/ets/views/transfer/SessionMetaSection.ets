@@ -27,21 +27,24 @@ import {
   SessionErrorReasonView
 } from './SessionErrorReason';
 
-// 标签列基准宽度缓存：按分组标题（当前语言下通常为最长左列文案）的渲染宽度测定，避免重复测量
+// 标签列基准宽度缓存：按分组标题与当前字号（当前语言下通常为最长左列文案）的渲染宽度测定，避免重复测量
 let metaLabelWidthKey: string = '';
+let metaLabelWidthFontSize: number = -1;
 let metaLabelWidthValue: number = 0;
 
 function measureMetaLabelColumnWidth(uiContext: UIContext, title: string): number {
-  if (title === metaLabelWidthKey) {
+  let fontSize: number = DesignTokens.font.subtitleS;
+  if (title === metaLabelWidthKey && fontSize === metaLabelWidthFontSize) {
     return metaLabelWidthValue;
   }
   let widthPx: number = uiContext.getMeasureUtils().measureText({
     textContent: title,
-    fontSize: DesignTokens.font.subtitleS,
+    fontSize: fontSize,
     fontWeight: FontWeight.Medium
   });
   let widthVp: number = Math.ceil(uiContext.px2vp(widthPx)) + 2;
   metaLabelWidthKey = title;
+  metaLabelWidthFontSize = fontSize;
   metaLabelWidthValue = widthVp;
   return widthVp;
 }

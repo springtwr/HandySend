@@ -898,6 +898,8 @@ export struct SendContent {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
         .accessibilityLevel('no')
         .fontSize(DesignTokens.font.iconInline)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.warning_text')])
 
       Text(text)

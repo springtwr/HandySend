@@ -58,8 +58,8 @@ export struct SaveToGalleryDialog {
       if (this.saving) {
         Row() {
           LoadingProgress()
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
             .color($r('app.color.brand_solid'))
             .accessibilityText($r('app.string.a11y_loading'))
         }

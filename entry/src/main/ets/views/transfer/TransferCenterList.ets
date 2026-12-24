@@ -274,7 +274,9 @@ export struct TransferCenterList {
                     Row({ space: DesignTokens.space.tiny }) {
                       Row() {
                         SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
-                          .fontSize(DesignTokens.font.bodyL)
+                          .fontSize(DesignTokens.size.iconXs)
+                          .minFontScale(1)
+                          .maxFontScale(1)
                           .fontColor([rowIsAwaitingDisplay(ri.item.session) ? $r('app.color.warning_text') :
                             $r('app.color.brand_text')])
                           .accessibilityLevel('no')
@@ -557,7 +559,9 @@ export struct TransferCenterList {
                     // 第一行：传输方向图标 + 文案
                     Row({ space: DesignTokens.space.xxs }) {
                       SymbolGlyph(directionIconFor(ri.item.session.dataFlow))
-                        .fontSize(DesignTokens.font.bodyS)
+                        .fontSize(DesignTokens.font.iconXs)
+                        .minFontScale(1)
+                        .maxFontScale(1)
                         .fontColor([$r('app.color.text_secondary')])
                         .accessibilityLevel('no')
                       Text(ri.item.session.directionLabel)

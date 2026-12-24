@@ -541,6 +541,8 @@ export struct FavoriteDevicesSheet {
       } else if (!this.panelViewModel.selectionMode) {
         SymbolGlyph($r('sys.symbol.ellipsis_circle'))
           .fontSize(DesignTokens.size.iconSm)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_secondary')])
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.moreActionsLabel(item))

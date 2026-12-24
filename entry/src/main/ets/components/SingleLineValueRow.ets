@@ -36,13 +36,18 @@ export struct SingleLineValueRow {
   @Param enableCopy: boolean = true
   /** 值是否靠右对齐（详情页信息行靠右；文件清单行随标签顺排） */
   @Param valueAlignEnd: boolean = true
-  /** 行内字号（默认 bodyS 同详情页辅助信息；需要与主信息行同号时由调用方覆盖） */
-  @Param rowFontSize: number = DesignTokens.font.bodyS
+  /** 行内字号（0 表示随当前密集档辅助信息字号；需要与主信息行同号时由调用方覆盖） */
+  @Param rowFontSize: number = 0
   /** 标签列最小宽度（vp）：同组信息行传同一基准值以对齐标签列、值列占剩余宽度；0 表示按标签自然宽度 */
   @Param labelWidth: number = 0
   /** 行最小高度（vp）：0 表示紧凑信息行（热区即行边界，不与相邻行重叠）；48 用于独立设置项行 */
   @Param minRowHeight: number = 0
   private dialogId: number = -1
+
+  /** 当前行内字号：未指定时读取当前响应式字号，随字号档同步更新。 */
+  private valueFontSize(): number {
+    return this.rowFontSize > 0 ? this.rowFontSize : DesignTokens.font.bodyS;
+  }
 
   /** 行内值对齐方式。 */
   private valueTextAlign(): TextAlign {
@@ -149,14 +154,14 @@ export struct SingleLineValueRow {
         // 标签列最小宽度取传入的基准值（单行省略，标签更长时按内容撑开），值列占据剩余宽度并右对齐；
         // 基准由分组标题渲染宽度决定而非值长度，列间余量随窗口宽度断点放大，长值不紧贴项目名。
         Text(this.label)
-          .fontSize(this.rowFontSize)
+          .fontSize(this.valueFontSize())
           .fontColor($r('app.color.text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ minWidth: this.labelWidth })
           .accessibilityLevel('no')
         Text(this.value)
-          .fontSize(this.rowFontSize)
+          .fontSize(this.valueFontSize())
           .fontColor($r('app.color.text_primary'))
           .textAlign(this.valueTextAlign())
           .maxLines(1)

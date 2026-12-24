@@ -100,8 +100,8 @@ export struct MoreSettingsSection {
         Row() {
           Image($r('app.media.ic_more_email'))
             .accessibilityLevel('no')
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_email'))
             .fontSize(DesignTokens.font.bodyM)
@@ -111,7 +111,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -138,8 +140,8 @@ export struct MoreSettingsSection {
         Row() {
           Image($r('app.media.ic_more_git'))
             .accessibilityLevel('no')
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_repo'))
             .fontSize(DesignTokens.font.bodyM)
@@ -149,7 +151,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -235,8 +239,8 @@ export struct MoreSettingsSection {
         Row() {
           Image($r('app.media.ic_more_afdian'))
             .accessibilityLevel('no')
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.sponsor_afdian'))
             .fontSize(DesignTokens.font.bodyM)
@@ -246,7 +250,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -272,8 +278,8 @@ export struct MoreSettingsSection {
         Row() {
           Image($r('app.media.ic_more_wechat'))
             .accessibilityLevel('no')
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.sponsor_wechat'))
             .fontSize(DesignTokens.font.bodyM)
@@ -284,7 +290,9 @@ export struct MoreSettingsSection {
           // 复用同一箭头并旋转 90°：收起朝右、展开朝下，与高级设置折叠一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.sponsorShowWechat ? 90 : 0 })
         }
@@ -575,8 +583,8 @@ export struct MoreSettingsSection {
         Row() {
           Image($r('app.media.ic_more_appgallery'))
             .accessibilityLevel('no')
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.rate_go'))
             .fontSize(DesignTokens.font.bodyM)
@@ -586,7 +594,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -1043,7 +1053,9 @@ export struct MoreSettingsSection {
               .margin({ right: DesignTokens.space.xxs })
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .layoutWeight(1)
@@ -1098,7 +1110,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -1150,7 +1164,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -1202,7 +1218,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -1275,7 +1293,9 @@ export struct MoreSettingsSection {
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
         }
@@ -1308,7 +1328,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
@@ -1342,7 +1364,9 @@ export struct MoreSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')

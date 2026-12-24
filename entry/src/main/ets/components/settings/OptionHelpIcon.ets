@@ -103,7 +103,9 @@ export struct OptionHelpIcon {
   }
   build() {
     SymbolGlyph($r('sys.symbol.questionmark_circle'))
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.size.iconXs)
+      .minFontScale(1)
+      .maxFontScale(1)
       .fontColor([$r('app.color.text_secondary')])
       // 图标本体较小，扩大可点击热区到 48vp；不设置 Block，避免阻断祖先 Scroll 命中测试导致无法起手滑动
       .responseRegion({

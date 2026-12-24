@@ -91,7 +91,9 @@ struct LocalDeviceInterfaceFoldRow {
       }
       SymbolGlyph($r('sys.symbol.chevron_forward'))
         .accessibilityLevel('no')
-        .fontSize(DesignTokens.font.subtitleL)
+        .fontSize(DesignTokens.size.iconMd)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.text_secondary')])
         .rotate({ angle: this.expanded ? 90 : 0 })
     }
@@ -144,6 +146,8 @@ struct LocalDeviceInterfaceItem {
       SymbolGlyph(networkTypeSymbol(this.item.type))
         .accessibilityLevel('no')
         .fontSize(DesignTokens.size.iconSm)
+        .minFontScale(1)
+        .maxFontScale(1)
         .fontColor([$r('app.color.text_primary')])
       Column({ space: DesignTokens.space.mini }) {
         Text(this.interfaceName())

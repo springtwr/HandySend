@@ -2,21 +2,7 @@
  * DesignTokens.ets — 设计Token常量体系
  * 基于 HarmonyOS HDS 设计规范，统一字号/间距/圆角/动画/尺寸/组件
  */
-
-interface FontTokens {
-  displayS: number
-  iconInline: number
-  iconXs: number
-  titleM: number
-  titleS: number
-  subtitleL: number
-  subtitleM: number
-  subtitleS: number
-  bodyL: number
-  bodyM: number
-  bodyS: number
-  captionM: number
-}
+import { ResponsiveFontTokens, TypographyDensity } from './Typography';
 
 interface SpaceTokens {
   mini: number
@@ -31,6 +17,7 @@ interface SpaceTokens {
 }
 
 interface SizeTokens {
+  iconXxs: number
   iconXs: number
   iconMd: number
   iconSm: number
@@ -74,7 +61,9 @@ interface ComponentTokens {
 }
 
 interface DesignTokensType {
-  font: FontTokens
+  // 响应式字号：密集档 / 常规档，随设备显示档同步更新
+  font: ResponsiveFontTokens
+  regularFont: ResponsiveFontTokens
   space: SpaceTokens
   size: SizeTokens
   radius: RadiusTokens
@@ -83,21 +72,9 @@ interface DesignTokensType {
 }
 
 export const DesignTokens: DesignTokensType = {
-  // ── 字号体系 (fp) ──
-  font: {
-    displayS: 36,
-    iconInline: 20,
-    iconXs: 12,
-    titleM: 24,
-    titleS: 20,
-    subtitleL: 18,
-    subtitleM: 16,
-    subtitleS: 14,
-    bodyL: 16,
-    bodyM: 14,
-    bodyS: 12,
-    captionM: 10
-  } as FontTokens,
+  // ── 响应式字号体系 (fp) ──
+  font: new ResponsiveFontTokens(TypographyDensity.DENSE),
+  regularFont: new ResponsiveFontTokens(TypographyDensity.REGULAR),
 
   // ── 间距体系 (vp) ──
   space: {
@@ -114,6 +91,7 @@ export const DesignTokens: DesignTokensType = {
 
   // ── 尺寸体系 (vp) ──
   size: {
+    iconXxs: 14,
     iconXs: 16,
     iconMd: 18,
     iconSm: 24,

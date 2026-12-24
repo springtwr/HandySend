@@ -216,6 +216,7 @@ export struct BaseSettingsSection {
           // 图标直接参与布局且固定视觉尺寸；热区以图标为中心向上下行高与左右间隙对称扩展
           SymbolGlyph($r('sys.symbol.shuffle'))
             .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
             .maxFontScale(1)
             .fontColor([$r('app.color.text_primary')])
             .responseRegion({ x: -5, y: -15, width: 28, height: DesignTokens.size.thumbSm })
@@ -236,6 +237,7 @@ export struct BaseSettingsSection {
 
           SymbolGlyph($r('sys.symbol.computer_fill'))
             .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
             .maxFontScale(1)
             .fontColor([$r('app.color.text_primary')])
             .responseRegion({ x: -5, y: -15, width: 28, height: DesignTokens.size.thumbSm })
@@ -264,7 +266,9 @@ export struct BaseSettingsSection {
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .alignItems(VerticalAlign.Center)
@@ -329,7 +333,9 @@ export struct BaseSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([this.viewModel.receiveDirectorySupported ? $r('app.color.text_secondary') :
               $r('app.color.text_tertiary')])
         }

@@ -216,7 +216,9 @@ export struct GeneralSettingsSection {
             .fontColor($r('app.color.text_primary'))
 
           SymbolGlyph($r('sys.symbol.questionmark_circle'))
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.size.iconXs)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .responseRegion({
               x: -16,
@@ -351,7 +353,9 @@ export struct GeneralSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
       }
@@ -392,7 +396,9 @@ export struct GeneralSettingsSection {
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
       }

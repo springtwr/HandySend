@@ -365,6 +365,8 @@ export struct WebSettingsSection {
                 SymbolGlyph(networkTypeSymbol(netIf.type))
                   .accessibilityLevel('no')
                   .fontSize(DesignTokens.size.iconSm)
+                  .minFontScale(1)
+                  .maxFontScale(1)
                   .fontColor([$r('app.color.text_primary')])
 
                 // 接口名 + IP 地址 + 网络类型标签
@@ -543,7 +545,9 @@ export struct WebSettingsSection {
           // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
           SymbolGlyph($r('sys.symbol.chevron_forward'))
             .accessibilityLevel('no')
-            .fontSize(DesignTokens.font.subtitleL)
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
             .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
         }
@@ -626,7 +630,9 @@ export struct WebSettingsSection {
                 .fontColor($r('app.color.text_tertiary'))
               SymbolGlyph($r('sys.symbol.chevron_forward'))
                 .accessibilityLevel('no')
-                .fontSize(DesignTokens.font.subtitleL)
+                .fontSize(DesignTokens.size.iconMd)
+                .minFontScale(1)
+                .maxFontScale(1)
                 .fontColor([$r('app.color.text_secondary')])
             }
             .justifyContent(FlexAlign.End)
@@ -665,7 +671,9 @@ export struct WebSettingsSection {
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
               .accessibilityLevel('no')
-              .fontSize(DesignTokens.font.subtitleL)
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .width('100%')

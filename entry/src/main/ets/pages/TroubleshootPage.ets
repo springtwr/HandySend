@@ -192,7 +192,9 @@ export struct TroubleshootPage {
 
                     SymbolGlyph(this.expandedItems[index] ?
                       $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-                      .fontSize(DesignTokens.font.subtitleM)
+                      .fontSize(DesignTokens.size.iconXs)
+                      .minFontScale(1)
+                      .maxFontScale(1)
                       .fontColor([$r('app.color.text_secondary')])
                       .accessibilityLevel('no')
                   }
