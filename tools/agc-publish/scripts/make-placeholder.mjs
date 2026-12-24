@@ -1,11 +1,12 @@
 // 生成三端占位素材：设备框 PNG（边框内侧为透明屏幕区）与 raw 截图占位，供冒烟测试使用。
-// 冒烟使用独立可丢弃工作区：raw 占位写入 --raw-dir 指定的目录（缺省 raw-smoke，相对工具目录解析），
-// 每次运行先清空再重建，结果确定性可重复；真实 raw/ 目录永不被本脚本写入任何文件。
+// 冒烟使用独立可丢弃工作区：raw 占位仅允许写入工具目录下的 raw-smoke（可用 --raw-dir 指定，
+// 但拒绝 raw/、assets/、工具根/祖先目录、绝对路径与符号链接逃逸），每次运行先清空再重建，
+// 结果确定性可重复；真实 raw/ 目录永不被本脚本写入任何文件。
 // 占位 raw 仅为 shots 前两条特性生成：第一条（compat）输出 .png、第二条（mta）输出 .jpg，
 // 其余条目缺图走特性图路径——三者分别覆盖 png→截图、jpg→截图、无图→特性图三条识别路径。
 // 设备框占位（assets/frames/<端>.png）遵循"目标缺失才生成"：真实素材保留原样，已存在时跳过。
 // 语言直接读取 config.json，保持与正式配置同步。
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -27,17 +28,46 @@ const RAW_SPECS = [
   { platform: 'pc', width: 1920, height: 1200, color: '#c9803a' },
 ];
 
-/** 解析 --raw-dir 参数：返回 raw 占位工作区目录（相对工具目录解析）；缺省 raw-smoke */
+const SMOKE_WORKSPACE_NAME = 'raw-smoke';
+
+/** 解析 --raw-dir 参数：支持空格与等号形式；缺省 raw-smoke */
 function parseRawDir(argv) {
+  let value;
   const flagIndex = argv.indexOf('--raw-dir');
   if (flagIndex !== -1) {
-    const value = argv[flagIndex + 1];
+    value = argv[flagIndex + 1];
     if (value === undefined || value.startsWith('--')) {
       throw new Error('--raw-dir 需要一个目录参数（如 --raw-dir raw-smoke）');
     }
-    return value;
+  } else {
+    const eqForm = argv.find((arg) => arg.startsWith('--raw-dir='));
+    if (eqForm !== undefined) {
+      value = eqForm.slice('--raw-dir='.length);
+      if (value === '') {
+        throw new Error('--raw-dir 需要一个目录参数（如 --raw-dir raw-smoke）');
+      }
+    }
   }
-  return 'raw-smoke';
+  return value ?? SMOKE_WORKSPACE_NAME;
+}
+
+/**
+ * 解析并校验冒烟工作区路径：仅允许工具目录下的 raw-smoke，
+ * 拒绝 raw/、assets/、工具根/祖先、绝对路径及符号链接逃逸，防止误删真实素材或源码。
+ */
+function resolveSmokeRoot(argv) {
+  const allowed = resolve(toolRoot, SMOKE_WORKSPACE_NAME);
+  const target = resolve(toolRoot, parseRawDir(argv));
+  if (target !== allowed) {
+    throw new Error(`--raw-dir 只允许冒烟工作区 ${SMOKE_WORKSPACE_NAME}，拒绝越界目录：${target}`);
+  }
+  if (existsSync(allowed)) {
+    const stat = lstatSync(allowed);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`冒烟工作区必须是工具目录下的真实目录（拒绝符号链接/普通文件）：${allowed}`);
+    }
+  }
+  return allowed;
 }
 
 /** 生成单个占位设备框：纯色边框 + 透明中心；目标文件已存在时跳过 */
@@ -113,8 +143,8 @@ async function makeRaw(browser, spec, locale, feature, ext, rawRoot) {
 }
 
 async function main() {
-  // 冒烟工作区每次运行清空重建，保证结果确定性可重复；遗留文件不参与任何真实生成
-  const rawRoot = resolve(toolRoot, parseRawDir(process.argv.slice(2)));
+  // 冒烟工作区每次运行清空重建，保证结果确定性可重复；仅允许白名单目录
+  const rawRoot = resolveSmokeRoot(process.argv.slice(2));
   rmSync(rawRoot, { recursive: true, force: true });
 
   const browser = await chromium.launch();
