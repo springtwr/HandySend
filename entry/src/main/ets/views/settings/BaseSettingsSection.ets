@@ -206,6 +206,8 @@ export struct BaseSettingsSection {
   build() {
     Column() {
       // 设备名称：当前昵称左侧提供随机/系统名称按钮，整行点击打开输入弹窗
+      // 整行重命名入口与随机/系统按钮动作不同，需保留独立焦点
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Text($r('app.string.input_alias_title'))
           .fontSize(DesignTokens.regularFont.bodyM)
@@ -297,6 +299,8 @@ export struct BaseSettingsSection {
       Divider().color($r('app.color.border_light'))
 
       // 文件保存目录：默认 Download/<包名>（界面显示应用名）；自定义目录需设备具备文件夹选择能力
+      // 整行目录入口与帮助图标动作不同，需保留独立焦点
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.receive_directory_label'))

@@ -183,6 +183,8 @@ export struct PortalSiteCard {
     clearComponentAccessibilityState(this);
   }
   build() {
+    // 卡片打开入口与“更多”菜单按钮动作不同，需保留独立焦点
+    // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
     Row({ space: DesignTokens.space.sm }) {
       if (this.site.id === 'airportal') {
         this.iconImage($r('app.media.ic_portal_airportal'))

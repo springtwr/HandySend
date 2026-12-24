@@ -92,6 +92,8 @@ export struct SaveToGalleryDialog {
 
         // SaveButton 安全控件（SaveButton 不支持 layoutWeight，用容器包裹实现等宽）
         Column() {
+          // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
+          // eslint-disable-next-line @correctness/accessibility-label-check
           SaveButton({
             icon: SaveIconStyle.FULL_FILLED,
             text: SaveDescription.SAVE_TO_GALLERY,

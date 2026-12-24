@@ -364,6 +364,8 @@ export struct MoreSettingsSection {
       // SaveButton 安全控件：点击即授权，授权后复用 saveMediaToGallery 写入图库
       // 安全控件不支持 margin，用容器包裹拉开与上方提示的间距
       Column() {
+        // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
+        // eslint-disable-next-line @correctness/accessibility-label-check
         SaveButton({
           icon: SaveIconStyle.FULL_FILLED,
           text: SaveDescription.SAVE_TO_GALLERY,

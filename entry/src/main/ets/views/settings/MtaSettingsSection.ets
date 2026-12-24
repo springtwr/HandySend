@@ -557,6 +557,8 @@ export struct MtaSettingsSection {
         Divider().color($r('app.color.border_light'))
 
         // 显示互传提醒（默认开启）：关闭后发送页不再显示互传相关的蓝牙/WLAN 警告横幅
+        // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+        // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_connection_warnings_label'))
@@ -592,6 +594,8 @@ export struct MtaSettingsSection {
         Divider().color($r('app.color.border_light'))
 
         // 模拟品牌：显示当前品牌图标 + 本地化显示名，点击打开半屏选择弹窗
+        // 整行入口与行内帮助图标动作不同，需保留独立焦点
+        // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_simulated_brand_label'))

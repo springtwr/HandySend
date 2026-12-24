@@ -533,7 +533,8 @@ export struct ReceiveSettingsSection {
 
       Divider().color($r('app.color.border_light'))
 
-      // PIN
+      // PIN；整行入口与行内帮助图标动作不同，需保留独立焦点
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.receive_pin_label'))

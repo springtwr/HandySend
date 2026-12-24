@@ -670,6 +670,8 @@ export struct TransferCenterList {
                 if (event.button === MouseButton.Right && event.action === MouseAction.Release &&
                   !this.viewModel.selectionMode) {
                   this.viewModel.enterSelection(ri.item.session?.sessionId ?? '');
+                  // 仅无障碍事件发送/构造失败等异常 catch 分支记录日志，正常路径无高频日志输出
+                  // eslint-disable-next-line @performance/high-frequency-log-check
                   announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
                 }
               })

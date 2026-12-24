@@ -97,6 +97,8 @@ export struct DeviceListItem {
     clearComponentAccessibilityState(this);
   }
   build() {
+    // 卡片发送入口与收藏/信息按钮动作不同，需保留独立焦点
+    // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
     Column() {
       Row({ space: DesignTokens.space.sm }) {
         if (this.device.isMta) {

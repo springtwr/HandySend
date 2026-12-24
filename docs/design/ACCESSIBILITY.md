@@ -118,7 +118,11 @@
 
 `code-linter.json5` 启用 `@correctness/accessibility-label-check`、`@correctness/accessibility-focus-redundancy-check`
 与 `@correctness/accessibility-type-redundancy-check` 为 `warn`；每次修改 `.ets` 后运行 `devecocli check lint` 检查新增无障碍问题。
-当前已清零 `accessibility-type-redundancy-check`；`accessibility-label-check` 与 `accessibility-focus-redundancy-check` 保留以下已评估的豁免。
+当前已清零 `accessibility-type-redundancy-check`；`accessibility-label-check` 与 `accessibility-focus-redundancy-check` 的已知豁免项已在对应行用 `// eslint-disable-next-line <ruleId>` 定向屏蔽，
+重复归属与整文件豁免在 `code-linter.json5` 的 `overrides` 中按文件关闭，规则本身仍保持启用，新增告警仍需逐条评估。
+文件级 override 只覆盖 4 个文件，且每个文件只关闭对应规则：`SendContent.ets`、`MainTabFloating.ets` 关闭 `@correctness/accessibility-label-check`；
+`PortalPage.ets`、`NetworkSettingsSection.ets` 关闭 `@correctness/accessibility-focus-redundancy-check`。
+这些文件后续出现同类无障碍问题时 lint 不自动报告，修改对应文件时需人工复查，待工具修复场景树归属后再收紧。
 注：CodeLinter 场景树会把子组件或共享组件的问题按子组件行号归属到引用父文件，报告可能在父页面出现同源重复条目；
 挂载 `bindSheet` 的入口行也可能把半屏内的可聚焦控件归到宿主行，逐条记录以同轮豁免表为准。
 

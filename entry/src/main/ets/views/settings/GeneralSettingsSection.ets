@@ -133,6 +133,8 @@ export struct GeneralSettingsSection {
     Column() {
       // 允许后台接收：仅控制无传输时的 5 分钟空闲保活，传输中始终保活；
       // 通知权限未开启时置灰（后台长时任务无法建立）
+      // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.background_receive_label'))
@@ -174,6 +176,8 @@ export struct GeneralSettingsSection {
       Divider().color($r('app.color.border_light'))
 
       // 保存到图库
+      // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.save_to_gallery_label'))
@@ -209,6 +213,8 @@ export struct GeneralSettingsSection {
       Divider().color($r('app.color.border_light'))
 
       // 发送原图：仅影响之后从图库选择的图片/视频；说明由问号图标打开既有弹窗
+      // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.send_original_label'))
@@ -268,6 +274,8 @@ export struct GeneralSettingsSection {
       Divider().color($r('app.color.border_light'))
 
       // 自动进入任务详情：点击设备发起发送后打开该会话详情
+      // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.auto_open_session_detail_label'))
@@ -303,6 +311,8 @@ export struct GeneralSettingsSection {
       Divider().color($r('app.color.border_light'))
 
       // 自动清空选中文件
+      // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+      // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.auto_clear_staged_label'))

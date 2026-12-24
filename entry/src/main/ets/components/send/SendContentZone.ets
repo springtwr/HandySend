@@ -262,6 +262,8 @@ export struct SendContentZone {
       // 与其他磁贴同一底色与圆角（安全控件不支持透明底色，取磁贴底色保持一致）
       GridItem() {
         Column() {
+          // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
+          // eslint-disable-next-line @correctness/accessibility-label-check
           PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
             .width('100%')
             .height('100%')
@@ -357,6 +359,8 @@ export struct SendContentZone {
       // 与其他磁贴同一底色与圆角（安全控件不支持透明底色，取磁贴底色保持一致）
       GridItem() {
         Column() {
+          // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
+          // eslint-disable-next-line @correctness/accessibility-label-check
           PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
             .width('100%')
             .height('100%')

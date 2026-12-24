@@ -393,7 +393,8 @@ export struct AppearanceSettingsSection {
         if (this.shouldShowHideTabBarSetting()) {
           Divider().color($r('app.color.border_light'))
 
-          // 滚动时隐藏页签开关
+          // 滚动时隐藏页签开关；开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
+          // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.hide_tab_bar_on_scroll_label'))

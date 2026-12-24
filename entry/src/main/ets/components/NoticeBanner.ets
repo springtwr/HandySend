@@ -540,6 +540,8 @@ export struct NoticeBanner {
     .onVisibleAreaChange([0.0, 0.01], (_isExpanding: boolean, currentRatio: number): void => {
       this.isBannerVisible = currentRatio > 0;
       if (this.isBannerVisible) {
+        // 仅无障碍事件发送/构造失败等异常 catch 分支记录日志，正常路径无高频日志输出
+        // eslint-disable-next-line @performance/high-frequency-log-check
         this.announceIfVisible();
       }
     })
