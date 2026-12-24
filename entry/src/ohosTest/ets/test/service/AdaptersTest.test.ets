@@ -747,7 +747,7 @@ export default function AdaptersTest() {
 
     it('mtaSend_sessionPerRequest_sameDeviceIndependent', 0, () => {
       resetRegistry()
-      // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并（FR-003）
+      // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并
       let first = beginMtaSendSession('task-a', '同一设备', 'mobile', 'Model', 'Brand',
         [{
           fileId: 'f1',
@@ -774,7 +774,7 @@ export default function AdaptersTest() {
         expect(s2.totalBytes).assertEqual(20)
         expect(s1.files[0].fileName).assertEqual('a.txt')
         expect(s2.files[0].fileName).assertEqual('b.txt')
-        // 两条会话各自独立成行、互不覆盖（FR-008）
+        // 两条会话各自独立成行、互不覆盖
         expect(liveSessionRow(s1).key === liveSessionRow(s2).key).assertFalse()
       }
       // 文本发送（无文件条目）仍产生可展示会话，且结果归属本次请求

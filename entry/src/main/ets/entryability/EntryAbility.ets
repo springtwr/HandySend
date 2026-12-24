@@ -723,7 +723,7 @@ export default class EntryAbility extends UIAbility {
     // 有活跃传输则申请 dataTransfer 长时任务并发布进度通知；无传输仍为网页分享保留 5 分钟有界保活
     startTransferTaskIfActive(this.context);
     startWebKeepaliveIfEnabled(this.context);
-    // 前台期间已存在的待确认请求/网页访问在退后台时补发关注通知
+    // 前台期间已存在的待确认请求在退后台时补发关注通知
     refreshBackgroundAttention();
     // 进程随时可能被系统回收，退后台即把最后一段日志交给文件系统。
     flushDiagnosticLog('background', false);
@@ -734,7 +734,7 @@ export default class EntryAbility extends UIAbility {
     // 深浅色模式切换时同步更新窗口背景色，避免避让区露出与页面不匹配的底色
     this.applyWindowBackgroundColor(newConfig.colorMode);
     // 注意：此处不再同步「跟随系统」语言——设置应用语言会触发本回调，若在此再次设置
-    // 会形成无限递归（Stack overflow）；该同步已移至 onForeground 执行。
+    // 会形成无限递归（Stack overflow）；该同步已移至 onForeground 及系统语言变化公共事件回调执行。
   }
 
   // 将窗口背景色与页面背景色（page_background 资源）对齐。

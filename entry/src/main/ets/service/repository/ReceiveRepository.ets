@@ -317,7 +317,7 @@ export function hasActiveTransfers(): boolean {
 
 // 入站传输请求统一摄入（事件回调与轮询备份两条路径共用）：
 // 去重/免打扰检查 → 构建文件列表 → 自动接收判定 → 会话状态初始化并入队待处理请求。
-// 两条路径仅发送方网络身份来源不同（轮询不携带）与自动接收动作注入不同。
+// 两条路径仅发送方网络身份来源不同（轮询不携带）；自动接收动作共用 acceptAutoReceive（fd-direct 目标准备后接受）。
 // 返回 true 表示已入队，调用方负责 notifyChange。
 function ingestIncomingRequest(
   sessionId: string,

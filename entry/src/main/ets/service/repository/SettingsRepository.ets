@@ -518,7 +518,7 @@ export function applyLocaleToApp(lang: string): void {
     if (lang === 'system' || lang === '') {
       // 跟随系统：显式设置当前系统语言，避免 'default' 清除偏好语言需冷启动才生效；
       // 系统语言取不到（为空或调用异常）时回退 'default'，保持原有可用性。
-      // 之后系统语言再变化时的持续跟随由 syncSystemLanguageIfFollowing 在回到前台时补偿。
+      // 之后系统语言再变化时由 syncSystemLanguageIfFollowing 在回到前台或收到系统语言变化公共事件时补偿。
       let systemLang = '';
       try {
         systemLang = i18n.System.getSystemLanguage();
@@ -550,8 +550,8 @@ export function applyLocaleToApp(lang: string): void {
 
 // 系统语言变化补偿：仅在用户选择「跟随系统」（locale 为空）时，把新的系统语言重新应用，
 // 使应用在切换回跟随系统后仍持续跟随系统语言。非跟随系统、系统语言为空、或语言已应用
-// 时均不做任何事；调用由 EntryAbility.onForeground 触发（不放在 onConfigurationUpdate 内，
-// 以免与 setAppPreferredLanguage 触发的配置回调形成递归）。
+// 时均不做任何事；调用由 EntryAbility.onForeground 与系统语言变化公共事件订阅回调触发
+// （不放在 onConfigurationUpdate 内，以免与 setAppPreferredLanguage 触发的配置回调形成递归）。
 export function syncSystemLanguageIfFollowing(): void {
   // 重入守卫：正在应用语言时直接返回，不重复设置
   if (applyingLocale) {

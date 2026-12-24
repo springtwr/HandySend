@@ -70,7 +70,7 @@ function containsSession(result: Array<TransferSession>, sessionId: string): boo
 export default function ActiveSessionFilterTest() {
   describe('ActiveSessionFilterTest', () => {
 
-    // 命中协议键：进行中与待确认会话均纳入（LocalSend 范围键集）
+    // 命中协议键：进行中与待确认会话均纳入（测试键集，含 LocalSend 收发与网页下载）
     it('includes_active_and_awaiting_sessions_of_matched_keys', 0, () => {
       let activeId: string = beginSession(LOCAL_SEND_KEY, SessionStage.active)
       let awaitingId: string = beginSession(WEB_DOWNLOAD_KEY, SessionStage.awaitingConfirmation)
@@ -89,11 +89,11 @@ export default function ActiveSessionFilterTest() {
       expect(containsSession(listActiveSessionsByProtocolKeys(keys), id)).assertFalse()
     })
 
-    // 协议键不匹配排除：MTA 会话不出现在 LocalSend 键集结果中，出现在 MTA 键集结果中
+    // 协议键不匹配排除：MTA 会话不出现在测试键集（LocalSend 收发 + 网页下载）结果中，出现在 MTA 键集结果中
     it('excludes_unmatched_protocol_keys', 0, () => {
       let id: string = beginSession(MTA_SEND_KEY, SessionStage.active)
-      let localSendKeys: Array<string> = [LOCAL_SEND_KEY, LOCAL_RECEIVE_KEY, WEB_DOWNLOAD_KEY]
-      expect(containsSession(listActiveSessionsByProtocolKeys(localSendKeys), id)).assertFalse()
+      let mixedKeys: Array<string> = [LOCAL_SEND_KEY, LOCAL_RECEIVE_KEY, WEB_DOWNLOAD_KEY]
+      expect(containsSession(listActiveSessionsByProtocolKeys(mixedKeys), id)).assertFalse()
       let mtaKeys: Array<string> = [MTA_SEND_KEY]
       expect(containsSession(listActiveSessionsByProtocolKeys(mtaKeys), id)).assertTrue()
     })

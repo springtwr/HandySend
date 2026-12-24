@@ -216,7 +216,7 @@ export function getServerFingerprint(): string {
 // Rust 服务器 save_dir（{filesDir}/HandySend/，持久目录）：
 // Rust 层用于 TLS 身份持久化（identity.pem，见 handysend_core/rust/bridge/identity.rs），
 // 接收文件不落此处（普通文件经 fd-direct 落用户设置的接收目录，文本消息落 filesDir/text_recv/）。
-// 带 context 的纯路径函数与运行期读取共用同一口径，供冷启动（AppCore 尚未保存 context）复用。
+// 带 context 的纯路径函数与运行期读取共用同一口径，供冷启动清理等显式传参调用方复用（不依赖 AppCore 当前 context）。
 function receiveSaveDirOf(context: common.Context): string {
   return context.filesDir + '/HandySend/';
 }
@@ -245,9 +245,9 @@ export function getReceiveCacheDir(): string {
   return receiveCacheDirOf(appContext);
 }
 
-// 冷启动清扫接收相关临时目录（EntryAbility.onCreate 调用，此时 AppCore
-// 尚未保存应用 context，需显式传入）：
-// 1. {cacheDir}/receive/：接收临时/回退目录，冷启动无进行中会话，全量删除安全；
+// 进程内首次冷启动清扫接收相关临时目录（EntryAbility.onWindowStageCreate 延迟回调调用，
+// 显式传入 context；Ability 重建不重复执行）：
+// 1. {cacheDir}/receive/：接收临时/回退目录，首次冷启动无进行中会话，全量删除安全；
 // 2. {filesDir}/HandySend/：当前用于 TLS 身份持久化（identity.pem/identity.key），
 //    同时清理旧版本遗留的接收临时残留；身份文件必须保留，两者缺一即失效，
 //    见 handysend_core/rust/bridge/identity.rs。
@@ -316,13 +316,10 @@ function cleanupOrphanSandboxFiles(): void {
   }
 }
 
-// 刷新本地网卡 + 重新计算局域网警告（由
-// 在 AppService 门面中注册的网络变化监听器）。
+// 刷新网络警告状态（noWifiWarning/allInterfacesDisabled）：各启动/重启路径共用。
 // 两种不可发现的情况：
 // 1. 没有 WiFi/以太网物理接口（noWifiWarning）
 // 2. 所有接口都被用户关闭（allInterfacesDisabled）
-
-// 刷新网络警告状态（noWifiWarning/allInterfacesDisabled）：各启动/重启路径共用
 function refreshLanWarningState(): void {
   let hasLan = getLocalInterfaces().some((iface: NetworkInterface) =>
   iface.type === NetworkType.wifi || iface.type === NetworkType.ethernet);
@@ -499,7 +496,7 @@ async function doRestartServer(): Promise<void> {
 // ── 服务器生命周期 ──
 
 export async function startLocalServer(): Promise<string> {
-  // LocalSend 总开关关闭时不启动服务器（含设备发现与网页分享，两者依赖服务器）
+  // LocalSend 总开关关闭时不启动 LocalSend 服务器与设备发现（网页服务独立交付，不受影响）
   if (!getLocalSendEnabled()) {
     logger.debug('LocalSend 已关闭，跳过服务器启动');
     return '';

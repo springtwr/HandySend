@@ -1349,7 +1349,7 @@ export function handleWebUploadProgressTyped(event: NativeWebUploadProgressEvent
     return;
   }
   handleWebUploadProgress(token, fileId, event.receivedBytes, event.totalBytes);
-  // 进度通知由注册表按 120ms 合并；首个进度清阶段文案时 setStageProgress 已即时通知
+  // 进度通知由注册表按进度节流合并；首个进度清阶段文案时 setStageProgress 已即时通知
 }
 
 // Web 上传文件落盘完成：服务端已给出最终路径，回填并记完成

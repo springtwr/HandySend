@@ -472,7 +472,7 @@ export class SettingsViewModel {
     setAutoOpenSessionDetailAfterSend(on);
   }
 
-  // LocalSend 总开关：开启或无活跃传输时立即持久化并启停服务器（含设备发现与网页分享）；
+  // LocalSend 总开关：开启或无活跃传输时立即持久化并启停服务器（含设备发现）；
   // 关闭且有活跃传输（含待确认）时先二次确认，确认后写入、生效并逐会话中断
   setLocalSendEnabledValue(on: boolean): void {
     this.setProtocolToggleValue(on, LOCALSEND_SESSION_KEYS, $r('app.string.localsend_enabled_label'),
@@ -970,7 +970,7 @@ export class SettingsViewModel {
     setDebugEnabled(false);
     setPersistedDebugEnabled(false);
 
-    // 刷新设备信息（服务器重启横幅会自动显示）
+    // 刷新设备信息（服务器待生效提示会自动显示）
     refreshDeviceInfo();
     // 昵称与模拟品牌均已复位后再刷新 MTA 接收对外身份（有活跃会话时由协议层保守跳过）
     applyMtaSimulatedBrand();
@@ -979,11 +979,6 @@ export class SettingsViewModel {
     if (localSendWasEnabled === DEFAULT_LOCALSEND_ENABLED) {
       this.applyRestoredLocalSendDefaults();
     }
-
-    // 仅当服务器确实以默认设置运行时才清除重启横幅。
-    // 不要盲目清除——setHttpsEnabled(true) 等操作可能已设置重启标志
-    // 如果服务器曾以非默认值运行（例如 HTTPS=false）。
-    // 服务器以新设置重启后，重启横幅会自动消失。
   }
 
   /**

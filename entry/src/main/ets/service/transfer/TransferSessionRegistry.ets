@@ -717,12 +717,6 @@ export function setSessionFiles(sessionId: string, files: Array<SessionFileDescr
   return true;
 }
 
-/**
- * 标记单个文件阶段（会话已终态时不改写）。
- *
- * 供适配器在终结会话前收口个别文件：例如挂载清单里从未开始下载的条目
- * 按「已取消」记录，使随后的成功终态不会把它们误标为已完成。
- */
 /** 把文件标记为完成并按已知总大小补齐字节（进度事件缺大小时兜底）。 */
 export function markFileCompleted(sessionId: string, fileId: string): void {
   let session = getSession(sessionId);
@@ -741,6 +735,12 @@ export function markFileCompleted(sessionId: string, fileId: string): void {
   markFileStage(sessionId, fileId, SessionFileStage.completed);
 }
 
+/**
+ * 标记单个文件阶段（会话已终态时不改写）。
+ *
+ * 供适配器在终结会话前收口个别文件：例如挂载清单里从未开始下载的条目
+ * 按「已取消」记录，使随后的成功终态不会把它们误标为已完成。
+ */
 export function markFileStage(sessionId: string, fileId: string,
   stage: SessionFileStage): void {
   let session = getSession(sessionId);
@@ -1319,8 +1319,8 @@ export function getAllSessions(): Array<TransferSession> {
 /**
  * 按协议键集合查询未终结会话（含待确认，排除终态）。
  * 供协议总开关关闭前的二次确认：列出将被中断的活跃传输明细。
- * 协议键取值：LocalSend 范围 = localsend-send / localsend-receive / web-download；
- * MTA 范围 = mta-send / mta-receive。
+ * 协议键由调用方按开关范围传入：LocalSend = localsend-send / localsend-receive；
+ * MTA = mta-send / mta-receive；网页传输 = web-download / web-upload。
  */
 export function listActiveSessionsByProtocolKeys(protocolKeys: Array<string>): Array<TransferSession> {
   let result: Array<TransferSession> = [];
