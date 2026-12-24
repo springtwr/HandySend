@@ -1,6 +1,7 @@
-//! ClientError → BridgeError 适配 + 客户端请求构造。
+//! ClientError → BridgeError 适配与结构化 JSON 转换。
 //!
-//! 纯函数：`adapt_client_error(&ClientError) -> BridgeError`，无 IO、无 runtime。
+//! 纯函数：`adapt_client_error(&ClientError) -> BridgeError`、`client_error_to_json`，
+//! 无 IO、无 runtime。客户端请求构造在 `bridge/client.rs`。
 
 use localsend::http::client::ClientError;
 

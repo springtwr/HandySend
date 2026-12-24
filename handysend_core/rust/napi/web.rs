@@ -1,7 +1,8 @@
 //! 自研 Web 服务 NAPI 入口（薄封装，逻辑在 `bridge::web::runtime`）。
 //!
 //! ArkTS 侧经 `NativeBridge` 调用；事件经统一 `event_forwarder`
-//! 推送（下载复用 `WebSend*`，上传用新增 `WebUpload*`）。
+//! 推送（网页访问为 `WebAccess`，下载为 `WebDownload*`，上传为 `WebUpload*`，
+//! 上传终结为 `WebSendSessionEnd`）。
 
 use napi_derive_ohos::napi;
 use napi_ohos::bindgen_prelude::*;
@@ -54,7 +55,7 @@ pub fn set_web_service_upload_enabled(enabled: bool) -> Result<()> {
     Ok(())
 }
 
-/// 接受待确认的浏览器会话（下载/上传两侧都试）。
+/// 接受待确认的上传会话。
 #[napi]
 pub fn accept_web_session(token: String) -> Result<()> {
     runtime::accept(&token)
@@ -62,7 +63,7 @@ pub fn accept_web_session(token: String) -> Result<()> {
     Ok(())
 }
 
-/// 拒绝待确认的浏览器会话（下载/上传两侧都试）。
+/// 拒绝待确认的上传会话。
 #[napi]
 pub fn decline_web_session(token: String) -> Result<()> {
     runtime::decline(&token)

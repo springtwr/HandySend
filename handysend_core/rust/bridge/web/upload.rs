@@ -123,10 +123,10 @@ pub(crate) fn part_path(final_path: &str) -> PathBuf {
     temp_workspace::temp_path(final_path, temp_workspace::TEMP_SUBDIR_WEB)
 }
 
-/// 上传会话状态：待确认（持有决策发送端）/ 已接受。
+/// 上传会话状态：待确认 / 已接受。
 #[derive(Debug)]
 pub enum UploadState {
-    /// 待确认。
+    /// 待确认。`decision_tx` 在当前生产路径为 `None`，仅测试注入决策发送端。
     Pending {
         decision_tx: Option<oneshot::Sender<bool>>,
     },
@@ -192,7 +192,7 @@ pub struct UploadSession {
 pub struct UploadStore {
     /// 活跃会话表。
     pub sessions: HashMap<String, UploadSession>,
-    /// 超时配置（与下载同口径）。
+    /// 上传超时配置（仅用于上传会话）。
     pub timeouts: SessionTimeouts,
     /// 已终结会话的原因墓碑（token → 原因；短期保留，防无限增长）。
     ended: HashMap<String, UploadEnd>,
@@ -366,8 +366,8 @@ impl UploadStore {
         applied
     }
 
-    /// 终结超时会话并返回（会话，原因）：待确认超 `pending`，
-    /// 已接受且从未开始上传超 `wait_first_file`。
+    /// 终结超时的上传会话并返回（会话，原因）：待确认超 `pending`；
+    /// 已接受且从未开始上传超 `wait_first_file`；已开始上传后无活动超 `idle`。
     /// 同时记录终结原因墓碑；返回完整会话，调用方负责清理临时文件。
     pub fn sweep(&mut self, now: Instant) -> Vec<(UploadSession, SessionEndReason)> {
         self.ended

@@ -230,9 +230,10 @@ pub fn is_running() -> bool {
 ///
 /// fd 所有权：config 解析成功起，清单内全部 fd（fd_send）的所有权即移交
 /// Rust——无论启动成败均由其负责关闭。失败路径在任一退出点前关闭全部未消费
-/// fd（见 `close_unconsumed_fds`）；成功路径把未消费 fd_send 的跟踪登记进
-/// `MtaContext.fds_consumed`，由下载消费或 `stop_server` 收尾。ArkTS 侧移交后
-/// 不再触碰任何 fd。
+/// fd：配置/端口等前置失败经 `start_server` 内的 `close_all`，起服期间收到停止
+/// 而放弃登记时经 `close_unconsumed_send_fds`；成功路径把未消费 fd_send 的跟踪
+/// 登记进 `MtaContext.fds_consumed`，由下载消费或 `stop_server` 收尾。ArkTS 侧
+/// 移交后不再触碰任何 fd。
 pub async fn start_server(
     state: &Arc<StdMutex<BridgeState>>,
     config_json: &str,
@@ -490,7 +491,8 @@ fn close_unconsumed_send_fds(ctx: &MtaContext) {
 }
 
 /// fd 收尾语义测试直接调用 [`close_unconsumed_send_fds`]（生产调用点为
-/// [`stop_server`]）：未移交下载消费的 fd_send 一律关闭，已消费的防双关。
+/// [`start_server`] 的放弃登记分支与 [`stop_server`]）：未移交下载消费的 fd_send
+/// 一律关闭，已消费的防双关。
 #[cfg(test)]
 mod tests {
     use super::*;

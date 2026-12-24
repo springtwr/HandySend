@@ -558,7 +558,7 @@ fn path_stream_content(
     FileContent::Stream(rx)
 }
 
-/// 从 fd 顺序读取并投递到通道；读失败时通过 `read_error_tx` 上报。
+/// 从已接管所有权的 fd 以显式偏移（pread）读取并投递到通道；读失败时通过 `read_error_tx` 上报。
 ///
 /// 生产环境仅在 Android / 鸿蒙使用（开发机上由路径分支复用同一读取实现）。
 #[cfg(unix)]

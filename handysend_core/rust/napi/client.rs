@@ -1,6 +1,6 @@
-//! 发送 / 接收 / 取消 NAPI 入口。
+//! 发送 / 取消 / 客户端信息 NAPI 入口。
 //!
-//! 保持与旧 napi_entry.rs 相同的函数签名（ArkTS 侧调用不变）。
+//! NAPI 导出签名与 ArkTS 侧 `NativeBridge` 调用约定保持一致。
 
 use crate::bridge::lock;
 use napi_derive_ohos::napi;

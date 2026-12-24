@@ -6,8 +6,8 @@
 //! 内容源为活跃会话保留到宽限结束；快照 metadata 随会话走，
 //! 服务端只按快照提供内容。
 //!
-//! 超时分三段（与 ArkTS 侧旧口径对齐）：待确认 60s、已授首包
-//! 120s、传输中无数据 120s；只终结会话，不碰分享。线上用默认
+//! 上传活动超时（与 ArkTS 侧超时口径一致）：待确认 60s、已授首包
+//! 120s、传输中无数据 120s；只终结上传会话，不碰分享。线上用默认
 //! 值，测试注入短值。
 
 use std::collections::HashMap;
@@ -53,14 +53,14 @@ pub struct OfferedFile {
 
 /// 可配置的上传超时（线上默认，测试注入短值）。
 ///
-/// 下载会话已改为绝对 TTL，不再使用这套活动超时；类型保留给上传复用。
+/// 仅用于上传会话；下载会话使用 [`SessionStore`] 的绝对 TTL，不使用这套活动超时。
 #[derive(Clone, Copy, Debug)]
 pub struct SessionTimeouts {
-    /// 待确认超时（默认 60s，先结束原生决策通道，浏览器收 408）。
+    /// 待确认超时（默认 60s；超时后移除会话，页面经状态查询 404 或 SSE 获知 `pending_timeout`）。
     pub pending: Duration,
-    /// 已授首包超时（默认 120s，对方始终没请求任何文件）。
+    /// 已接受但始终未开始上传的超时（默认 120s）。
     pub wait_first_file: Duration,
-    /// 传输中无数据超时（默认 120s，已开始后又没了数据；页面心跳可续期）。
+    /// 上传开始后长时间无新数据的超时（默认 120s；上传字节进度或状态查询会刷新活动时刻）。
     pub idle: Duration,
 }
 
@@ -187,7 +187,7 @@ impl Drop for RetainedFile {
 pub enum SessionEndReason {
     /// 用户拒绝。
     Declined,
-    /// 待确认超时（浏览器收 408）。
+    /// 待确认超时（页面经状态查询 404 或 SSE 收到 `pending_timeout`）。
     PendingTimeout,
     /// 已授但对方始终未请求任何文件。
     PeerNoDownload,

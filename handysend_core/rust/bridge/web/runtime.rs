@@ -3,9 +3,10 @@
 //! - 全局单例（`OnceLock`）：服务状态 + 服务任务 + 转发任务句柄；
 //! - `start` 按配置建表并起服（0.0.0.0 监听全部网卡，优先配置端口、
 //!   被占用时回退随机端口，与 LocalSend 服务端口独立），`stop` 幂等收尾；
-//! - 转发任务把 `ProgressEvent` 译为 `BridgeEvent` 经统一事件通道
-//!   推送（下载复用既有 `WebSend*` 变体，`sessionId` 即 token；
-//!   上传用新增 `WebUpload*` 变体）。
+//! - 转发任务把 `ProgressEvent` 译为 `BridgeEvent` 经统一事件通道推送：
+//!   网页访问（仅新建 token）映射为 `WebAccess`，下载映射为 `WebDownload*`
+//!   （批次/文件进度，字段见 `bridge::event`），上传映射为 `WebUpload*`，
+//!   上传终结映射为 `WebSendSessionEnd`（`session_id` 为 token）。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -561,7 +562,8 @@ pub async fn sweep() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 进度事件 → 桥接事件转发（下载用批次事件，上传沿用既有 `WebUpload*`）。
+/// 进度事件 → 桥接事件转发（网页访问用 `WebAccess`，下载用 `WebDownload*` 批次事件，
+/// 上传用 `WebUpload*` 与 `WebSendSessionEnd`）。
 async fn forward_events(mut progress_rx: mpsc::Receiver<ProgressEvent>) {
     let event_tx = clone_event_tx(bridge());
     while let Some(event) = progress_rx.recv().await {

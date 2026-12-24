@@ -98,7 +98,7 @@ pub struct BridgeState {
     /// 与 LocalSend 的 active_transfers 分开存放：停止/重启 LocalSend 服务器
     /// 只应中断 LocalSend 传输，不得取消 MTA 接收。
     pub mta_receive_transfers: HashMap<String, tokio_util::sync::CancellationToken>,
-    /// 以 UUID id 为键的取消令牌，用于对哈希/上传操作进行细粒度取消。
+    /// 以取消令牌 id 为键的取消令牌表，用于对哈希/上传操作进行细粒度取消。
     pub cancel_tokens: HashMap<String, tokio_util::sync::CancellationToken>,
     pub pending_requests: Arc<Mutex<Vec<PendingRequest>>>,
     /// 会话对端信息：(ip, port, protocol)，用于接收方取消时向发送方发 /cancel。

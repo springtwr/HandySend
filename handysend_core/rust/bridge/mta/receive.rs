@@ -164,7 +164,8 @@ pub fn extract_zip_to_dir_with<R: Read, F: FnMut(&ReceivedEntry)>(
 /// Rust 主导的接收下载：请求 `/download`、流式解压并写入 `target_dir`。
 ///
 /// 成功返回落盘元数据；失败（响应码异常、停滞、取消、解压/写盘失败）返回
-/// 可读错误，且本次已写入的目标文件已被清理。
+/// 可读错误，未提交临时文件已清理，已提交条目保留在 `target_dir` 并随
+/// `PartialExtractError`（及 [`receive_download_result`] 的 `entries`）返回。
 #[allow(clippy::too_many_arguments)]
 pub async fn receive_download(
     state: &Mutex<BridgeState>,
