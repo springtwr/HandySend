@@ -1635,16 +1635,18 @@ function captureSpeedAndBackground(
   const waitDeadline = Date.now() + 30000;
   let percent = -1;
   let speedReady = false;
+  let matched = false;
   while (Date.now() < waitDeadline) {
     const state = readDetailState(ctx.driver);
     percent = state.percent;
     speedReady = state.speedReady;
     if (percent >= 15 && percent <= 35 && speedReady) {
+      matched = true;
       break;
     }
     sleep(300);
   }
-  if (percent < 15 || !speedReady) {
+  if (!matched) {
     throw new Error(`未在预期进度与速度状态截图（当前进度 ${percent}%，速度是否显示=${speedReady}）`);
   }
   mark('speed-等待进度');

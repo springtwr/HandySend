@@ -131,8 +131,9 @@ pub fn native_get_interface_mac(interface_name: String) -> String {
 /// 失败时 `error` 为可读原因，`entries` 保留已提交条目（供部分完成历史），
 /// 未提交的临时文件已清理。
 ///
-/// `cancelTokenId` 为可选取消令牌 id（登记在 BridgeState.cancel_tokens）；亦可经
-/// `nativeCancelTransferLocal(taskId)` 取消本次下载。
+/// `cancelTokenId` 仅保留 NAPI 签名兼容：MTA 接收令牌独立创建并只登记在
+/// `mta_receive_transfers`，不读写 LocalSend/哈希共用的 `cancel_tokens`，
+/// 不受 LocalSend stop_server 影响；本次下载可经 `nativeCancelTransferLocal(taskId)` 取消。
 /// `maxEntryBytes` 为单条目解压上限（0 表示不限制）；`maxTotalBytes` 为解压总量上限。
 /// `connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs` 覆盖连接、下载停滞与
 /// 等待响应头超时，缺省用 Rust 侧默认值。
@@ -159,7 +160,9 @@ pub async fn native_mta_receive_download(
     let declared_total = normalized_u64(total_bytes);
     let max_bytes = normalized_u64(max_total_bytes);
     let max_entry = normalized_u64(max_entry_bytes);
-    let cancel = resolve_cancel_token(state, cancel_token_id.as_deref(), &task_id);
+    // cancelTokenId 兼容保留但不与 LocalSend cancel_tokens 共享，避免 stop_server 误取消 MTA 接收
+    let _ = cancel_token_id;
+    let cancel = resolve_cancel_token(state, &task_id);
     let options = ZipParseOptions::new(max_entries as u64, max_bytes, max_entry, {
         let token = cancel.clone();
         Arc::new(move || token.is_cancelled())
@@ -187,11 +190,6 @@ pub async fn native_mta_receive_download(
     {
         let mut s = lock(state);
         s.mta_receive_transfers.remove(&task_id);
-        if let Some(id) = cancel_token_id.as_deref() {
-            if !id.is_empty() {
-                s.cancel_tokens.remove(id);
-            }
-        }
     }
 
     #[derive(Serialize)]
@@ -227,22 +225,10 @@ fn duration_from_ms(value: Option<f64>, fallback: Duration) -> Duration {
     }
 }
 
-/// 解析（或创建）取消令牌，并登记到 `mta_receive_transfers[taskId]` 供按 taskId 取消。
-/// MTA 接收下载与 LocalSend 传输的取消令牌分表存放，避免停止 LocalSend 服务器时误取消。
-fn resolve_cancel_token(
-    state: &Mutex<BridgeState>,
-    cancel_token_id: Option<&str>,
-    task_id: &str,
-) -> CancellationToken {
-    let token = {
-        let mut s = lock(state);
-        match cancel_token_id {
-            Some(id) if !id.is_empty() => {
-                s.cancel_tokens.entry(id.to_string()).or_default().clone()
-            }
-            _ => CancellationToken::new(),
-        }
-    };
+/// 创建独立取消令牌并登记到 `mta_receive_transfers[taskId]` 供按 taskId 取消。
+/// 不读写共享 cancel_tokens，避免停止 LocalSend 服务器时 drain cancel_tokens 误取消 MTA 接收。
+fn resolve_cancel_token(state: &Mutex<BridgeState>, task_id: &str) -> CancellationToken {
+    let token = CancellationToken::new();
     lock(state)
         .mta_receive_transfers
         .insert(task_id.to_string(), token.clone());

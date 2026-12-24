@@ -433,7 +433,7 @@ async fn handle_file_upload(
     let event_tx_progress = event_tx.clone();
     let sid_progress = sid.clone();
     let fid_progress = fid.clone();
-    tokio::spawn(async move {
+    let progress_task = tokio::spawn(async move {
         let mut last_reported: u64 = 0;
         // 20ms 时间节流：距上次推送不足 20ms 的消息跳过；
         // 100% 完成事件由下方结果跟踪任务发送，不受此节流限制
@@ -474,10 +474,21 @@ async fn handle_file_upload(
         );
     });
 
-    // 结果跟踪：临时文件提交成功后上报 100%
+    // 结果跟踪：等待进度任务排空后再上报结果/100%，避免迟到的中间进度覆盖终值
     let event_tx_result = event_tx.clone();
     tokio::spawn(async move {
-        match result_rx.await {
+        let result = result_rx.await;
+        // 上游在发送 result_rx 之前已关闭 progress_tx，正常会立即排空；超时仅作防御避免任务悬挂
+        let mut progress_task = progress_task;
+        match tokio::time::timeout(Duration::from_secs(5), &mut progress_task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(join_err)) => log::warn!("接收进度任务异常结束：{}", join_err),
+            Err(_) => {
+                progress_task.abort();
+                log::warn!("等待接收进度任务排空超时 session={} file={}", sid, fid);
+            }
+        }
+        match result {
             Ok(Ok(())) => {
                 let mut committed: bool = true;
                 if !temp_path.is_empty() {

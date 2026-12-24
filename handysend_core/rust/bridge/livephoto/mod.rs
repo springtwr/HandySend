@@ -190,28 +190,6 @@ pub(crate) fn path_to_string(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
 
-pub(crate) fn parse_number_after(bytes: &[u8], key: &[u8]) -> Option<u64> {
-    let start = find_bytes(bytes, key)? + key.len();
-    let mut index = start;
-    while index < bytes.len() && matches!(bytes[index], b'=' | b'"' | b'\'' | b' ' | b'>' | b':') {
-        index += 1;
-    }
-    let mut value: u64 = 0;
-    let mut found = false;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        found = true;
-        value = value
-            .saturating_mul(10)
-            .saturating_add((bytes[index] - b'0') as u64);
-        index += 1;
-    }
-    if found {
-        Some(value)
-    } else {
-        None
-    }
-}
-
 pub(crate) fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
@@ -338,6 +316,38 @@ mod tests {
             .unwrap()
             .expect("应识别为 OpenHarmony 动态照片");
         assert_eq!(info.kind, "openharmony");
+    }
+
+    #[test]
+    fn openharmony_writer_drops_trailing_old_video() {
+        let dir = temp_dir("ohos-trailing-video");
+        let image = dir.join("image.jpg");
+        let video1 = dir.join("old.mp4");
+        let video2 = dir.join("new.mp4");
+        let google_live = dir.join("old_live.jpg");
+        let output = dir.join("new_live.jpg");
+        fs::write(&image, test_jpeg()).unwrap();
+        fs::write(&video1, test_mp4()).unwrap();
+        let mut video2_data = test_mp4();
+        video2_data.extend_from_slice(b"new-video-marker");
+        fs::write(&video2, &video2_data).unwrap();
+
+        write_google(&image, &video1, &google_live, 500, true).unwrap();
+        write_openharmony(&google_live, &video2, &output, 500).unwrap();
+
+        let info = inspect(&output)
+            .unwrap()
+            .expect("应识别为 OpenHarmony 动态照片");
+        assert_eq!(info.kind, "openharmony");
+        assert_eq!(info.video_size, video2_data.len() as u64);
+        let split = split(&output, &dir.join("split")).unwrap();
+        let split_image = fs::read(&split.image_path).unwrap();
+        assert!(split_image.ends_with(&[0xFF, 0xD9]));
+        assert!(
+            find_bytes(&split_image, b"ftyp").is_none(),
+            "主图不应残留旧的追加视频"
+        );
+        assert_eq!(fs::read(&split.video_path).unwrap(), video2_data);
     }
 
     /// 手动样本回归：`HANDYSEND_LIVE_PHOTO_SAMPLES=<目录> cargo test ...`。

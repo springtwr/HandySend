@@ -291,21 +291,21 @@ fn extract_native_types_case_fields(content: &str) -> HashMap<String, BTreeSet<S
     // 否则契约检查会把委托分支误判为“未读取任何 payload 字段”。
     let delegated: &[(&str, &str)] = &[
         ("prepareUpload", "parsePrepareUploadEvent"),
-        ("webSendPrepareDownload", "parseWebSendPrepareDownloadEvent"),
-        ("webSendFilesUpdated", "parseWebSendFilesUpdatedEvent"),
         ("webUploadPrepare", "parseWebUploadPrepareEvent"),
     ];
     for (case_name, function_name) in delegated {
-        if let Some(fields) = result.get_mut(*case_name) {
-            let signature: String = format!("function {function_name}");
-            if let Some(fn_start) = content.find(&signature) {
-                let function_body = &content[fn_start..];
-                let fn_end = function_body
-                    .find("\nfunction ")
-                    .unwrap_or(function_body.len());
-                fields.extend(extract_payload_keys(&function_body[..fn_end]));
-            }
-        }
+        let fields = result
+            .get_mut(*case_name)
+            .unwrap_or_else(|| panic!("委托事件分支不存在：{case_name}（请同步删除委托条目）"));
+        let signature = format!("function {function_name}");
+        let fn_start = content
+            .find(&signature)
+            .unwrap_or_else(|| panic!("委托解析函数不存在：{function_name}"));
+        let function_body = &content[fn_start..];
+        let fn_end = function_body
+            .find("\nfunction ")
+            .unwrap_or(function_body.len());
+        fields.extend(extract_payload_keys(&function_body[..fn_end]));
     }
 
     result
