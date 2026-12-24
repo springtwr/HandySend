@@ -45,7 +45,7 @@
 
 - 终态发布前取消待发布节流帧；待发布帧在发布时刻重读最新聚合快照
 - 终态发布后抑制一切进度帧（防过期帧回跳）
-- 终态会话（含 MTA 发送）由注册表统一保留可见窗口（成功 3s / 失败与取消 5s），确保终态帧可算出 100% 而非 0%
+- 终态会话（含 MTA 发送）由注册表统一保留可见窗口（成功 `SUCCESS_VISIBLE_MS` / 失败与取消 `FAILURE_VISIBLE_MS`），确保终态帧可算出 100% 而非 0%
 
 ### 1.5 前台引导与前台状态
 
@@ -91,4 +91,4 @@
 - **意图载体**：`utils/WantAgentUtil.buildBackToFrontWantAgent(context, navigationTarget?, sessionId?)` 在 `Want.parameters` 写入 `handysend.navigate`（`transferCenter` / `sessionDetail`）；目标为 `sessionDetail` 且会话标识非空时另写 `handysend.sessionId`；缺省不传目标时保持既有无参调用兼容
 - **解析**：`EntryAbility.onCreate`（冷启动）/ `onNewWant`（热启动）解析 `want.parameters`，`transferCenter` 置位任务中心信号；`sessionDetail` 携带会话标识时置位详情信号，标识缺失则退回任务中心；信号为 `AppService` 的一次性深链（置位时触发变更总线），与分享 want 解析链路互不干扰
 - **消费**：`MainTabFloating` 在冷启动 `aboutToAppear` 与热启动订阅回调中消费该信号；两种落点都复用失败浮卡的跳转口径——先 `pathStack.clear(false)` 回到根、任务页签滚动位置归零并切到任务页签，详情落点再压入 `SessionDetailPage`，保证返回时落在任务列表而不是退出时所在页面；
-  会话已被回收时详情页按统一标识回退历史只读摘要；两者都不存在（如进程重启后残留的待确认通知）则退回任务中心；从通知进入前台时（不论落到任务中心还是详情），点击通知那一刻已存在的待确认请求不再补开详情页；点击之后新到达的请求仍正常进入详情；信号为一次性，消费即清空，不产生重复跳转或页面叠加
+  会话已被回收时详情页按统一标识回退历史只读摘要；两者都不存在（如进程重启后残留的待确认通知）则退回任务中心；从通知进入前台时（不论落到任务中心还是详情），点击通知那一刻已存在的待确认请求不补开详情页；点击之后新到达的请求仍正常进入详情；信号为一次性，消费即清空，不产生重复跳转或页面叠加

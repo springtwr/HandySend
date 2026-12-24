@@ -55,7 +55,7 @@ HandySend/
 │   │       │   ├── transfer/        # ★ 统一会话引擎（注册表 + 任务历史 + 三类注册表 + 协议适配器）
 │   │       │   └── repository/      # 按业务域拆分的 Repository（协议 I/O + 原生调用；详见 architecture/repositories.md）
 │   │       ├── viewmodel/           # @ObservedV2 视图模型（含 TransferCenterViewModel / SessionDetailViewModel）
-│   │       ├── model/               # 数据类型（详见 architecture/types.md）+ 设置默认值常量（SettingsDefaults，唯一事实来源）
+│   │       ├── model/               # 数据类型（详见 architecture/types.md）+ 设置默认值常量（SettingsDefaults，诊断详细日志开关除外）
 │   │       │   └── transfer/        # 统一会话领域模型（TransferSession / SessionHistory / Registries）
 │   │       ├── common/              # DesignTokens + Typography 响应式字号 + Breakpoints + ImmersiveTitleBar + LanguageConstants + LogDomains + LogLevels + LogFormat
 │   │       └── utils/               # 工具函数（Logger、格式化、校验、偏好读写等）
@@ -90,7 +90,7 @@ HandySend/
 - `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色；PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），使系统标题栏与页面背景一致
 - 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
-- 临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
+- 动态照片临时目录在 `onCreate` 清理；其余临时目录清扫与 MaterialIcons 字体注册延后到内容加载完成后执行（让出主线程，不参与首屏渲染）
 - 2in1 设备上约束窗口最小尺寸（480×640vp），并经 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆：关闭时记住窗口状态，下次启动按上次关闭时的状态恢复（自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
   - `onCreate` 初始化 `BackgroundTransferService`
@@ -126,7 +126,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 统一管理自定义弹窗，使用 `@Builder` + `openCustomDialog`（ComponentContent + wrapBuilder）模式。
 
 - **A/B 类弹窗**（标准确认/提示/输入）使用 DialogV2 系统预置组件，在各调用点组件内打开
-- **C 类弹窗**由 DialogService 承载：`showPinDialog`（autoCancel:false 禁止点击外部关闭，DialogV2 无等价能力）；操作列表、通用重命名等弹窗由各调用点组件自行实现
+- **C 类弹窗**由 DialogService 承载：`showPinDialog`（autoCancel:false 禁止点击外部关闭，DialogV2 无等价能力）、`showCloseConfirmDialog`（PC 关闭二次确认）、`showProtocolDisableConfirmDialog`（协议总开关关闭前的活跃传输确认，`ProtocolDisableGuard` 调用）与 `showWebServiceRestartConfirmDialog`（修改网页加密/端口时的重启确认）；操作列表、通用重命名等弹窗由各调用点组件自行实现
 - **轻提示**：`showCenterToast`（`showToast` + `Alignment.Center`）供非 UI 层告知一次即时结果，与弹窗复用同一份 UIContext
 
 ### 4.5 Logger — 统一日志模块
@@ -156,15 +156,15 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | TRANSFER | 0x0002 | SendRepository, ReceiveRepository, ReceiveTargets,<br>ReceiveDirectory, SendViewModel, SendContent, WebShareRepository 等（完整清单见注 1） |
 | NETWORK | 0x0003 | AppCore, NetworkSettingsSection |
 | SERVER | 0x0004 | ServerRepository |
-| SETTINGS | 0x0005 | SettingsRepository, PreferencesUtil, service/repository/FavoritesService, SettingsViewModel |
+| SETTINGS | 0x0005 | SettingsRepository, PreferencesUtil, service/repository/FavoritesService, service/repository/PortalSiteRepository, SettingsViewModel |
 | MTA | 0x0006 | service/mta/*、MtaRepository |
 
-> GENERAL 域另含 ImmersiveTitleBar、MainTabFloating、FileLocationUtil、FileTextUtil、UriPermission、CacheCleanupService。
+> GENERAL 域另含 ImmersiveTitleBar、MainTabFloating、FileLocationUtil、FileTextUtil、UriPermission、CacheCleanupService、AccessibilityUtil、OverlayCloseBus。
 >
 > **注 1**：TRANSFER 域适用模块完整清单：SendRepository, ReceiveRepository,
-> ReceiveTargets, ReceiveDirectory, SendViewModel, SendContent, WebShareRepository,
+> ReceiveTargets, ReceiveDirectory, SendViewModel, SendContent, SendTargetZone, WebShareRepository,
 > ShareLinkViewModel, RustWeb（网页传输 Rust 日志归并）, ChecksumRepository, GallerySaveService,
-> VideoThumbnailUtil, ImageThumbnailUtil, FileEntryThumb,
+> LivePhotoPreparer, LivePhotoService, VideoThumbnailUtil, ImageThumbnailUtil, FileEntryThumb,
 > service/transfer/*（会话引擎与协议适配器）, TransferCenterViewModel,
 > SessionDetailViewModel, SessionDetailPage, BackgroundTransferService, BackgroundAttentionNotifier。
 
@@ -172,9 +172,9 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 **规范约束**：全项目仅 Logger.ets 可直接 import hilog，其他文件必须通过 `getLogger()` 使用日志功能；禁止 `console.*` 输出。模块标签、TAG、域与级别规则的完整清单见 `docs/DEBUG_LOG_INVENTORY.md`。
 
-**文件日志与诊断页**：日志以 `service/log/DiagnosticLogService.ets` 写入沙箱双通道文件——`events`（始终只写 info 及以上，绝不写 debug）与 `detail`（始终写 info 及以上，详细日志开启时额外写 debug），各保留 current/previous 两段并限制容量（events 512KB/detail 2MB）。
+**文件日志与诊断页**：日志以 `service/log/DiagnosticLogService.ets` 写入沙箱双通道文件——`events`（始终只写 info 及以上，绝不写 debug）与 `detail`（始终写 info 及以上，详细日志开启时额外写 debug），各保留 current/previous 两段并限制容量（`EVENTS_MAX_BYTES` / `DETAIL_MAX_BYTES`）。
 `events` 作为关键日志兜底，debug 洪水不会挤掉它；页面固定读 `detail`，因此关闭详细日志时仍有 info，打开后继续追加 debug，不会切换数据源或变空。写入采用内存队列 + 批量 append，退后台、窗口销毁和正常退出时主动 flush；`EntryAbility.onCreate` 第一行初始化，覆盖首帧前的启动链路。
-启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。`AppCore` 仅保留最近 500 条内存回退，文件不可用时仍能显示临时日志。debug 写入受全局令牌桶限制（100 条/秒，突发 300 条），超限丢弃并在 detail 写入压制汇总，防止热点日志刷爆文件。
+启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。`AppCore` 仅保留固定条数上限的内存回退（见 `service/repository/AppCore.ets`），文件不可用时仍能显示临时日志。debug 写入受全局令牌桶限制（`DEBUG_BUDGET_PER_SECOND` / `DEBUG_BUDGET_BURST`），超限丢弃并在 detail 写入压制汇总，防止热点日志刷爆文件。
 
 诊断日志页只读文件尾部，按偏移增量刷新并滚动跟随（上滑暂停时浮出「回到底部」主色胶囊控件）。标题栏保留导出图标与溢出菜单；溢出菜单提供「日志设置」和「清空日志」。「日志设置」弹层内只有一个持久化 Toggle「记录详细日志」及说明，选择在重启后继续生效，可覆盖下次启动阶段的详细日志采集。
 导出把 events/detail 的 current/previous 四份文件 + `metadata.json`/`README.txt` 用 zlib 打包为 ZIP，Page 层仅调命令 + 按结果弹 Toast（严格 MVVM：VM 不碰 UIContext/fs/picker）。
@@ -190,8 +190,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 1. 接收会话成功终结 → 壳层 `MainTabFloating` 在「保存到相册」开启且会话声明 `canSaveToGallery` 时自动弹出保存弹窗（同一会话只提示一次；文本消息会话不提示）
 2. 媒体来源优先取协议适配器的 `getGalleryMediaFiles`（MTA 接收与网页上传），适配器未提供该能力时回退到接收侧一次性媒体信号（`ReceiveRepository.finishReceiveSession` 写入的 `pendingRecvMediaFiles`）
-3. 用户点击 SaveButton 授权后经 `GallerySaveService.saveMediaToGallery` 从 Download 最终位置读取媒体文件保存到相册
-4. 保存结果回写接收历史（fd-direct 下无沙箱副本，文件即交付物、保留于 Download）：整会话自动保存按会话前缀标记（`updateGallerySavedStatus`）；
+3. 用户点击 SaveButton 授权后经 `GallerySaveService.saveMediaToGallery` 从接收目录的最终位置读取媒体文件保存到相册（接收目录由 `ReceiveDirectory` 统一提供；默认 `Download/<包名>/`，可在设置中自定义）
+4. 保存结果回写接收历史（fd-direct 下无沙箱副本，文件即交付物、保留于接收目录）：整会话自动保存按会话前缀标记（`updateGallerySavedStatus`）；
    任务详情文件清单与接收历史条目的单文件菜单保存按条目 id（`updateGallerySavedStatusById`）或文件路径（`updateGallerySavedStatusByPath`）精确标记，避免同会话中未保存的文件被误标
 5. 单文件保存入口仅在**接收方向**、文件已成功落盘的图片 / 视频且非图库来源时提供；已保存过的条目保留该项但置灰为「已保存到相册」。点击保存项时与「打开所在位置」同口径探测源文件，文件缺失则提示「文件已被移动或删除」并中止。
    标记只表示曾经保存成功：应用未申请相册读取权限，无法检测用户随后是否从图库删除副本，源文件与相册副本相互独立
@@ -251,8 +251,8 @@ LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进�
 
 ## 5. Rust NAPI 层
 
-`handysend_core/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、上游类型隔离（`bridge/adapter/`）、NAPI 适配层（`napi/`，`napi` feature 门控）。
-核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件保证送达、高频进度事件可丢弃）、adapter 以纯函数隔离上游类型、幂等且错误语义明确。
+`handysend_core/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、部分上游类型适配与隔离（`bridge/adapter/`；桥接层其余模块仍有直接 `localsend` 类型依赖）、NAPI 适配层（`napi/`，`napi` feature 门控）。
+核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件保证送达、高频进度事件可丢弃）、adapter 以纯函数转换已纳入 adapter 的事件、错误与 DTO（上游类型尚未全部收敛到 adapter）、幂等且错误语义明确。
 
 模块结构、架构关键决策、zip_stream 约束、事件系统、进度追踪、Web Share 架构、fd-direct 收发、设备发现详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
 
@@ -344,7 +344,7 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 ### 8.2 主页面结构
 
-三大主页面顶部统一显示标题栏（标题随页签切换，层叠于内容之上；毛玻璃随内容滚动渐显），页内不再重复标题与页面级入口；主入口持有三个页签的真实滚动控制器、发送页视图模型与任务视图模型，经参数下传给内容组件。
+三大主页面顶部统一显示标题栏（标题随页签切换，层叠于内容之上；毛玻璃随内容滚动渐显），页内不重复标题与页面级入口；主入口持有三个页签的真实滚动控制器、发送页视图模型与任务视图模型，经参数下传给内容组件。
 
 主页面首帧只构建壳层（导航 + 标题栏 + 空页签容器）：`aboutToAppear` 仅做形态相关的轻量同步（偏好读取、深链消费），三个页签的重量级内容与 `initAppService`、接收服务器启动、视图模型订阅、页签滚动绑定，经 `onPageShow` 首次触发的一次性守卫延后到首帧之后执行。
 
@@ -392,7 +392,7 @@ MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与�
 | 页签 | 标题栏内容 | 动作实现 |
 |------|-----------|---------|
 | 发送 | 标题「发送」+ 结束端「更多」溢出入口（收纳「本机信息 / 常见问题 / 诊断日志」三项） | 本机信息 → 半模态；常见问题与诊断日志 → 路由栈 |
-| 任务 | 标题「任务」+ 文字型「多选」+「更多」溢出菜单；多选时改为「未选择 / 已选择 n 项」+「全选 / 取消全选、删除」 | 文件接收历史 → 路由栈；清空任务历史 → 视图模型；多选 → 视图模型 / 壳层确认弹窗；返回 → 退出多选 |
+| 任务 | 标题「任务」+ 文字型「多选」+「更多」溢出菜单；多选时切换为「未选择 / 已选择 n 项」+「全选 / 取消全选、删除」 | 文件接收历史 → 路由栈；清空任务历史 → 视图模型；多选 → 视图模型 / 壳层确认弹窗；返回 → 退出多选 |
 | 设置 | 标题「设置」，无入口 | — |
 
 设置页顶部显示标题栏，页内保留分组标题与既有分区顺序；分组构成、分区组件与半屏弹窗见 [architecture/settings-ui.md](architecture/settings-ui.md)。
@@ -442,26 +442,29 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 ### 8.6 空态
 
-空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。该组件为无状态展示件，仅依赖 `common/DesignTokens.ets`、颜色资源与 `model/Types.ets` 的通用类型，不引用视图模型、服务或页面模块；调用点只传文案与开关，不再各自内联字号、颜色、内边距与对齐。
+空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。该组件不引用视图模型、页面或业务服务，依赖 `common/DesignTokens.ets`、`common/Typography.ets`、`common/TypographyStore.ets`、`utils/ResourceUtil.ets`、`utils/AccessibilityUtil.ets` 等通用模块、颜色资源与 `model/Types.ets` 的通用类型；调用点只传文案、开关与入口配置，不各自内联字号、颜色、内边距与对齐。
 
 - **视觉基准**：主标题 `DesignTokens.regularFont.subtitleM` + `FontWeight.Medium` + `text_primary`；副提示 `DesignTokens.regularFont.bodyS` + `text_secondary`（条件引导类提示由 `hintColor` 传入语义色），两者间距 `DesignTokens.space.tiny`；水平方向始终居中，副提示缺省时不渲染
-- **占满高度**：`fillHeight` 开启时占满可用高度并垂直居中（仅诊断日志页使用）；空态需与列表首行同位时，由调用点在组件外挂该页的左右页边距与首元素顶部间距（文件接收历史页取 16vp，与主页、发送页、设置页同一口径）
+- **占满高度**：`fillHeight` 开启时占满可用高度并垂直居中（诊断日志页整页空态、收藏面板空态与发送页宽屏设备区空态使用）；空态需与列表首行同位时，由调用点在组件外挂该页的左右页边距与首元素顶部间距（文件接收历史页取 16vp，与主页、发送页、设置页同一口径）
 - **面板高度统一**：卡片型空态的面板最小高度统一取 `DesignTokens.size.emptyStateMinHeight`(120vp)，使高度不随文案行数与窗口宽度（窄屏折行）变化。非卡片型空态不套卡片，由所在容器按内容高度或整段居中排布（如 Web 分享页整段居中、会话详情时间线按内容高度）
 - **可选地址入口**：`linksHint` 提供说明文案，`links` 传入地址条目（名称 + 完整地址）；地址区在操作入口之后（无操作入口时位于空态文案之后），以说明文案 + 每条地址两行（名称在上、完整地址在下）展示，说明文案与名称用三级文字色、地址用蓝色、长地址允许任意字符折行，整块可点击；
   打开方式由调用点通过 `onLinkClick` 决定。发送页空态的副提示分行列出可能原因，并在语义边界显式换行、不在句中折行；
   LocalSend 来源空态与有已启用设备来源的多来源全空总空态给出客户端下载入口（标签「下载 LocalSend」及国内加速地址，下载页内同时声明可访问时优先从官方地址下载），无已启用设备来源的总空态不附下载入口，副提示与顶部禁用提示同义或互补
-- **卡片按该页条目形态跟随**：`useCard` 开启时套用与同页条目同款卡片（`radius.lg` + 1vp `border_light` 边框 + `card_background` 背景）；左右内边距与条目文字对齐取 16vp，上下取 32vp。条目是卡片的页面（任务页、网络接口半模态、文件接收历史页、发送页设备区）开启；
-  条目非卡片的页面（诊断日志页）、页面背景上的整段空态（Web 分享页）与已被卡片包裹的空态（会话详情时间线）保持关闭，避免第二层卡片与双重内边距。
+- **卡片按该页条目形态跟随**：`useCard` 开启时套用与同页条目同款卡片（`radius.lg` + 1vp `border_light` 边框 + `card_background` 背景）；左右内边距与条目文字对齐取 16vp，上下取 32vp。条目是卡片的场景（任务页、设置页与网页设置的网络接口半模态、文件接收历史页、发送页设备区常规空态）开启；
+  条目非卡片的场景（诊断日志页、收藏面板）、页面背景上的整段空态（Web 分享页）、已被卡片包裹的空态（会话详情时间线）与宽屏设备区外层已绘制卡片的空态保持关闭，避免第二层卡片与双重内边距。
 
 调用点：
 
 | 位置 | 文件 | useCard | fillHeight |
 |------|------|---------|------------|
 | 任务页列表行级空态 | `views/transfer/TransferCenterList.ets` | 是 | 否 |
-| 网络接口半模态空态 | `views/settings/NetworkSettingsSection.ets` | 是 | 否 |
+| 设置页网络接口半模态空态 | `views/settings/NetworkSettingsSection.ets` | 是 | 否 |
+| 网页设置网络接口半模态空态 | `views/settings/WebSettingsSection.ets` | 是 | 否 |
 | 文件接收历史页空态（与列表首行同位） | `pages/ReceiveHistoryPage.ets` | 是 | 否 |
 | 诊断日志页整页空态 | `pages/HttpLogsPage.ets` | 否 | 是 |
-| 发送页设备区空态（带条件引导）与无来源空态 | `components/send/SendTargetZone.ets` | 是 | 否 |
+| 发送页设备区常规空态（带条件引导）与无来源空态 | `components/send/SendTargetZone.ets` | 是 | 否 |
+| 发送页设备区宽屏空态（外层自绘满栏卡片） | `components/send/SendTargetZone.ets` | 否 | 是 |
+| 收藏面板空态 | `views/FavoriteDevicesSheet.ets` | 否 | 是 |
 | Web 分享页段落内空态 | `pages/ShareLinkPage.ets` | 否 | 否 |
 | 会话详情时间线空态 | `views/transfer/SessionTimeline.ets` | 否 | 否 |
 
@@ -509,8 +512,8 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 - 发送页：`SendViewModel` 点击设备即创建会话并发送，不维护单/多目标模式与内联进度；暂存内容默认保留（可选「发送成功后自动清空暂存」与「点击设备发送后自动进入任务详情」）
 - 跨页面共享 URIs：`setPendingSharedUris`/`consumePendingSharedUris` inbox
 - 持久化偏好：`PreferencesUtil` 按用途分三个**相互独立的存储文件**——应用设置（含设备身份、网络名单、收藏）`handysend_settings`、任务历史 `handysend_session_history`、文件接收历史 `handysend_receive_history`（历史为高频写且体积随条目增长，与设置的低频小写入隔离）；
-  全部设置项默认值集中定义于 `model/SettingsDefaults.ets`（默认值唯一事实来源，Repository 初始值/回退值、ViewModel 初始值与「恢复默认」、视图层非默认值判断均引用该常量）
-- 历史保留容量与存储：任务历史目标 750 条（`SESSION_HISTORY_CAPACITY`）、硬上限 1000 条（`SESSION_HISTORY_MAX_ENTRIES`），文件接收历史 `RECEIVE_HISTORY_CAPACITY = 5000`（文件），集中定义于 `model/HistoryCapacity.ets`（唯一事实源）；
+  除诊断日志页的「记录详细日志」独立持久化开关（默认值由 `DiagnosticLogService.ets` 的持久化读取与 `Logger.ets` 的 `BuildProfile.DEBUG` 回退决定）外，其余设置项默认值集中定义于 `model/SettingsDefaults.ets`（默认值唯一事实来源，Repository 初始值/回退值、ViewModel 初始值与「恢复默认」、视图层非默认值判断均引用该常量）
+- 历史保留容量与存储：任务历史目标 `SESSION_HISTORY_CAPACITY`（条）、硬上限 `SESSION_HISTORY_MAX_ENTRIES`，文件接收历史 `RECEIVE_HISTORY_CAPACITY`（文件），集中定义于 `model/HistoryCapacity.ets`（唯一事实源）；
   两者**计数单位不同且不可换算**（任务历史按会话、接收历史按文件），接收历史定位为「最近文件快捷入口」而非完整传输档案。分段存储的段键布局、裁剪与旧布局兼容、内容版本号 `getHistoryRevision` 的语义见 [architecture/session-engine.md](architecture/session-engine.md) §5
 
 ## 10. 权限
@@ -523,13 +526,14 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 | `ohos.permission.ACCESS_BLUETOOTH` | BLE 广播/扫描/GATT Server/GATT Client（MTA 主流程收发） |
 | `ohos.permission.KEEP_BACKGROUND_RUNNING` | dataTransfer 长时任务（后台传输服务，见 §4.7） |
 | `ohos.permission.FILE_ACCESS_PERSIST` | Picker URI 授权持久化（任务历史中的文件在临时授权过期 / 应用重启后仍可读取，见 [user-file-access](architecture/user-file-access.md)） |
+| `ohos.permission.SET_WINDOW_TRANSPARENT` | PC/2in1 与平板自由窗口设置主窗口容器背景色（系统标题栏底色），normal 级系统授权、API 20+（见 [shell-and-titlebar](architecture/shell-and-titlebar.md) §3） |
 
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
 除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.11）查询。后台传输的实况进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
 通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「接收与发送」分组：
 未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，
-点击改为跳转系统设置的本应用详情页，返回应用时重新回查状态。
+点击跳转系统设置的本应用详情页，返回应用时重新回查状态。
 
 注册的 skill：主屏启动 (`ohos.want.action.home`) + 系统分享接收 (`ohos.want.action.sendData/sendMultipleData`)
 
@@ -538,7 +542,7 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 - **传输**：文件传输、图片传输、剪贴板共享、文本发送、传输取消、HTTPS 加密传输、校验和（SHA-256）、传输保真（局域网与互传联盟两条链路均采集并在接收端还原源文件修改时间）、后台续传（后台存在活跃传输时申请或保持 dataTransfer 长时任务并以实况通知展示聚合进度，覆盖 LocalSend 收发、MTA 收发与 Web 下载批次/上传；
   网页访问只续期 5 分钟有界保活；删通知即取消全部传输，见 §4.7）
 - **发现**：UDP 组播 + HTTP 子网扫描设备发现、收藏设备
-- **用户文件访问**：各入口单次选择上限 100（文件、图库两个 Picker 入口），Picker URI 选择后持久化授权、访问前激活，暂存句柄在发送、校验和与网页分享间复用（详见 [architecture/user-file-access.md](architecture/user-file-access.md)）
+- **用户文件访问**：各入口单次选择上限由 `MAX_PICK_SELECT_NUMBER` 统一控制（文件、图库两个 Picker 入口），Picker URI 选择后持久化授权、访问前激活，暂存句柄在发送、校验和与网页分享间复用（详见 [architecture/user-file-access.md](architecture/user-file-access.md)）
 - **网页**：网页传输总开关 + 允许上传子开关（总开关控制自研网页服务，与 LocalSend 服务器生命周期无关）、二维码 + Web Send 浏览器下载（网页鸿蒙高保真风格 + 手动文本内联预览；页头可切换主题与语言，偏好保存在浏览器本地）、Web Upload（浏览器上传文件 / 发送文本，支持把文件拖入页面；
   仅文本按文本消息、混合内容按文本文件发送）、网页独立加密传输（HTTPS）、本次访问码（6 位数字，分享面板展示）、仅影响展示地址的网络接口筛选与面板地址选择器（多接口时区分热点与 Wi-Fi，并提示所选网络接口需与他人处于同一网络）、端口（默认 53310，可自定义，占用时回退临时端口且实际端口仅在本次进程内复用）；
   网页下载批次经统一会话注册表展示，扫码或通过访问码的下载直接放行（只记访问日志），下载批次可在任务页结束；网页上传仍按上传免确认开关在任务页确认

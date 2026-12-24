@@ -64,6 +64,13 @@
 | `nativeGetInterfaceMac(interfaceName)` | 读取指定网络接口的硬件地址（MAC，形如 `AA:BB:CC:DD:EE:FF`；接口不存在或读取失败返回空串），经 `getifaddrs` 取 `AF_PACKET` 地址。<br>MTA 发送端用于取本机 P2P 设备地址填入 `P2pInfo.mac`（小米端会校验该值，详见 MTA 文档 §4.2） |
 | `nativeMtaFetchThumbnail(goIp, port, taskId, targetDir, maxBytes)` | 接收确认阶段拉取 MTA 发送端缩略图；失败返回空串且不阻断接收 |
 | `nativeMtaReceiveDownload(goIp, port, taskId, targetDir, ...)` | 参数与行为见注 4 |
+| `nativeLivePhotoInspect(path)` | 同步检测单文件动态照片，返回图片/视频偏移与封面时间 |
+| `nativeLivePhotoSplit(path, outDir)` | 按偏移拆分动态照片为图片与视频（异步） |
+| `nativeLivePhotoSplitSync(path, outDir)` | 同步拆分动态照片（供同步接收链路使用） |
+| `nativeLivePhotoWriteGoogle(imagePath, videoPath, outputPath, stillTimeMs, microVideo)` | 写入 Google Motion Photo |
+| `nativeLivePhotoWriteOpenHarmony(imagePath, videoPath, outputPath, stillTimeMs)` | 写入 OpenHarmony 动态照片 |
+| `nativeLivePhotoWriteOppo(imagePath, videoPath, outputPath, stillTimeMs)` | 写入 OPPO O-Live Photo |
+| `nativeLivePhotoWriteVivo(imagePath, videoPath, outputPath, stillTimeMs, width, height)` | 写入 vivo 新单文件 Live Photo |
 | `onBridgeEvent(type, handler)` / `offBridgeEvent(type, handler)` | 类型化事件订阅（按事件类型 on/off 分发） |
 | `verifyNativeVersion()` | 验证原生库版本兼容性 |
 | `getNativeLibraryVersion()` | 获取原生库版本号 |
@@ -122,9 +129,29 @@ bridge/                  # 桥接层（纯逻辑，不依赖 runtime/NAPI，可�
   ├── temp_workspace.rs   # 接收临时区路径、按协议子目录、提交与清理
   ├── engine.rs           # StateAction + apply_actions 纯函数状态变更
   ├── identity.rs         # init/安全上下文/网络信息/哈希/取消令牌/日志工具
-  ├── server.rs           # 服务器生命周期 + 传输决策 + WebSend（含事件循环 task）
-  ├── client.rs           # HTTP 客户端操作（发送、注册、取消、clientInfo、下载）
+  ├── server.rs           # 服务器生命周期 + 传输决策 + 内部事件处理（含事件循环 task）
+  ├── client.rs           # HTTP 客户端操作（发送、注册、取消、clientInfo）
   ├── discovery.rs        # 发现生命周期 + 扫描 + 设备查询（含事件循环 task）
+  ├── config.rs           # 配置 JSON 字段解析辅助（缺失取默认值、类型/取值不符报错）
+  ├── throttle.rs         # 发送/接收/下载共用的进度推送节流器
+  ├── livephoto/          # 动态照片格式核心：检测、拆分与四类目标格式写入
+  │   ├── mod.rs          # 动态照片检测/拆分/写入入口与错误定义
+  │   ├── jpeg.rs         # JPEG 段解析与 XMP/EXIF 写入
+  │   ├── motionphoto.rs  # Google Motion Photo 检测与写入
+  │   ├── mp4.rs          # MP4 边界识别与 OpenHarmony 尾标编解码
+  │   ├── openharmony.rs  # OpenHarmony 动态照片读写
+  │   ├── oppo.rs         # OPPO O-Live 写入
+  │   ├── vivo.rs         # vivo 新单文件写入
+  │   └── types.rs        # LivePhotoInfo / SplitResult / WriteResult
+  ├── web/                # 自研 Web 分享服务（与 LocalSend/MTA 同级、端口独立）
+  │   ├── mod.rs          # 模块声明与子模块说明
+  │   ├── caps.rs         # 能力快照纯类型（GET /caps 响应体）
+  │   ├── i18n.rs         # 浏览器单页三语文案（GET /i18n.json）
+  │   ├── session.rs      # 下载 token 会话与共享文件表
+  │   ├── upload.rs       # 上传 token 会话（每客户端独立槽）
+  │   ├── server.rs       # 独立 hyper 服务（路由、下载/上传、门禁与 SSE）
+  │   ├── runtime.rs      # 服务生命周期、状态归属与事件转发
+  │   └── zip_plan.rs     # ZIP 长度计划与条目时间等纯计算
   ├── mta/                # MTA 发送端 TLS/WS/HTTP/ZIP 服务器 + 接收端 Rust 主导下载（工程自有代码）
   │   ├── mod.rs          # 服务器生命周期（start/stop、配置解析、事件发射）
   │   ├── protocol.rs     # 应用层消息纯函数（构造/解析/JSON、status 判定）
@@ -133,19 +160,21 @@ bridge/                  # 桥接层（纯逻辑，不依赖 runtime/NAPI，可�
   │   ├── receive.rs      # 接收端 Rust 主导下载（reqwest + 流式解压 + 临时区提交 + 进度/取消/未提交清理）
   │   ├── ws.rs           # WS 连接上的 MTA 状态机
   │   └── server.rs       # hyper + tokio-rustls TLS 服务器（/websocket 升级、/download 流式 ZIP）
-  └── adapter/            # 上游类型隔离
-      ├── server.rs       # ServerEventV2/InternalEvent → (BridgeEvent, Vec<StateAction>)
+  └── adapter/            # 部分上游事件/错误类型适配（其余模块仍有直接 localsend 依赖）
+      ├── server.rs       # ServerEventV2 → (BridgeEvent, Vec<StateAction>)（InternalEvent 由 bridge/server.rs 处理）
       ├── multicast.rs    # MulticastEvent/DiscoveryEvent → BridgeEvent
       ├── client.rs       # ClientError → BridgeError
-      └── types.rs        # DTO 定义 + 上游↔DTO 转换（纯函数）
+      └── types.rs        # DTO 定义 + 部分上游类型↔DTO 转换（纯函数）
 napi/                    # NAPI 适配层（napi feature 门控，按入口域组织）
   ├── env.rs              # NapiEnv（OnceLock 持有 Runtime + BridgeState + event_rx）
   ├── event_forwarder.rs  # 事件转发（napi_threadsafe_function，按事件类型分发）
   ├── identity.rs         # init/安全上下文/哈希 NAPI 入口
-  ├── server.rs           # 服务器/传输决策/WebSend NAPI 入口
-  ├── client.rs           # 发送/接收/取消/注册 NAPI 入口
+  ├── server.rs           # 服务器/传输决策 NAPI 入口
+  ├── client.rs           # 发送/取消/clientInfo NAPI 入口
   ├── discovery.rs        # 发现 NAPI 入口
-  ├── mta.rs              # MTA 发送端服务器启停 + 接收端 Rust 主导下载 NAPI 入口（nativeMtaStartServer/StopServer/ReceiveDownload）
+  ├── web.rs              # 自研网页服务 NAPI 入口（启停/文件表/上传目标/上传会话决策/下载取消）
+  ├── mta.rs              # MTA 发送端服务器启停/拒绝对端 + 接收端缩略图/下载 + 本机接口 MAC NAPI 入口
+  ├── livephoto.rs        # 动态照片检测/拆分与四类写入 NAPI 入口
   └── mod.rs              # #[napi] 对象结构 + 模块声明
 ```
 
@@ -162,8 +191,8 @@ napi/                    # NAPI 适配层（napi feature 门控，按入口域�
 
 - **runtime 归 NAPI 层**：`NapiEnv::global()`（OnceLock）持有 tokio Runtime（multi_thread, 4 workers）+ `&'static Arc<Mutex<BridgeState>>` + `event_rx`。桥接层函数通过参数接收 `Arc<Mutex<BridgeState>>` 或 `&Mutex<BridgeState>`，不感知 runtime
 - **事件流**：`init` 时创建 `mpsc::channel::<BridgeEvent>`，sender 注入 `state.event_tx`，receiver 存入 `NapiEnv.event_rx`；`register_event_callback` spawn 消费任务，逐事件序列化（`{"type":"...","payload":{...}}`）经 `napi_threadsafe_function` 投递到 ArkTS 主线程
-- **事件循环 task**：`start_server`/`start_discovery_v2`/`spawn_web_send_event_task` spawn 的事件循环 JoinHandle 存于 BridgeState，`stop_server`/`stop_discovery` 时 abort
-- **adapter 隔离上游类型**：上游 `ServerEventV2` 变更时只需修改 `adapter/server.rs`（match 穷尽检查引导适配）；`adapt_xxx(event) -> (Option<BridgeEvent>, Vec<StateAction>)` + `apply_actions(&mut BridgeState, actions)` 为纯函数，零网络零 runtime 可单测
+- **事件循环 task**：`bridge/server.rs` 与 `bridge/discovery.rs` 的事件循环 JoinHandle 分别存于 `BridgeState`，`stop_server`/`stop_discovery` 时 abort；网页服务的服务/转发/清扫任务由其 `bridge/web/runtime.rs` 独立管理
+- **adapter 适配部分上游类型**：当前部分事件、错误与 DTO 经 `adapter` 转换（如 `ServerEventV2` 变体适配集中在 `adapter/server.rs`，其变更通常只需改该文件；`InternalEvent` 由 `bridge/server.rs` 处理）；桥接层其余模块仍直接引用 `localsend` 类型，尚未全部收敛到 `adapter`。`adapt_xxx(event) -> (Option<BridgeEvent>, Vec<StateAction>)` + `apply_actions(&mut BridgeState, actions)` 为纯函数，零网络零 runtime 可单测
 - **桥接层函数命名**：无 `do_` 前缀、无 `_facade` 后缀，函数名即公共 API 名
 - **幂等性与错误语义**：重复 `start_server` 返回 `AlreadyRunning`；未启动 `stop_server` 幂等 Ok；重复/竞态 `accept_transfer` 返回 `SessionExpired`。`BridgeError::code()` 给出机器可判定编码（展示文本不变，跨语言分支用；NAPI 透出消费尚未闭环）
 
@@ -222,11 +251,11 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 单文件 `GET /web/download`：按 token 查快照归属后下发；fd 内容源在换表时由保留区 `dup` 私有副本、请求定位时再复制一份消费（`pread` 显式偏移直读，同一文件可重复/并发下载），路径内容源走文件流式读；支持 Range 分片。
   同 `token + fileId + dl`（`dl` 为页面每次触发下载生成的尝试标识）的并发/重试 Range 流由 `SingleFileDownload`（`single_downloads`）聚合共享覆盖与取消：整包/`bytes=0-` 启动任务，纯分片归并到该任务、不单独建任务或误取消，全部覆盖完整才成功收口，空闲宽限/取消语义与 ZIP 批次一致。应用取消按该键登记取消墓碑（`cancelled_single`，与 `PENDING_BATCH_TTL` 同量级），旧 `dl` 的整包/Range 自动重试返回 410 并中止活动连接；用户重新点击下载生成新 `dl` 正常建立新任务。
 - 多文件 `POST /web/download-batch` 登记选中文件（或 `all=true`）→ `GET /web/download-batch?batch=` 流式 ZIP；ZIP 条目以文件名去重、不预打包、不落临时文件。`PendingZipBatch` 在 POST 登记时冻结文件清单、条目布局与字节区间计划，后续同 `batchId` 请求及换表后重试统一使用该冻结计划，不随文件表刷新漂移；批次在 5 分钟 TTL 内可重复请求；
-  整包/`bytes=0-` 流启动任务，同批次并发/重试的 `Range` 流并入同一 `BatchDownload` 协调状态（按 ZIP 逻辑字节区间去重汇总已交付覆盖）；单流（含客户端主动断开）只减少活动流，不再把整个任务标为取消，全部流结束后进入空闲宽限（`BATCH_IDLE_GRACE`，覆盖浏览器下载确认弹窗停留与下载管理器重连空档），宽限内同批次新流可保活同一任务，到期仍无活动流才收口为取消/失败；所有流合计覆盖完整 ZIP 后只成功收口一次，进度/文件完成按覆盖映射单调上报。应用取消置位冻结批次的共享取消标志并立即终结协调状态：同 batchId 后续 GET/Range 重试一律 410 拒绝，活动流看到取消标志后以响应体错误中止连接，只发一次取消终态；重新点击下载登记新 batchId 不受旧批次取消影响。
+  整包/`bytes=0-` 流启动任务，同批次并发/重试的 `Range` 流并入同一 `BatchDownload` 协调状态（按 ZIP 逻辑字节区间去重汇总已交付覆盖）；单流（含客户端主动断开）只减少活动流，不把整个任务标为取消，全部流结束后进入空闲宽限（`BATCH_IDLE_GRACE`，覆盖浏览器下载确认弹窗停留与下载管理器重连空档），宽限内同批次新流可保活同一任务，到期仍无活动流才收口为取消/失败；所有流合计覆盖完整 ZIP 后只成功收口一次，进度/文件完成按覆盖映射单调上报。应用取消置位冻结批次的共享取消标志并立即终结协调状态：同 batchId 后续 GET/Range 重试一律 410 拒绝，活动流看到取消标志后以响应体错误中止连接，只发一次取消终态；重新点击下载登记新 batchId 不受旧批次取消影响。
   进度准确性与背压：单块送入响应体通道后即记账，因此响应体通道容量限制为 1 块（`BODY_CHANNEL_CAPACITY`），发送等待可被取消标志/客户端断开打断并带停滞超时；避免多 Range 并发时每流预刷多块导致应用任务进度明显领先下载管理器实际下载进度，也保证取消能及时停下阻塞写线程。
   探测请求可能读完小 ZIP 而看起来成功，因此无论整包/分片成败都保留批次到 TTL 过期，供下载管理器重试；取消的批次保留取消标记到 TTL 过期，期间后续请求按已取消拒绝。
   ZIP 流读取源文件统一走显式偏移（`FileExt::read_at`）：`dup` 副本与原 fd 共享打开文件描述及偏移，禁止在并发可重入的下发路径使用 `seek` 或顺序 `read`，否则同批次并发流（重试/分片）会互相改写偏移导致交错或提前 EOF（`zip 源文件长度不足`）。
-  `Range` 区间完全落在单个 `Stored` 条目数据区时走纯数据直读快速路径（按显式偏移读源文件切片），不再从 ZIP 头重放前缀；跨本地头/数据描述符/中央目录的区间回退完整 ZIP 生成路径，字节结果与完整 ZIP 等价。
+  `Range` 区间完全落在单个 `Stored` 条目数据区时走纯数据直读快速路径（按显式偏移读源文件切片），不从 ZIP 头重放前缀；跨本地头/数据描述符/中央目录的区间回退完整 ZIP 生成路径，字节结果与完整 ZIP 等价。
 - ZIP 使用 `Stored`，发响应头前按条目名/大小精确计算 `Content-Length`（含 Zip64），浏览器下载管理器因此能显示百分比；条目时间取源文件本地时间，单个文件 ≥4GB 使用 `large_file`。
 - 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`（`batchId` 为任务主键）：`Started`/`Ended` 由协调状态按整包流启动与覆盖完成/空闲宽限统一发出一次；分片 `Range` 在任务已启动后贡献进度但不单独建任务，纯分片且从未有整包/`bytes=0-` 流时不建任务也不发孤儿终态；事件在锁外按 FIFO 单发送者出队，避免持锁阻塞；任务取消调用 `cancel_web_download`（`WebServiceState::cancel_download_batch`：优先取消 `zip_batches` 协调状态并标记待下载批次，其次按单文件任务登记取消墓碑，未命中回退 `active_batches`），取消立即终结并只发一次取消终态，旧流结束不会补发误杀新任务，同批次/旧尝试的后续请求由取消状态拒绝。
 - 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
@@ -281,7 +310,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
   同标签页按持久化 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；同一分享才按 token 恢复：待确认期间保持发送入口禁用，已接受但刷新后无法续传时结束会话并提示重新发送；
   上传顺序直传（XHR 看进度），文件与文本合并为一次上传：仅文本时 `message.txt` 携带 `preview`（文本消息），混合内容时文本作为 `message.txt` 随文件发送（文本文件）
 - 建会话立即返回 202，页面轮询 `/web/upload-status` 等待确认：待确认时提示「等待对方确认」，接受后开始逐文件上传，拒绝/超时/取消等终止原因随状态查询 404 JSON 或 SSE `session-end` 下发并按原因码提示（如拒绝显示「对方拒绝接收」，等待确认超时显示确认超时指引，空闲中断/保存失败/大小不符各有对应提示）；
-  每次发送开始先清掉上一次遗留的提示；会话终结或上传失败时保留已选文件并将各文件进度条归零，旧请求迟到的进度事件与重试不再影响页面与后续发送
+  每次发送开始先清掉上一次遗留的提示；会话终结或上传失败时保留已选文件并将各文件进度条归零，旧请求迟到的进度事件与重试不影响页面与后续发送
 - 页头可切换主题（跟随系统/浅色/深色）与语言（简体/繁体/英文），偏好存于浏览器 `localStorage`
 - 下载页支持多选 + zip 批次：单文件直接下载，多文件由服务端统一 zip；浏览器用精确 `Content-Length` 显示进度；点击整行或复选框均可勾选，Shift 连选按展示顺序处理整段，Ctrl/Cmd+A 全选、Esc 取消全选（输入控件与预览正文内保留原生快捷键）；文件名可拖选或长按复制，触屏仅从复选框起手才能滑选多行；
   窄屏与触屏下文件名换行完整展示；文件列表经 SSE `/web/events` 感知变化后静默重拉完整文件表，实时更新并短暂提示「文件列表已更新」
