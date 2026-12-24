@@ -448,105 +448,108 @@ export struct PortalPage {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
-      Row() {
-        Text($r('app.string.portal_need_login'))
-          .fontSize(DesignTokens.regularFont.bodyM)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.inputNeedLogin })
-          .responseRegion({
-            x: -8,
-            y: -14,
-            width: 52,
-            height: DesignTokens.size.thumbSm
-          })
-          .onChange((isOn: boolean): void => {
-            this.inputNeedLogin = isOn;
-          })
-          .id('portal_need_login_toggle')
-      }
-      .width('100%')
-      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .alignItems(VerticalAlign.Center)
-      .accessibilityGroup(true, {
-        stateControllerId: 'portal_need_login_toggle',
-        actionControllerId: 'portal_need_login_toggle'
-      })
+      Column() {
+        Row() {
+          Text($r('app.string.portal_need_login'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.inputNeedLogin })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
+            .onChange((isOn: boolean): void => {
+              this.inputNeedLogin = isOn;
+            })
+            .id('portal_need_login_toggle')
+        }
+        .width('100%')
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'portal_need_login_toggle',
+          actionControllerId: 'portal_need_login_toggle'
+        })
 
-      Row() {
-        Text($r('app.string.portal_large_file'))
-          .fontSize(DesignTokens.regularFont.bodyM)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.inputLargeFile })
-          .responseRegion({
-            x: -8,
-            y: -14,
-            width: 52,
-            height: DesignTokens.size.thumbSm
-          })
-          .onChange((isOn: boolean): void => {
-            this.inputLargeFile = isOn;
-          })
-          .id('portal_large_file_toggle')
-      }
-      .width('100%')
-      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .alignItems(VerticalAlign.Center)
-      .accessibilityGroup(true, {
-        stateControllerId: 'portal_large_file_toggle',
-        actionControllerId: 'portal_large_file_toggle'
-      })
+        Row() {
+          Text($r('app.string.portal_large_file'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.inputLargeFile })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
+            .onChange((isOn: boolean): void => {
+              this.inputLargeFile = isOn;
+            })
+            .id('portal_large_file_toggle')
+        }
+        .width('100%')
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'portal_large_file_toggle',
+          actionControllerId: 'portal_large_file_toggle'
+        })
 
-      Row() {
-        Text($r('app.string.portal_badge_temporary'))
-          .fontSize(DesignTokens.regularFont.bodyM)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.inputTemporary })
-          .responseRegion({
-            x: -8,
-            y: -14,
-            width: 52,
-            height: DesignTokens.size.thumbSm
-          })
-          .onChange((isOn: boolean): void => {
-            this.inputTemporary = isOn;
-          })
-          .id('portal_temporary_toggle')
-      }
-      .width('100%')
-      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .alignItems(VerticalAlign.Center)
-      .accessibilityGroup(true, {
-        stateControllerId: 'portal_temporary_toggle',
-        actionControllerId: 'portal_temporary_toggle'
-      })
+        Row() {
+          Text($r('app.string.portal_badge_temporary'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.inputTemporary })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
+            .onChange((isOn: boolean): void => {
+              this.inputTemporary = isOn;
+            })
+            .id('portal_temporary_toggle')
+        }
+        .width('100%')
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'portal_temporary_toggle',
+          actionControllerId: 'portal_temporary_toggle'
+        })
 
-      Row() {
-        Text($r('app.string.portal_badge_p2p'))
-          .fontSize(DesignTokens.regularFont.bodyM)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.inputP2p })
-          .responseRegion({
-            x: -8,
-            y: -14,
-            width: 52,
-            height: DesignTokens.size.thumbSm
-          })
-          .onChange((isOn: boolean): void => {
-            this.inputP2p = isOn;
-          })
-          .id('portal_p2p_toggle')
+        Row() {
+          Text($r('app.string.portal_badge_p2p'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.inputP2p })
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
+            .onChange((isOn: boolean): void => {
+              this.inputP2p = isOn;
+            })
+            .id('portal_p2p_toggle')
+        }
+        .width('100%')
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'portal_p2p_toggle',
+          actionControllerId: 'portal_p2p_toggle'
+        })
       }
       .width('100%')
-      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .alignItems(VerticalAlign.Center)
-      .accessibilityGroup(true, {
-        stateControllerId: 'portal_p2p_toggle',
-        actionControllerId: 'portal_p2p_toggle'
-      })
 
       if (this.errorText.length > 0) {
         Text(this.errorText)

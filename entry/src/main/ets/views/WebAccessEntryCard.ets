@@ -326,8 +326,8 @@ export struct WebAccessEntryCard {
           .padding({
             left: DesignTokens.space.md,
             right: DesignTokens.space.md,
-            top: DesignTokens.space.mini,
-            bottom: DesignTokens.space.mini
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
           })
           // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
           .backgroundColor($r('app.color.brand_solid'))
