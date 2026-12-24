@@ -42,15 +42,15 @@ hdc shell hilog | grep "HandySend:"
 | TRANSFER | 0x0002 | SendRepository、ReceiveRepository、ReceiveTargets、SendViewModel、SendContent、WebShareRepository 等（完整清单见注 1） |
 | NETWORK | 0x0003 | AppCore、NetworkSettingsSection |
 | SERVER | 0x0004 | ServerRepository |
-| SETTINGS | 0x0005 | SettingsRepository、PreferencesUtil、FavoritesService、SettingsViewModel |
+| SETTINGS | 0x0005 | SettingsRepository、PreferencesUtil、FavoritesService、PortalSiteRepository、SettingsViewModel |
 | MTA | 0x0006 | service/mta/*、MtaRepository |
 
-> GENERAL 域另含 ImmersiveTitleBar、MainTabFloating、FileLocationUtil、FileTextUtil、UriPermission。
+> GENERAL 域另含 ImmersiveTitleBar、MainTabFloating、FileLocationUtil、FileTextUtil、UriPermission、CacheCleanupService、AccessibilityUtil、OverlayCloseBus。
 >
 > **注 1**：TRANSFER 域适用模块完整清单：SendRepository、ReceiveRepository、
-> ReceiveTargets、SendViewModel、SendContent、WebShareRepository、ShareLinkViewModel、
+> ReceiveTargets、ReceiveDirectory、SendViewModel、SendContent、SendTargetZone、WebShareRepository、ShareLinkViewModel、
 > RustWeb（NativeBridge 内的网页传输 Rust 日志归并）、ChecksumRepository、GallerySaveService、
-> VideoThumbnailUtil、ImageThumbnailUtil、FileEntryThumb、service/transfer/*（会话引擎与协议适配器）、
+> LivePhotoPreparer、LivePhotoService、VideoThumbnailUtil、ImageThumbnailUtil、FileEntryThumb、service/transfer/*（会话引擎、协议适配器与临时区清扫）、
 > TransferCenterViewModel、SessionDetailViewModel、SessionDetailPage、BackgroundTransferService、
 > BackgroundAttentionNotifier。
 
@@ -134,17 +134,17 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 
 - 位置：应用沙箱 `filesDir/diagnostics/`
 - 文件：
-  - `events-current.log` / `events-previous.log`：info/warn/error/fatal，始终写入，绝不写 debug，单文件上限 512KB
-  - `detail-current.log` / `detail-previous.log`：始终写 info+；详细日志开启时额外写 debug，单文件上限 2MB
+  - `events-current.log` / `events-previous.log`：info/warn/error/fatal，始终写入，绝不写 debug，单文件上限 `EVENTS_MAX_BYTES`
+  - `detail-current.log` / `detail-previous.log`：始终写 info+；详细日志开启时额外写 debug，单文件上限 `DETAIL_MAX_BYTES`
 - 时间：本地时区 ISO 8601，带偏移（如 `2026-11-01T03:48:47.184+08:00`），不是 UTC `Z`
 - 行格式：`<本地 ISO 时间> [<级别>] [<模块标签>] <正文>`
-- 写入：内存队列 + 每 500ms 批量 append；warn/error/fatal 立即 flush；退后台、窗口销毁、正常退出主动 flush
+- 写入：内存队列 + 按 `FLUSH_INTERVAL_MS` 周期批量 append；warn/error/fatal 立即 flush；退后台、窗口销毁、正常退出主动 flush
 - 轮转：current 超过上限时删除旧 previous，current 改名为 previous，新建 current 并写新会话头
 - 会话标记：`# session-start ...`、`# session-end ...`；previous 保存上一次会话内容，或本会话超出容量前的片段，供 ZIP 导出携带
-- 页面：固定只读 detail 当前文件尾部（最近约 256KB），按偏移增量刷新；时间按本地 24 小时制显示；详细开关只决定后续是否追加 debug
-- debug 预算：全局每秒最多 100 条、突发 300 条；超限丢弃并写入 `# debug-suppressed` 汇总，events 不受影响
+- 页面：固定只读 detail 当前文件尾部（`TAIL_BYTES` 范围），按偏移增量刷新；时间按本地 24 小时制显示；详细开关只决定后续是否追加 debug
+- debug 预算：全局令牌桶由 `DEBUG_BUDGET_PER_SECOND` / `DEBUG_BUDGET_BURST` 限制（见 `DiagnosticLogService.ets`）；超限丢弃并写入 `# debug-suppressed` 汇总，events 不受影响
 - 导出：events/detail 的 current/previous 四份文件 + `metadata.json`/`README.txt` 打包为 ZIP；同一流程也供反馈邮件「附带诊断日志」使用，ZIP 保留在 cacheDir 供邮件扩展读取
-- 内存回退：`AppCore` 仅保留最近 500 条，文件日志不可用时供诊断页临时显示
+- 内存回退：`AppCore` 仅保留固定条数上限的内存回退，文件日志不可用时供诊断页临时显示
 
 ## 传输进度与任务列表转储的节流策略
 
@@ -167,6 +167,7 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:NativeTypes` | `[Native 类型]` | model/NativeTypes.ets | 事件必填字段缺失丢弃告警 |
 | `HandySend:EventBus` | `[事件总线]` | utils/EventBus.ets | 事件回调异常 |
 | `HandySend:HttpLogsViewModel` | `[日志页]` | HttpLogsViewModel.ets | 文件尾部读取、全量日志导出保存失败 |
+| `HandySend:CacheCleanup` | `[缓存清理]` | service/CacheCleanupService.ets | 清除应用缓存结果与失败 |
 | `HandySend:MainTab` | `[主页]` | MainTabViewModel.ets | 角标刷新、新待确认任务感知 |
 | `HandySend:MainTabFloating` | `[主页]` | MainTabFloating.ets | 首页悬浮壳层、启动门禁、全局拖放接收与页面收尾 |
 | `HandySend:BackgroundTransferService` | `[后台传输]` | BackgroundTransferService.ets | 后台长时任务启停、实况进度与终态通知 |
@@ -177,13 +178,17 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:FileTextUtil` | `[文本读取]` | utils/FileTextUtil.ets | 文本文件按路径读取与降级 |
 | `HandySend:FileEntryThumb` | `[缩略图]` | components/FileEntryThumb.ets | 图片/视频缩略图解码 |
 | `HandySend:UriPermission` | `[URI授权]` | utils/UriPermission.ets | Picker URI 持久化授权与激活 |
+| `HandySend:AccessibilityUtil` | `[无障碍]` | utils/AccessibilityUtil.ets | 无障碍播报/焦点请求构造失败 |
+| `HandySend:OverlayClose` | `[弹层收起]` | utils/OverlayCloseBus.ets | 弹层收起回调异常 |
 | `HandySend:DiscoveryRepository` | `[发现]` | DiscoveryRepository.ets | 设备发现事件、扫描/连接/注册、Rust 日志归并 |
 | `HandySend:DeviceRepository` | `[设备]` | DeviceRepository.ets | 设备身份刷新 |
 | `HandySend:SendRepository` | `[发送]` | SendRepository.ets | 发送流程（sendToDevice/Multi、文件 staging、会话管理）、Rust 日志归并 |
 | `HandySend:ReceiveRepository` | `[接收]` | ReceiveRepository.ets | 接收流程（pending requests、auto-accept、会话完成/取消） |
 | `HandySend:ReceiveTargets` | `[接收目标]` | service/repository/ReceiveTargets.ets | 接收目录获取失败、直写目标准备失败 |
+| `HandySend:ReceiveDirectory` | `[接收目录]` | service/repository/ReceiveDirectory.ets | 接收目录解析、授权探测与回退 |
 | `HandySend:SendViewModel` | `[发送页]` | SendViewModel.ets | 发送状态管理 |
 | `HandySend:SendContent` | `[发送内容]` | SendContent.ets | 发送内容组件（文件选择、剪贴板） |
+| `HandySend:SendTargetZone` | `[发送目标]` | components/send/SendTargetZone.ets | 空态地址打开失败 |
 | `HandySend:FolderScan` | `[文件夹扫描]` | service/repository/FolderScan.ets | 文件夹选择/分享/拖入的目录扫描与跳过统计 |
 | `HandySend:WebShareRepository` | `[网页传输]` | WebShareRepository.ets | 网页传输链接创建/停止、上传/下载事件、Rust 日志轮询（服务运行期每 2 秒排空） |
 | `HandySend:ShareLinkViewModel` | `[网页传输]` | ShareLinkViewModel.ets | 网页传输面板状态与开关联动 |
@@ -191,6 +196,7 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:SessionHistory` | `[任务历史]` | service/transfer/SessionHistoryStore.ets | 任务历史归档、FIFO 裁剪与 schema 迁移 |
 | `HandySend:SessionDraft` | `[会话草稿]` | service/transfer/SessionDraftStore.ets | 草稿读写、原子落盘与临时文件清理 |
 | `HandySend:SessionRecovery` | `[会话恢复]` | service/transfer/SessionRecoveryService.ets | 启动恢复、历史补写与本协议临时区清理 |
+| `HandySend:TempSweep` | `[临时区清扫]` | service/transfer/TempWorkspaceSweep.ets | 启动清扫接收临时区结果与失败 |
 | `HandySend:SessionAdapter` | `[协议适配]` | service/transfer/adapters/*.ets | 各协议事件翻译与能力/展示描述符 |
 | `HandySend:ProtocolDisableGuard` | `[协议开关]` | service/transfer/ProtocolDisableGuard.ets | 协议关闭确认文案解析 |
 | `HandySend:LocalSendRestartGuard` | `[设置待生效]` | service/transfer/LocalSendRestartGuard.ets | 重启确认流程异常（同步兜底） |
@@ -198,6 +204,8 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:SessionDetail` | `[会话详情]` | viewmodel/SessionDetailViewModel.ets、pages/SessionDetailPage.ets | 通用详情页状态与动作 |
 | `HandySend:ChecksumRepository` | `[校验]` | ChecksumRepository.ets | 校验和计算 |
 | `HandySend:GallerySaveService` | `[相册]` | GallerySaveService.ets | 相册保存（SaveButton 授权、MediaAssetChangeRequest） |
+| `HandySend:LivePhotoPrep` | `[动态照片准备]` | service/livephoto/LivePhotoPreparer.ets | 动态照片发送预处理完成/失败、双文件降级 |
+| `HandySend:LivePhoto` | `[动态照片]` | service/livephoto/LivePhotoService.ets | 动态照片导出失败与质量模式回退 |
 | `HandySend:VideoThumbnail` | `[缩略图]` | VideoThumbnailUtil.ets | 视频缩略图生成 |
 | `HandySend:ImageThumbnail` | `[缩略图]` | ImageThumbnailUtil.ets | 发送侧预览缩略图生成（等比缩放 + JPEG 编码落盘，失败降级告警） |
 | `HandySend:NetworkSettings` | `[网络设置]` | NetworkSettingsSection.ets | 网络设置分组（接口刷新、警告横幅） |
@@ -207,6 +215,7 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:SettingsRepository` | `[设置]` | SettingsRepository.ets | 设置读写、持久化 |
 | `HandySend:PreferencesUtil` | `[偏好]` | PreferencesUtil.ets | 偏好存储操作 |
 | `HandySend:FavoritesService` | `[收藏]` | FavoritesService.ets | 收藏设备 CRUD |
+| `HandySend:PortalSite` | `[远程传输]` | service/repository/PortalSiteRepository.ets | 内置站点配置读取失败 |
 | `HandySend:MtaRepository` | `[互传]` | service/repository/MtaRepository.ets | MTA 发现与接收服务启停门面 |
 | `HandySend:MtaSend` | `[互传发送]` | service/mta/MtaSendService.ets | MTA 发送编排、Rust 日志归并、对端入组观测汇总、<br>写回 P2pInfo 写方式（按对端能力选择）与结果/耗时/失败原因、<br>写回后对端蓝牙链路变化与复读对端公开信息（成败/内容与 state 变化/判定结论）、<br>收束汇总写方式与成功判据、发送伴随外设启停与对端行为记录、<br>建链阶段耗时（点击→写回凭据/对端接入）与各阶段相对耗时 |
 | `HandySend:MtaReceive` | `[互传接收]` | service/mta/MtaReceiveService.ets | MTA 接收编排（广播/GATT/P2P/WS/下载状态机）、建链阶段耗时（收凭据→本机弹窗）与各阶段相对耗时、会话收尾复用/重建判定 |
@@ -284,7 +293,7 @@ MTA 收发链路的诊断级（debug）观测点，用于跨品牌兼容排障�
 
 ## Debug 开关
 
-- 默认关闭；内存回退 500 条、写入队列 500 行、页面尾读 256KB 均有界
+- 默认关闭；内存回退、写入队列（`MAX_QUEUE_LINES` / `FLUSH_INTERVAL_MS`）与页面尾读（`TAIL_BYTES`）均有界（队列/刷新/尾读常量见 `DiagnosticLogService.ets`，内存回退上限见 `AppCore.ets`）
 - 保留显式开关的原因：限制持续 debug 写入、hilog 与 Rust 日志的 I/O/性能开销，减少原始协议/设备标识等诊断内容长期落盘，并避免普通用户看到诊断噪音
 - **Debug 构建**：未保存用户选择时默认 DEBUG
 - **Release 构建**：未保存用户选择时默认 INFO

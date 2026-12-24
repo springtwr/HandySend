@@ -52,7 +52,7 @@ git submodule update --init
 ```bash
 ohrs doctor                              # 验证环境（armv7 一项 ✖ 可忽略，鸿蒙无 armv7 设备）
 hvigorw assembleHap --mode module      # 全量构建（HAR + HAP）
-hvigorw assembleHar                      # 仅 Rust 原生库
+hvigorw assembleHar --mode module       # 仅 Rust 原生库
 ```
 
 **⚠️ 增量构建两大坑**：
@@ -85,10 +85,11 @@ git commit -m "chore: 更新 submodule 至 <说明>"
 ### 场景 C：页面/网页改动后的验证
 
 ```bash
-rm -rf handysend_core/package/libs/      # 强制重编（见 §2 坑 1）
 hvigorw assembleHap --mode module && devecocli run --skip-build
 # 浏览器打开应用内分享链接，验证下载/上传/PIN/文本预览等
 ```
+
+页面/网页资产位于 Rust 增量检查范围内（见 §2 坑 1），正常增量构建即可；仅在增量构建异常或缓存损坏时，按 [BUILD.md §7](BUILD.md) 删除 `libs/` 强制重编。
 
 ## 4. git worktree 专项
 

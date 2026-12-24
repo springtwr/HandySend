@@ -1,5 +1,5 @@
 ---
-description: 按 docs/BUILD.md §10.3 发布 HandySend 新版本（检查、测试、release 构建、归档、提交、打 tag、经许可后写入新版本特性）
+description: 按 docs/BUILD.md §10.4 发布 HandySend 新版本（检查、测试、release 构建、归档、提交、打 tag、经许可后写入新版本特性；不自动推送）
 agent: build
 ---
 
@@ -7,7 +7,7 @@ agent: build
 
 先解析版本号：若上面的版本号为空，询问用户要发布的版本号（如 `2.4.0`），不要猜测；若带 `v` 前缀（如 `v2.4.0`），去掉前缀后使用。版本号必须符合 `X.Y.Z`。
 
-严格按 `docs/BUILD.md` §10.3「发布版本流程」执行，并遵守 `AGENTS.md` 的构建与测试约定。分三个阶段，阶段之间等待用户确认。
+按 `docs/BUILD.md` §10.4「发布版本流程」执行发布构建、归档、提交与打 tag（推送与 Release 附件由用户执行，本命令不自动推送、不自动创建 Release），并遵守 `AGENTS.md` 的构建与测试约定。分三个阶段，阶段之间等待用户确认。
 
 ## 阶段 1：只读检查
 
