@@ -1,4 +1,4 @@
-//! 动态照片 NAPI 入口：检测、拆分、Google/OpenHarmony 写入。
+//! 动态照片 NAPI 入口：检测、拆分、Google/OpenHarmony/OPPO/vivo 写入。
 
 use std::path::PathBuf;
 

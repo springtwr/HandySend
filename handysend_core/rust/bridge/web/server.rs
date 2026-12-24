@@ -6,9 +6,9 @@
 //! - `GET /caps` 只读快照，绝不创建会话（旧进页 `POST` 即建挂起
 //!   是被替代的根因）；文件表 `revision` 单调增，换表只影响新会话，
 //!   被删文件为活跃会话保留到宽限结束。
-//! - 终态判定权在调用方（ArkTS 适配器沿用静默/空闲窗口）：服务端做
-//!   待确认超时、从未开始的 accepted 会话与长时间无活动的会话回收
-//!   （页面心跳 / 字节进度会续期），并周期打扫临时文件。
+//! - 终态判定权在调用方（ArkTS 适配器沿用静默/空闲窗口）：服务端回收上传
+//!   待确认超时、从未开始的 accepted 上传会话与长时间无活动的上传会话
+//!   （状态查询 / 字节进度会续期），并周期打扫临时文件；下载会话只有绝对 TTL。
 //! - TLS 复用桥接层共享身份/证书（与 LocalSend 共用证书，开关独立）；
 //!   `use_https` 决定连接层是否套 TLS，同时进入 caps 提示位。
 
@@ -82,7 +82,7 @@ const HANDOFF_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_COPY_HANDOFFS_PER_IP: usize = 8;
 /// 每个客户端 IP 只保留最新的二维码原生交接令牌。
 const MAX_NATIVE_HANDOFFS_PER_IP: usize = 1;
-/// 页面关闭后的结束宽限：刷新会在宽限内重新心跳并取消关闭。
+/// 上传页面关闭后的结束宽限：刷新后继续状态查询会在宽限内取消关闭。
 /// 留足重新加载（含文案与快照请求）的时间，避免刷新被误判为关闭。
 const LEAVE_GRACE: Duration = Duration::from_secs(15);
 /// 被删文件保留宽限（供已建会话按快照下完）。
@@ -2517,10 +2517,9 @@ fn cookie_header(name: &str, token: &str, secure: bool) -> String {
     )
 }
 
-/// `POST /web/heartbeat?token=`：页面打开期间为已接受的下载会话续期，
-/// 避免「页面开着但长时间没点下载」被空闲回收后链接全部失效。
-/// `POST /web/leave?token=`：页面关闭信号。仅在宽限内无新心跳时结束会话；
-/// 刷新页面会在宽限内重新心跳，从而取消关闭。
+/// `POST /web/leave?token=`：上传页面关闭信号，为命中的上传会话进入关闭宽限。
+/// 宽限内无上传状态查询或字节进度续期时结束上传会话；刷新后继续查询
+/// `/web/upload-status` 可取消关闭。下载会话没有 leave/心跳，按绝对 TTL 过期。
 fn leave_response(
     query: &HashMap<String, String>,
     state: &WebServiceState,
@@ -2824,12 +2823,10 @@ struct FileListResponse {
 }
 
 /// `POST /web/prepare-download?token=`：
-/// - token 有效（已接受、同 IP）→ 刷新文件表后直接回表（免重复确认）；
-/// - 同 IP 有待确认会话 → 409 + `X-Handysend-Token`（可重试，不堆决策）；
-/// - 否则建会话：设置了访问码（请求已过页面门禁，扫码或访问码均可）时直接置为
-///   已接受并回表；未设置访问码时等待应用确认：接受回表 / 拒绝回 403 / 决策通道丢弃回 408。
+/// - token 有效（同 IP）→ 刷新文件表快照后直接回表；
+/// - 否则新建 token 会话并冻结当前文件表快照（不等待应用确认）。
 ///
-/// 分享停止或无可下载文件时回 404（不建会话）。
+/// 分享停止或无可下载文件时回 404（不建会话）；token 归属 IP 不符回 403。
 async fn prepare_download(
     query: &HashMap<String, String>,
     state: Arc<WebServiceState>,
@@ -2988,8 +2985,11 @@ fn file_list_response(state: &WebServiceState, token: &str) -> Response<BoxBody>
 }
 
 /// `GET /web/download?token=&fileId=`：
-/// 校验（会话存在/已接受/同 IP/文件在快照内），定位内容源后流式下发。
-/// 内容缺失（保留期外被删）回 410；其余非法回 403。
+/// 校验（会话存在/同 IP/文件在快照内；`preview=1` 允许读取当前文件表）后定位内容源流式下发。
+/// 缺少 token、会话不存在/归属不符、目标不在快照（预览查当前文件表）回 403；
+/// 缺 `fileId`、文本预览缺 Range/起点非 0/超过长度上限回 400；
+/// 内容源不可用（保留区过期被删）或下载已被取消回 410；Range 起点越界回 416；
+/// 正常整段/分片回 200/206（空文件文本预览直接 200 空体）。
 async fn start_download(
     req: &Request<Incoming>,
     query: &HashMap<String, String>,
@@ -5628,9 +5628,9 @@ fn accept_language(req: &Request<Incoming>) -> &str {
 
 /// 浏览器直接打开下载链接失败时的友好错误页。
 ///
-/// 任务结束后心跳窗口内的直链、分享换表后的失效链接等都以浏览器导航方式到达，
-/// 纯文本响应会让用户停在无法操作的错误文本页；这里统一给出「刷新页面」入口，
-/// 刷新后重新走单页建会话流程（应用侧据此重新确认）。
+/// 下载会话绝对 TTL 过期、下载被取消、分享换表或分享结束后的失效链接等，
+/// 以浏览器导航方式到达时返回纯文本会让用户停在无法操作的错误页；
+/// 这里统一给出「刷新页面」入口，刷新后重新走单页建会话流程。
 fn download_error_response(
     req: &Request<Incoming>,
     status: StatusCode,

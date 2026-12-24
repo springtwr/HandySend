@@ -5,9 +5,13 @@
 //!
 //! 事件分类：
 //! - **关键事件**：`send().await` 发送并带 1 秒超时防护（PrepareUpload、SessionEnd、
-//!   DeviceFound、DeviceLost、ServerStarted/Stopped、WebSend*、Error 等）
-//! - **可丢弃事件**：用 `try_send` 发送，channel 满则丢弃（UploadProgress——
-//!   进度是瞬态值，用户只关心最新值）
+//!   DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess、WebDownloadStarted、
+//!   WebDownloadFileDone、WebDownloadEnded、WebUploadPrepare、WebUploadDone、
+//!   WebSendSessionEnd、Error 等）
+//! - **可丢弃事件**：非终值进度用 `try_send` 发送，channel 满则丢弃（UploadProgress、
+//!   WebDownloadProgress、WebUploadProgress、ChecksumProgress、MtaSendProgress、
+//!   MtaReceiveProgress——进度是瞬态值，用户只关心最新值）；其中可判定终值
+//!   （100%，见 `BridgeEvent::is_terminal_progress`）的进度按关键事件送达
 
 use serde::Serialize;
 

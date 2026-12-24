@@ -1,8 +1,10 @@
 //! 动态照片格式核心：单文件检测、拆分与目标格式写入。
 //!
-//! 覆盖当前 MVP 需要的两类载体：
+//! 覆盖四类单文件载体：
 //! - OpenHarmony：图片 + MP4 + 60 字节尾标（华为/荣耀）
 //! - Google Motion Photo：JPEG + 追加 MP4 + XMP（小米/Windows/通用 Android）
+//! - OPPO O-Live Photo：JPEG + XMP + EXIF + 追加 MP4
+//! - vivo 新单文件 Live Photo：JPEG + XMP + `cameralbum!` 边界 + MP4 + UUID 扩展盒
 //!
 //! 字节格式参考：
 //! - `openharmony/multimedia_media_library` 的 `moving_photo_file_utils.cpp`

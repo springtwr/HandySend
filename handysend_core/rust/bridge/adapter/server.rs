@@ -1,10 +1,11 @@
-//! ServerEventV2 / WebSendEvent / InternalEvent → 桥接层事件适配。
+//! ServerEventV2 → 桥接层事件适配。
 //!
 //! 纯函数：`adapt_server_event(event) -> (Option<BridgeEvent>, Vec<StateAction>)`，
-//! 不接收 state、无 IO、无 runtime，由调用方（server.rs 事件循环）apply 状态变更
-//! 并发送事件。
+//! 不接收 state、无 IO、无 runtime，由调用方（`bridge/server.rs` 事件循环）apply 状态变更
+//! 并发送事件。仅适配 `ServerEventV2`；`InternalEvent` 由 `bridge/server.rs` 直接处理，
+//! 网页事件由自研 `bridge/web` 输出，不经过上游适配。
 //!
-//! 上游 ServerEventV2 变更时只需修改本文件，match 穷尽检查引导适配。
+//! 上游 `ServerEventV2` 变更时通常只需修改本文件，match 穷尽检查引导适配。
 
 use localsend::http::server::v2::ServerEventV2;
 use localsend::model::discovery::ProtocolType;

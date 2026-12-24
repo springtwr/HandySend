@@ -6,10 +6,10 @@
 //! - `napi`（默认）：额外编译 NAPI 适配层（`napi` 模块），依赖 `napi-ohos`，
 //!   仅在 OHOS 交叉编译目标上可用
 //!
-//! 架构（桥接层架构重构，见 spec/bridge-redesign/）：
+//! 架构（见 `docs/architecture/native-bridge.md`）：
 //! - runtime 归 NAPI 层 NapiEnv 管理，桥接层不持有 runtime
 //! - 事件通过 mpsc channel 以强类型 BridgeEvent 输出
-//! - 上游类型隔离在 `bridge::adapter` 模块
+//! - 部分上游类型经 `bridge::adapter` 模块适配
 
 pub mod bridge;
 

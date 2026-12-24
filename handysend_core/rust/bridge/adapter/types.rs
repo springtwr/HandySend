@@ -1,8 +1,8 @@
 //! 上游↔桥接层 DTO 转换。
 //!
 //! 定义桥接层自己的 DTO 类型（FileDto / DeviceDto / SenderInfoDto），
-//! 并实现上游类型到 DTO 的纯函数转换。上游类型只出现在本文件
-//! （及 adapter/ 其他文件），桥接层其余代码只操作 DTO / BridgeEvent / StateAction。
+//! 并实现上游类型到 DTO 的纯函数转换。当前部分上游事件/错误/DTO 经 adapter
+//! 转换，桥接层其余代码仍有直接 localsend 引用，尚未全部收敛。
 
 use serde::{Deserialize, Serialize};
 
