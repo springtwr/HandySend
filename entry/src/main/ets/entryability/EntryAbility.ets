@@ -70,6 +70,7 @@ import {
 } from '../service/PermissionService';
 import { DialogService } from '../service/DialogService';
 import { getLogger, initLogger, registerAddLog } from '../utils/Logger';
+import { errorText } from '../utils/FormatUtil';
 import {
   mergeShareTextJson,
   mergeShareUriJson,
@@ -86,6 +87,10 @@ const logger = getLogger(LogDomains.GENERAL, 'HandySend:EntryAbility', '启动')
 // 隐私弹框签署结果公共事件名：用户点击系统标准化隐私弹窗后由应用市场发出
 const PRIVACY_STATE_CHANGED_EVENT: string = 'usual.event.PRIVACY_STATE_CHANGED';
 
+// 进程内冷启动清理状态：清理实际执行后才置位，Ability 重建时不重复清理
+let livePhotoColdCleanupDone: boolean = false;
+let tempDirColdCleanupDone: boolean = false;
+
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
   // PC 主窗口状态/焦点监听回调引用，用于 onWindowStageDestroy 退订
@@ -95,8 +100,14 @@ export default class EntryAbility extends UIAbility {
   private localeSubscriber: commonEventManager.CommonEventSubscriber | null = null;
   // 隐私签署结果公共事件的订阅者引用，用于 onDestroy 退订
   private privacySubscriber: commonEventManager.CommonEventSubscriber | null = null;
+  // 隐私签署结果订阅是否正在异步创建，避免在途重复订阅
+  private privacySubscribePending: boolean = false;
   // 本次启动是否已发起权限申请：状态判断与事件两条路径可能先后命中，需去重
   private startupPermissionRequested: boolean = false;
+  // 延迟临时目录清理定时器 id（-1 表示未调度或已取消）
+  private cleanupTimerId: number = -1;
+  // Ability 是否已销毁：异步回调据此避免操作已销毁实例
+  private destroyed: boolean = false;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     // 文件日志必须早于其余初始化：首帧前的启动异常也要留下会话记录。
@@ -110,8 +121,11 @@ export default class EntryAbility extends UIAbility {
     initAllPreferences(this.context);
     // 先发布应用上下文：接收历史初始化与后续会话草稿写入都依赖 filesDir。
     setAppContext(this.context);
-    // 动态照片临时目录属于上一次进程的临时产物，冷启动时清理，避免跨会话累积。
-    cleanLivePhotoCaches(this.context);
+    // 动态照片临时目录属于上一次进程的临时产物；进程内仅执行一次（模块级守卫，Ability 重建不重复清理）
+    if (!livePhotoColdCleanupDone) {
+      cleanLivePhotoCaches(this.context);
+      livePhotoColdCleanupDone = true;
+    }
 
     // 初始化 FavoritesService 和 ReceiveHistoryService
     initFavorites(this.context);
@@ -149,11 +163,17 @@ export default class EntryAbility extends UIAbility {
     commonEventManager.createSubscriber({
       events: [commonEventManager.Support.COMMON_EVENT_LOCALE_CHANGED]
     }).then((subscriber: commonEventManager.CommonEventSubscriber) => {
+      if (this.destroyed) {
+        return;
+      }
       this.localeSubscriber = subscriber;
       try {
         commonEventManager.subscribe(subscriber, (err: BusinessError) => {
+          if (this.destroyed) {
+            return;
+          }
           if (err) {
-            logger.warn('系统语言变化事件回调异常：' + JSON.stringify(err));
+            logger.warn('系统语言变化事件回调异常：' + errorText(err));
             return;
           }
           logger.debug('收到系统语言/地区变化事件，同步「跟随系统」语言');
@@ -161,12 +181,13 @@ export default class EntryAbility extends UIAbility {
         });
         logger.debug('已订阅系统语言/地区变化公共事件（COMMON_EVENT_LOCALE_CHANGED）');
       } catch (e) {
+        this.localeSubscriber = null;
         logger.warn('订阅系统语言变化公共事件失败，跟随系统在非前后台切换场景下将无法同步：' +
-          JSON.stringify(e));
+          errorText(e));
       }
     }).catch((e: BusinessError) => {
       logger.warn('创建系统语言变化事件订阅者失败，跟随系统在非前后台切换场景下将无法同步：' +
-        JSON.stringify(e));
+        errorText(e));
     });
   }
 
@@ -179,7 +200,7 @@ export default class EntryAbility extends UIAbility {
       commonEventManager.unsubscribe(this.localeSubscriber);
       logger.debug('已退订系统语言/地区变化公共事件（COMMON_EVENT_LOCALE_CHANGED）');
     } catch (e) {
-      logger.warn('退订系统语言变化公共事件异常：' + JSON.stringify(e));
+      logger.warn('退订系统语言变化公共事件异常：' + errorText(e));
     }
     this.localeSubscriber = null;
   }
@@ -309,6 +330,9 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    // 先标记销毁再退订/取消定时器，避免异步回调在销毁流程中继续操作本实例
+    this.destroyed = true;
+    this.cancelCleanupTimer();
     logger.info('Ability 销毁（onDestroy）');
     // 退订系统语言/地区变化公共事件（onCreate 中订阅），避免订阅者泄漏
     this.unsubscribeSystemLocaleChanged();
@@ -316,6 +340,8 @@ export default class EntryAbility extends UIAbility {
     this.unsubscribePrivacyStateChanged();
     // 偏好写入为防抖刷盘，进程终止前全部强制落盘，防止 pending 写入丢失
     flushAllPreferences();
+    // 完成日志按批量刷盘，未经 onBackground 的退出路径也兜底刷新最后一批完成日志
+    flushAllSessionDraftLogs();
     // 退出前撤回待确认提醒与角标，避免应用退出后残留已失效的提醒
     withdrawBackgroundAttention();
     // 兜底释放长时任务：进程终止时系统亦会清理，此处按官方最佳实践显式释放
@@ -338,7 +364,7 @@ export default class EntryAbility extends UIAbility {
 
     windowStage.loadContent(targetPage, (err) => {
       if (err.code) {
-        logger.error('页面内容加载失败，原因：' + JSON.stringify(err));
+        logger.error('页面内容加载失败，原因：' + errorText(err));
         return;
       }
       logger.info('页面内容加载成功');
@@ -348,7 +374,7 @@ export default class EntryAbility extends UIAbility {
         // 各项引用 app.color 资源，深浅色切换由资源目录自动适配
         ThemeControl.setDefaultTheme(APP_THEME);
       } catch (e) {
-        logger.warn('设置应用级主题失败，原因：' + JSON.stringify(e));
+        logger.warn('设置应用级主题失败，原因：' + errorText(e));
       }
       try {
         // 将窗口背景色与页面背景对齐并最先设置：内容未绘制/页面转场期间状态栏
@@ -370,29 +396,38 @@ export default class EntryAbility extends UIAbility {
         }
         // 以下初始化不参与首屏渲染，延后至内容加载完成后执行（让出主线程），
         // 避免阻塞首帧、缩短启动窗停留；延后回调内自持 try/catch 兜底异常，防止未捕获错误
-        setTimeout(() => {
-          try {
-            // 冷启动清扫临时文件：暂存列表/接收会话均为内存态，进程被杀/崩溃等
-            // 意外退出后 cache 目录中的文件成为孤儿；冷启动时必无进行中的
-            // 暂存/接收，全量删除安全（含 MTA 预览缩略图与旧版本 files 目录残留，
-            // TLS 身份保留）。该回调仅冷启动执行一次（再次拉起走 onNewWant），
-            // 不会误删活文件。
-            cleanupSendDirWithContext(this.context);
-            cleanupReceiveCacheDirWithContext(this.context);
-            cleanupMtaThumbnailDirWithContext(this.context);
-            // 全局注册 MaterialIcons 字体，用于指纹图标渲染（首屏不渲染该字体）
-            // 使用 Flutter SDK 的 MaterialIcons-Regular.otf，其中包含 0xF0xxx PUA 码点
-            uiContext.getFont().registerFont({
-              familyName: 'MaterialIcons',
-              familySrc: $rawfile('materialicons-regular.otf')
-            });
-            logger.debug('MaterialIcons 字体已注册');
-          } catch (e) {
-            logger.warn('清理缓存目录/注册字体失败，原因：' + JSON.stringify(e));
-          }
-        }, 0);
+        if (this.cleanupTimerId < 0) {
+          this.cleanupTimerId = setTimeout(() => {
+            this.cleanupTimerId = -1;
+            if (this.destroyed) {
+              return;
+            }
+            try {
+              // 冷启动清扫临时文件：暂存列表/接收会话均为内存态，进程被杀/崩溃等
+              // 意外退出后 cache 目录中的文件成为孤儿（含 MTA 预览缩略图与旧版本
+              // files 目录残留，TLS 身份保留）。进程内仅执行一次（模块级守卫，
+              // Ability 重建不重复清理），取消未执行时不得提前置位。
+              if (!tempDirColdCleanupDone) {
+                cleanupSendDirWithContext(this.context);
+                cleanupReceiveCacheDirWithContext(this.context);
+                cleanupMtaThumbnailDirWithContext(this.context);
+                tempDirColdCleanupDone = true;
+              }
+              // 字体注册不属于冷启动清理守卫范围：Ability 重建需用新的 UIContext 重新注册；
+              // 全局注册 MaterialIcons 字体，用于指纹图标渲染（首屏不渲染该字体）
+              // 使用 Flutter SDK 的 MaterialIcons-Regular.otf，其中包含 0xF0xxx PUA 码点
+              uiContext.getFont().registerFont({
+                familyName: 'MaterialIcons',
+                familySrc: $rawfile('materialicons-regular.otf')
+              });
+              logger.debug('MaterialIcons 字体已注册');
+            } catch (e) {
+              logger.warn('清理缓存目录/注册字体失败，原因：' + errorText(e));
+            }
+          }, 0);
+        }
       } catch (e) {
-        logger.error('初始化窗口/DialogService 失败，原因：' + JSON.stringify(e));
+        logger.error('初始化窗口/DialogService 失败，原因：' + errorText(e));
       }
       // 首次启动申请通知与蓝牙权限：两个接口仅首次弹窗，已授权或用户已拒绝后静默返回；
       // 经 PermissionService 串行排队，避免启动阶段多个系统弹窗互相冲突；
@@ -427,17 +462,25 @@ export default class EntryAbility extends UIAbility {
    * 而不解析事件负载（负载中的分身索引本应用不涉及）。
    */
   private subscribePrivacyStateChanged(): void {
-    if (this.privacySubscriber !== null) {
+    if (this.destroyed || this.privacySubscriber !== null || this.privacySubscribePending) {
       return;
     }
+    this.privacySubscribePending = true;
     commonEventManager.createSubscriber({
       events: [PRIVACY_STATE_CHANGED_EVENT]
     }).then((subscriber: commonEventManager.CommonEventSubscriber) => {
+      this.privacySubscribePending = false;
+      if (this.destroyed) {
+        return;
+      }
       this.privacySubscriber = subscriber;
       try {
         commonEventManager.subscribe(subscriber, (err: BusinessError) => {
+          if (this.destroyed) {
+            return;
+          }
           if (err) {
-            logger.warn('隐私签署结果事件回调异常：' + JSON.stringify(err));
+            logger.warn('隐私签署结果事件回调异常：' + errorText(err));
             return;
           }
           if (isPrivacyAgreed()) {
@@ -449,10 +492,12 @@ export default class EntryAbility extends UIAbility {
         });
         logger.debug('已订阅隐私弹框签署结果公共事件（PRIVACY_STATE_CHANGED）');
       } catch (e) {
-        logger.warn('订阅隐私签署结果公共事件失败：' + JSON.stringify(e));
+        this.privacySubscriber = null;
+        logger.warn('订阅隐私签署结果公共事件失败：' + errorText(e));
       }
     }).catch((e: BusinessError) => {
-      logger.warn('创建隐私签署结果公共事件订阅者失败：' + JSON.stringify(e));
+      this.privacySubscribePending = false;
+      logger.warn('创建隐私签署结果公共事件订阅者失败：' + errorText(e));
     });
   }
 
@@ -472,7 +517,7 @@ export default class EntryAbility extends UIAbility {
         startMtaReceiveIfEnabled(ctx);
       }
     }).catch((e: BusinessError): void => {
-      logger.warn('启动权限申请异常：' + JSON.stringify(e));
+      logger.warn('启动权限申请异常：' + errorText(e));
     });
   }
 
@@ -485,7 +530,7 @@ export default class EntryAbility extends UIAbility {
       commonEventManager.unsubscribe(this.privacySubscriber);
       logger.debug('已退订隐私弹框签署结果公共事件（PRIVACY_STATE_CHANGED）');
     } catch (e) {
-      logger.warn('退订隐私签署结果公共事件异常：' + JSON.stringify(e));
+      logger.warn('退订隐私签署结果公共事件异常：' + errorText(e));
     }
     this.privacySubscriber = null;
   }
@@ -517,7 +562,7 @@ export default class EntryAbility extends UIAbility {
       });
       logger.debug('窗口关闭拦截已注册（PC/2in1）');
     } catch (e) {
-      logger.warn('注册窗口关闭拦截失败：' + JSON.stringify(e));
+      logger.warn('注册窗口关闭拦截失败：' + errorText(e));
     }
   }
 
@@ -554,7 +599,7 @@ export default class EntryAbility extends UIAbility {
       setDesktopWindowFocused(this.mainWindow.isFocused());
       logger.debug('PC 主窗口状态与焦点监听已注册');
     } catch (e) {
-      logger.warn('注册 PC 主窗口状态与焦点监听失败：' + JSON.stringify(e));
+      logger.warn('注册 PC 主窗口状态与焦点监听失败：' + errorText(e));
     }
   }
 
@@ -570,11 +615,19 @@ export default class EntryAbility extends UIAbility {
         }
         logger.debug('PC 主窗口状态与焦点监听已退订');
       } catch (e) {
-        logger.warn('退订 PC 主窗口状态与焦点监听失败：' + JSON.stringify(e));
+        logger.warn('退订 PC 主窗口状态与焦点监听失败：' + errorText(e));
       }
     }
     this.windowStatusCallback = null;
     this.windowEventCallback = null;
+  }
+
+  // 取消尚未执行的冷启动清理定时器；取消时清理标志不置位，留给后续 window stage 执行
+  private cancelCleanupTimer(): void {
+    if (this.cleanupTimerId >= 0) {
+      clearTimeout(this.cleanupTimerId);
+      this.cleanupTimerId = -1;
+    }
   }
 
   // 2in1 设备上约束窗口最小尺寸（480x640vp）。手机/平板不受影响（设备类型不符直接跳过）。
@@ -593,10 +646,10 @@ export default class EntryAbility extends UIAbility {
       }).then((_limits: window.WindowLimits) => {
         logger.debug('桌面窗口最小尺寸已生效（最小 480x640vp）');
       }).catch((_e: BusinessError) => {
-        logger.warn('设置桌面窗口最小尺寸失败：' + JSON.stringify(_e));
+        logger.warn('设置桌面窗口最小尺寸失败：' + errorText(_e));
       });
     } catch (e) {
-      logger.warn('设置桌面窗口最小尺寸失败：' + JSON.stringify(e));
+      logger.warn('设置桌面窗口最小尺寸失败：' + errorText(e));
     }
   }
 
@@ -610,14 +663,15 @@ export default class EntryAbility extends UIAbility {
       windowStage.setWindowRectAutoSave(true).then(() => {
         logger.debug('桌面窗口尺寸与位置记忆已启用');
       }).catch((e: BusinessError) => {
-        logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
+        logger.warn('启用桌面窗口尺寸与位置记忆失败：' + errorText(e));
       });
     } catch (e) {
-      logger.warn('启用桌面窗口尺寸与位置记忆失败：' + JSON.stringify(e));
+      logger.warn('启用桌面窗口尺寸与位置记忆失败：' + errorText(e));
     }
   }
 
   onWindowStageDestroy(): void {
+    this.cancelCleanupTimer();
     // 主窗口销毁，释放 UI 相关资源
     this.unregisterDesktopWindowAttention();
     this.mainWindow = null;
@@ -644,7 +698,7 @@ export default class EntryAbility extends UIAbility {
       try {
         setDesktopWindowFocused(this.mainWindow.isFocused());
       } catch (e) {
-        logger.warn('读取主窗口焦点状态失败：' + JSON.stringify(e));
+        logger.warn('读取主窗口焦点状态失败：' + errorText(e));
       }
     }
     // 回到前台：按实际焦点状态重算关注通知（有焦点则撤回，无焦点仍保留提醒）
@@ -702,7 +756,7 @@ export default class EntryAbility extends UIAbility {
         this.applyWindowContainerColor(hexColor, colorMode ?? this.context.config.colorMode);
       }
     } catch (e) {
-      logger.warn('设置窗口背景色失败：' + JSON.stringify(e));
+      logger.warn('设置窗口背景色失败：' + errorText(e));
     }
   }
 
@@ -721,7 +775,7 @@ export default class EntryAbility extends UIAbility {
       this.mainWindow.setWindowContainerColor(hexColor, hexColor);
       logger.debug('窗口容器背景色已设置为 ' + hexColor);
     } catch (e) {
-      logger.warn('设置窗口容器背景色失败：' + JSON.stringify(e));
+      logger.warn('设置窗口容器背景色失败：' + errorText(e));
     }
     try {
       // 配置更新回调中以新配置为准（context.config 可能尚未刷新），其余时机回退读取当前配置
@@ -733,7 +787,7 @@ export default class EntryAbility extends UIAbility {
       let buttonStyle: window.DecorButtonStyle = { colorMode: buttonColorMode };
       this.mainWindow.setDecorButtonStyle(buttonStyle);
     } catch (e) {
-      logger.warn('设置标题栏按钮颜色模式失败：' + JSON.stringify(e));
+      logger.warn('设置标题栏按钮颜色模式失败：' + errorText(e));
     }
   }
 }
