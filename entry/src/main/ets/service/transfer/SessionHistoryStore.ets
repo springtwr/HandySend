@@ -56,7 +56,9 @@ import {
   segmentKey,
   segmentsOfDirtyRange
 } from '../../model/HistorySegments';
-import { removeSendTextFiles, sendTextDir } from '../repository/SendRepository';
+import { removeSendTextFiles, getSendReferencedFilePaths, sendTextDir } from '../repository/SendRepository';
+import { getHistory as getReceiveHistory } from '../repository/ReceiveHistoryService';
+import { ReceiveHistoryEntry } from '../../model/Types';
 import { recvTextDir } from '../repository/ReceiveTargets';
 import { isTextFile } from '../../utils/MimeUtils';
 import { revokeUriAccess } from '../../utils/UriPermission';
@@ -564,13 +566,47 @@ export function hasSessionHistory(sessionId: string): boolean {
 }
 
 /**
- * 清理一组条目对应的应用自建文件：按发送/接收文本目录前缀筛出可删路径后逐个删除，
- * 随后发布变更总线通知，驱动发送暂存列表自检移除底层文件已消失的手动文本条目。
- * 仅清理随记录失效即失去引用价值的自建产物（详见 collectSelfBuiltFilePaths 的判据说明）；
- * picker 原始文件与接收目录落盘文件不在此列。
+ * 收集当前仍被其他数据引用的自建文本路径：
+ * 剩余任务历史、文件接收历史，以及发送侧暂存/在途会话仍持有的路径。
  */
-function removeSelfBuiltFilesOf(entries: Array<SessionHistoryEntry>): void {
-  let paths: Array<string> = collectSelfBuiltFilePaths(entries, sendTextDir(), recvTextDir());
+function collectRetainedTextPaths(retainedEntries: Array<SessionHistoryEntry>): Set<string> {
+  let retained: Set<string> = new Set<string>();
+  let historyPaths: Array<string> = collectSelfBuiltFilePaths(retainedEntries, sendTextDir(), '');
+  for (let i = 0; i < historyPaths.length; i++) {
+    retained.add(historyPaths[i]);
+  }
+  let receiveEntries: Array<ReceiveHistoryEntry> = getReceiveHistory();
+  for (let i = 0; i < receiveEntries.length; i++) {
+    if (receiveEntries[i].path.length > 0) {
+      retained.add(receiveEntries[i].path);
+    }
+  }
+  let sendPaths: Array<string> = getSendReferencedFilePaths();
+  for (let i = 0; i < sendPaths.length; i++) {
+    retained.add(sendPaths[i]);
+  }
+  return retained;
+}
+
+/**
+ * 清理一组被删除条目对应的应用自建发送文本：仅删除发送文本目录内、
+ * 且不再被剩余任务历史、接收历史或发送暂存/在途会话引用的文件；
+ * 接收文本目录（text_recv）由接收历史管理，不在此处删除。
+ * 随后发布变更总线通知，驱动发送暂存列表自检。
+ */
+function removeSelfBuiltFilesOf(removedEntries: Array<SessionHistoryEntry>,
+  retainedEntries: Array<SessionHistoryEntry>): void {
+  let candidates: Array<string> = collectSelfBuiltFilePaths(removedEntries, sendTextDir(), '');
+  if (candidates.length === 0) {
+    return;
+  }
+  let retained: Set<string> = collectRetainedTextPaths(retainedEntries);
+  let paths: Array<string> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    if (!retained.has(candidates[i])) {
+      paths.push(candidates[i]);
+    }
+  }
   if (paths.length === 0) {
     return;
   }
@@ -600,7 +636,7 @@ function collectUriPaths(entries: Array<SessionHistoryEntry>): Array<string> {
 export function clearSessionHistory(): void {
   let removedEntries: Array<SessionHistoryEntry> = sessionHistoryStore.load();
   sessionHistoryStore.clear();
-  removeSelfBuiltFilesOf(removedEntries);
+  removeSelfBuiltFilesOf(removedEntries, []);
   // 撤销这些条目对应的持久化授权，避免系统侧授权记录随历史无限累积
   revokeUriAccess(collectUriPaths(removedEntries)).catch((): void => {
   });
@@ -632,7 +668,7 @@ export function removeSessionHistoryByIds(ids: Array<string>): number {
   }
   sessionHistoryStore.persist(remaining);
   sessionHistoryPreferencesUtil.flushNow();
-  removeSelfBuiltFilesOf(removedEntries);
+  removeSelfBuiltFilesOf(removedEntries, remaining);
   // 仅撤销不再被其余历史条目引用的授权：同一文件可能出现在多条记录中，
   // 过早撤销会让其余记录在临时授权过期后失去访问能力
   let retainedUris: Set<string> = new Set(collectUriPaths(remaining));

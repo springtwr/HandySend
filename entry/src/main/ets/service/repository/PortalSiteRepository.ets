@@ -298,13 +298,3 @@ export function restoreDefaultPortalSites(): boolean {
   notifyChange();
   return presetConfig !== undefined;
 }
-
-/** 供测试与重置场景清空内存状态。 */
-export function resetPortalSiteCache(): void {
-  initialized = false;
-  userSites = [];
-  presetConfig = undefined;
-  presetOverrides.clear();
-  dismissed = [];
-  sites = [];
-}

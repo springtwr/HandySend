@@ -163,11 +163,11 @@ export function handleWebDownloadFileDone(batchId: string, fileId: string,
   if (sessionId === undefined) {
     return;
   }
-  markFileStage(sessionId, fileId, SessionFileStage.completed);
-  if (totalBytes <= 0) {
-    // 0 字节文件没有进度事件：阶段由 markFileStage 补齐即可
+  if (totalBytes > 0) {
+    updateFileProgress(sessionId, fileId, totalBytes, totalBytes);
     return;
   }
+  markFileStage(sessionId, fileId, SessionFileStage.completed);
 }
 
 /** 批次终态：成功/失败/取消（有已完成文件的部分失败按 partiallyFailed 收口）。 */
