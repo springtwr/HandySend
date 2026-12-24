@@ -19,7 +19,7 @@
 
 三端布局：手机端与平板端为竖排（上方文案、下方设备框），2in1 端为横排（左侧设备框、右侧文案）；`feature` 风格下三端均为文案居中。
 
-冒烟与真实生成彻底隔离：`npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被冒烟写入或覆盖任何文件；占位素材脚本的 `--raw-dir` 只允许工具目录下的 `raw-smoke`，拒绝 `raw/`、`assets/`、绝对路径、祖先目录与符号链接逃逸；
+冒烟与真实生成彻底隔离：`npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被冒烟写入或覆盖任何文件；占位素材脚本的 `--raw-dir` 只允许解析后等于工具目录下 `raw-smoke` 的路径，拒绝 `raw/`、`assets/` 等越界目录、白名单外的绝对路径/祖先路径以及符号链接/普通文件替代；
 真实 `npm run generate` 只读取真实 `raw/`，raw 截图稀疏提供（仅部分端/语言组合有真实图）时，缺真实图的组合自动退化为特性图，不使用任何占位图。
 
 ## 2. 安装
@@ -273,7 +273,7 @@ npm run release-notes -- /path/to/release-notes.json
 - `generate` 成功时打印每语言每端张数与产物路径，缺 raw 的条目标注「（无截图，特性图）」；重复运行直接覆盖同名产物。
 - `--locale` 的值须为 `config.json` 的 `locales` 中声明的语言，否则报错并列出可用语言。
 - `check-size`（`node scripts/check-size.mjs`）单独运行时按语言 × 端 × 条目校验既有产物尺寸与 `outputSize` 一致，不依赖图像库。
-- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，该脚本使用独立可丢弃工作区 `raw-smoke/`（gitignore）：每次运行清空重建，占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径）只写入工作区，真实 `raw/` 目录不被写入或覆盖任何文件；该脚本的 `--raw-dir` 只允许工具目录下的 `raw-smoke`，越界路径直接报错退出；
+- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，该脚本使用独立可丢弃工作区 `raw-smoke/`（gitignore）：每次运行清空重建，占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径）只写入工作区，真实 `raw/` 目录不被写入或覆盖任何文件；该脚本的 `--raw-dir` 只允许解析后等于工具目录下的 `raw-smoke`，越界路径及符号链接/普通文件替代直接报错退出；
   `smoke` 的生成与尺寸校验均以工作区为输入。真实 `generate`（`npm run generate`）只读取真实 `raw/`，raw 截图稀疏提供时缺真实图的组合自动退化为特性图。设备框占位仅在 `assets/frames/` 目标缺失时生成，已存在的设备框保持原样。
 
 ## 7. 写入 AGC 应用信息

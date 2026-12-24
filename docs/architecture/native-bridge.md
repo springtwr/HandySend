@@ -14,7 +14,7 @@
 
 | 函数 | 说明 |
 |------|------|
-| `nativeInit(alias, deviceType)` / `nativeInitWithPersistedIdentity(alias, deviceType, persistDir)` | 初始化桥接层；后者从持久化目录加载 TLS 身份 |
+| `nativeInit(alias, deviceType)` / `nativeInitWithPersistedIdentity(alias, deviceType, persistDir)` | 初始化桥接层；后者从持久化目录加载 TLS 身份：加载时校验证书与私钥配对，不配对/损坏时记录错误后重新生成并写盘；写盘失败清理临时/已写文件并返回错误，不更新内存态 |
 | `nativeStartDiscoveryV2(config)` | 完整配置启动 Rust discovery（discovery 统一入口） |
 | `nativeDiscoveryDiscoverStaged(channels, ips, port, protocol, altProtocol, graceMs, forceSubnetScan)` | 分阶段发现：announce → probe → grace → 双协议并行子网扫描（force 时必扫），返回确认数（注 1）|
 | `nativeDiscoveryScanSubnet(ip, port, protocol)` | 扫描子网 |
@@ -57,12 +57,12 @@
 | `nativeSanitizeFileName(name)` | 清理文件名 |
 | `nativeCreateCancelToken()` | 创建取消令牌 |
 | `nativeGetSecurityContext()` | 获取当前生效的 TLS 安全上下文（证书/公钥/私钥/指纹，用于安全信息展示） |
-| `nativeResetSecurityContext()` | 重置 TLS 证书：重新生成自签名证书与密钥、覆盖持久化身份文件并更新 BridgeState |
+| `nativeResetSecurityContext()` | 重置 TLS 证书：重新生成自签名证书与密钥并持久化，成功后更新 BridgeState；写盘失败清理临时/已写文件并返回错误、内存态保持旧值；两次重命名之间崩溃遗留的不配对文件由加载时配对校验兜底 |
 | `nativeMtaStartServer(config)` | 启动 MTA 发送端 TLS 服务器（同一端口承载 `wss /websocket` 与 `https /download`，下载以流式 ZIP 响应、不预打包），返回实际绑定端口；配置细节见注 2 |
 | `nativeMtaStopServer()` | 停止 MTA 发送端服务器（幂等） |
 | `nativeMtaRejectPeer()` | 登记「向对端回送取消」意图（不停止服务器、不触发取消令牌；服务器不存在时为空操作）；回送时机见注 3 |
 | `nativeGetInterfaceMac(interfaceName)` | 读取指定网络接口的硬件地址（MAC，形如 `AA:BB:CC:DD:EE:FF`；接口不存在或读取失败返回空串），经 `getifaddrs` 取 `AF_PACKET` 地址。<br>MTA 发送端用于取本机 P2P 设备地址填入 `P2pInfo.mac`（小米端会校验该值，详见 MTA 文档 §4.2） |
-| `nativeMtaFetchThumbnail(goIp, port, taskId, targetDir, maxBytes)` | 接收确认阶段拉取 MTA 发送端缩略图；失败返回空串且不阻断接收 |
+| `nativeMtaFetchThumbnail(goIp, port, taskId, targetDir, maxBytes)` | 接收确认阶段拉取 MTA 发送端缩略图：连接、响应头等待与读取停滞均受超时约束，响应体流式读取并在超过 `maxBytes` 时立即中止且不落盘；失败返回空串且不阻断接收 |
 | `nativeMtaReceiveDownload(goIp, port, taskId, targetDir, ...)` | 参数与行为见注 4 |
 | `nativeLivePhotoInspect(path)` | 同步检测单文件动态照片，返回图片/视频偏移与封面时间 |
 | `nativeLivePhotoSplit(path, outDir)` | 按偏移拆分动态照片为图片与视频（异步） |
@@ -90,7 +90,8 @@
 > Rust（失败路径亦由 Rust 关闭）。
 >
 > **注 3**：取消状态由原生 WS 状态机在对端接入或等待阶段回送，成功后经 `mtaRejectSent`
-> 事件通知；用于发送页取消时通知对端，等待对端被通知或由上层结束会话。
+> 事件通知；用于发送页取消时通知对端，等待对端被通知或由上层结束会话。状态等待阶段按无进展空闲超时收口，
+> 源读取或出网字节进展会续期；对端静默才超时失败，对端中途取消或断开立即收尾。
 >
 > **注 4**：完整签名 `(goIp, port, taskId, targetDir, totalBytes, maxEntries, maxTotalBytes,
 > maxEntryBytes, cancelTokenId?, connectTimeoutMs?, stallTimeoutMs?, headerTimeoutMs?)`。
@@ -101,8 +102,8 @@
 > 已提交条目作为部分交付，只清理未提交临时文件。`maxTotalBytes` 为解压总量上限（由
 > ArkTS 按对端声明值与容差计算）、`maxEntryBytes` 为单条目解压上限（0 表示不限制）；
 > `connectTimeoutMs`/`stallTimeoutMs`/`headerTimeoutMs` 分别覆盖连接、下载停滞与等待
-> 响应头超时（缺省用 Rust 侧默认值）。接收下载的取消令牌登记在 `mta_receive_transfers`，
-> 与 LocalSend 的 `active_transfers` 分表存放，停止/重启 LocalSend 服务器不会中断 MTA 接收。
+> 响应头超时（缺省用 Rust 侧默认值）。`cancelTokenId` 为兼容保留参数；接收下载的取消令牌按任务独立登记在 `mta_receive_transfers`
+> （不读写 LocalSend/哈希共用的 `cancel_tokens`），可经 `nativeCancelTransferLocal(taskId)` 取消，停止/重启 LocalSend 服务器不会中断 MTA 接收。
 >
 > **注 5**：`nativeSendFiles` 的 `sendKey` 为调用方生成的本会话原生发送键：Rust 以它为键登记
 > 取消令牌，并在 prepare 与上传阶段全程复用；`nativeCancelTransferLocal(sendKey)` 因而只中止
@@ -259,8 +260,8 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - ZIP 使用 `Stored`，发响应头前按条目名/大小精确计算 `Content-Length`（含 Zip64），浏览器下载管理器因此能显示百分比；条目时间取源文件本地时间，单个文件 ≥4GB 使用 `large_file`。
 - 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`（`batchId` 为任务主键）：`Started`/`Ended` 由协调状态按整包流启动与覆盖完成/空闲宽限统一发出一次；分片 `Range` 在任务已启动后贡献进度但不单独建任务，纯分片且从未有整包/`bytes=0-` 流时不建任务也不发孤儿终态；事件在锁外按 FIFO 单发送者出队，避免持锁阻塞；任务取消调用 `cancel_web_download`（`WebServiceState::cancel_download_batch`：优先取消 `zip_batches` 协调状态并标记待下载批次，其次按单文件任务登记取消墓碑，未命中回退 `active_batches`），取消立即终结并只发一次取消终态，旧流结束不会补发误杀新任务，同批次/旧尝试的后续请求由取消状态拒绝。
 - 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
-- 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询兜底。
-- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志并续期有界保活；下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收口清理并取消活动批次、清理未完成上传临时文件，避免遗留永久 active 的 Web 任务或半成品。
+- 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询兜底。SSE 子流遇广播滞后（`Lagged`）只跳过丢失事件并继续接收后续事件，连接仅在广播关闭时结束。
+- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志并续期有界保活；下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收口清理并取消活动批次、清理未完成上传临时文件，避免遗留永久 active 的 Web 任务或半成品。网页服务启停串行执行：并发启动互斥；同步停止后立即启动会等待旧任务退出并释放监听后再绑定首选端口；启动期间收到停止请求则放弃登记并回收本次创建的任务与状态。
 - 服务硬停止/重启会关闭已有 TCP/SSE 连接，避免浏览器复用旧 keep-alive 连接读到停止态。
 
 ### 上传（浏览器 → 本机）
@@ -269,7 +270,8 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 建会话立即回 202 并下发 token，页面轮询 `/web/upload-status` 等待应用确认：拒绝/超时等终结原因经状态查询 404 JSON（`state` 为 `ended`、`reason` 为原因码）或 SSE `session-end` 回传，页面按原因码展示与 App 对齐的具体失败提示（拒绝、等待确认超时、取消、空闲中断等），未命中原因码时回退通用失败提示；
   页面按标签页 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；状态查询兼作页面心跳，取消离开宽限
 - ArkTS 确认前经 `set_web_upload_targets` 预置最终落盘路径（普通文件进用户设置的接收目录，默认 `Download/<包名>/`，重名自动加后缀；文本条目进接收文本目录（首次使用时创建）；仅单条文本消息记为文本消息）；服务端按声明大小流式落盘（超量 413），完成改名并经 `WebUploadProgress`/`WebUploadDone` 上报
-- 页面单文件上传仅在网络中断或请求体不完整时原地重试一次；接收端已明确返回错误（如落盘失败）时不重试，避免接收端重复收到同一文件的上传请求
+- 服务端对已完成文件的重复上传幂等返回 200 JSON（`alreadyDone`，不改已落盘文件、不重复发 `UploadDone`）；409 仅表示同一文件仍有请求在写入中，页面延迟重查有限次后仍冲突才按失败处理；页面单文件上传仅在网络中断或请求体不完整时原地重试一次，接收端已明确返回错误（如落盘失败）时不重试
+- 单次建会话文件数上限为 `MAX_UPLOAD_FILES`（文本占位计入），超过上限服务端返回 400 JSON 原因码 `too_many_files`；页面预检并在选择/发送前给出本地化提示，不发起无效上传
 - 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，再创建占位文件，强杀窗口内恢复仍可按草稿清理；
   会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录，非完成收口同时记录终结原因墓碑（短期保留供页面状态查询与刷新恢复取得原因）；
   进程被强制终止时留下的半成品由下次接受上传时清理，旧名 `.handysend-upload-part` 与旧协议子目录 `local-send` 作为 legacy 目录清理，不会触碰用户文件或已交付文件。页面关闭/刷新时标记离开，服务端 15s 宽限后按 `page_closed` 结束会话；
@@ -304,7 +306,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 
 `bridge/web/assets/single.html` 为单文件页面（零外部资源），经 `include_str!` 编译进 `.so`，与服务同仓维护：
 
-- 按 `/caps` 条件渲染下载/发送页签；下载走浏览器下载管理器（大文件无内存压力），文本类文件无预览字段时用 Range 取前 128KB 内联预览
+- 按 `/caps` 条件渲染下载/发送页签；下载走浏览器下载管理器（大文件无内存压力），文本类文件无预览字段时以 `preview=1` 走内联预览：服务端要求从 0 起始的 `Range` 且长度不超过 `PREVIEW_MAX_BYTES`，空文件直接返回 200 空体；缺少 Range、起点非 0 或超限返回 400，预览不计入下载任务与进度
   - 预览允许读取建会话后新增的当前文件表条目；真实下载仍按会话快照隔离
 - 下载 token 存于 `sessionStorage`，刷新时直接 prepare 复用或重建会话，不发送心跳；上传 token 与所属 shareId 存于 `sessionStorage`，刷新后先核对 caps 的 shareId；建会话立即回 202（token/shareId），页面轮询 `/web/upload-status` 等待确认；
   同标签页按持久化 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；同一分享才按 token 恢复：待确认期间保持发送入口禁用，已接受但刷新后无法续传时结束会话并提示重新发送；
@@ -314,7 +316,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 页头可切换主题（跟随系统/浅色/深色）与语言（简体/繁体/英文），偏好存于浏览器 `localStorage`
 - 下载页支持多选 + zip 批次：单文件直接下载，多文件由服务端统一 zip；浏览器用精确 `Content-Length` 显示进度；点击整行或复选框均可勾选，Shift 连选按展示顺序处理整段，Ctrl/Cmd+A 全选、Esc 取消全选（输入控件与预览正文内保留原生快捷键）；文件名可拖选或长按复制，触屏仅从复选框起手才能滑选多行；
   窄屏与触屏下文件名换行完整展示；文件列表经 SSE `/web/events` 感知变化后静默重拉完整文件表，实时更新并短暂提示「文件列表已更新」
-- 访问码页（服务端按 Cookie 注入 `data-auth`，裸地址进入时展示）、错误码映射（401/403/404/410/413；上传另有 202/409）、上传全部完成后 `sendBeacon` 上报完成回执
+- 访问码页（服务端按 Cookie 注入 `data-auth`，裸地址进入时展示）、错误码映射（400/401/403/404/410/413；上传另有 202/409）、上传全部完成后 `sendBeacon` 上报完成回执
 
 ## Discovery — 设备发现
 
