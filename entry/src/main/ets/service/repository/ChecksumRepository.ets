@@ -172,8 +172,7 @@ export async function calculateChecksumsForFiles(files: Array<SendFileItem>,
     }
     notifyChange();
   }
-  // 清空在途运行态，避免批次结束后残留
-  activeRuns.clear();
+  // 各文件运行态已由 finally 按 cancelId 注销；不清空全局 Map，避免影响并发批次
   // 剔除哈希失败的文件（倒序删除保证索引有效；调用方回填按路径匹配，不依赖本数组索引对齐）
   let failedPaths: Array<string> = [];
   if (failedIndices.length > 0) {

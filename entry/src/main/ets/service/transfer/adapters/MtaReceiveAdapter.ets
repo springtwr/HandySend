@@ -15,7 +15,8 @@ import {
   SessionFileDescriptor,
   SessionInitiator,
   SessionPeer,
-  SessionStage
+  SessionStage,
+  isTerminalStage
 } from '../../../model/transfer/TransferSession';
 import {
   ReceiverStage, ReceiverState, isMtaReceivingStage
@@ -59,6 +60,8 @@ const PROTOCOL_ID: string = 'mta-receive-session';
 const MTA_RECEIVE_TEXT_FILE_ID: string = 'mta-main';
 
 let activeUnifiedId: string | undefined = undefined;
+// 当前活跃会话是否已确认接受；用于取消时区分待确认拒绝与已接受中断，避免误拒已接受文本
+let activeAccepted: boolean = false;
 
 // 待确认超时定时器（-1 表示未运行；同一时刻至多一个接收会话）
 let pendingTimeoutId: number = -1;
@@ -83,6 +86,17 @@ function cancelTextSaveTimeout(): void {
   }
 }
 
+/** 释放当前活跃会话引用并清理其计时器；仅当回收的仍是该会话时生效。 */
+function releaseActiveIf(sessionId: string): void {
+  if (activeUnifiedId !== sessionId) {
+    return;
+  }
+  cancelPendingTimeout();
+  cancelTextSaveTimeout();
+  activeUnifiedId = undefined;
+  activeAccepted = false;
+}
+
 /** 启动文本落盘兜底超时：仅当触发的仍是本次文本会话时按失败收尾。 */
 function scheduleTextSaveTimeout(sessionId: string): void {
   cancelTextSaveTimeout();
@@ -98,6 +112,7 @@ function scheduleTextSaveTimeout(sessionId: string): void {
     }
     finish(sessionId, SessionStage.failed, '文本落盘超时', 'text_save_timeout');
     activeUnifiedId = undefined;
+    activeAccepted = false;
   }, MTA_TEXT_SAVE_TIMEOUT_MS);
 }
 
@@ -156,6 +171,7 @@ export function notifyMtaTextSaved(savedPath: string): void {
   cancelTextSaveTimeout();
   finish(sessionId, SessionStage.succeeded);
   activeUnifiedId = undefined;
+  activeAccepted = false;
 }
 
 /**
@@ -167,10 +183,13 @@ export function expirePendingConfirm(sessionId: string): void {
   if (session === undefined || session.stage !== SessionStage.awaitingConfirmation) {
     return;
   }
+  cancelPendingTimeout();
+  cancelTextSaveTimeout();
   if (rejectInvoker !== undefined) {
     rejectInvoker();
   }
   finish(sessionId, SessionStage.cancelled, '待确认超时', 'pending_timeout');
+  releaseActiveIf(sessionId);
 }
 
 function capabilities(): SessionCapabilities {
@@ -277,8 +296,11 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     if (request === undefined) {
       return;
     }
-    if (activeUnifiedId !== undefined && getSession(activeUnifiedId) !== undefined) {
-      return;
+    if (activeUnifiedId !== undefined) {
+      let existing = getSession(activeUnifiedId);
+      if (existing !== undefined && !isTerminalStage(existing.stage)) {
+        return;
+      }
     }
     let totalBytes: number = request !== undefined ? request.totalSize : 0;
     let fileName: string = request !== undefined ? request.fileName : '';
@@ -296,7 +318,8 @@ export function handleMtaReceiveState(state: ReceiverState): void {
       fileType: textContent.length > 0 ? 'text/plain' : getMimeForFileName(fileName),
       totalBytes: totalBytes
     });
-    // 新会话开始：上一会话遗留的文本落盘兜底定时器不再适用
+    // 新会话开始：上一会话遗留的文本落盘兜底与待确认定时器不再适用
+    cancelPendingTimeout();
     cancelTextSaveTimeout();
     let session = createSession({
       protocolKey: MTA_RECEIVE_KEY,
@@ -313,6 +336,7 @@ export function handleMtaReceiveState(state: ReceiverState): void {
       declaredFileCount: fileCount
     });
     activeUnifiedId = session.id;
+    activeAccepted = state.autoAccepted;
     if (textContent.length > 0) {
       textContentByUnifiedId.set(session.id, textContent);
       // 与 LocalSend 自动接收口径一致：免确认收到纯文本时立即复制到剪贴板并提示，
@@ -345,12 +369,21 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     if (session !== undefined && (session.stage === SessionStage.awaitingConfirmation ||
       session.stage === SessionStage.active)) {
       cancelPendingTimeout();
+      cancelTextSaveTimeout();
       if (session.stage === SessionStage.awaitingConfirmation) {
         finish(activeUnifiedId, SessionStage.cancelled, '接收请求已失效', 'request_lost');
       } else {
         finish(activeUnifiedId, SessionStage.failed, '接收请求已失效', 'request_lost');
       }
       activeUnifiedId = undefined;
+      activeAccepted = false;
+    } else if (session === undefined || isTerminalStage(session.stage)) {
+      // 会话已终态但引用尚未释放（如拒绝/超时后的复位快照）：清理引用与计时器，
+      // 避免后续新请求被旧会话阻塞
+      cancelPendingTimeout();
+      cancelTextSaveTimeout();
+      activeUnifiedId = undefined;
+      activeAccepted = false;
     }
     return;
   }
@@ -361,6 +394,7 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     let current = getSession(activeUnifiedId);
     if (current !== undefined && current.stage === SessionStage.awaitingConfirmation) {
       setStage(activeUnifiedId, SessionStage.active);
+      activeAccepted = true;
     }
     setStageProgress(activeUnifiedId, stageTextOf(stage));
     if (state.progress.receivedBytes > 0) {
@@ -373,7 +407,9 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     // 是本次落盘的完整事实源；路径随描述符一并写入，保证终结归档后历史态仍可按路径读取。
     applyReceivedFiles(activeUnifiedId, state);
     finish(activeUnifiedId, SessionStage.succeeded);
+    cancelTextSaveTimeout();
     activeUnifiedId = undefined;
+    activeAccepted = false;
   } else if (stage === ReceiverStage.FAILED) {
     cancelTextSaveTimeout();
     // 部分条目已提交后失败：保留已提交文件并按部分完成收口，避免出现“文件已落盘但无历史”。
@@ -385,11 +421,13 @@ export function handleMtaReceiveState(state: ReceiverState): void {
       finish(activeUnifiedId, SessionStage.failed, state.lastError, 'failed');
     }
     activeUnifiedId = undefined;
+    activeAccepted = false;
   }
 }
 
 function releaseActive(): void {
   activeUnifiedId = undefined;
+  activeAccepted = false;
 }
 
 const adapter: SessionAdapter = {
@@ -420,6 +458,9 @@ const adapter: SessionAdapter = {
   confirm: (sessionId: string): void => {
     // 用户已处理（确认或接受文本）：取消待确认超时
     cancelPendingTimeout();
+    if (sessionId === activeUnifiedId) {
+      activeAccepted = true;
+    }
     // 文本消息：接受即回接受 ack 与成功状态（不进入下载流程）；终态由落盘完成通知在
     // 回填真实保存路径后给出，避免会话在路径归档前终结导致历史条目缺路径、详情页无法读取内容。
     // 剪贴板是否写入由 UI 侧在用户选择「复制」时独立完成，不混入协议接受语义
@@ -434,17 +475,29 @@ const adapter: SessionAdapter = {
       acceptInvoker();
     }
   },
-  decline: (): void => {
-    // 用户已处理：取消待确认超时
+  decline: (sessionId: string): void => {
+    // 用户已处理：取消待确认超时并释放活跃引用
     cancelPendingTimeout();
+    cancelTextSaveTimeout();
     if (rejectInvoker !== undefined) {
       rejectInvoker();
     }
+    releaseActiveIf(sessionId);
   },
-  cancel: (): void => {
-    if (cancelInvoker !== undefined) {
-      cancelInvoker();
+  cancel: (sessionId: string): void => {
+    // 待确认阶段取消须走拒绝入口释放原生待确认请求；已接受会话走协议取消入口，
+    // 避免已接受文本在收尾窗口内被误回拒绝。随后释放活跃引用与计时器。
+    let wasAccepted: boolean = activeUnifiedId === sessionId && activeAccepted;
+    cancelPendingTimeout();
+    cancelTextSaveTimeout();
+    if (wasAccepted) {
+      if (cancelInvoker !== undefined) {
+        cancelInvoker();
+      }
+    } else if (rejectInvoker !== undefined) {
+      rejectInvoker();
     }
+    releaseActiveIf(sessionId);
   },
   retry: (): void => {
   },

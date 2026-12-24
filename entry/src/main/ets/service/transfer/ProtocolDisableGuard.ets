@@ -79,7 +79,9 @@ export function confirmDisableDirection(label: string, sessionKeys: Array<string
   DialogService.showProtocolDisableConfirmDialog(label, buildSessionDetailLines(active),
     (confirmed: boolean) => {
       if (confirmed) {
-        onConfirmed(active);
+        // 弹窗期间可能有新会话进入：确认时重新取活跃列表，确保一并中断
+        let latest: Array<TransferSession> = listActiveSessionsByProtocolKeys(sessionKeys);
+        onConfirmed(latest);
       } else if (onCancelled !== undefined) {
         onCancelled();
       }

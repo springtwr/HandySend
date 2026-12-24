@@ -122,6 +122,10 @@ let sendGeneration: number = 0;
 let teardownTimer: number = -1;
 /** 待触发的资源回收所属代次（-1 表示未安排） */
 let teardownGeneration: number = -1;
+/** 已暂停接收服务、尚未归还收发互斥记账的代次集合（保证每代次只归还一次） */
+let pendingSendGenerations: Set<number> = new Set<number>();
+/** 异常分支已主动销毁服务的代次（其迟到 sessionEnd 回调不再重复收尾） */
+let manuallyDestroyedGeneration: number = -1;
 
 // 会话结束后释放服务资源的延迟（毫秒）：先让链路资源收尾完成，再停止日志轮询与原生事件订阅
 const SEND_TEARDOWN_DELAY_MS: number = 5000;
@@ -623,21 +627,33 @@ function handleSendState(eventGeneration: number, request: MtaSendRequest | unde
  * 决策由纯函数 `decideMtaSendInstanceEnd` 给出，两个动作可各自被独立验证。
  */
 function onSendSessionEnd(instanceGeneration: number): void {
+  if (instanceGeneration === manuallyDestroyedGeneration) {
+    return;
+  }
   let plan = decideMtaSendInstanceEnd(instanceGeneration, sendGeneration);
   if (plan.resumeReceiveAccounting) {
-    resumeMtaReceiveAfterSend().catch((e: Object): void => {
-      logger.warn('恢复 MTA 接收服务异常：' + String(e));
-    });
+    settleSendReceiveAccounting(instanceGeneration);
   }
-  // 发送结束（成功/失败/取消）：按页面可见性期望显式恢复互传发现扫描。
-  // 该恢复不依赖页面可见性事件回调，避免发送后扫描长期停摆导致列表随剔除清空。
-  resumeMtaDiscoveryAfterSend();
   if (plan.scheduleTeardown) {
+    // 发送结束（成功/失败/取消）：按页面可见性期望显式恢复互传发现扫描。
+    // 该恢复不依赖页面可见性事件回调，避免发送后扫描长期停摆导致列表随剔除清空。
+    resumeMtaDiscoveryAfterSend();
     // 当前代次会话结束：清除发起中标志（会话未创建即结束等兜底路径）
     sendStarting = false;
     clearPendingSendDraft();
     scheduleTeardown(instanceGeneration);
   }
+}
+
+/** 归还某代次的接收服务记账；同一代次只归还一次，返回是否本次完成归还。 */
+function settleSendReceiveAccounting(generation: number): boolean {
+  if (!pendingSendGenerations.delete(generation)) {
+    return false;
+  }
+  resumeMtaReceiveAfterSend().catch((e: Object): void => {
+    logger.warn('恢复 MTA 接收服务异常：' + String(e));
+  });
+  return true;
 }
 
 /** 释放当前发送服务（幂等）：取消挂起的释放并停止日志轮询/原生事件订阅。 */
@@ -704,6 +720,7 @@ export async function startMtaSend(params: MtaSendRequest, context: common.Conte
   // 代次守卫：先递增代次，使上一实例的迟到事件在释放前即被过滤
   sendGeneration++;
   let generation = sendGeneration;
+  manuallyDestroyedGeneration = -1;
   // 释放上一轮发送服务（同时取消其挂起的资源回收），避免叠加多个服务实例
   destroySendService();
   let service = new MtaSendService();
@@ -718,33 +735,40 @@ export async function startMtaSend(params: MtaSendRequest, context: common.Conte
   service.setSessionEndListener((): void => {
     onSendSessionEnd(generation);
   });
-  service.init(context);
-  // 建链耗时口径：注入用户点击时刻，使服务侧可输出「点击→各阶段」耗时
-  service.setUserClickMs(clickedMs);
-  // 收发互斥解耦：暂停发现扫描并立即发起接收服务暂停，取回「接收对外服务已释放」凭据；
-  // 不在此等待其结算——发送侧与对端无关的本地准备（建组/起本地服务器）与其并行推进，
-  // 仅在启动发送伴随外设前等待该凭据；凭据失败时回退为「按已释放处理」，不阻断发送。
-  // 发现扫描用「发送暂停」语义：只临时挂起、不抹除可见性期望，发送结束后按期望恢复。
-  pauseMtaDiscoveryForSend();
-  let receiveRelease = suspendMtaReceiveForSend().catch((e: Object): void => {
-    logger.warn('暂停 MTA 接收服务失败，按已释放处理：' + String(e));
-  });
-  service.setPeripheralReleaseGate(receiveRelease);
-  if (clickedMs > 0) {
-    logger.debug(`点击设备→开始发送耗时=${startMs - clickedMs}ms（含暂停发现扫描；接收服务暂停并行推进）`);
-  }
-  let files = buildSendFiles(params);
-  let text = params.isTextSend ? params.textContent : '';
-  let device = mtaDeviceFromParams(params);
   try {
+    service.init(context);
+    // 建链耗时口径：注入用户点击时刻，使服务侧可输出「点击→各阶段」耗时
+    service.setUserClickMs(clickedMs);
+    let files = buildSendFiles(params);
+    let text = params.isTextSend ? params.textContent : '';
+    let device = mtaDeviceFromParams(params);
+    // 收发互斥解耦：暂停发现扫描并立即发起接收服务暂停，取回「接收对外服务已释放」凭据；
+    // 不在此等待其结算——发送侧与对端无关的本地准备（建组/起本地服务器）与其并行推进，
+    // 仅在启动发送伴随外设前等待该凭据；凭据失败时回退为「按已释放处理」，不阻断发送。
+    // 发现扫描用「发送暂停」语义：只临时挂起、不抹除可见性期望，发送结束后按期望恢复。
+    pauseMtaDiscoveryForSend();
+    pendingSendGenerations.add(generation);
+    let receiveRelease = suspendMtaReceiveForSend().catch((e: Object): void => {
+      logger.warn('暂停 MTA 接收服务失败，按已释放处理：' + String(e));
+    });
+    service.setPeripheralReleaseGate(receiveRelease);
+    if (clickedMs > 0) {
+      logger.debug(`点击设备→开始发送耗时=${startMs - clickedMs}ms（含暂停发现扫描；接收服务暂停并行推进）`);
+    }
     await service.sendToDevice(device, files, text);
   } catch (e) {
-    // 发送启动异常时同样按可见性期望恢复发现：恢复失败不得阻断发送结果上报
-    if (generation === sendGeneration) {
+    // 发送启动异常时按当前代次收尾：归还互斥记账、恢复发现、清理占位草稿并释放服务资源
+    let isCurrent: boolean = generation === sendGeneration;
+    if (isCurrent) {
+      settleSendReceiveAccounting(generation);
+      resumeMtaDiscoveryAfterSend();
       sendStarting = false;
+      clearPendingSendDraft();
+      manuallyDestroyedGeneration = generation;
+      destroySendService();
+    } else {
+      settleSendReceiveAccounting(generation);
     }
-    resumeMtaDiscoveryAfterSend();
-    clearPendingSendDraft();
     throw new Error(String(e));
   }
   if (generation === sendGeneration) {
