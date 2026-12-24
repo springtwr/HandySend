@@ -67,7 +67,6 @@ import {
 import {
   startRequestPolling,
   stopRequestPolling,
-  hasActiveTransfers,
   handlePrepareUploadEventTyped,
   handleSessionEndEventTyped,
   handleCancelReceivedEventTyped,
@@ -88,15 +87,16 @@ import {
   handleWebUploadFinished,
   refreshWebAddress,
   getWebActualPort,
-  restartWebService,
-  hasActiveWebDownloads,
-  hasActiveWebUploads } from './repository/WebShareRepository';
+  restartWebService } from './repository/WebShareRepository';
 import { noteWebAccess } from './BackgroundTransferService';
+import { isMtaReceivingActive } from './repository/MtaRepository';
+import { getAllSessions } from './transfer/TransferSessionRegistry';
+import { isTerminalStage } from '../model/transfer/TransferSession';
 
 // ── 协议适配器模块导入（触发模块级自注册；ArkTS 无副作用导入，故引用其键常量） ──
 import { LOCAL_SEND_KEY } from './transfer/adapters/LocalSendSendAdapter';
 import { LOCAL_RECEIVE_KEY } from './transfer/adapters/LocalSendReceiveAdapter';
-import { MTA_SEND_KEY } from './transfer/adapters/MtaSendAdapter';
+import { MTA_SEND_KEY, isMtaSendSessionActive } from './transfer/adapters/MtaSendAdapter';
 import { MTA_RECEIVE_KEY } from './transfer/adapters/MtaReceiveAdapter';
 import { WEB_DOWNLOAD_KEY } from './transfer/adapters/WebDownloadAdapter';
 import { initializeAdapters } from './transfer/adapters/SessionAdapter';
@@ -747,10 +747,22 @@ export function getSecurityContext(): NativeSecurityContext {
   return nativeGetSecurityContext();
 }
 
+/** 统一会话注册表中是否存在未终态会话（覆盖全部协议、待确认与尚未产生进度的发送窗口）。 */
+function hasUnfinishedSessions(): boolean {
+  let sessions = getAllSessions();
+  for (let i = 0; i < sessions.length; i++) {
+    if (!isTerminalStage(sessions[i].stage)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 当前是否存在阻止重置 TLS 证书的传输任务（含网页下载/上传）。 */
 export function hasTlsResetBlockingTransfers(): boolean {
-  // Web 传输不占用统一传输任务，需单独检查：重置会换掉网页 HTTPS 复用证书
-  return hasActiveTransfers() || hasActiveWebDownloads() || hasActiveWebUploads();
+  // 统一会话注册表覆盖 LocalSend 收发、网页与 MTA 会话；MTA 建链阶段与发送启动窗口
+  // 尚未创建统一会话，补充查询对应的运行时状态。
+  return hasUnfinishedSessions() || isMtaReceivingActive() || isMtaSendSessionActive();
 }
 
 /**

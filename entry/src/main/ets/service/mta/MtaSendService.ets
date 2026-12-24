@@ -700,6 +700,9 @@ export class MtaSendService {
       if (rescanAttempted) {
         let fresh = await this.ble.resolveFreshAddress(device.senderIdHex,
           MtaConstants.GATT_ADDRESS_RESCAN_TIMEOUT_MS);
+        if (await this.checkSessionAborted()) {
+          return;
+        }
         if (fresh !== null) {
           address = fresh;
           rescanned = true;
@@ -1231,7 +1234,7 @@ export class MtaSendService {
    */
   private async attachSendThumbnail(config: NativeMtaServerConfig, files: Array<MtaSendFile>,
     mimeTypes: Array<string>): Promise<void> {
-    if (files.length === 0) {
+    if (files.length === 0 || !this.sessionActive) {
       return;
     }
     for (let i = 0; i < mimeTypes.length; i++) {
@@ -1252,7 +1255,22 @@ export class MtaSendService {
       let size: ThumbnailSize | undefined = await writeSendThumbnail(files[0].uri, isVideo(mimeTypes[0]),
         targetPath, MtaConstants.SEND_THUMBNAIL_MAX_WIDTH, MtaConstants.SEND_THUMBNAIL_MAX_HEIGHT);
       if (size === undefined) {
+        try {
+          if (fs.accessSync(targetPath)) {
+            fs.unlinkSync(targetPath);
+          }
+        } catch (_cleanupError) {
+        }
         this.appendLog('缩略图', '生成失败，本次不提供预览缩略图', LogLevels.WARN);
+        return;
+      }
+      if (!this.sessionActive) {
+        // 会话在缩略图生成期间结束：删除刚生成的暂存文件，不登记到已终结的会话
+        try {
+          fs.unlinkSync(targetPath);
+        } catch (_e) {
+        }
+        this.appendLog('缩略图', '会话已结束，已清理迟到的预览缩略图', LogLevels.DEBUG);
         return;
       }
       config.thumbnailPath = targetPath;
@@ -1262,6 +1280,12 @@ export class MtaSendService {
       this.appendLog('缩略图',
         `已生成 ${size.width}x${size.height} 预览缩略图 耗时=${Date.now() - startMs}ms`, LogLevels.DEBUG);
     } catch (e) {
+      try {
+        if (fs.accessSync(targetPath)) {
+          fs.unlinkSync(targetPath);
+        }
+      } catch (_cleanupError) {
+      }
       this.appendLog('缩略图', '生成异常，本次不提供预览缩略图：' + String(e), LogLevels.WARN);
     }
   }

@@ -77,6 +77,8 @@ class ReceivedEntryMeta {
 export class MtaTransferClient {
   /** WebSocket 实例 */
   private ws: webSocket.WebSocket | null = null;
+  /** 在途 connect 的取消结算：close() 时立即拒绝等待并清理其定时器与 socket */
+  private pendingConnectCancel: (() => void) | null = null;
   /** 事件回调 */
   private handlers: MtaTransferEventHandlers | null = null;
   /** 当前下载任务 ID（取消时据此触发 Rust 取消令牌） */
@@ -130,7 +132,11 @@ export class MtaTransferClient {
 
   // ── 连接 ──
 
-  /** 建立 WS 连接（跳过服务端证书校验），open 事件到达时 resolve；timeoutMs 为本次尝试的超时 */
+  /**
+   * 建立 WS 连接（跳过服务端证书校验），open 事件到达时 resolve；timeoutMs 为本次尝试的超时。
+   * 每次尝试的 socket 仅由其自身事件/超时清理，且仅在仍是当前归属时操作及回调，
+   * 旧连接超时或关闭不会影响后续会话新建的 WS。
+   */
   connect(url: string, timeoutMs: number): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (this.ws !== null) {
@@ -140,42 +146,82 @@ export class MtaTransferClient {
       let ws = webSocket.createWebSocket();
       this.ws = ws;
       let settled = false;
-      let timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          reject(`WS 连接超时（${timeoutMs}ms）`);
+      let timer: number = -1;
+      // 释放本次尝试自己的 socket：仅当归属仍匹配时清空 this.ws，随后移除监听并关闭
+      let releaseSocket = (): void => {
+        if (this.ws === ws) {
+          this.ws = null;
         }
-      }, timeoutMs);
-
-      ws.on('open', (err: BusinessError, value: Object) => {
+        ws.off('open');
+        ws.off('message');
+        ws.off('close');
+        ws.off('error');
+        try {
+          ws.close().catch((e: BusinessError): void => {
+            logger.warn('WS 关闭失败：' + errorText(e));
+          });
+        } catch (e) {
+          logger.warn('WS 关闭失败：' + errorText(e));
+        }
+      };
+      let failAndRelease = (reason: string): void => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timer);
+        this.pendingConnectCancel = null;
+        releaseSocket();
+        reject(reason);
+      };
+      // close() 通过该句柄立即结算在途 connect，避免等待方拖到超时后才收尾
+      this.pendingConnectCancel = (): void => {
+        failAndRelease('WS 连接已关闭');
+      };
+
+      timer = setTimeout(() => {
+        if (!settled && this.ws === ws) {
+          failAndRelease(`WS 连接超时（${timeoutMs}ms）`);
+        }
+      }, timeoutMs);
+
+      ws.on('open', (err: BusinessError, value: Object) => {
+        if (settled || this.ws !== ws) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        this.pendingConnectCancel = null;
         if (this.handlers !== null) {
           this.handlers.onWsOpen();
         }
         resolve();
       });
       ws.on('message', (err: BusinessError, value: string | ArrayBuffer) => {
+        if (this.ws !== ws) {
+          return;
+        }
         this.handleMessage(value);
       });
       ws.on('close', (err: BusinessError, value: webSocket.CloseResult) => {
+        if (this.ws !== ws) {
+          return;
+        }
         let reason = value !== undefined ? `code=${value.code} reason=${value.reason}` : '未知';
         if (this.handlers !== null) {
           this.handlers.onWsClosed(reason);
         }
       });
       ws.on('error', (err: BusinessError) => {
+        if (this.ws !== ws) {
+          return;
+        }
         let detail = errorText(err) + ' raw=' + JSON.stringify(err);
         if (this.handlers !== null) {
           this.handlers.onError('WS', '连接错误: ' + detail);
         }
         if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject('WS 连接失败: ' + detail);
+          failAndRelease('WS 连接失败: ' + detail);
         }
       });
 
@@ -183,14 +229,15 @@ export class MtaTransferClient {
         skipServerCertVerification: true
       };
       ws.connect(url, options).catch((e: BusinessError) => {
+        if (this.ws !== ws) {
+          return;
+        }
         let detail = errorText(e) + ' raw=' + JSON.stringify(e);
         if (this.handlers !== null) {
           this.handlers.onError('WS', '发起连接失败: ' + detail);
         }
         if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject('WS 发起连接失败: ' + detail);
+          failAndRelease('WS 发起连接失败: ' + detail);
         }
       });
     });
@@ -228,7 +275,7 @@ export class MtaTransferClient {
       return;
     }
     let payload = `{"version":${MtaConstants.PROTOCOL_VERSION},"threadLimit":${MtaConstants.THREAD_LIMIT}}`;
-    this.send(buildWsMessage('ack', message.id, 'versionNegotiation', payload));
+    this.sendAck(message.id, 'versionNegotiation', payload);
     if (this.handlers !== null) {
       this.handlers.onVersionNegotiated(MtaConstants.PROTOCOL_VERSION);
     }
@@ -239,7 +286,7 @@ export class MtaTransferClient {
    * 再解析出请求信息回调。用户决策后的第二次确认见 acceptRequest。
    */
   private handleSendRequest(message: WsMessage): void {
-    this.send(buildWsMessage('ack', message.id, 'sendRequest', ''));
+    this.sendAck(message.id, 'sendRequest');
     let request: ReceiveRequest | undefined = parseSendRequestPayload(message.payload);
     if (request === undefined) {
       if (this.handlers !== null) {
@@ -250,6 +297,18 @@ export class MtaTransferClient {
     if (this.handlers !== null) {
       this.handlers.onReceiveRequest(request);
     }
+  }
+
+  /** 发送 ack 并捕获失败：WS 断连/写失败时记录错误，不留下未处理的 Promise 拒绝 */
+  private sendAck(messageId: number, messageName: string, payload: string = ''): void {
+    this.send(buildWsMessage('ack', messageId, messageName, payload)).catch((e: Object): void => {
+      let detail = errorText(e);
+      if (this.handlers !== null) {
+        this.handlers.onError('WS', '发送 ack 失败: ' + detail);
+      } else {
+        logger.warn(`发送 ack 失败 name=${messageName}：${detail}`);
+      }
+    });
   }
 
   // ── 主动消息 ──
@@ -287,8 +346,13 @@ export class MtaTransferClient {
     });
   }
 
-  /** 主动关闭 WS 连接并释放实例 */
+  /** 主动关闭 WS 连接并释放实例（同时结算在途 connect，清理其超时定时器与 socket） */
   async close(): Promise<void> {
+    let cancelPending = this.pendingConnectCancel;
+    this.pendingConnectCancel = null;
+    if (cancelPending !== null) {
+      cancelPending();
+    }
     let ws = this.ws;
     if (ws === null) {
       return;
