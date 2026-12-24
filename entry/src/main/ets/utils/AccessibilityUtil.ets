@@ -80,13 +80,6 @@ function isActivationKeyCode(keyCode: number): boolean {
     keyCode === KeyCode.KEYCODE_SPACE || keyCode === KeyCode.KEYCODE_DPAD_CENTER;
 }
 
-/** 按键确认动作只阻止确认键冒泡，不影响 Tab/方向键走焦。 */
-export function stopActivationKeyBubble(event: KeyEvent): void {
-  if (event.type === KeyType.Down && isActivationKeyCode(event.keyCode)) {
-    event.stopPropagation();
-  }
-}
-
 interface ActivationControlState {
   keys: Set<number>
   timer: number

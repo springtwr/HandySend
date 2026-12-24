@@ -49,8 +49,7 @@ import {
   a11yFocusBoxStyle,
   announceResource,
   clearComponentAccessibilityState,
-  handleKeyboardActivation,
-  stopActivationKeyBubble
+  handleKeyboardActivation
 } from '../../utils/AccessibilityUtil';
 
 // 放大卡片动作按钮高度（vp）：与全局触控热区一致
@@ -463,9 +462,6 @@ export struct TransferCenterList {
                               })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.text_secondary'))
-                              .onKeyEvent((event: KeyEvent): void => {
-                                stopActivationKeyBubble(event);
-                              })
                               .onClick(() => {
                                 this.viewModel.confirm(ri.item.session?.sessionId ?? '');
                               })
@@ -479,9 +475,6 @@ export struct TransferCenterList {
                                 right: DesignTokens.space.md,
                                 top: DesignTokens.space.xxs,
                                 bottom: DesignTokens.space.xxs
-                              })
-                              .onKeyEvent((event: KeyEvent): void => {
-                                stopActivationKeyBubble(event);
                               })
                               .onClick(() => {
                                 this.copyTextInRow(ri.item.session?.textPreview ?? '',
@@ -501,9 +494,6 @@ export struct TransferCenterList {
                               })
                               .backgroundColor($r('app.color.bg_inset'))
                               .fontColor($r('app.color.danger_text'))
-                              .onKeyEvent((event: KeyEvent): void => {
-                                stopActivationKeyBubble(event);
-                              })
                               .onClick(() => {
                                 this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                               })
@@ -523,9 +513,6 @@ export struct TransferCenterList {
                               top: DesignTokens.space.xxs,
                               bottom: DesignTokens.space.xxs
                             })
-                            .onKeyEvent((event: KeyEvent): void => {
-                              stopActivationKeyBubble(event);
-                            })
                             .onClick(() => {
                               this.viewModel.confirm(ri.item.session?.sessionId ?? '');
                             })
@@ -542,9 +529,6 @@ export struct TransferCenterList {
                             })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.text_secondary'))
-                            .onKeyEvent((event: KeyEvent): void => {
-                              stopActivationKeyBubble(event);
-                            })
                             .onClick(() => {
                               this.viewModel.decline(ri.item.session?.sessionId ?? '');
                             })
@@ -563,9 +547,6 @@ export struct TransferCenterList {
                             })
                             .backgroundColor($r('app.color.bg_inset'))
                             .fontColor($r('app.color.danger_text'))
-                            .onKeyEvent((event: KeyEvent): void => {
-                              stopActivationKeyBubble(event);
-                            })
                             .onClick(() => {
                               this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
                             })

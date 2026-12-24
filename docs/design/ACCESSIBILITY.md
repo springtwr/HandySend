@@ -49,7 +49,7 @@
   `allowEnter` 默认 `true`，`tabStop` 容器传 `false` 将 Enter 留给系统进入内部子控件；
   `controlKey` 使用控件稳定标识或条目身份（条目 URI、会话 ID、指纹等），同一控件过滤长按重复 Down，Up 释放，兜底定时清理。
 - 组件销毁时调用 `clearComponentAccessibilityState(owner)` 清理按下状态与待执行焦点请求；焦点转移及 `runAfterLayout` 执行回调前释放挂起确认键状态，避免焦点切换后吞掉下一次确认键。
-- 行内动作按钮在确认键 Down 时通过 `stopActivationKeyBubble` 阻止冒泡，避免触发行点击；不拦截 Tab、方向键等普通导航按键，系统 Button 自身的 Enter/Space click 行为保持不变。
+- 展开卡片行内动作按钮保留原生 Button，不额外绑定 `onKeyEvent` 阻止冒泡：实测给 Button 添加 `onKeyEvent` 会吞掉原生 Enter/Space 激活；原生 Button 自行消费确认键且不触发行点击，Tab/方向键导航保持不变。
 - 菜单类入口以显隐状态支持键盘打开，并在 `onDisappear` 中收起；纯视觉指示控件（非整行点击的 Checkbox、加密行视觉 Toggle）设为 `focusable(false)`，由宿主行承接焦点与动作。
 - 自绘可点击容器必须在 `.onClick`（或同义点击/手势处理）之后设置 `.focusable(true)`；实测在 2in1 1.45x 下，`.focusable(true)` 置于 `.onClick` 之前会被 Tab 走焦跳过，Space/Enter 激活也不会被容器承接。
 - 含内部独立可聚焦控件（帮助图标、更多、收藏/信息、随机/系统、行内动作按钮等）的自绘行或卡片，仅在子控件实际可聚焦时设置 `.tabStop(true)`；
