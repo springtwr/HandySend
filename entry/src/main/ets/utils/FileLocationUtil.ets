@@ -286,9 +286,6 @@ function resolveOpenMime(fileType: string, fileName: string): string {
   return getMimeForFileName(fileName);
 }
 
-/**
- * 打开文件所在目录（经系统文件管理器）：不可定位或文件缺失时不执行打开。
- */
 /** 文档类 URI 的父目录 URI：接收目录的持久授权挂在目录上，文件 URI 本身没有单独授权 */
 function containingDocsDirectoryUri(uri: string): string {
   if (!uri.startsWith('file://docs/')) {
@@ -324,6 +321,9 @@ async function probeWithAccess(location: FileLocation): Promise<FileProbe> {
   return probe;
 }
 
+/**
+ * 打开文件所在目录（经系统文件管理器）：不可定位或文件缺失时不执行打开。
+ */
 export async function openContainingFolder(context: common.UIAbilityContext,
   location: FileLocation): Promise<FileOpenResult> {
   if (!location.locatable || location.uri.length === 0) {

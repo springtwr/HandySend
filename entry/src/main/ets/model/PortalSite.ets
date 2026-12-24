@@ -2,8 +2,8 @@
  * PortalSite.ets — 远程传输站点模型与纯逻辑。
  *
  * 站点来源分两类：随应用发布的预设（builtin）与用户手动添加（非 builtin）。
- * 预设可被远程配置文件整体更新；用户删除过的预设记入 dismissed，
- * 日常同步不复活，只有「恢复默认」才清空。
+ * 预设来自随包内置配置（用户编辑以覆盖形式保存）；用户删除过的预设记入 dismissed，
+ * 普通重建/日常使用不复活，只有「恢复默认」才清空。
  *
  * 本文件不访问存储与网络，便于设备端用例直接覆盖校验、合并与排序。
  */
@@ -24,7 +24,7 @@ export const PORTAL_BADGE_LARGE_FILE: string = 'large-file';
 /** 徽标键：分享临时有效。 */
 export const PORTAL_BADGE_TEMPORARY: string = 'temporary';
 
-/** 允许的徽标键；远程配置只接受这些值。 */
+/** 允许的徽标键；配置解析与清洗只接受这些值。 */
 export const PORTAL_KNOWN_BADGES: Array<string> = [
   PORTAL_BADGE_NO_LOGIN,
   PORTAL_BADGE_LOGIN,
@@ -33,7 +33,7 @@ export const PORTAL_KNOWN_BADGES: Array<string> = [
   PORTAL_BADGE_TEMPORARY
 ];
 
-/** 站点数量上限，避免远程配置无限膨胀。 */
+/** 站点数量上限，避免内置配置/用户站点无限膨胀。 */
 const MAX_SITES: number = 30;
 /** 显示名称长度上限。 */
 const MAX_NAME_LENGTH: number = 40;
@@ -50,7 +50,7 @@ export interface PortalSite {
   order: number;
 }
 
-/** 远程或内置配置的整体结构。 */
+/** 内置/用户站点配置的整体结构。 */
 export interface PortalSiteConfig {
   schemaVersion: number;
   sites: Array<PortalSite>;
@@ -181,8 +181,8 @@ export function parsePortalSiteConfig(text: string): PortalSiteConfig | undefine
 
 /**
  * 合并预设与用户站点。
- * 结果 = 远程预设（排除已删除） + 本地用户站点，按 order 排序。
- * 预设以远程为准，用户站点不受影响。
+ * 结果 = 预设（排除已删除；编辑覆盖已由调用方应用） + 本地用户站点，按 order 排序。
+ * 用户站点不受影响。
  */
 export function mergePortalSites(local: Array<PortalSite>, presets: Array<PortalSite>,
   dismissed: Array<string>): Array<PortalSite> {

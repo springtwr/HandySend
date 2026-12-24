@@ -196,7 +196,7 @@ export struct PortalPage {
     return { value: [helpItem, restore], maxCount: 2 };
   }
 
-  /** 删除确认：预设删除后日常同步不复活，恢复默认才回来。 */
+  /** 删除确认：预设删除后记入忽略列表，日常使用不复活，恢复默认才回来。 */
   private confirmDelete(site: PortalSite): void {
     let message: string = getStringSync(this.getUIContext(), $r('app.string.portal_delete_message'))
       .replace('%s', site.name);

@@ -1153,12 +1153,12 @@ async function buildSendFileItem(uri: string, index: number,
   return item;
 }
 
-// 带 context 的纯路径函数：冷启动（AppCore 尚未保存 context）与运行期共用同一口径。
+// 带 context 的纯路径函数：冷启动/清除缓存清理与运行期读取共用同一口径。
 function sendThumbnailDirOf(context: common.Context): string {
   return context.cacheDir + '/send/';
 }
 
-// 旧版本遗留的发送临时目录（已不再写入，仅冷启动清理）。
+// 旧版本遗留的发送临时目录（已不再写入，由冷启动与清除缓存清理）。
 function legacySendDirOf(context: common.Context): string {
   return context.filesDir + '/send/';
 }
@@ -1187,10 +1187,10 @@ export function legacySendDirBytes(): number {
   return total;
 }
 
-// 带 context 的清理变体：供冷启动（EntryAbility.onCreate）清扫
-// {cacheDir}/send/（发送缩略图缓存）与旧版本遗留的 {filesDir}/send/
-// （手动文本暂存，已不再写入，全量删除安全）使用——此时 AppCore 尚未保存
-// 应用 context，无法在仓库层自行取 context。返回实际释放的字节数。
+// 带 context 的清理变体：供进程内首次冷启动清理（EntryAbility.onWindowStageCreate 延迟回调）
+// 与清除缓存共用，清扫 {cacheDir}/send/（发送缩略图缓存）与旧版本遗留的
+// {filesDir}/send/（旧版手动文本暂存，已不再写入，全量删除安全）。
+// 显式传入 context 以服务两处调用方，不依赖 AppCore 当前上下文。返回实际释放的字节数。
 export function cleanupSendDirWithContext(context: common.UIAbilityContext): number {
   return clearDirContents(sendThumbnailDirOf(context)) + clearDirContents(legacySendDirOf(context));
 }
@@ -1208,7 +1208,7 @@ export function sendTextDir(): string {
 
 // 「发送缩略图」目录：发送侧预览缩略图的暂存目录，位于应用私有缓存目录
 // （cacheDir/send/）下——仅供 Rust 起服读取一次，随发送会话释放删除；
-// 冷启动清扫（cleanupSendDirWithContext）也会回收这里的残留文件。
+// 冷启动与清除缓存清扫（cleanupSendDirWithContext）也会回收这里的残留文件。
 // 应用上下文缺失时返回空串，由调用方跳过缩略图。
 export function sendThumbnailDir(): string {
   let appContext = getAppContext();
@@ -1999,8 +1999,8 @@ export async function sendToDeviceMulti(
     ensureTerminalSendSession(sessionIds[i]);
   }
   notifyChange();
-  // 不在此处清理 send/ 目录：fd 直读改造后该目录仅存手动文本暂存文件
-  // （多目标模式下暂存列表保留，文件需继续可用来发送给更多设备）。
+  // 不在此处清理暂存文本：多目标模式下暂存列表保留，text_send/ 下的手动文本与发送产物仍需继续用于发送；
+  // 旧版 filesDir/send/ 由冷启动与清除缓存回收，发送缩略图 cacheDir/send/ 随发送会话释放并由冷启动与清除缓存兜底。
 }
 
 // 判断错误是否为超时/连接失败（接收方未响应），与 sendResultErrorMessage 共用关键词表

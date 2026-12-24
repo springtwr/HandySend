@@ -236,7 +236,6 @@ async function ensureDefaultDirectory(): Promise<string> {
   return path;
 }
 
-// 自定义目录：激活持久授权后校验目录是否仍可访问；失效返回空串，由调用方回退默认目录
 /**
  * 目录写权限探测：激活接口在部分设备/场景会返回 Operation not permitted，
  * 但实际写入仍可用；反过来授权被撤销时路径仍存在、写入会失败。
@@ -262,6 +261,7 @@ async function isDirectoryWritable(path: string): Promise<boolean> {
   }
 }
 
+// 自定义目录：激活持久授权后校验目录是否仍可访问；失效返回空串，由调用方回退默认目录
 async function resolveCustomDirectory(uri: string): Promise<string> {
   try {
     // 尽力激活持久授权；激活失败不一定代表不可写（部分设备激活接口返回不支持）

@@ -221,16 +221,16 @@ function dispatchNativeEvent(eventJson: string): void {
 // ════════════════════════════════════════════════════════════
 
 /**
- * 初始化桥接层：生成/复用 TLS 身份并建立事件通道。
- * 应用启动时调用一次（幂等——重复调用安全，复用已有证书）。
+ * 初始化桥接层（不显式指定持久化目录，不保证跨启动保留 TLS 身份）。
+ * 仅供测试等无需稳定身份的调用方；应用启动必须使用 nativeInitWithPersistedIdentity。
  */
 export function nativeInit(alias: string, deviceType: string): void {
   init(alias, deviceType, undefined);
 }
 
 /**
- * 使用持久化身份初始化桥接层。
- * 与 nativeInit 等价，但身份从持久化目录加载（跨启动稳定）。
+ * 使用显式持久化目录加载/保存 TLS 身份并初始化桥接层。
+ * 应用启动必须调用本函数（幂等；重复调用安全，复用已有证书）。
  */
 export function nativeInitWithPersistedIdentity(alias: string, deviceType: string,
   persistDir: string): void {
@@ -645,9 +645,6 @@ export function nativeGetNetworkInterfaces(): Array<NetworkInterfaceInfo> {
 // ── MTA 发送端服务器 NAPI 包装 ──
 
 /**
- * 启动 MTA 发送端 TLS 服务器（流式 ZIP，无预打包），返回实际绑定端口。
- */
-/**
  * 读取网络接口硬件地址（MAC，形如 `AA:BB:CC:DD:EE:FF`）；接口不存在或读取失败返回空串。
  * MTA 发送端用于获取本机 P2P 设备地址（`P2pInfo.mac`）。
  */
@@ -674,6 +671,9 @@ export async function nativeMtaFetchThumbnail(goIp: string, port: number, taskId
   }
 }
 
+/**
+ * 启动 MTA 发送端 TLS 服务器（流式 ZIP，无预打包），返回实际绑定端口。
+ */
 export async function nativeMtaStartServer(config: NativeMtaServerConfig): Promise<number> {
   let resultJson: string = await nativeMtaStartServerFn(JSON.stringify(config));
   let parsed: Object = JSON.parse(resultJson);
@@ -702,7 +702,8 @@ export function nativeMtaRejectPeer(): void {
  * 接收端 Rust 主导下载：Rust 直接请求 `/download`、流式解压并写入 `targetDir`。
  * 返回落盘元数据 JSON `[{name,size,modifiedUnixMs,savedPath}]`。
  * `maxEntryBytes` 为单条目解压上限（0 表示不限制）；`maxTotalBytes` 为解压总量上限。
- * `cancelTokenId` 可选；`connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs`
+ * `cancelTokenId` 为兼容保留参数：当前 Rust 侧忽略该值，MTA 接收取消按 `taskId` 独立处理
+ * （不与 LocalSend 共享取消令牌）。`connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs`
  * 覆盖连接、停滞与等待响应头超时。
  */
 export async function nativeMtaReceiveDownload(goIp: string, port: number, taskId: string,

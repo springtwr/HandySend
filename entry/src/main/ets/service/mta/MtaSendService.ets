@@ -621,7 +621,8 @@ export class MtaSendService {
     this.state.groupCreated = false;
     this.state.serverRunning = false;
     this.state.progress = new MtaSendProgress();
-    // 文本发送：把文本写入发送文本目录（filesDir/text_send/）的 sharedText.txt，作为唯一 ZIP 条目（1/sharedText.txt）
+    // 文本发送：把文本写入发送文本目录（filesDir/text_send/）下以任务 ID 命名的 sharedText_<taskId>.txt，
+    // 对外 ZIP 条目名保持 MTA_SHARED_TEXT_FILE_NAME（1/sharedText.txt）
     let effectiveFiles = files;
     if (textValue.length > 0) {
       try {
@@ -1897,7 +1898,7 @@ export class MtaSendService {
   /**
    * 武装"等待对端开始接收"窗口：在已发出 sendRequest 且对端尚未开始下载时生效。
    * 对端既未开始下载、也未回送状态、也未断开时，窗口到期即判定对方未接收并结束本次发送，
-   * 避免一直停留在「等待对方确认」干等到 Rust 侧 180s 状态等待超时（届时用户毫无反馈）。
+   * 避免一直停留在「等待对方确认」干等到 Rust 侧 180s 无进展超时（届时用户毫无反馈）。
    */
   private startPeerAcceptTimeout(): void {
     this.clearPeerAcceptTimeout();
@@ -1928,7 +1929,8 @@ export class MtaSendService {
   /**
    * 武装/重置传输阶段看门狗：进入传输后持续无进展超过阈值即判定对端静默中止。
    * 正常传输会持续上报进度（每次进度都会重置），故不会误伤慢速大文件；
-   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形兜底，不缩短全局状态等待超时。
+   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形兜底；Rust 侧为 180s 无进展超时
+   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短兜底。
    */
   private resetTransferStallWatchdog(): void {
     this.clearTransferStallWatchdog();

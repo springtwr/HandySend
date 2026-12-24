@@ -485,7 +485,8 @@ export function initAppService(context: common.UIAbilityContext): void {
   // 先注册 addLog 回调（打破 Logger → AppCore 的循环依赖）
   registerAddLog(addLog);
 
-  // 初始化日志系统：优先使用用户持久化选择，未保存过时使用构建默认级别
+  // 日志系统正常启动已由 EntryAbility.onCreate 按持久化选择初始化；
+  // 此处为未经过该入口时的兜底，使用构建默认级别
   initLogger();
 
   // 启动时校验原生库版本
@@ -581,7 +582,7 @@ export function initAppService(context: common.UIAbilityContext): void {
   // 初始化统一会话引擎（协议适配器事件订阅；适配器在文件头部导入以完成注册）
   try {
     initSessionEngine();
-    // 后台关注通知按注册表待确认会话与网页访问状态发布/撤回
+    // 后台关注通知按注册表待确认会话状态发布/撤回
     initBackgroundAttentionNotifier();
     logger.debug('会话引擎已初始化');
     // 同步恢复上次强杀/退出遗留的会话草稿，保证任务列表首次构建前历史已补写。
@@ -758,7 +759,7 @@ function hasUnfinishedSessions(): boolean {
   return false;
 }
 
-/** 当前是否存在阻止重置 TLS 证书的传输任务（含网页下载/上传）。 */
+/** 当前是否存在阻止重置 TLS 证书的传输任务（覆盖全部协议的未终态会话、MTA 接收建链与发送启动窗口）。 */
 export function hasTlsResetBlockingTransfers(): boolean {
   // 统一会话注册表覆盖 LocalSend 收发、网页与 MTA 会话；MTA 建链阶段与发送启动窗口
   // 尚未创建统一会话，补充查询对应的运行时状态。
@@ -767,7 +768,7 @@ export function hasTlsResetBlockingTransfers(): boolean {
 
 /**
  * 重置 TLS 证书并持久化。
- * - 存在进行中传输（含网页下载/上传）时抛错（不中断文件传输）
+ * - 存在进行中传输（覆盖全部协议的未终态会话、MTA 接收建链与发送启动窗口）时抛错（不中断文件传输）
  * - 重置成功后若 LocalSend 服务器运行中则自动重启；网页 HTTPS 运行中同样重启以应用新证书
  * - 返回重置后的安全上下文
  */

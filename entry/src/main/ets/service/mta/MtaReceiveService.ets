@@ -1599,7 +1599,6 @@ export class MtaReceiveService {
     return path;
   }
 
-  /** Rust 主导接收：下载/解压/落盘一体完成，再写接收历史并按设置收集相册项 */
   /**
    * 下载体收完（仍在解压/落盘）时提前回送成功状态。
    * 发送方（如小米）在发完文件后等待回执的窗口很短，等到解压落盘结束再回送会赶不上；
@@ -1839,6 +1838,7 @@ export class MtaReceiveService {
     return true;
   }
 
+  /** Rust 主导接收：下载/解压/落盘一体完成，再写接收历史并按设置收集相册项 */
   private async downloadAndSave(request: ReceiveRequest, gen: number): Promise<void> {
     if (!this.isSessionCurrent(gen)) {
       return;

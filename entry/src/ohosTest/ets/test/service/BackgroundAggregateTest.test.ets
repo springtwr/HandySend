@@ -84,7 +84,7 @@ export default function BackgroundAggregateTest() {
       expect(isUserCancel(2, undefined)).assertFalse()
     })
 
-    // ── 后台关注类别：待确认请求优先于网页访问 ──
+    // ── 后台关注类别：有待确认请求时发布，否则无 ──
     it('attentionKind_pendingFirst', 0, () => {
       expect(resolveAttentionKind(0)).assertEqual(AttentionKind.none)
       expect(resolveAttentionKind(2)).assertEqual(AttentionKind.pendingRequest)

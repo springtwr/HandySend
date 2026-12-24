@@ -927,7 +927,7 @@ export struct SendContent {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 正文与项目现有弹窗内容区一致：16fp、主文本色、左对齐
+  // 正文与项目现有弹窗内容区一致：DesignTokens.font.subtitleM、主文本色、左对齐
   @Builder
   plaintextConfirmPoint(text: Resource) {
     Row({ space: DesignTokens.space.sm }) {

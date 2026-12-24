@@ -372,7 +372,7 @@ struct MainTabFloating {
     // 置真首帧内容就绪标志：@Local 赋值触发一次重建，三个页签的重量级内容在同一帧内构建
     this.firstFrameContentReady = true;
 
-    // 启动期间可能已有网页访问提示/待确认会话到达：首帧之后再消费，避免和首屏构建抢页面
+    // 启动期间可能已有待确认会话到达：首帧之后再消费，避免和首屏构建抢页面
     this.pendingDetailTimer = setTimeout(() => {
       this.pendingDetailTimer = -1;
       if (this.disposed) {
