@@ -48,7 +48,7 @@ export struct HttpLogsPage {
   // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: HttpLogsViewModel = new HttpLogsViewModel();
-  private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+  private context: common.UIAbilityContext | undefined = undefined;
   // NavDestination 返回栈（onReady 注入）
   // 列表滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
@@ -65,6 +65,10 @@ export struct HttpLogsPage {
   }
 
   aboutToAppear(): void {
+    let hostContext = this.getUIContext().getHostContext();
+    if (hostContext !== undefined) {
+      this.context = hostContext as common.UIAbilityContext;
+    }
     subscribeOverlayClose(this.overlayCloseCallback);
     this.viewModel.loadLogs();
     this.viewModel.subscribeLogs();
@@ -195,7 +199,9 @@ export struct HttpLogsPage {
    * 导出全部诊断日志
    */
   private async saveLogs(): Promise<void> {
-    let result: SaveLogsResult = await this.viewModel.saveLogs(this.context);
+    let hostContext: common.UIAbilityContext | undefined = this.context;
+    let result: SaveLogsResult = hostContext !== undefined ? await this.viewModel.saveLogs(hostContext) :
+      { status: 'failed', fileName: '' };
     switch (result.status) {
       case 'empty':
         this.getUIContext()
@@ -205,7 +211,7 @@ export struct HttpLogsPage {
         break;
       case 'success':
         let successMessage: Resource = $r('app.string.save_success',
-          getStringSyncFromContext(this.context, $r('app.string.EntryAbility_label')),
+          getStringSyncFromContext(hostContext, $r('app.string.EntryAbility_label')),
           result.fileName);
         this.getUIContext()
           .getPromptAction()

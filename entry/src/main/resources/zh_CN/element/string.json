@@ -857,6 +857,10 @@
       "value": "%d个文件夹，%d个文件，%s"
     },
     {
+      "name": "send_folder_item_name",
+      "value": "%s（%d 个文件）"
+    },
+    {
       "name": "send_preparing_files",
       "value": "文件准备中，请稍后再点击发送"
     },

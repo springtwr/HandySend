@@ -34,6 +34,29 @@ import { FavoriteDevice } from '../model/Types';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { FavoriteDeviceItemViewModel, FavoriteDevicesViewModel } from '../viewmodel/FavoriteDevicesViewModel';
 
+// 状态徽标统一子组件（在线/离线/来源/品牌/型号共用）：
+// 动态值经 @Param 绑定刷新，避免 @Builder 按值传参时徽标不随状态更新。
+@ComponentV2
+struct FavoriteBadge {
+  @Require @Param text: ResourceStr
+  @Param textColor: ResourceColor = $r('app.color.brand_text')
+  @Param bgColor: ResourceColor = $r('app.color.brand_soft_bg')
+
+  build() {
+    Text(this.text)
+      .fontSize(DesignTokens.regularFont.bodyS)
+      .fontColor(this.textColor)
+      .backgroundColor(this.bgColor)
+      .padding({
+        left: DesignTokens.space.tiny,
+        right: DesignTokens.space.tiny,
+        top: DesignTokens.space.mini,
+        bottom: DesignTokens.space.mini
+      })
+      .borderRadius(DesignTokens.radius.sm)
+  }
+}
+
 @ComponentV2
 export struct FavoriteDevicesSheet {
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
@@ -447,22 +470,6 @@ export struct FavoriteDevicesSheet {
 
   // ── 条目渲染 ──
 
-  // 状态徽标统一样式（在线 / 离线 / 型号共用，保证样式与 DesignToken 一致）
-  @Builder
-  badge(text: ResourceStr, textColor: ResourceColor, bgColor: ResourceColor) {
-    Text(text)
-      .fontSize(DesignTokens.regularFont.bodyS)
-      .fontColor(textColor)
-      .backgroundColor(bgColor)
-      .padding({
-        left: DesignTokens.space.tiny,
-        right: DesignTokens.space.tiny,
-        top: DesignTokens.space.mini,
-        bottom: DesignTokens.space.mini
-      })
-      .borderRadius(DesignTokens.radius.sm)
-  }
-
   /** 行内“更多”按钮当前是否渲染并可聚焦（多选态或探测当前条目时隐藏）。 */
   private hasFocusableRowChild(item: FavoriteDeviceItemViewModel): boolean {
     return !this.panelViewModel.selectionMode &&
@@ -507,16 +514,29 @@ export struct FavoriteDevicesSheet {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         Row({ space: DesignTokens.space.tiny }) {
-          this.badge(item.isOnline ? $r('app.string.favorites_online') : $r('app.string.favorites_offline'),
-            item.isOnline ? $r('app.color.success_text') : $r('app.color.text_secondary'),
-            item.isOnline ? $r('app.color.success_bg') : $r('app.color.bg_inset'))
+          FavoriteBadge({
+            text: item.isOnline ? $r('app.string.favorites_online') : $r('app.string.favorites_offline'),
+            textColor: item.isOnline ? $r('app.color.success_text') : $r('app.color.text_secondary'),
+            bgColor: item.isOnline ? $r('app.color.success_bg') : $r('app.color.bg_inset')
+          })
           if (item.isMta) {
             // 与附近列表同口径：来源徽标 + 品牌徽标（品牌未知回退固定文案）
-            this.badge($r('app.string.mta_source_badge'), $r('app.color.brand_text'),
-              $r('app.color.brand_soft_bg'))
-            this.badge(item.mtaBrandBadge, $r('app.color.brand_text'), $r('app.color.brand_soft_bg'))
+            FavoriteBadge({
+              text: $r('app.string.mta_source_badge'),
+              textColor: $r('app.color.brand_text'),
+              bgColor: $r('app.color.brand_soft_bg')
+            })
+            FavoriteBadge({
+              text: item.mtaBrandBadge,
+              textColor: $r('app.color.brand_text'),
+              bgColor: $r('app.color.brand_soft_bg')
+            })
           } else if (item.deviceModel.length > 0) {
-            this.badge(item.deviceModel, $r('app.color.brand_text'), $r('app.color.brand_soft_bg'))
+            FavoriteBadge({
+              text: item.deviceModel,
+              textColor: $r('app.color.brand_text'),
+              bgColor: $r('app.color.brand_soft_bg')
+            })
           }
         }
         .margin({ top: DesignTokens.space.tiny })

@@ -56,6 +56,8 @@ export struct FileEntryThumb {
   @Local loadFailed: boolean = false
   // 预加载定时器（组件销毁时清理）
   private preloadTimer: number = -1
+  // 加载请求代次：路径变化或重新发起请求时递增，旧异步结果不得覆盖新请求状态
+  private loadToken: number = 0
   // 组件已销毁标记：在途解码晚于销毁返回时直接释放结果，避免显存泄漏
   private disposed: boolean = false
 
@@ -65,6 +67,7 @@ export struct FileEntryThumb {
    */
   @Monitor('path')
   onPathChanged(): void {
+    this.loadToken = this.loadToken + 1;
     if (this.previewPixelMap !== undefined) {
       try {
         this.previewPixelMap.release();
@@ -73,6 +76,7 @@ export struct FileEntryThumb {
       this.previewPixelMap = undefined;
     }
     this.requested = false;
+    this.loadFailed = false;
     this.loadThumbnail();
   }
 
@@ -131,8 +135,10 @@ export struct FileEntryThumb {
       return;
     }
     this.requested = true;
+    this.loadToken = this.loadToken + 1;
+    let token: number = this.loadToken;
     if (this.fileType.startsWith('video/')) {
-      this.loadVideoThumbnail();
+      this.loadVideoThumbnail(token);
       return;
     }
     // 非图片或不在可解码格式清单内（如 XCF）：直接回退类型图标，
@@ -141,7 +147,7 @@ export struct FileEntryThumb {
       this.requested = false;
       return;
     }
-    this.loadImageThumbnail();
+    this.loadImageThumbnail(token);
   }
 
   private ephemeralCacheExists(): boolean {
@@ -180,12 +186,15 @@ export struct FileEntryThumb {
    * 不把 `file://media/...` 直接交给 Image 渲染：该路径失败时组件侧拿不到错误码；
    * 自行 open + ImageSource 可读取真实错误，并按 desiredSize 解码（内存可控）。
    */
-  private async loadImageThumbnail(): Promise<void> {
-    let location = normalizeFileLocation(this.path);
+  private async loadImageThumbnail(token: number): Promise<void> {
+    let requestPath: string = this.path;
+    let location = normalizeFileLocation(requestPath);
     if (!location.locatable || location.uri.length === 0) {
       // 无法定位即确定出不了图：标记失败以回退类型图标，不能停留在「加载中」占位
-      this.requested = false;
-      this.loadFailed = true;
+      if (token === this.loadToken && !this.disposed) {
+        this.requested = false;
+        this.loadFailed = true;
+      }
       return;
     }
     let side: number = Math.round(this.thumbSize * 2);
@@ -194,7 +203,7 @@ export struct FileEntryThumb {
     try {
       // 仅 Picker / 媒体库来源需要激活持久化授权；接收文件等普通路径直接可读，
       // 不要对从未持久化的文件 URI 调用 activatePermission。
-      let ephemeral: boolean = isEphemeralLivePhotoCachePath(this.path);
+      let ephemeral: boolean = isEphemeralLivePhotoCachePath(requestPath);
       if (location.needsPermissionActivation && !ephemeral) {
         await ensureUriAccess(location.uri);
       }
@@ -218,8 +227,8 @@ export struct FileEntryThumb {
         desiredSize: { width: targetWidth, height: targetHeight }
       };
       let pixelMap: image.PixelMap = await source.createPixelMap(options);
-      if (this.disposed) {
-        // 组件已销毁：结果无处展示，直接释放避免显存泄漏
+      if (token !== this.loadToken || this.disposed) {
+        // 组件已销毁或路径/请求已变更：结果无处展示，直接释放避免显存泄漏或串图
         try {
           pixelMap.release();
         } catch (_e) {
@@ -229,10 +238,13 @@ export struct FileEntryThumb {
       this.loadFailed = false;
       this.replacePreviewPixelMap(pixelMap);
     } catch (e) {
+      if (token !== this.loadToken || this.disposed) {
+        return;
+      }
       // 失败不锁存：显示类型图标，下次滚入可视区重试（授权激活后即可恢复）
       this.requested = false;
       this.loadFailed = true;
-      logger.debug('缩略图解码失败 uri=' + this.path + ' 原因=' + String(e));
+      logger.debug('缩略图解码失败 uri=' + requestPath + ' 原因=' + String(e));
     } finally {
       if (source !== undefined) {
         try {
@@ -267,26 +279,32 @@ export struct FileEntryThumb {
    * `fs.openSync(source)` 打开，而 `file://` 语义下沙箱与媒体库文件均可经文件基础服务访问，
    * 与发送页暂存列表同一入参形式（该页已证实可用）；换算成本机路径反而会因无直接访问权而失败。
    */
-  private loadVideoThumbnail(): void {
+  private loadVideoThumbnail(token: number): void {
+    let requestPath: string = this.path;
     let side: number = Math.round(this.thumbSize * 2);
-    generateVideoThumbnail(this.path, side, side).then((pixelMap: image.PixelMap | undefined): void => {
+    generateVideoThumbnail(requestPath, side, side).then((pixelMap: image.PixelMap | undefined): void => {
+      if (token !== this.loadToken || this.disposed) {
+        // 组件已销毁或路径/请求已变更：结果无处展示，直接释放避免显存泄漏或串图
+        if (pixelMap !== undefined) {
+          try {
+            pixelMap.release();
+          } catch (_e) {
+          }
+        }
+        return;
+      }
       if (pixelMap === undefined) {
         // 取消/失败不锁存，下次出现时重试
         this.requested = false;
         this.loadFailed = true;
         return;
       }
-      if (this.disposed) {
-        // 组件已销毁：结果无处展示，直接释放避免显存泄漏
-        try {
-          pixelMap.release();
-        } catch (_e) {
-        }
-        return;
-      }
       this.loadFailed = false;
       this.replacePreviewPixelMap(pixelMap);
     }).catch((_e: Object): void => {
+      if (token !== this.loadToken || this.disposed) {
+        return;
+      }
       this.requested = false;
       this.loadFailed = true;
     });

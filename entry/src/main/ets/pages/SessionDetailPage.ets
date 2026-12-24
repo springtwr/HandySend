@@ -128,6 +128,8 @@ export struct SessionDetailPage {
     this.closeChecksumDialog();
     this.closeFailedFilesDialog();
     this.closeFullNameDialog();
+    // 新详情即将接焦：不回归本页条目焦点
+    this.galleryReturnFocusId = '';
     this.closeGallerySaveDialog();
     cancelFocusRequests(this);
   }
@@ -145,6 +147,8 @@ export struct SessionDetailPage {
 
   aboutToDisappear(): void {
     clearComponentAccessibilityState(this);
+    this.galleryReturnFocusId = '';
+    this.closeGallerySaveDialog();
     unsubscribeOverlayClose(this.overlayCloseCallback);
     let params: SessionDetailParams = this.pageParam as SessionDetailParams;
     if (this.detailMarkedOpen) {
@@ -254,11 +258,14 @@ export struct SessionDetailPage {
         // 回写接收历史：接收历史页的文件级条目据此显示相册图标并置灰保存项
         this.viewModel.markSavedToGallery(file);
       }
-      requestFocusAfterLayout(this, this.galleryReturnFocusId);
+      // 弹窗已随保存完成关闭时才回归焦点；授权失败弹窗保持打开时焦点留在弹窗内
+      if (this.galleryContentNode === null) {
+        this.requestGalleryFocusReturn();
+      }
     };
     params.onDismiss = (): void => {
       this.galleryContentNode = null;
-      requestFocusAfterLayout(this, this.galleryReturnFocusId);
+      this.requestGalleryFocusReturn();
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -269,10 +276,19 @@ export struct SessionDetailPage {
       .getPromptAction()
       .openCustomDialog(contentNode, {
         autoCancel: true,
-        alignment: DialogAlignment.Center
+        alignment: DialogAlignment.Center,
+        onDidDisappear: (): void => {
+          if (this.galleryContentNode === null || this.galleryContentNode === contentNode) {
+            this.galleryContentNode = null;
+            this.requestGalleryFocusReturn();
+          }
+        }
       })
       .catch(() => {
-        this.galleryContentNode = null;
+        if (this.galleryContentNode === contentNode) {
+          this.galleryContentNode = null;
+          this.galleryReturnFocusId = '';
+        }
       });
   }
 
@@ -282,10 +298,25 @@ export struct SessionDetailPage {
       .replace('%d', String(count));
   }
 
+  /** 相册保存弹窗关闭后回归触发条目的焦点（每次打开仅执行一次）。 */
+  private requestGalleryFocusReturn(): void {
+    let focusId: string = this.galleryReturnFocusId;
+    if (focusId.length === 0) {
+      return;
+    }
+    this.galleryReturnFocusId = '';
+    requestFocusAfterLayout(this, focusId);
+  }
+
   private closeGallerySaveDialog(): void {
-    if (this.galleryContentNode !== null) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.galleryContentNode);
-      this.galleryContentNode = null;
+    let contentNode: ComponentContent<GallerySaveDialogParams> | null = this.galleryContentNode;
+    this.galleryContentNode = null;
+    if (contentNode !== null) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(contentNode).catch(() => {
+        });
+      } catch (_e) {
+      }
     }
   }
 
@@ -323,6 +354,7 @@ export struct SessionDetailPage {
         this.filePreviewDialog();
       },
       onDidDisappear: () => {
+        this.filePreviewDialogId = -1;
         this.filePreviewText = '';
         this.filePreviewUnavailable = false;
         this.filePreviewTruncated = false;
@@ -340,9 +372,13 @@ export struct SessionDetailPage {
   }
 
   private closeFilePreviewDialog(): void {
-    if (this.filePreviewDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.filePreviewDialogId);
-      this.filePreviewDialogId = -1;
+    let dialogId: number = this.filePreviewDialogId;
+    this.filePreviewDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.filePreviewText = '';
     this.filePreviewUnavailable = false;
@@ -376,9 +412,13 @@ export struct SessionDetailPage {
   }
 
   private closeChecksumDialog(): void {
-    if (this.checksumDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.checksumDialogId);
-      this.checksumDialogId = -1;
+    let dialogId: number = this.checksumDialogId;
+    this.checksumDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.checksumDialogValue = '';
   }
@@ -470,17 +510,25 @@ export struct SessionDetailPage {
   }
 
   private closeFailedFilesDialog(): void {
-    if (this.failedFilesDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.failedFilesDialogId);
-      this.failedFilesDialogId = -1;
+    let dialogId: number = this.failedFilesDialogId;
+    this.failedFilesDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.failedFilesDialogValue = '';
   }
 
   private closeFullNameDialog(): void {
-    if (this.fullNameDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.fullNameDialogId);
-      this.fullNameDialogId = -1;
+    let dialogId: number = this.fullNameDialogId;
+    this.fullNameDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.fullNameDialogValue = '';
   }
@@ -719,11 +767,11 @@ export struct SessionDetailPage {
 
   /**
    * 是否存在可展示的底部动作：无动作时不占位（终态返回由系统手势/标题栏承担）。
-   * 文本消息会话仅在待确认（canConfirm）时占用底部操作区，其余阶段不占位。
+   * 文本消息会话在待确认或进行中可取消时占用底部操作区，其余阶段不占位。
    */
   private hasActions(): boolean {
     if (this.viewModel.isTextMessageSession()) {
-      return this.viewModel.canConfirm();
+      return this.viewModel.canConfirm() || this.viewModel.canCancel();
     }
     return this.viewModel.canConfirm() || this.viewModel.canDecline() || this.viewModel.canCancel();
   }

@@ -55,6 +55,7 @@ import {
   announceForAccessibility,
   announceResource,
   cancelFocusRequests,
+  clearComponentAccessibilityState,
   requestFocusAfterLayout
 } from '../utils/AccessibilityUtil';
 import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
@@ -311,6 +312,10 @@ export struct SendContent {
 
   aboutToDisappear(): void {
     this.isDetached = true;
+    clearComponentAccessibilityState(this);
+    this.settleLargeFileConfirm(false);
+    this.closePlaintextConfirmDialog();
+    this.closeActiveDialog();
     unsubscribeOverlayClose(this.overlayCloseCallback);
     unsubscribe(this.refreshCallback);
     this.favoritesPanelViewModel.unsubscribeFavorites();
@@ -513,9 +518,13 @@ export struct SendContent {
 
   /** 关闭大文件确认弹窗并复位弹窗 id（弹窗 id 尚未就绪时为空操作）。 */
   private closeLargeFileDialog(): void {
-    if (this.largeFileDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.largeFileDialogId);
-      this.largeFileDialogId = -1;
+    let dialogId: number = this.largeFileDialogId;
+    this.largeFileDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
   }
 
@@ -571,6 +580,9 @@ export struct SendContent {
       let systemPasteboard = pasteboard.getSystemPasteboard();
       // 预检：剪贴板无内容时不读取数据本体（空态 getData 行为在不同版本存在差异）
       let hasContent: boolean = await systemPasteboard.hasData();
+      if (this.isDetached) {
+        return;
+      }
       if (!hasContent) {
         this.getUIContext()
           .getPromptAction()
@@ -587,12 +599,18 @@ export struct SendContent {
         return;
       }
       let pasteData: pasteboard.PasteData = await systemPasteboard.getData();
+      if (this.isDetached) {
+        return;
+      }
       // 规范化为空串兜底：读取间隙剪贴板可能被其他应用覆盖，getPrimaryText 仍可能返回 undefined
       let text: string = pasteData.getPrimaryText() ?? '';
       this.handlePasteData(text);
     } catch (e) {
       // 剪贴板服务异常、数据损坏等场景沿用既有兜底提示
       logger.error('剪贴板读取失败：' + JSON.stringify(e));
+      if (this.isDetached) {
+        return;
+      }
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.clipboard_read_failed'), duration: 2000 });
@@ -707,6 +725,9 @@ export struct SendContent {
 
   /** 发送结果轻提示（%s 为目标设备名）。 */
   private showSendToast(text: Resource, alias: string): void {
+    if (this.isDetached) {
+      return;
+    }
     let message: string = getStringSync(this.getUIContext(), text).replace('%s', alias);
     this.getUIContext()
       .getPromptAction()
@@ -719,6 +740,9 @@ export struct SendContent {
 
   // 发送发起结果的可见反馈：被拦截/无内容给出轻提示，已发起保持正常路径（无提示）
   private showSendInitiateFeedback(result: SendInitiateResult): void {
+    if (this.isDetached) {
+      return;
+    }
     if (result === SendInitiateResult.blocked) {
       this.getUIContext()
         .getPromptAction()
@@ -748,6 +772,9 @@ export struct SendContent {
    * 单条展示设备名 + 原因；多条不再挑某一台设备，原因一致时展示该原因，不一致时指引去任务页。
    */
   private showSendFailureCard(notice: SendFailureNotice): void {
+    if (this.isDetached) {
+      return;
+    }
     // 失败行已在眼前（任务列表）或应用不在前台（结果由系统通知/任务列表承载）时不弹卡
     if (!this.shouldShowSendFailureCard()) {
       logger.debug('失败浮卡跳过：结果已在当前页面可见或应用不在前台');
@@ -764,6 +791,9 @@ export struct SendContent {
   // ── 明文发送风险确认弹窗（点击时就地确认，不建任务） ──
 
   private openPlaintextConfirmDialog(alias: string, action: () => void): void {
+    if (this.isDetached) {
+      return;
+    }
     let breakpoint: string = this.breakpointSignature();
     // 同一形态下已有弹窗时忽略连点；形态变化后旧实例不可信，作废重开
     if (this.plaintextConfirmDialogId !== -1) {
@@ -922,21 +952,33 @@ export struct SendContent {
   // 会话统一经任务与通用详情页呈现，不再跳转 MTA 专用传输页。
   private async sendToMtaDevice(device: DiscoveredDevice): Promise<void> {
     if (this.viewModel.isMtaSendBusy()) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
-      announceResource(this.getUIContext(), $r('app.string.mta_transfer_busy'));
+      if (!this.isDetached) {
+        this.getUIContext()
+          .getPromptAction()
+          .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
+        announceResource(this.getUIContext(), $r('app.string.mta_transfer_busy'));
+      }
       return;
     }
     let prepared = await this.viewModel.buildMtaSendParams(device);
     let request: MtaSendRequest | undefined = prepared.request;
     if (prepared.status !== MtaSendPrepareStatus.ok || request === undefined) {
+      if (this.isDetached) {
+        logger.warn('MTA 发送准备失败（组件已销毁，跳过提示）');
+        return;
+      }
       let message: Resource = prepared.status === MtaSendPrepareStatus.folderUnsupported ?
         $r('app.string.send_mta_folder_unsupported') : $r('app.string.mta_transfer_no_content');
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: message, duration: 2000, alignment: Alignment.Center });
       announceResource(this.getUIContext(), message);
+      return;
+    }
+    if (this.isDetached) {
+      // 用户已确认发送且准备已完成：组件重建不静默取消发送，仅跳过旧组件的 UI 反馈与监听
+      logger.debug('MTA 发送继续执行（组件已销毁，跳过 UI 反馈）');
+      this.viewModel.startMtaSend(request);
       return;
     }
     this.beginMtaSend(device, request);
@@ -1022,6 +1064,9 @@ export struct SendContent {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.ipInputDialog();
+      },
+      onDidDisappear: () => {
+        this.activeDialogId = -1;
       }
     };
     this.getUIContext()
@@ -1049,6 +1094,9 @@ export struct SendContent {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.textSendDialog();
+      },
+      onDidDisappear: () => {
+        this.activeDialogId = -1;
       }
     };
     this.getUIContext()
@@ -1083,9 +1131,10 @@ export struct SendContent {
   }
 
   private closeActiveDialog(): void {
-    if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
-      this.activeDialogId = -1;
+    let dialogId: number = this.activeDialogId;
+    this.activeDialogId = -1;
+    if (dialogId >= 0) {
+      this.closeDialogById(dialogId);
     }
   }
 
@@ -1201,22 +1250,31 @@ export struct SendContent {
     }
     let result: DiscoveredDevice | undefined = await connectByIp(ip, getPort());
     if (result === undefined) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.send_error_connection'), duration: 2000 });
-      announceResource(this.getUIContext(), $r('app.string.send_error_connection'));
+      if (!this.isDetached) {
+        this.getUIContext()
+          .getPromptAction()
+          .showToast({ message: $r('app.string.send_error_connection'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_error_connection'));
+      } else {
+        logger.warn('指定 IP 连接失败（组件已销毁，跳过提示）');
+      }
       return;
     }
     let device: DiscoveredDevice = result;
     // 与点击设备同一套前置判定：本机加密而对方未启用时先确认，不产生秒失败任务。
     // 大文件确认已在方法开头完成，确认明文后直接发送。
     if (this.needsPlaintextConfirm(device)) {
+      // 明文风险确认尚未完成，组件销毁后不能静默降级发送，交由用户重新发起
+      if (this.isDetached) {
+        logger.warn('指定 IP 发送需要明文确认（组件已销毁，无法展示确认弹窗）');
+        return;
+      }
       this.openPlaintextConfirmDialog(device.alias, () => {
         this.beginInlineSend(device, true);
       });
       return;
     }
-    // 复用「点击设备即发送」的内联反馈（开始确认 + 失败浮卡）
+    // 复用「点击设备即发送」的内联反馈（开始确认 + 失败浮卡）；组件销毁时发送动作仍继续
     this.beginInlineSend(device, false);
   }
 
@@ -1286,11 +1344,12 @@ export struct SendContent {
         break;
       }
     }
-    if (!isOnline) {
-      this.favoritesPanelViewModel.setProbing(favorite.fingerprint);
-    }
+    let isOffline: boolean = !isOnline;
     // 收藏发送同样经大文件二次确认门禁（总量达阈值时先弹确认）
     this.runAfterLargeFileConfirm(() => {
+      if (isOffline) {
+        this.favoritesPanelViewModel.setProbing(favorite.fingerprint);
+      }
       this.startFavoriteSend(favorite, false);
     });
   }
@@ -1312,12 +1371,18 @@ export struct SendContent {
     }, allowPlaintext).then((result: FavoriteSendResult) => {
       this.favoritesPanelViewModel.clearProbing();
       if (result === FavoriteSendResult.plaintextRequired) {
+        if (this.isDetached) {
+          logger.warn('收藏发送需要明文确认（组件已销毁，无法展示确认弹窗）');
+          return;
+        }
         this.openPlaintextConfirmDialog(favorite.alias, () => {
           this.startFavoriteSend(favorite, true);
         });
         return;
       }
-      this.showFavoriteSendFeedback(result);
+      if (!this.isDetached) {
+        this.showFavoriteSendFeedback(result);
+      }
     }).catch((e: Error) => {
       // 发送链路异常时复位探测反馈，避免面板行一直停在「探测中」
       this.favoritesPanelViewModel.clearProbing();
@@ -1327,6 +1392,9 @@ export struct SendContent {
 
   // 收藏发送结果提示：探测失败明确提示；目标忙/无内容复用既有提示；已发起不提示（面板保持打开）
   private showFavoriteSendFeedback(result: FavoriteSendResult): void {
+    if (this.isDetached) {
+      return;
+    }
     if (result === FavoriteSendResult.probeFailed) {
       this.getUIContext()
         .getPromptAction()

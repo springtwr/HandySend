@@ -35,6 +35,7 @@ import { ReceiveHistoryViewModel } from '../viewmodel/ReceiveHistoryViewModel';
 import { ReceiveHistoryItemViewModel } from '../viewmodel/ReceiveHistoryItemViewModel';
 import { copyText } from '../utils/ClipboardUtil';
 import { readTextOfLocation, TEXT_READ_MAX_BYTES } from '../utils/FileTextUtil';
+import { TEXT_PREVIEW_READ_MAX_BYTES } from '../utils/FilePreviewPolicy';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { gallerySaveLocalPath, isGalleryImage, isSaveToGalleryCandidate } from '../utils/GallerySavePolicy';
 import { buildGallerySaveDialog, GallerySaveDialogParams } from '../views/SaveToGalleryDialog';
@@ -89,6 +90,8 @@ export struct ReceiveHistoryPage {
   // 新传输直达详情前的弹层收起：本页只处理自己打开的确认/全文/相册弹窗
   private overlayCloseCallback: () => void = (): void => {
     this.closeActiveDialog(false);
+    // 新详情即将接焦：本页相册保存弹窗关闭后不回归焦点
+    this.galleryReturnFocusId = '';
     this.closeGallerySaveDialog();
     // 新详情即将接焦：取消本页尚未执行的焦点请求，避免延迟回调抢焦点
     cancelFocusRequests(this);
@@ -128,6 +131,8 @@ export struct ReceiveHistoryPage {
 
   aboutToDisappear(): void {
     clearComponentAccessibilityState(this);
+    this.galleryReturnFocusId = '';
+    this.closeGallerySaveDialog();
     unsubscribeOverlayClose(this.overlayCloseCallback);
     // 页面离开时收起右键菜单状态，避免页面复用后残留
     this.contextMenuShown = false;
@@ -347,10 +352,13 @@ export struct ReceiveHistoryPage {
   }
 
   private closeActiveDialog(restoreFocus: boolean = true): void {
-    if (this.activeDialogId >= 0) {
-      let dialogId: number = this.activeDialogId;
-      this.activeDialogId = -1;
-      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+    let dialogId: number = this.activeDialogId;
+    this.activeDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
       if (restoreFocus) {
         this.focusVisibleHistoryItem(150);
       }
@@ -559,11 +567,14 @@ export struct ReceiveHistoryPage {
         // 按条目精确回写：同会话中未保存的其他文件不被误标，相册图标随即出现
         this.viewModel.markSavedToGallery(item.id);
       }
-      requestFocusAfterLayout(this, this.galleryReturnFocusId);
+      // 弹窗已随保存完成关闭时才回归焦点；授权失败弹窗保持打开时焦点留在弹窗内
+      if (this.galleryContentNode === null) {
+        this.requestGalleryFocusReturn();
+      }
     };
     params.onDismiss = (): void => {
       this.galleryContentNode = null;
-      requestFocusAfterLayout(this, this.galleryReturnFocusId);
+      this.requestGalleryFocusReturn();
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -574,10 +585,19 @@ export struct ReceiveHistoryPage {
       .getPromptAction()
       .openCustomDialog(contentNode, {
         autoCancel: true,
-        alignment: DialogAlignment.Center
+        alignment: DialogAlignment.Center,
+        onDidDisappear: (): void => {
+          if (this.galleryContentNode === null || this.galleryContentNode === contentNode) {
+            this.galleryContentNode = null;
+            this.requestGalleryFocusReturn();
+          }
+        }
       })
       .catch(() => {
-        this.galleryContentNode = null;
+        if (this.galleryContentNode === contentNode) {
+          this.galleryContentNode = null;
+          this.galleryReturnFocusId = '';
+        }
       });
   }
 
@@ -587,10 +607,25 @@ export struct ReceiveHistoryPage {
       .replace('%d', String(count));
   }
 
+  /** 相册保存弹窗关闭后回归触发条目的焦点（每次打开仅执行一次）。 */
+  private requestGalleryFocusReturn(): void {
+    let focusId: string = this.galleryReturnFocusId;
+    if (focusId.length === 0) {
+      return;
+    }
+    this.galleryReturnFocusId = '';
+    requestFocusAfterLayout(this, focusId);
+  }
+
   private closeGallerySaveDialog(): void {
-    if (this.galleryContentNode !== null) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.galleryContentNode);
-      this.galleryContentNode = null;
+    let contentNode: ComponentContent<GallerySaveDialogParams> | null = this.galleryContentNode;
+    this.galleryContentNode = null;
+    if (contentNode !== null) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(contentNode).catch(() => {
+        });
+      } catch (_e) {
+      }
     }
   }
 
@@ -603,7 +638,10 @@ export struct ReceiveHistoryPage {
       return;
     }
     if (item.fileSize > TEXT_READ_MAX_BYTES) {
-      copyText(content);
+      if (!copyText(content)) {
+        this.showMessage($r('app.string.copy_failed'));
+        return;
+      }
       this.showMessage(getStringSync(this.getUIContext(), $r('app.string.copy_truncated_message'))
         .replace('%s', formatSizeDetailed(TEXT_READ_MAX_BYTES)));
       return;
@@ -613,7 +651,10 @@ export struct ReceiveHistoryPage {
 
   // 复制已读取的文本内容到剪贴板
   private copyMessageText(text: string): void {
-    copyText(text);
+    if (!copyText(text)) {
+      this.showMessage($r('app.string.copy_failed'));
+      return;
+    }
     this.showMessage($r('app.string.copy_success'));
   }
 
@@ -700,8 +741,23 @@ export struct ReceiveHistoryPage {
         }),
         new AdvancedDialogV2Button({
           content: $r('app.string.copy'),
+          enabled: !this.fullTextDialogUnavailable,
           action: () => {
-            this.copyMessageText(this.fullTextDialogContent);
+            if (this.fullTextDialogUnavailable) {
+              this.showMessage($r('app.string.session_file_preview_unavailable'));
+              return;
+            }
+            if (!copyText(this.fullTextDialogContent)) {
+              this.showMessage($r('app.string.copy_failed'));
+              return;
+            }
+            if (this.fullTextDialogTruncated) {
+              let hint: string = getStringSync(this.getUIContext(), $r('app.string.copy_truncated_message'))
+                .replace('%s', formatSizeDetailed(TEXT_PREVIEW_READ_MAX_BYTES));
+              this.showMessage(hint);
+            } else {
+              this.showMessage($r('app.string.copy_success'));
+            }
             this.closeFullTextDialog();
           }
         })
