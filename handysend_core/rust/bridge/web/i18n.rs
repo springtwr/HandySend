@@ -38,6 +38,7 @@ pub struct WebPageI18n {
     pub upload_cancelled: String,
     pub upload_save_failed: String,
     pub upload_size_mismatch: String,
+    pub too_many_files: String,
     pub upload_in_progress: String,
     pub restore_interrupted: String,
     pub pin_title: String,
@@ -126,6 +127,7 @@ fn simplified() -> WebPageI18n {
         upload_cancelled: "对方已取消接收。".to_string(),
         upload_save_failed: "接收端保存文件失败，请检查存储空间后重试。".to_string(),
         upload_size_mismatch: "文件大小与声明不一致，请重新选择文件后重试。".to_string(),
+        too_many_files: "一次最多发送 64 个文件，请减少文件后重试。".to_string(),
         upload_in_progress: "上次发送仍在进行中…".to_string(),
         restore_interrupted: "上次发送已中断，请重新发送。".to_string(),
         pin_title: "请输入访问码".to_string(),
@@ -212,6 +214,7 @@ fn traditional() -> WebPageI18n {
         upload_cancelled: "對方已取消接收。".to_string(),
         upload_save_failed: "接收端儲存檔案失敗，請檢查儲存空間後重試。".to_string(),
         upload_size_mismatch: "檔案大小與宣告不一致，請重新選擇檔案後重試。".to_string(),
+        too_many_files: "一次最多傳送 64 個檔案，請減少檔案後重試。".to_string(),
         upload_in_progress: "上次傳送仍在進行中…".to_string(),
         restore_interrupted: "上次傳送已中斷，請重新傳送。".to_string(),
         pin_title: "請輸入存取碼".to_string(),
@@ -298,6 +301,7 @@ fn english() -> WebPageI18n {
         upload_cancelled: "The receiver cancelled the transfer.".to_string(),
         upload_save_failed: "The receiver could not save the file. Check storage and try again.".to_string(),
         upload_size_mismatch: "File size does not match the upload request. Choose the files again and retry.".to_string(),
+        too_many_files: "You can send up to 64 files at a time. Remove some files and try again.".to_string(),
         upload_in_progress: "Previous upload is still in progress…".to_string(),
         restore_interrupted: "Previous upload was interrupted. Send again.".to_string(),
         pin_title: "Enter access code".to_string(),
@@ -382,6 +386,9 @@ mod tests {
         );
         assert!(json["shareUpdatedRetry"].as_str().unwrap().len() > 0);
         assert!(json["httpsHint"].as_str().unwrap().len() > 0);
+        assert!(json["tooManyFiles"].as_str().unwrap().contains("64"));
+        assert_eq!(web_page_i18n("zh-TW").too_many_files.contains("64"), true);
+        assert_eq!(web_page_i18n("zh-CN").too_many_files.contains("64"), true);
         assert_eq!(
             json["wechatGuideTitle"],
             serde_json::json!("Open in browser")

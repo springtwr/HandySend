@@ -1735,6 +1735,176 @@ async fn test_capability_token_exchange_and_binding() {
     handle.abort();
 }
 
+/// 门禁组合矩阵：无门禁、仅访问码、仅能力令牌、两者并存时 API 与 `/` 页面口径一致。
+#[tokio::test]
+async fn test_auth_gate_matrix_protects_all_api_routes() {
+    for mode in ["none", "pin", "cap", "both"] {
+        let (handle, addr, state, _rx, _ctx) =
+            spawn_with_files(vec![("f1", "a.txt", b"abc")]).await;
+        match mode {
+            "pin" | "both" => {
+                *state.expected_pin.lock().unwrap() = Some("123456".to_string());
+            }
+            _ => {}
+        }
+        if mode == "cap" || mode == "both" {
+            *state.capability.lock().unwrap() = Some("cap-123".to_string());
+        }
+        let gated = mode != "none";
+        let expected_caps = if gated { 401 } else { 200 };
+        let (status, _, _) =
+            http_request_with_headers(addr, "GET", "/caps", &[("User-Agent", "BrowserA")]).await;
+        assert_eq!(status, expected_caps, "{mode} /caps 未带凭据");
+        let (status, _, _) = http_request_with_headers(
+            addr,
+            "POST",
+            "/web/prepare-download",
+            &[("User-Agent", "BrowserA")],
+        )
+        .await;
+        assert_eq!(status, expected_caps, "{mode} prepare-download 未带凭据");
+        let (status, _, _) = http_request_with_headers(
+            addr,
+            "GET",
+            "/web/download?token=missing&fileId=f1",
+            &[("User-Agent", "BrowserA")],
+        )
+        .await;
+        assert_eq!(
+            status,
+            if gated { 401 } else { 403 },
+            "{mode} download 未带凭据"
+        );
+        let (status, _, _) =
+            http_request_with_headers(addr, "POST", "/web/handoff", &[("User-Agent", "BrowserA")])
+                .await;
+        assert_eq!(status, expected_caps, "{mode} handoff 未带凭据");
+
+        let wrong_headers = [
+            ("User-Agent", "BrowserA"),
+            (
+                "Cookie",
+                "handysend_web_auth=wrong; handysend_web_cap=wrong",
+            ),
+        ];
+        let (status, _, _) = http_request_with_headers(addr, "GET", "/caps", &wrong_headers).await;
+        assert_eq!(status, expected_caps, "{mode} /caps 错误 Cookie");
+        let (status, _, _) =
+            http_request_with_headers(addr, "POST", "/web/prepare-download", &wrong_headers).await;
+        assert_eq!(status, expected_caps, "{mode} prepare-download 错误 Cookie");
+        let (status, _, _) = http_request_with_headers(
+            addr,
+            "GET",
+            "/web/download?token=missing&fileId=f1",
+            &wrong_headers,
+        )
+        .await;
+        assert_eq!(
+            status,
+            if gated { 401 } else { 403 },
+            "{mode} download 错误 Cookie"
+        );
+        let (status, _, _) =
+            http_request_with_headers(addr, "POST", "/web/handoff", &wrong_headers).await;
+        assert_eq!(status, expected_caps, "{mode} handoff 错误 Cookie");
+
+        let mut cookies: Vec<String> = Vec::new();
+        if mode == "pin" || mode == "both" {
+            let (status, headers, body) = http_post_bytes(
+                addr,
+                "/web/auth",
+                b"{\"password\":\"123456\"}",
+                &[
+                    ("Content-Type", "application/json"),
+                    ("User-Agent", "BrowserA"),
+                ],
+            )
+            .await;
+            assert_eq!(status, 200, "{mode} 访问码登录失败: {body}");
+            cookies.push(
+                header(&headers, "set-cookie")
+                    .expect("登录应下发 Cookie")
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+        if mode == "cap" || mode == "both" {
+            let (status, headers, _) = http_request_with_headers(
+                addr,
+                "GET",
+                "/?t=cap-123",
+                &[("User-Agent", "BrowserA")],
+            )
+            .await;
+            assert_eq!(status, 302, "{mode} 能力令牌换取失败");
+            cookies.push(
+                header(&headers, "set-cookie")
+                    .expect("换码应下发 Cookie")
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+        if cookies.is_empty() {
+            cookies.push(String::new());
+        }
+        for cookie in cookies {
+            let mut headers: Vec<(&str, &str)> = vec![("User-Agent", "BrowserA")];
+            if !cookie.is_empty() {
+                headers.push(("Cookie", cookie.as_str()));
+            }
+            let (status, _, _) = http_request_with_headers(addr, "GET", "/caps", &headers).await;
+            assert_eq!(status, 200, "{mode} 正确凭据 /caps");
+            let (status, _, body) =
+                http_request_with_headers(addr, "POST", "/web/prepare-download", &headers).await;
+            assert_eq!(status, 200, "{mode} 正确凭据 prepare-download: {body}");
+            let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+            let token = json["token"].as_str().unwrap();
+            let (status, _, content) = http_request_with_headers(
+                addr,
+                "GET",
+                &format!("/web/download?token={token}&fileId=f1"),
+                &headers,
+            )
+            .await;
+            assert_eq!(status, 200, "{mode} 正确凭据 download");
+            assert_eq!(content.as_bytes(), b"abc");
+            let (status, _, _) =
+                http_request_with_headers(addr, "POST", "/web/handoff", &headers).await;
+            assert_eq!(status, 200, "{mode} 正确凭据 handoff");
+        }
+        handle.abort();
+    }
+}
+
+/// 原始 UTF-8 查询串（如 `%中`）不得触发 percent_decode panic，服务保持可用。
+#[tokio::test]
+async fn test_raw_utf8_query_does_not_panic_server() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (handle, addr, _state, _rx, _ctx) = spawn_test_server(|_, _| {}).await;
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("连接失败");
+    let request = format!("GET /?x=%中 HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("请求写入失败");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.expect("响应读取失败");
+    let text = String::from_utf8_lossy(&raw);
+    assert!(
+        text.starts_with("HTTP/1.1 200"),
+        "原始 UTF-8 查询不应触发 panic: {text}"
+    );
+    let (status, _, _) = http_get(addr, "/i18n.json").await;
+    assert_eq!(status, 200, "异常查询后服务应继续可用");
+    handle.abort();
+}
+
 /// 协议切换后 Cookie 名必须隔离：HTTPS 下发的 Cookie 带 `Secure`，
 /// 浏览器禁止 HTTP 源用同名非 Secure Cookie 覆盖它。若沿用同名，关闭加密传输后
 /// 输入正确访问码虽然服务端返回 200，`Set-Cookie` 却被浏览器丢弃，页面反复回到访问码页。
@@ -2510,6 +2680,42 @@ async fn test_preview_reads_file_added_after_session_snapshot() {
     handle.abort();
 }
 
+/// 文本预览必须带 Range，范围从 0 开始且不超过 128KiB；空文件预览返回 200 空体。
+#[tokio::test]
+async fn test_preview_enforces_range_limit_and_empty_file() {
+    let large = vec![b'a'; 200 * 1024];
+    let (handle, addr, state, _rx, _ctx) =
+        spawn_with_files(vec![("f1", "big.txt", &large), ("f2", "empty.txt", b"")]).await;
+    let token = prepare_accepted(addr, &state).await;
+    let base = format!("/web/download?token={token}&fileId=f1&preview=1");
+    let (status, _, _) = http_request(addr, "GET", &base).await;
+    assert_eq!(status, 400, "预览缺少 Range 不应整文件下发");
+    let (status, _, _) =
+        http_request_with_headers(addr, "GET", &base, &[("Range", "bytes=1-4")]).await;
+    assert_eq!(status, 400, "预览 Range 起点非 0 应拒绝");
+    let (status, _, _) =
+        http_request_with_headers(addr, "GET", &base, &[("Range", "bytes=0-")]).await;
+    assert_eq!(status, 400, "预览不限上界且超过 128KiB 应拒绝");
+    let (status, _, _) =
+        http_request_with_headers(addr, "GET", &base, &[("Range", "bytes=0-131072")]).await;
+    assert_eq!(status, 400, "预览范围超过 128KiB 应拒绝");
+    let (status, headers, body) =
+        http_request_with_headers(addr, "GET", &base, &[("Range", "bytes=0-131071")]).await;
+    assert_eq!(status, 206);
+    assert_eq!(body.as_bytes().len(), 128 * 1024);
+    assert_eq!(
+        header(&headers, "content-length").as_deref(),
+        Some("131072")
+    );
+
+    let empty_base = format!("/web/download?token={token}&fileId=f2&preview=1");
+    let (status, _, body) =
+        http_request_with_headers(addr, "GET", &empty_base, &[("Range", "bytes=0-131071")]).await;
+    assert_eq!(status, 200, "空文件预览应返回 200 空体");
+    assert!(body.is_empty());
+    handle.abort();
+}
+
 /// 上传建会话并接受，返回 token。
 async fn prepare_upload_accepted(
     addr: SocketAddr,
@@ -2631,15 +2837,20 @@ async fn test_upload_flow_to_disk() {
         }
     }
     assert!(saw_done, "应收到上传终值");
-    // 重复上传同一文件回 409。
-    let (dup_status, _, _) = http_post_bytes(
+    // 重复上传同一文件按幂等成功返回，不重复发完成事件，也不改动已落盘文件。
+    let (dup_status, _, dup_body) = http_post_bytes(
         addr,
         &format!("/web/upload?token={token}&fileId=u1"),
         content,
         &[],
     )
     .await;
-    assert_eq!(dup_status, 409);
+    assert_eq!(dup_status, 200, "重复上传已完成文件应幂等成功: {dup_body}");
+    assert!(
+        dup_body.contains("\"alreadyDone\":true"),
+        "幂等响应应标明已完成: {dup_body}"
+    );
+    assert_eq!(std::fs::read(&landed).unwrap(), content);
     // 完成回执回收会话，但不得删除已经交付的最终文件。
     let (finish_status, _, _) = http_post(addr, &format!("/web/finish?token={token}")).await;
     assert_eq!(finish_status, 200);
@@ -2648,6 +2859,66 @@ async fn test_upload_flow_to_disk() {
     assert_eq!(std::fs::read(&landed).unwrap(), content);
     let part_dir = state.upload_dir.lock().unwrap().join(".handysend-temp/web");
     assert!(!part_dir.exists(), "会话终结后空临时目录应被删除");
+    handle.abort();
+}
+
+/// 上传中同文件并发请求保留 409，不误报成功。
+#[tokio::test]
+async fn test_upload_rejects_concurrent_same_file_with_409() {
+    let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
+    let content: &[u8] = b"abc";
+    let token = prepare_upload_accepted(
+        addr,
+        &state,
+        "{\"files\":[{\"id\":\"u1\",\"fileName\":\"up.txt\",\"size\":3}]}",
+    )
+    .await;
+    {
+        let mut uploads = state.uploads.lock().unwrap();
+        uploads
+            .sessions
+            .get_mut(&token)
+            .unwrap()
+            .files
+            .get_mut("u1")
+            .unwrap()
+            .uploading = true;
+    }
+    let (status, _, body) = http_post_bytes(
+        addr,
+        &format!("/web/upload?token={token}&fileId=u1"),
+        content,
+        &[],
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert!(body.contains("文件正在上传中"));
+    handle.abort();
+}
+
+/// 上传建会话超过单批文件数上限时返回 JSON 原因码；恰好上限仍允许进入待确认。
+#[tokio::test]
+async fn test_upload_prepare_file_count_limit_returns_reason_code() {
+    let (handle, addr, _state, _rx, _ctx) = spawn_upload_server().await;
+    let make_body = |count: usize| {
+        let files: Vec<String> = (0..count)
+            .map(|index| {
+                format!("{{\"id\":\"f{index}\",\"fileName\":\"f{index}.txt\",\"size\":1}}")
+            })
+            .collect();
+        format!("{{\"files\":[{}]}}", files.join(","))
+    };
+    const MAX_UPLOAD_FILES: usize = 64;
+    let over = make_body(MAX_UPLOAD_FILES + 1);
+    let (status, _headers, body) =
+        http_post_bytes(addr, "/web/prepare-upload", over.as_bytes(), &[]).await;
+    assert_eq!(status, 400);
+    let json: serde_json::Value = serde_json::from_str(&body).expect("超限响应应为 JSON 原因码");
+    assert_eq!(json["reason"].as_str(), Some("too_many_files"));
+
+    let exact = make_body(MAX_UPLOAD_FILES);
+    let (status, _, _) = http_post_bytes(addr, "/web/prepare-upload", exact.as_bytes(), &[]).await;
+    assert_eq!(status, 202, "恰好 64 个文件应允许建会话");
     handle.abort();
 }
 

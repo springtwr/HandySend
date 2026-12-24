@@ -36,8 +36,9 @@ const VERSION_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 /// 等待 sendRequest ack 超时：与对端实现（小米互传）的等待窗口一致取 30s——
 /// 对端自身等待本端 ack 也是 30s，本端若只等 10s 会在对端 ack 偏慢时提前判失败
 const SEND_REQUEST_ACK_TIMEOUT: Duration = Duration::from_secs(30);
-/// 等待对端传输状态超时（含下载耗时）
-const STATUS_WAIT_TIMEOUT: Duration = Duration::from_secs(180);
+/// 等待对端传输状态的无进展超时：下载持续有源读取或出网字节进展时自动续期；
+/// 长期无任何进展才按失败收尾，避免慢速大文件被总时长误杀。
+const STATUS_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 /// 会话终止前「确保结束类指示（结果回执 / 取消状态）已被对端读取」的有界宽限。
 ///
 /// `ws.send` 内部含 flush，结束类指示写出后即离开本端发送路径；本端在终止连接前继续驱动
@@ -97,6 +98,17 @@ impl Drop for SessionSummaryGuard<'_> {
 /// 在已升级的 WS 连接上执行 MTA 发送端状态机。
 pub async fn run_ws<S>(stream: S, ctx: Arc<MtaContext>)
 where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    run_ws_with_status_idle_timeout(stream, ctx, STATUS_IDLE_TIMEOUT).await;
+}
+
+/// 带可注入状态等待无进展超时的状态机入口（测试用短超时）。
+async fn run_ws_with_status_idle_timeout<S>(
+    stream: S,
+    ctx: Arc<MtaContext>,
+    status_idle_timeout: Duration,
+) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     if !ctx.mark_ws_connected() {
@@ -292,8 +304,13 @@ where
         )
         .await;
     }
-    let deadline = tokio::time::Instant::now() + STATUS_WAIT_TIMEOUT;
+    // 进入等待对端状态阶段重新计时；后续由源读取/出网字节进展持续刷新。
+    ctx.touch_activity();
     loop {
+        let idle_deadline = {
+            let remaining = status_idle_timeout.saturating_sub(ctx.last_activity().elapsed());
+            tokio::time::Instant::now() + remaining
+        };
         tokio::select! {
             biased;
             // 本地停止服务器：终止会话，不发送失败事件
@@ -373,9 +390,11 @@ where
                     }
                 }
             }
-            _ = tokio::time::sleep_until(deadline) => {
-                fail_ws(&ctx, &mut ws, session_start, "等待对端传输状态超时".to_string()).await;
-                return;
+            _ = tokio::time::sleep_until(idle_deadline) => {
+                if ctx.last_activity().elapsed() >= status_idle_timeout {
+                    fail_ws(&ctx, &mut ws, session_start, "等待对端传输状态超时".to_string()).await;
+                    return;
+                }
             }
         }
     }
@@ -832,6 +851,7 @@ mod tests {
             peer_frames: std::sync::atomic::AtomicUsize::new(0),
             reject_pending: AtomicBool::new(false),
             reject_notify: tokio::sync::Notify::new(),
+            last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
         });
         (ctx, phase_tx)
     }
@@ -1254,6 +1274,95 @@ mod tests {
             reason.contains("超时"),
             "失败原因应可读且指明超时: {reason}"
         );
+    }
+
+    /// 状态等待按活动超时：持续有进展时超过超时窗口仍不失败，收到终态后正常完成。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn status_wait_progress_refreshes_idle_deadline() {
+        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<BridgeEvent>(32);
+        let ctx = test_context("t-idle-progress", event_tx);
+        let (server_io, client_io) = tokio::io::duplex(32 * 1024);
+        let runner = Arc::clone(&ctx);
+        let task = tokio::spawn(async move {
+            run_ws_with_status_idle_timeout(server_io, runner, Duration::from_millis(120)).await;
+        });
+        let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let negotiation = client.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(negotiation.contains("versionNegotiation"));
+        client
+            .send(Message::text("ack:0:versionNegotiation?{\"version\":1}"))
+            .await
+            .unwrap();
+        let request = client.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(request.contains("sendRequest"));
+        client
+            .send(Message::text("ack:1:sendRequest"))
+            .await
+            .unwrap();
+        // 模拟下载持续有字节进展：每 20ms 刷新一次活动时刻，总时长为 120ms 超时窗口的数倍
+        let ticker_ctx = Arc::clone(&ctx);
+        let ticker = tokio::spawn(async move {
+            for _ in 0..12 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                ticker_ctx.touch_activity();
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let _ = client
+            .send(Message::text(
+                "action:99:status?{\"taskId\":\"t-idle-progress\",\"type\":1,\"reason\":\"ok\"}",
+            ))
+            .await;
+        let _ = client.close(None).await;
+        let finished = tokio::time::timeout(Duration::from_secs(5), task).await;
+        ticker.abort();
+        assert!(finished.is_ok(), "持续有进展时不应被固定总时长判失败");
+        let mut completed = false;
+        let mut failed_reason: Option<String> = None;
+        while let Ok(event) = event_rx.try_recv() {
+            match event {
+                BridgeEvent::MtaSendCompleted { .. } => completed = true,
+                BridgeEvent::MtaSendFailed { reason } => failed_reason = Some(reason),
+                _ => {}
+            }
+        }
+        assert_eq!(failed_reason, None, "持续有进展不应触发状态等待超时");
+        assert!(completed, "最终应收到完成事件");
+    }
+
+    /// 无任何进展时仍应在有界时间内以状态等待超时失败。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn status_wait_times_out_without_progress() {
+        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<BridgeEvent>(32);
+        let ctx = test_context("t-idle-timeout", event_tx);
+        let (server_io, client_io) = tokio::io::duplex(32 * 1024);
+        let runner = Arc::clone(&ctx);
+        let task = tokio::spawn(async move {
+            run_ws_with_status_idle_timeout(server_io, runner, Duration::from_millis(80)).await;
+        });
+        let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let negotiation = client.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(negotiation.contains("versionNegotiation"));
+        client
+            .send(Message::text("ack:0:versionNegotiation?{\"version\":1}"))
+            .await
+            .unwrap();
+        let request = client.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(request.contains("sendRequest"));
+        client
+            .send(Message::text("ack:1:sendRequest"))
+            .await
+            .unwrap();
+        let finished = tokio::time::timeout(Duration::from_secs(2), task).await;
+        assert!(finished.is_ok(), "无进展时应在超时窗口内终止");
+        let mut failed_reason: Option<String> = None;
+        while let Ok(event) = event_rx.try_recv() {
+            if let BridgeEvent::MtaSendFailed { reason } = event {
+                failed_reason = Some(reason);
+            }
+        }
+        let reason = failed_reason.expect("无进展超时应发射 MtaSendFailed");
+        assert!(reason.contains("等待对端传输状态超时"), "{reason}");
     }
 
     /// 成功终态收尾时序保护：先回送对状态的回执（结束类指示），随后才以连接终止结束会话

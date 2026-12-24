@@ -24,6 +24,7 @@ pub mod zip_stream;
 use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Instant;
 
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -143,6 +144,8 @@ pub struct MtaContext {
     pub reject_pending: AtomicBool,
     /// 唤醒正在等待的 WS 状态机，使其立即响应取消意图
     pub reject_notify: tokio::sync::Notify,
+    /// 最近一次传输进展时刻（下载开始、源读取与出网字节），供 WS 按活动超时续期
+    pub last_activity: Arc<StdMutex<Instant>>,
 }
 
 impl MtaContext {
@@ -163,6 +166,16 @@ impl MtaContext {
     /// 是否已登记「向对端回送取消」意图。
     pub fn is_reject_pending(&self) -> bool {
         self.reject_pending.load(Ordering::SeqCst)
+    }
+
+    /// 刷新最近传输进展时刻。
+    pub fn touch_activity(&self) {
+        *crate::bridge::lock(self.last_activity.as_ref()) = Instant::now();
+    }
+
+    /// 读取最近传输进展时刻。
+    pub fn last_activity(&self) -> Instant {
+        *crate::bridge::lock(self.last_activity.as_ref())
     }
 }
 
@@ -358,6 +371,7 @@ pub async fn start_server(
         peer_frames: AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: Arc::new(StdMutex::new(Instant::now())),
     });
 
     let accept_ctx = Arc::clone(&ctx);
@@ -375,7 +389,7 @@ pub async fn start_server(
         if STOP_GEN.load(Ordering::SeqCst) != my_gen {
             handle.abort();
             cancel.cancel();
-            close_all(&ctx.files);
+            close_unconsumed_send_fds(&ctx);
             return Err(anyhow::anyhow!("起服期间收到停止请求，已放弃登记"));
         }
         *guard = Some(RunningServer {
@@ -571,6 +585,7 @@ mod tests {
             peer_frames: AtomicUsize::new(0),
             reject_pending: AtomicBool::new(false),
             reject_notify: tokio::sync::Notify::new(),
+            last_activity: Arc::new(StdMutex::new(Instant::now())),
         };
 
         close_unconsumed_send_fds(&ctx);

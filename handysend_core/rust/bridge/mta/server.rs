@@ -311,6 +311,7 @@ async fn build_download_response(
         ctx.total_size
     );
     ctx.phase_tx.send_replace(DownloadPhase::Started);
+    ctx.touch_activity();
 
     let (tx, rx) =
         tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(BODY_CHANNEL_CAPACITY);
@@ -327,6 +328,7 @@ async fn build_download_response(
         last_report: Instant::now(),
         logged_milestone: 0,
         net: Arc::clone(&diag),
+        activity: Arc::clone(&ctx.last_activity),
     };
     let source_diag = Arc::clone(&diag);
     // fd 消费登记：接管第 i 个条目的 fd 前置位 fds_consumed[i]，
@@ -415,6 +417,7 @@ async fn build_download_response(
             ZipStreamBody {
                 rx,
                 diag: Arc::clone(&diag),
+                activity: Arc::clone(&ctx.last_activity),
             }
             .boxed(),
         )
@@ -430,6 +433,8 @@ struct ZipStreamBody {
     rx: tokio::sync::mpsc::Receiver<Result<Bytes, std::io::Error>>,
     /// 共享发送诊断（出网计量与终态汇总）
     diag: SharedSendDiagnostics,
+    /// 共享传输活动时刻（出网数据帧刷新，供 WS 等待状态续期）
+    activity: Arc<std::sync::Mutex<Instant>>,
 }
 
 impl http_body::Body for ZipStreamBody {
@@ -448,6 +453,7 @@ impl http_body::Body for ZipStreamBody {
                 if let Ok(mut diag) = this.diag.lock() {
                     diag.record_net(frame_len);
                 }
+                *crate::bridge::lock(this.activity.as_ref()) = Instant::now();
                 Poll::Ready(Some(Ok(http_body::Frame::data(chunk))))
             }
             Poll::Ready(Some(Err(e))) => {
@@ -514,11 +520,19 @@ struct ProgressReporter {
     logged_milestone: u32,
     /// 共享发送诊断（读取累计出网字节）
     net: SharedSendDiagnostics,
+    /// 共享传输活动时刻（源读取进展刷新，供 WS 等待状态续期）
+    activity: Arc<std::sync::Mutex<Instant>>,
 }
 
 impl ProgressReporter {
+    /// 刷新最近传输进展时刻。
+    fn touch_activity(&self) {
+        *crate::bridge::lock(self.activity.as_ref()) = Instant::now();
+    }
+
     /// 条目数据写出过程中回调（节流）。
     fn on_source_bytes(&mut self, sent: u64) {
+        self.touch_activity();
         let now = Instant::now();
         if now.duration_since(self.last_report) < PROGRESS_INTERVAL {
             return;
@@ -811,6 +825,7 @@ mod tests {
             peer_frames: AtomicUsize::new(0),
             reject_pending: AtomicBool::new(false),
             reject_notify: tokio::sync::Notify::new(),
+            last_activity: Arc::new(std::sync::Mutex::new(Instant::now())),
         }
     }
 
@@ -989,6 +1004,7 @@ mod tests {
             last_report: Instant::now(),
             logged_milestone: 0,
             net: Arc::clone(&diag),
+            activity: Arc::new(std::sync::Mutex::new(Instant::now())),
         };
         reporter.complete(8192);
 

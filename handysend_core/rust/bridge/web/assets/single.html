@@ -1592,6 +1592,7 @@ html[data-auth="open"] #gate {
   var uploadRetryTimer = -1;
   var uploadRetryCount = 0;
   var uploadPreparing = false;
+  var MAX_UPLOAD_FILES = 64;
   // 建会话请求会挂起等待对方确认：延迟展示等待提示，避免免确认快速应答时一闪而过
   // 刷新后恢复上传会话状态：恢复期间保持发送入口禁用，直到旧会话结束
   var restoringUpload = false;
@@ -1685,6 +1686,7 @@ html[data-auth="open"] #gate {
     uploadCancelled: '对方已取消接收。',
     uploadSaveFailed: '接收端保存文件失败，请检查存储空间后重试。',
     uploadSizeMismatch: '文件大小与声明不一致，请重新选择文件后重试。',
+    tooManyFiles: '一次最多发送 64 个文件，请减少文件后重试。',
     uploadInProgress: '上次发送仍在进行中…',
     restoreInterrupted: '上次发送已中断，请重新发送。',
     pinTitle: '请输入访问码',
@@ -2431,7 +2433,14 @@ html[data-auth="open"] #gate {
   }
 
   function applyCaps(caps) {
+    var previousShareId = capsShareId;
     capsShareId = caps.shareId || '';
+    // 服务热重启后分享标识变化：旧下载会话与版本基线全部失效，
+    // 首次 caps（旧值为空）保留 sessionStorage 中可能用于恢复的 token。
+    if (previousShareId && capsShareId && capsShareId !== previousShareId) {
+      setDownloadToken('');
+      resetDownloadList();
+    }
     // 分享已停止/更换（含恢复期间服务重启）：旧上传 token 直接丢弃，不进入恢复态
     if (restoringUpload &&
       (caps.shareState !== 'active' ||
@@ -3546,6 +3555,7 @@ html[data-auth="open"] #gate {
     upload_disabled: 'uploadOffHint',
     save_failed: 'uploadSaveFailed',
     size_mismatch: 'uploadSizeMismatch',
+    too_many_files: 'tooManyFiles',
     interrupted: 'uploadInterrupted'
   };
 
@@ -3617,12 +3627,20 @@ html[data-auth="open"] #gate {
     for (var i = 0; i < selectedFiles.length; i++) {
       seen[fileKey(selectedFiles[i])] = true;
     }
+    var overflow = false;
     for (var j = 0; j < picked.length; j++) {
       var key = fileKey(picked[j]);
       if (!seen[key]) {
+        if (selectedFiles.length >= MAX_UPLOAD_FILES) {
+          overflow = true;
+          continue;
+        }
         seen[key] = true;
         selectedFiles.push(picked[j]);
       }
+    }
+    if (overflow) {
+      setSegmentStatus('upload', t('tooManyFiles'), 'warning');
     }
     updateSelectedUi();
     renderUploadProgress();
@@ -3775,6 +3793,10 @@ html[data-auth="open"] #gate {
     var hasText = text.length > 0;
     if (!hasFiles && !hasText) {
       setSegmentStatus('upload', t('nothingToSend'), 'warning');
+      return;
+    }
+    if (selectedFiles.length + (hasText ? 1 : 0) > MAX_UPLOAD_FILES) {
+      setSegmentStatus('upload', t('tooManyFiles'), 'warning');
       return;
     }
     var files = selectedFiles.slice();
@@ -4034,11 +4056,12 @@ html[data-auth="open"] #gate {
     return status === 0 || status === 400;
   }
 
-  function uploadNext(index, ids, files, token, attempt) {
+  function uploadNext(index, ids, files, token, attempt, conflictRetries) {
     // 会话已终结或被新一次发送替换：旧请求及延迟重试不再推进进度或影响新会话。
     if (!uploading || token !== ulToken) {
       return;
     }
+    conflictRetries = conflictRetries || 0;
     if (index >= ids.length) {
       completeUpload(token);
       return;
@@ -4067,6 +4090,7 @@ html[data-auth="open"] #gate {
       settled = true;
       if (!uploading || token !== ulToken) { return; }
       if (xhr.status === 200) {
+        if (conflictRetries > 0) { setSegmentStatus('upload', ''); }
         var bar = document.getElementById('up-bar-' + index);
         if (bar) { bar.style.width = '100%'; }
         uploadNext(index + 1, ids, files, token, 0);
@@ -4096,6 +4120,19 @@ html[data-auth="open"] #gate {
       }
       if (xhr.status === 413) {
         failUpload('size_mismatch');
+        return;
+      }
+      if (xhr.status === 409) {
+        // 服务端对已完成文件已幂等返回 200；409 表示同文件仍有请求在写入，
+        // 延迟后重查，避免把短暂并发冲突判为整批失败。
+        if (conflictRetries < 3) {
+          setSegmentStatus('upload', t('uploadInProgress'), 'warning');
+          setTimeout(function () {
+            uploadNext(index, ids, files, token, attempt, conflictRetries + 1);
+          }, 1500);
+          return;
+        }
+        failUpload('uploadFailedRetry');
         return;
       }
       // 单文件失败仅在可恢复时原地重试一次，避免整批重新建会话

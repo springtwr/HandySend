@@ -8,6 +8,7 @@
 //!   上传用新增 `WebUpload*` 变体）。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rustls::pki_types::pem::PemObject;
@@ -98,7 +99,14 @@ struct WebRuntime {
     forward_task: Option<tokio::task::JoinHandle<()>>,
     // 周期惰性打扫：无新请求时也要终结过期会话并清临时文件
     sweep_task: Option<tokio::task::JoinHandle<()>>,
+    /// 同步 stop 中已 abort、等待下次 start 在绑定前回收的任务句柄
+    retired_tasks: Vec<tokio::task::JoinHandle<()>>,
 }
+
+/// 启动互斥：`start` 全程持锁，避免并发起服相互覆盖运行态。
+static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// 停止代际：每次同步 [`stop`] 递增，`start` 登记前复核以识别起服期间收到的停止请求。
+static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn runtime() -> &'static Mutex<WebRuntime> {
     static RUNTIME: OnceLock<Mutex<WebRuntime>> = OnceLock::new();
@@ -108,6 +116,7 @@ fn runtime() -> &'static Mutex<WebRuntime> {
             server_task: None,
             forward_task: None,
             sweep_task: None,
+            retired_tasks: Vec::new(),
         })
     })
 }
@@ -169,6 +178,10 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
     if let Some(pin) = config.pin.as_deref() {
         validate_pin(pin)?;
     }
+    // 起服全程互斥：并发 start 交错会覆盖先登记者且不停止其任务。
+    let _start_guard = START_LOCK.lock().await;
+    // 在启动处理期间收到同步 stop 时，代际变化会让本次起服在登记前放弃。
+    let my_gen = STOP_GEN.load(Ordering::SeqCst);
     let mut files: HashMap<String, SharedFile> = HashMap::new();
     let mut file_order: Vec<String> = Vec::new();
     for entry in config.files.iter() {
@@ -287,11 +300,34 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
             sweep_state.sweep_all(std::time::Instant::now()).await;
         }
     });
-    let mut runtime = lock(runtime());
-    runtime.state = Some(state);
-    runtime.server_task = Some(server_task);
-    runtime.forward_task = Some(forward_task);
-    runtime.sweep_task = Some(sweep_task);
+    let mut server_task = Some(server_task);
+    let mut forward_task = Some(forward_task);
+    let mut sweep_task = Some(sweep_task);
+    let stale = {
+        let mut runtime = lock(runtime());
+        if STOP_GEN.load(Ordering::SeqCst) != my_gen {
+            true
+        } else {
+            runtime.state = Some(Arc::clone(&state));
+            runtime.server_task = server_task.take();
+            runtime.forward_task = forward_task.take();
+            runtime.sweep_task = sweep_task.take();
+            false
+        }
+    };
+    if stale {
+        // 起服期间已收到停止请求：不登记新实例，回收本次已创建的任务与状态。
+        state.mark_stopped();
+        state.shutdown.trigger();
+        for task in [server_task.take(), forward_task.take(), sweep_task.take()]
+            .into_iter()
+            .flatten()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+        return Err(anyhow::anyhow!("起服期间收到停止请求，已放弃登记"));
+    }
     log::info!("网页服务已启动");
     log::debug!(
         "网页服务参数 port={port} https={use_https} files={file_count} upload={upload_enabled} 访问码={}",
@@ -319,14 +355,19 @@ pub fn stop() {
 /// 停止旧实例并等待任务真正退出，确保监听套接字已释放。
 /// 仅用于 `start` 的同端口重建；同步 `stop` 保持非阻塞语义。
 async fn stop_internal_async() {
-    let (state, server_task, forward_task, sweep_task) = {
+    let (state, tasks) = {
         let mut runtime = lock(runtime());
-        (
-            runtime.state.take(),
-            runtime.server_task.take(),
-            runtime.forward_task.take(),
-            runtime.sweep_task.take(),
-        )
+        let mut tasks = std::mem::take(&mut runtime.retired_tasks);
+        if let Some(task) = runtime.server_task.take() {
+            tasks.push(task);
+        }
+        if let Some(task) = runtime.forward_task.take() {
+            tasks.push(task);
+        }
+        if let Some(task) = runtime.sweep_task.take() {
+            tasks.push(task);
+        }
+        (runtime.state.take(), tasks)
     };
     // 先关闭所有已建立连接：浏览器复用旧 keep-alive 连接时会落到新服务上，
     // 不会继续读到旧（停止态）快照。
@@ -340,29 +381,31 @@ async fn stop_internal_async() {
         let _ = tokio::task::spawn_blocking(move || cleanup_state.mark_stopped()).await;
         state.shutdown.trigger();
     }
-    if let Some(task) = server_task {
+    for task in &tasks {
         task.abort();
-        let _ = task.await;
     }
-    if let Some(task) = forward_task {
-        task.abort();
-        let _ = task.await;
-    }
-    if let Some(task) = sweep_task {
-        task.abort();
+    for task in tasks {
         let _ = task.await;
     }
 }
 
 fn stop_internal() {
-    let (state, server_task, forward_task, sweep_task) = {
+    STOP_GEN.fetch_add(1, Ordering::SeqCst);
+    let state = {
         let mut runtime = lock(runtime());
-        (
-            runtime.state.take(),
-            runtime.server_task.take(),
-            runtime.forward_task.take(),
-            runtime.sweep_task.take(),
-        )
+        if let Some(task) = runtime.server_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        if let Some(task) = runtime.forward_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        if let Some(task) = runtime.sweep_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        runtime.state.take()
     };
     if state.is_some() {
         log::info!("服务已停止");
@@ -371,15 +414,6 @@ fn stop_internal() {
         // 同步硬停止前先清理批次/上传临时文件并取消活动流。
         state.mark_stopped();
         state.shutdown.trigger();
-    }
-    if let Some(task) = server_task {
-        task.abort();
-    }
-    if let Some(task) = forward_task {
-        task.abort();
-    }
-    if let Some(task) = sweep_task {
-        task.abort();
     }
 }
 
@@ -624,6 +658,9 @@ async fn forward_events(mut progress_rx: mpsc::Receiver<ProgressEvent>) {
 mod tests {
     use super::{bind_listener, start, stop, WebServiceConfig};
 
+    /// 触及全局运行态的用例串行执行，避免并发相互停止/覆盖。
+    static RUNTIME_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn bind_listener_uses_preferred_port_when_free() {
         let probe = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -670,6 +707,7 @@ mod tests {
 
     #[tokio::test]
     async fn restart_reuses_preferred_port() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
         // 模拟“开启网页服务后选择文件”触发的同端口重建：
         // 旧实例仍监听首选端口，重建必须等旧任务退出后继续使用同一端口，
         // 而不是被自己占住后回退到临时端口
@@ -739,5 +777,43 @@ mod tests {
             crate::bridge::lock(&second_state.caps).share_state,
             crate::bridge::web::caps::ShareState::Stopped
         );
+    }
+
+    #[tokio::test]
+    async fn sync_stop_then_start_reuses_preferred_port() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
+        let first = start(r#"{"port":0,"uploadDir":""}"#)
+            .await
+            .expect("首次启动失败");
+        let first_state = super::current_state().expect("首次启动后应有运行态");
+        stop();
+        let config = format!(r#"{{"port":{first},"uploadDir":""}}"#);
+        let second = start(&config).await.expect("同步停止后立即重启失败");
+        assert_eq!(
+            second, first,
+            "同步 stop 后立即 start 应等待旧 listener 释放并复用首选端口"
+        );
+        assert_eq!(
+            crate::bridge::lock(&first_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
+        stop();
+    }
+
+    #[tokio::test]
+    async fn concurrent_starts_serialize_without_leaking_server() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
+        let probe = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("探测端口绑定失败");
+        let preferred = probe.local_addr().expect("读取探测端口失败").port();
+        drop(probe);
+        let config = format!(r#"{{"port":{preferred},"uploadDir":""}}"#);
+        let (first, second) = tokio::join!(start(&config), start(&config));
+        assert_eq!(first.expect("首次起服失败"), preferred);
+        assert_eq!(second.expect("并发第二次起服失败"), preferred);
+        assert!(super::current_state().is_some());
+        stop();
+        assert!(super::current_state().is_none());
     }
 }
