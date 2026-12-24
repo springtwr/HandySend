@@ -12,6 +12,8 @@
  */
 
 import { DesignTokens } from '../common/DesignTokens';
+import { emptyStateLinkFontSize } from '../common/Typography';
+import { currentTypographyTier } from '../common/TypographyStore';
 import { EmptyStateLink } from '../model/Types';
 import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
 import {
@@ -52,6 +54,16 @@ export struct EmptyState {
   /** 地址列表（缺省时为空数组，便于渲染条件判断）。 */
   private linkItems(): Array<EmptyStateLink> {
     return this.links ?? [];
+  }
+
+  /**
+   * 链接区标签与地址字号：手机档较常规辅助字号小 1fp，避免长地址末尾折行。
+   * 响应链：模板读取 DesignTokens.regularFont.bodyS 建立 token 依赖；跨档时 TypographyStore 先更新
+   * appliedTier 再 apply 字号 token，三档 bodyS 取值互异会触发重建，重建时重新读取当前档位。
+   * 若后续相邻档 bodyS 同值或调整刷新机制，需改为响应式档位来源，避免本方法不重算。
+   */
+  private linkTextFontSize(): number {
+    return emptyStateLinkFontSize(DesignTokens.regularFont.bodyS, currentTypographyTier());
   }
 
   /** 标题节点朗读文本：需要承接焦点时合并主副提示，避免只读出半句。 */
@@ -180,12 +192,12 @@ export struct EmptyState {
             ForEach(this.linkItems(), (link: EmptyStateLink, index: number) => {
               Column({ space: DesignTokens.space.mini }) {
                 Text(link.label)
-                  .fontSize(DesignTokens.regularFont.bodyS)
+                  .fontSize(this.linkTextFontSize())
                   .fontColor($r('app.color.text_tertiary'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                 Text(link.url)
-                  .fontSize(DesignTokens.regularFont.bodyS)
+                  .fontSize(this.linkTextFontSize())
                   .fontColor($r('app.color.brand_text'))
                   .width('100%')
                   .textAlign(TextAlign.Center)

@@ -163,9 +163,9 @@ export struct WebAccessEntryCard {
       })
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .alignItems(VerticalAlign.Center)
-      // 访问码块使用官方品牌蓝实底 + 反色白字：深浅色下都明显可见，与主按钮同一套品牌色
+      // 访问码块使用官方品牌蓝实底 + 反色白字 + 胶囊圆角：深浅色下都明显可见，与主按钮同一套品牌色
       .backgroundColor($r('app.color.brand_solid'))
-      .borderRadius(DesignTokens.radius.md)
+      .borderRadius(DesignTokens.radius.max)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.copyAccessCodeLabel())

@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium'
 import {
   buttonLabelStyle,
+  emptyStateLinkFontSize,
   FontTokenValues,
   fontTokensFor,
   resolveTypographyTier,
@@ -169,6 +170,12 @@ export default function TypographyTest() {
         expect(typeof style.font.size === 'number' && style.font.size === 13).assertTrue()
         expect(style.font.weight).assertEqual(FontWeight.Medium)
       }
+    })
+
+    it('emptyStateLinkFontSize_phoneMinusOneOthersBase', 0, () => {
+      expect(emptyStateLinkFontSize(13, TypographyTier.PHONE)).assertEqual(12)
+      expect(emptyStateLinkFontSize(15, TypographyTier.TABLET)).assertEqual(15)
+      expect(emptyStateLinkFontSize(17, TypographyTier.LARGE)).assertEqual(17)
     })
 
     it('typographyStore_firstSameTierAndCrossTierSync', 0, () => {

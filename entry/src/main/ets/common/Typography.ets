@@ -159,6 +159,14 @@ export function buttonLabelStyle(fontSize: number): LabelStyle {
   return style;
 }
 
+/**
+ * 空态链接文字字号：手机档较基准辅助字号小 1fp，缓解长链接地址在末尾折行；
+ * 平板与大屏保持基准字号。
+ */
+export function emptyStateLinkFontSize(baseSize: number, tier: TypographyTier): number {
+  return tier === TypographyTier.PHONE ? baseSize - 1 : baseSize;
+}
+
 /** 响应式字号 token 容器：@Trace 字段变化驱动读取该 token 的组件刷新。 */
 @ObservedV2
 export class ResponsiveFontTokens {

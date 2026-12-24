@@ -7,6 +7,7 @@
  * 重启中在主操作位置显示加载环，标题与说明不再被操作按钮挤窄。
  */
 
+import { DesignTokens } from '../../common/DesignTokens';
 import { NoticeBanner, NoticeBannerTone } from '../NoticeBanner';
 
 @ComponentV2
@@ -28,6 +29,8 @@ export struct SettingsPendingChip {
       hintText: this.busy && !this.restarting ? $r('app.string.settings_pending_interrupt_hint') : undefined,
       // 卡片内使用短文案，完整“重启服务”见确认弹窗与设置页状态行
       primaryText: this.restarting ? undefined : $r('app.string.restart_server_short'),
+      // 两字短文案加宽水平内边距，保持胶囊比例
+      primaryHorizontalPadding: DesignTokens.space.md,
       primaryLoading: this.restarting,
       onPrimary: (): void => {
         this.onRestart();

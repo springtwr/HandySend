@@ -637,46 +637,11 @@ export struct FavoriteDevicesSheet {
     .id('favorite_device_item_' + item.fingerprint)
   }
 
-  /** 非多选态顶部入口：显式“多选”按钮，避免仅依赖长按/右键。 */
-  @Builder
-  selectionEntryBar() {
-    Row() {
-      Blank()
-      Button($r('app.string.a11y_multi_select_enter'))
-        .type(ButtonType.Normal)
-        .constraintSize({
-          minHeight: DesignTokens.size.thumbSm,
-          minWidth: DesignTokens.size.thumbSm
-        })
-        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
-        .accessibilityText($r('app.string.a11y_multi_select_enter'))
-        .fontColor($r('app.color.brand_text'))
-        .backgroundColor(Color.Transparent)
-        .borderRadius(0)
-        .padding({
-          left: DesignTokens.space.md,
-          right: DesignTokens.space.md,
-          top: DesignTokens.space.xxs,
-          bottom: DesignTokens.space.xxs
-        })
-        .onClick(() => {
-          this.panelViewModel.enterSelection('');
-          announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
-          requestFocusAfterLayout(this, 'favorites_selection_all');
-        })
-        .id('favorites_selection_enter')
-    }
-    .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-    .alignItems(VerticalAlign.Center)
-  }
-
   build() {
     Column() {
-      if (this.panelViewModel.selectionMode) {
+      // 空收藏不渲染多选操作条；收藏清空时视图模型也会退出多选
+      if (this.panelViewModel.selectionMode && this.panelViewModel.hasFavorites) {
         this.selectionBar()
-      } else if (this.panelViewModel.hasFavorites) {
-        this.selectionEntryBar()
       }
 
       if (this.panelViewModel.hasFavorites) {

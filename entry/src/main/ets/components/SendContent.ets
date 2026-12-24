@@ -21,6 +21,7 @@ import { SendTargetZone } from './send/SendTargetZone';
 import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from './NoticeBanner';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import {
@@ -50,7 +51,12 @@ import { isValidIpAddress } from '../utils/IPValidator';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { getStringSync } from '../utils/ResourceUtil';
-import { announceForAccessibility, announceResource, cancelFocusRequests } from '../utils/AccessibilityUtil';
+import {
+  announceForAccessibility,
+  announceResource,
+  cancelFocusRequests,
+  requestFocusAfterLayout
+} from '../utils/AccessibilityUtil';
 import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
 import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
 import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
@@ -1354,6 +1360,51 @@ export struct SendContent {
     })
   }
 
+  // 收藏半屏标题栏：有收藏且非多选态时在右侧提供多选入口，进入多选后由面板内容顶部操作条接管
+  @Builder
+  favoritesSheetTitle() {
+    Row() {
+      Text($r('app.string.favorite_devices_title'))
+        .fontSize(DesignTokens.regularFont.subtitleL)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.favoritesPanelViewModel.hasFavorites && !this.favoritesPanelViewModel.selectionMode) {
+        Button($r('app.string.a11y_multi_select_enter'))
+          .type(ButtonType.Normal)
+          .constraintSize({
+            minHeight: DesignTokens.size.thumbSm,
+            minWidth: DesignTokens.size.thumbSm
+          })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+          .accessibilityText($r('app.string.a11y_multi_select_enter'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor(Color.Transparent)
+          .borderRadius(0)
+          .padding({
+            left: DesignTokens.space.sm,
+            right: DesignTokens.space.sm,
+            top: DesignTokens.space.xxs,
+            bottom: DesignTokens.space.xxs
+          })
+          .onClick(() => {
+            // 收藏清空或过滤为空时不进入空多选态
+            if (!this.favoritesPanelViewModel.hasFavorites) {
+              return;
+            }
+            this.favoritesPanelViewModel.enterSelection('');
+            announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
+            requestFocusAfterLayout(this, 'favorites_selection_all');
+          })
+          .id('favorites_selection_enter')
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
   /** 收藏设备半模态布局：底部 / 居中与宽度按窗口实际宽度和断点档位决定。 */
   private sheetLayout(): SheetLayout {
     return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
@@ -1757,9 +1808,7 @@ export struct SendContent {
       width: this.sheetLayout().width,
       preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
-      title: {
-        title: $r('app.string.favorite_devices_title')
-      },
+      title: this.favoritesSheetTitle,
       showClose: true
     })
   }

@@ -126,6 +126,8 @@ export struct NoticeBanner {
   @Param hintText: ResourceStr | undefined = undefined
   /** 主操作文案（可缺省；缺省且未在加载时不渲染主操作） */
   @Param primaryText: ResourceStr | undefined = undefined
+  /** 主操作水平内边距（可缺省；短文案需要更宽胶囊时传入） */
+  @Param primaryHorizontalPadding: number = DesignTokens.space.tiny
   /** 主操作是否显示加载态（加载中替代主按钮渲染） */
   @Param primaryLoading: boolean = false
   /** 主操作点击回调 */
@@ -391,8 +393,8 @@ export struct NoticeBanner {
         .backgroundColor(noticeBannerSoftBgColor(this.tone))
         .borderRadius(DesignTokens.radius.max)
         .padding({
-          left: DesignTokens.space.tiny,
-          right: DesignTokens.space.tiny,
+          left: this.primaryHorizontalPadding,
+          right: this.primaryHorizontalPadding,
           top: DesignTokens.space.xxs,
           bottom: DesignTokens.space.xxs
         })
