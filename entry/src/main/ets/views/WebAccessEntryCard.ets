@@ -10,6 +10,9 @@ import {
   handleKeyboardActivation
 } from '../utils/AccessibilityUtil';
 
+// 手动链接文本尚未完成首次测量时的单行高度估算（vp），用于首帧热区居中
+const MANUAL_URL_FALLBACK_HEIGHT_VP: number = Math.ceil(DesignTokens.font.bodyS * 1.5);
+
 /**
  * WebAccessEntryCard — 网页服务入口区。
  *
@@ -39,6 +42,21 @@ export struct WebAccessEntryCard {
   }
   // 多网卡地址菜单显隐：点击、读屏与键盘确认键统一走该状态打开菜单
   @Local addressMenuShown: boolean = false
+  // 单地址手动链接文本实际布局高度（vp）：用于按内容自适应扩展热区，兼顾紧凑行距与大字体换行
+  @Local manualUrlHeight: number = 0
+
+  /** 单地址链接触控热区：至少 48vp 且随换行后的实际文本高度增长，不改变布局间距。 */
+  private manualUrlTouchRegion(): Rectangle {
+    let actualHeight: number = this.manualUrlHeight > 0 ? this.manualUrlHeight :
+      MANUAL_URL_FALLBACK_HEIGHT_VP;
+    let regionHeight: number = Math.max(DesignTokens.size.thumbSm, actualHeight);
+    return {
+      x: 0,
+      y: (actualHeight - regionHeight) / 2,
+      width: '100%',
+      height: regionHeight
+    };
+  }
 
   /** 手动访问用的裸地址：去掉二维码链接里的能力令牌参数。 */
   private manualUrl(): string {
@@ -222,7 +240,13 @@ export struct WebAccessEntryCard {
           .fontColor($r('app.color.brand_text'))
           .width('100%')
           .textAlign(TextAlign.Center)
-          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .onAreaChange((_oldValue: Area, newValue: Area) => {
+            if (typeof newValue.height === 'number') {
+              this.manualUrlHeight = newValue.height;
+            }
+          })
+          // 热区按实测文本高度自适应（最小 48vp）且不改布局间距；焦点框随文本布局高度
+          .responseRegion(this.manualUrlTouchRegion())
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.copyManualUrlLabel())
           .focusBox(a11yFocusBoxStyle())
@@ -258,6 +282,13 @@ export struct WebAccessEntryCard {
       .backgroundColor($r('app.color.qr_code_background'))
       .borderRadius(DesignTokens.radius.md)
       .justifyContent(FlexAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.QRCODE)
+      .accessibilityLevel('yes')
+      .accessibilityText($r('app.string.a11y_web_qr_code'))
+      .focusBox(a11yFocusBoxStyle())
+      .focusable(true)
+      .id('web_access_qr')
 
       Text($r('app.string.share_link_qr_hint'))
         .fontSize(DesignTokens.font.bodyS)
@@ -265,6 +296,7 @@ export struct WebAccessEntryCard {
         .textAlign(TextAlign.Center)
         .width('100%')
         .margin({ top: DesignTokens.space.sm })
+        .accessibilityLevel('no')
     }
     .alignItems(HorizontalAlign.Center)
     .width('100%')

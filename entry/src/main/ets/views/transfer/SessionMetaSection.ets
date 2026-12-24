@@ -17,9 +17,10 @@ import { UIContext } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
 import { SessionDetailViewModel } from '../../viewmodel/SessionDetailViewModel';
 import { formatDuration, formatSizeDetailed, formatSpeed } from '../../utils/FormatUtil';
-import { getStringSync } from '../../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../../utils/ResourceUtil';
+import { formatKeyValueAccessibilityText } from '../../utils/AccessibilityUtil';
 import { SingleLineValueRow } from '../../components/SingleLineValueRow';
-import { SessionStatusBadge } from './SessionStatusBadge';
+import { SessionStatusBadge, sessionBadgeText } from './SessionStatusBadge';
 import {
   normalizeSessionErrorReasonText,
   resolveSessionErrorReason,
@@ -106,6 +107,14 @@ export struct SessionMetaSection {
     return measureMetaLabelColumnWidth(uiContext, title);
   }
 
+  /** 「结果」行整行朗读文案：标签 + 当前状态徽标文案。 */
+  private resultAccessibilityText(): string {
+    let stageText: string = resolveTextSync(this.getUIContext(),
+      sessionBadgeText(this.viewModel.currentStage(), ''));
+    return formatKeyValueAccessibilityText(this.getUIContext(),
+      $r('app.string.session_detail_result_label'), stageText);
+  }
+
   /** 失败原因单行文本：仅失败/部分失败阶段有值，资源文案按当前语言解析并统一去除句末标点。 */
   private errorReasonText(): string {
     let view: SessionErrorReasonView = resolveSessionErrorReason(this.viewModel.currentStage(),
@@ -160,13 +169,19 @@ export struct SessionMetaSection {
         Text($r('app.string.session_detail_result_label'))
           .fontSize(DesignTokens.font.bodyS)
           .fontColor($r('app.color.text_secondary'))
+          .accessibilityLevel('no')
         Blank()
-        SessionStatusBadge({ stage: this.viewModel.currentStage(), stageText: '' })
+        Row() {
+          SessionStatusBadge({ stage: this.viewModel.currentStage(), stageText: '' })
+        }
+        .accessibilityLevel('no')
       }
       .width('100%')
       .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
+      .accessibilityLevel('yes')
+      .accessibilityText(this.resultAccessibilityText())
 
       if (this.errorReasonText().length > 0) {
         SingleLineValueRow({

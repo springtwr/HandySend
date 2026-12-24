@@ -2777,6 +2777,22 @@
       "value": "Copy current address"
     },
     {
+      "name": "a11y_key_value_separator",
+      "value": ", "
+    },
+    {
+      "name": "auto_confirm_unavailable",
+      "value": "This confirmation is no longer valid."
+    },
+    {
+      "name": "a11y_web_qr_code",
+      "value": "QR code for web transfer, scan to open"
+    },
+    {
+      "name": "a11y_opening_permission_settings",
+      "value": "Opening permission settings"
+    },
+    {
       "name": "a11y_site_actions",
       "value": "Site actions for %s"
     },

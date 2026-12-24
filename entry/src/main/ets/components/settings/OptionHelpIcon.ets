@@ -10,9 +10,14 @@ import { DesignTokens } from '../../common/DesignTokens';
 import { getHelpPopupWidthVp } from '../../common/PopupLayout';
 import {
   a11yFocusBoxStyle,
+  cancelFocusRequests,
   clearComponentAccessibilityState,
-  handleKeyboardActivation
+  handleKeyboardActivation,
+  requestFocusAfterLayout
 } from '../../utils/AccessibilityUtil';
+
+// 多个说明按钮并存时用于生成唯一焦点回归节点 id
+let optionHelpNodeSeq: number = 0;
 
 @ComponentV2
 export struct OptionHelpIcon {
@@ -30,6 +35,8 @@ export struct OptionHelpIcon {
   // 操作按钮节点 id（供页面测试/定位使用）
   @Param actionId: string = 'settings_option_help_action'
   @Local isShowPopup: boolean = false
+  // 气泡关闭后无障碍焦点回归本按钮的节点 id
+  private readonly helpNodeId: string = 'option_help_' + String(++optionHelpNodeSeq)
 
   @Builder
   helpPopupContent() {
@@ -59,7 +66,7 @@ export struct OptionHelpIcon {
               bottom: DesignTokens.space.xxs
             })
             .onClick(() => {
-              this.isShowPopup = false;
+              this.closePopupAndRestoreFocus();
               this.onAction();
             })
             .id(this.actionId)
@@ -74,7 +81,24 @@ export struct OptionHelpIcon {
   }
 
 
+  /** 显式关闭气泡（触发按钮或气泡内操作）后只回归本按钮的焦点，避免与其它控件竞争。 */
+  private closePopupAndRestoreFocus(): void {
+    this.isShowPopup = false;
+    requestFocusAfterLayout(this, this.helpNodeId, 80);
+  }
+
+  /** 切换气泡显隐：重新打开前取消尚未执行的焦点回归请求。 */
+  private togglePopup(): void {
+    if (this.isShowPopup) {
+      this.closePopupAndRestoreFocus();
+      return;
+    }
+    cancelFocusRequests(this);
+    this.isShowPopup = true;
+  }
+
   aboutToDisappear(): void {
+    // clearComponentAccessibilityState 内部同时取消本组件挂起的焦点请求
     clearComponentAccessibilityState(this);
   }
   build() {
@@ -95,14 +119,18 @@ export struct OptionHelpIcon {
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'option_help', (): void => {
           // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
-          this.isShowPopup = !this.isShowPopup;
+          this.togglePopup();
         });
       })
       .onClick(() => {
         // 子组件点击手势优先于外层选项行，点按只切换说明气泡、不触发外层行动作
-        this.isShowPopup = !this.isShowPopup;
+        this.togglePopup();
       })
       .focusable(true)
+      .id(this.helpNodeId)
+      .onDisAppear(() => {
+        cancelFocusRequests(this);
+      })
       .bindPopup(this.isShowPopup, {
         builder: () => {
           this.helpPopupContent();
@@ -114,10 +142,15 @@ export struct OptionHelpIcon {
         popupColor: $r('app.color.card_background'),
         enableArrow: true,
         autoCancel: true,
+        // 不启用遮罩，避免屏幕朗读在气泡播报后无法继续滑动焦点；点空白仍会自动收起
+        mask: false,
         offset: { x: 0, y: -4 },
-        // 点空白收起时同步复位，保证再次点击可重新弹出
+        // 空白点击收起（autoCancel）不抢焦点，让焦点跟随用户操作；重新打开时取消旧的回归请求
         onStateChange: (event: PopupStateChangeParam) => {
           this.isShowPopup = event.isVisible;
+          if (event.isVisible) {
+            cancelFocusRequests(this);
+          }
         }
       })
   }

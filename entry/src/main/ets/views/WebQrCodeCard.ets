@@ -1,5 +1,6 @@
 import { DesignTokens } from '../common/DesignTokens'
 import { WEB_QR_CARD_PADDING_VP } from '../model/WebShareLayout'
+import { a11yFocusBoxStyle } from '../utils/AccessibilityUtil'
 
 /**
  * WebQrCodeCard — 矮窗紧凑布局的二维码白底卡片：二维码与扫码提示同在卡片内。
@@ -33,11 +34,19 @@ export struct WebQrCodeCard {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
+        .accessibilityLevel('no')
     }
     .width(this.qrSize + WEB_QR_CARD_PADDING_VP * 2)
     .padding(WEB_QR_CARD_PADDING_VP)
     .backgroundColor($r('app.color.qr_code_background'))
     .borderRadius(DesignTokens.radius.lg)
     .alignItems(HorizontalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.QRCODE)
+    .accessibilityLevel('yes')
+    .accessibilityText($r('app.string.a11y_web_qr_code'))
+    .focusBox(a11yFocusBoxStyle())
+    .focusable(true)
+    .id('web_compact_qr')
   }
 }

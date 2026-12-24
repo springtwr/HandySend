@@ -2777,6 +2777,22 @@
       "value": "複製目前位址"
     },
     {
+      "name": "a11y_key_value_separator",
+      "value": "，"
+    },
+    {
+      "name": "auto_confirm_unavailable",
+      "value": "此確認已失效。"
+    },
+    {
+      "name": "a11y_web_qr_code",
+      "value": "網頁傳輸 QR Code，可掃描開啟"
+    },
+    {
+      "name": "a11y_opening_permission_settings",
+      "value": "正在開啟權限設定"
+    },
+    {
       "name": "a11y_site_actions",
       "value": "%s 的站點操作選單"
     },

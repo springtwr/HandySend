@@ -80,14 +80,25 @@ export struct ReceiveSettingsSection {
   private activeDialogId: number = -1
   // 弹窗关闭后焦点回归的入口节点 id
   private dialogReturnFocusId: string = 'settings_auto_confirm_entry'
-  // 自动确认半屏关闭后将立即弹出警告确认框：此时跳过半屏自身的焦点回归，交由警告弹窗关闭时统一回归
+  // 自动确认半屏关闭后弹出警告确认框：此时跳过半屏自身的焦点回归，交由警告弹窗关闭时统一回归
   private suppressSheetFocusReturn: boolean = false
+  // 自动确认警告框的目标档位快照（仅 paired/on），避免关闭动画或空值写入错误档位
+  private autoDialogTargetMode: string = ''
+  // 自动确认警告框异步打开结果与当前代数：被取消/销毁后到达的弹窗 id 立即关闭
+  private autoDialogId: number = -1
+  private autoDialogOpenPending: boolean = false
+  private autoDialogToken: number = 0
+  // overlay 已请求收起切页：关闭动画期间跳过半屏/弹窗的焦点回归
+  private overlayDismissed: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
     // 保留已置位的转场抑制标记（选高风险项先隐藏半屏再弹确认的竞态）
+    this.overlayDismissed = true;
     this.suppressSheetFocusReturn = this.suppressSheetFocusReturn || this.isShowAutoConfirmSheet;
+    this.pendingAutoConfirmMode = '';
     this.isShowAutoConfirmSheet = false;
     this.closeActiveDialog(false);
+    this.closeAutoConfirmDialog(false);
     cancelFocusRequests(this);
   }
 
@@ -96,6 +107,12 @@ export struct ReceiveSettingsSection {
   }
 
   aboutToDisappear(): void {
+    this.overlayDismissed = true;
+    this.pendingAutoConfirmMode = '';
+    this.suppressSheetFocusReturn = false;
+    this.isShowAutoConfirmSheet = false;
+    this.closeActiveDialog(false);
+    this.closeAutoConfirmDialog(false);
     clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
@@ -116,26 +133,48 @@ export struct ReceiveSettingsSection {
     return AUTO_CONFIRM_OPTIONS[0].label;
   }
 
-  private selectAutoConfirmOption(value: string): void {
-    // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值；普通选择复位残留抑制标记
-    this.isShowAutoConfirmSheet = false;
-    this.suppressSheetFocusReturn = false;
-    this.applyAutoConfirm(value);
+  /** 只接受 paired / on 作为需二次确认的高风险档位。 */
+  private isAutoConfirmTarget(mode: string): boolean {
+    return mode === 'paired' || mode === 'on';
   }
 
-  // 切换自动确认模式：off 直接生效；paired/on 需先弹确认
-  private applyAutoConfirm(next: string): void {
-    if (next === this.viewModel.autoConfirmMode) {
+  /** 打开自动确认半屏前复位 overlay 收起标记与上次残留的待确认状态。 */
+  private openAutoConfirmSheet(): void {
+    this.overlayDismissed = false;
+    this.pendingAutoConfirmMode = '';
+    this.isShowAutoConfirmSheet = true;
+  }
+
+  private selectAutoConfirmOption(value: string): void {
+    // 先收起半屏：off 直接生效；高风险 paired/on 等半屏完全关闭后再弹确认框，
+    // 避免两个模态层重叠导致无障碍焦点丢失
+    this.isShowAutoConfirmSheet = false;
+    if (value === this.viewModel.autoConfirmMode) {
+      this.pendingAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
       return;
     }
-    if (next === 'off') {
+    if (value === 'off') {
+      this.pendingAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
       this.viewModel.setAutoConfirmMode('off');
       return;
     }
-    // paired / on：先弹确认，确认回调里才落地
-    this.pendingAutoConfirmMode = next;
+    if (!this.isAutoConfirmTarget(value)) {
+      this.pendingAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
+      return;
+    }
+    this.pendingAutoConfirmMode = value;
     this.suppressSheetFocusReturn = true;
-    this.openAutoConfirmDialog();
+  }
+
+  /** 自动确认相关弹层关闭后归一焦点回归；overlay 切页时跳过。 */
+  private restoreAutoConfirmFocus(): void {
+    if (this.overlayDismissed) {
+      return;
+    }
+    requestFocusAfterLayout(this, 'settings_auto_confirm_entry', 150);
   }
 
   // 自动确认请求半屏弹窗：系统标题 + 卡片列表，选中项仅文字高亮
@@ -213,26 +252,81 @@ export struct ReceiveSettingsSection {
   // ── DialogV2 弹窗：自动确认警告（A 类 ConfirmDialogV2） ──
 
   private openAutoConfirmDialog(): void {
-    this.dialogReturnFocusId = 'settings_auto_confirm_entry';
+    let target: string = this.pendingAutoConfirmMode;
+    this.pendingAutoConfirmMode = '';
+    if (!this.isAutoConfirmTarget(target)) {
+      this.suppressSheetFocusReturn = false;
+      this.restoreAutoConfirmFocus();
+      return;
+    }
+    this.autoDialogTargetMode = target;
+    this.overlayDismissed = false;
+    let seq: number = ++this.autoDialogToken;
+    this.autoDialogOpenPending = true;
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.autoConfirmWarningDialog();
       },
       onDidDisappear: (): void => {
-        this.handleDialogDismissed();
+        this.handleAutoDialogDismissed(seq);
       }
     };
-    this.getUIContext()
-      .getPromptAction()
-      .openCustomDialog(dialogOptions)
+    // 打开前捕获上下文与 PromptAction，避免异步回调期间组件上下文失效
+    let uiContext: UIContext = this.getUIContext();
+    let prompt = uiContext.getPromptAction();
+    prompt.openCustomDialog(dialogOptions)
       .then((id: number) => {
-        this.activeDialogId = id;
+        if (seq !== this.autoDialogToken || !this.autoDialogOpenPending) {
+          // 已在打开期间被取消/页面收起：立即关闭异步到达的弹窗
+          try {
+            prompt.closeCustomDialog(id);
+          } catch (_e) {
+          }
+          return;
+        }
+        this.autoDialogOpenPending = false;
+        this.autoDialogId = id;
       })
       .catch(() => {
-        // 弹窗打开失败：复位转场抑制标记并安排入口焦点，避免残留或丢失回归
+        if (seq !== this.autoDialogToken) {
+          return;
+        }
+        this.autoDialogOpenPending = false;
+        this.autoDialogId = -1;
+        this.autoDialogTargetMode = '';
         this.suppressSheetFocusReturn = false;
-        requestFocusAfterLayout(this, 'settings_auto_confirm_entry', 150);
+        this.autoDialogToken++;
+        this.restoreAutoConfirmFocus();
       });
+  }
+
+  private handleAutoDialogDismissed(seq: number): void {
+    if (seq !== this.autoDialogToken) {
+      return;
+    }
+    this.autoDialogId = -1;
+    this.autoDialogOpenPending = false;
+    this.autoDialogTargetMode = '';
+    this.autoDialogToken++;
+    this.restoreAutoConfirmFocus();
+  }
+
+  private closeAutoConfirmDialog(restoreFocus: boolean = true): void {
+    let hadDialog: boolean = this.autoDialogId >= 0 || this.autoDialogOpenPending;
+    let dialogId: number = this.autoDialogId;
+    this.autoDialogId = -1;
+    this.autoDialogOpenPending = false;
+    this.autoDialogToken++;
+    this.autoDialogTargetMode = '';
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
+    }
+    if (restoreFocus && hadDialog) {
+      this.restoreAutoConfirmFocus();
+    }
   }
 
   private handleDialogDismissed(): void {
@@ -253,23 +347,36 @@ export struct ReceiveSettingsSection {
     }
   }
 
+  /** 警告正文：目标被清空或非法时显示中性失效文案，不回退为“开”档警告。 */
+  private autoConfirmWarningText(): ResourceStr {
+    if (this.autoDialogTargetMode === 'paired') {
+      return $r('app.string.auto_confirm_paired_warning');
+    }
+    if (this.autoDialogTargetMode === 'on') {
+      return $r('app.string.auto_confirm_on_warning');
+    }
+    return $r('app.string.auto_confirm_unavailable');
+  }
+
   @Builder
   autoConfirmWarningDialog() {
     AlertDialogV2({
       primaryTitle: $r('app.string.auto_confirm_title'),
-      content: this.pendingAutoConfirmMode === 'paired' ? $r('app.string.auto_confirm_paired_warning') :
-        $r('app.string.auto_confirm_on_warning'),
+      content: this.autoConfirmWarningText(),
       primaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_cancel'),
         action: () => {
-          this.closeActiveDialog();
+          this.closeAutoConfirmDialog();
         }
       }),
       secondaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_confirm'),
         action: () => {
-          this.viewModel.setAutoConfirmMode(this.pendingAutoConfirmMode);
-          this.closeActiveDialog();
+          let target: string = this.autoDialogTargetMode;
+          if (this.isAutoConfirmTarget(target)) {
+            this.viewModel.setAutoConfirmMode(target);
+          }
+          this.closeAutoConfirmDialog();
         }
       })
     })
@@ -383,11 +490,11 @@ export struct ReceiveSettingsSection {
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_auto_confirm_entry', (): void => {
-          this.isShowAutoConfirmSheet = true;
+          this.openAutoConfirmSheet();
         });
       })
       .onClick(() => {
-        this.isShowAutoConfirmSheet = true;
+        this.openAutoConfirmSheet();
       })
       .focusable(true)
       .id('settings_auto_confirm_entry')
@@ -406,6 +513,16 @@ export struct ReceiveSettingsSection {
         onDisappear: (): void => {
           if (this.suppressSheetFocusReturn) {
             this.suppressSheetFocusReturn = false;
+            if (!this.overlayDismissed) {
+              this.openAutoConfirmDialog();
+            } else {
+              this.pendingAutoConfirmMode = '';
+            }
+            return;
+          }
+          this.pendingAutoConfirmMode = '';
+          if (this.overlayDismissed) {
+            this.overlayDismissed = false;
             return;
           }
           requestFocusAfterLayout(this, 'settings_auto_confirm_entry', 150);

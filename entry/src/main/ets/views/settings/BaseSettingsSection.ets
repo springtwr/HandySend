@@ -213,6 +213,7 @@ export struct BaseSettingsSection {
           .layoutWeight(1)
 
         Row({ space: DesignTokens.space.sm }) {
+          // 两个图标按钮各用 48×48 布局容器承接热区，避免相邻 responseRegion 重叠
           Row() {
             SymbolGlyph($r('sys.symbol.shuffle'))
               .fontSize(DesignTokens.font.subtitleL)
@@ -319,6 +320,8 @@ export struct BaseSettingsSection {
               actionId: 'settings_receive_directory_reset',
               onAction: () => {
                 this.viewModel.resetReceiveDirectory();
+                // 重置后说明气泡（本组件）卸载，焦点由仍存在的目录行入口承接
+                requestFocusAfterLayout(this, 'settings_receive_directory_entry', 150);
               }
             })
           }

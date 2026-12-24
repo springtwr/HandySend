@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../viewmodel/DeviceItemViewModel';
@@ -29,6 +30,9 @@ struct DeviceBadge {
         bottom: DesignTokens.space.mini
       })
       .borderRadius(DesignTokens.radius.sm)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .constraintSize({ maxWidth: '100%' })
   }
 }
 
@@ -112,10 +116,19 @@ export struct DeviceListItem {
             .fontSize(DesignTokens.font.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
             .id('send_device_alias')
 
-          Row({ space: DesignTokens.space.tiny }) {
+          // 操作区占用 48×48 容器后剩余宽度变窄，徽标行允许换行且单徽标单行省略
+          Flex({
+            wrap: FlexWrap.Wrap,
+            space: {
+              main: LengthMetrics.vp(DesignTokens.space.tiny),
+              cross: LengthMetrics.vp(DesignTokens.space.xxs)
+            }
+          }) {
             if (this.device.isMta) {
               // MTA 设备：本地化来源徽标 + 品牌徽标（无 IP；品牌未知时回退 Android）
               DeviceBadge({ text: $r('app.string.mta_source_badge') })
@@ -125,24 +138,28 @@ export struct DeviceListItem {
               DeviceBadge({ text: this.device.deviceModel })
             }
           }
+          .width('100%')
           .margin({ top: DesignTokens.space.tiny })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        // 心形图标：LocalSend 与具备稳定身份（发送者 ID）的 MTA 设备均可收藏
-        if (this.canFavorite()) {
-          SymbolGlyph(
-            this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
-            .fontSize(DesignTokens.size.iconSm)
-            .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
-              $r('app.color.text_secondary')])
-            .responseRegion({
-              x: -13,
-              y: -13,
-              width: 48,
-              height: 48
-            })
+        // 收藏与信息按钮各用 48×48 布局容器承接热区，焦点框居中且相邻热区不重叠
+        Row() {
+          if (this.canFavorite()) {
+            Row() {
+              SymbolGlyph(
+                this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+                .fontSize(DesignTokens.size.iconSm)
+                .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
+                  $r('app.color.text_secondary')])
+                .accessibilityLevel('no')
+            }
+            .width(DesignTokens.size.thumbSm)
+            .height(DesignTokens.size.thumbSm)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .accessibilityGroup(true)
             .accessibilityRole(AccessibilityRoleType.BUTTON)
             .accessibilityText(this.favoriteLabel())
             .accessibilityLevel('yes')
@@ -157,19 +174,19 @@ export struct DeviceListItem {
             })
             .focusable(true)
             .id('send_device_favorite')
-        }
+          }
 
-        // 信息按钮响应区域→48vp（MTA 设备同样可查看详情）
-        SymbolGlyph($r('sys.symbol.info_circle'))
-          .fontSize(DesignTokens.size.iconSm)
-          .fontColor([$r('app.color.text_secondary')])
-          .margin({ left: DesignTokens.space.xxs })
-          .responseRegion({
-            x: -8,
-            y: -8,
-            width: 48,
-            height: 48
-          })
+          Row() {
+            SymbolGlyph($r('sys.symbol.info_circle'))
+              .fontSize(DesignTokens.size.iconSm)
+              .fontColor([$r('app.color.text_secondary')])
+              .accessibilityLevel('no')
+          }
+          .width(DesignTokens.size.thumbSm)
+          .height(DesignTokens.size.thumbSm)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.deviceDetailsLabel())
           .accessibilityLevel('yes')
@@ -184,6 +201,8 @@ export struct DeviceListItem {
           })
           .focusable(true)
           .id('send_device_info')
+        }
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

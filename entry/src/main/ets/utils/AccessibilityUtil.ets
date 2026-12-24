@@ -74,6 +74,12 @@ export function announceResource(uiContext: UIContext, message: ResourceStr): vo
   announceForAccessibility(resolveTextSync(uiContext, message));
 }
 
+/** 信息类键值行的统一朗读文案：标签与值按当前语言分隔符拼接。 */
+export function formatKeyValueAccessibilityText(uiContext: UIContext, label: ResourceStr, value: string): string {
+  let separator: string = resolveTextSync(uiContext, $r('app.string.a11y_key_value_separator'));
+  return resolveTextSync(uiContext, label) + separator + value;
+}
+
 /** 判断键值是否为键盘确认键：Enter（含小键盘回车）、Space、DPAD_CENTER。 */
 function isActivationKeyCode(keyCode: number): boolean {
   return keyCode === KeyCode.KEYCODE_ENTER || keyCode === KeyCode.KEYCODE_NUMPAD_ENTER ||

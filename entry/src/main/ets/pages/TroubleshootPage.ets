@@ -242,8 +242,8 @@ export struct TroubleshootPage {
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
-                  top: DesignTokens.space.md,
-                  bottom: DesignTokens.space.md
+                  top: DesignTokens.space.xxs,
+                  bottom: this.expandedItems[index] ? DesignTokens.space.md : DesignTokens.space.xxs
                 })
                 .backgroundColor($r('app.color.card_background'))
                 .borderRadius(DesignTokens.radius.lg)

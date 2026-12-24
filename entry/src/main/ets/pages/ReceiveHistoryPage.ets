@@ -177,8 +177,8 @@ export struct ReceiveHistoryPage {
   }
 
   /**
-   * 标题栏结束端入口：进入多选清空历史菜单与清空接收历史。无历史时返回空菜单，标题栏结束端不占位。
-   * 图标以资源引用传入、档位留空（组件默认档位），尺寸与返回箭头相当；
+   * 标题栏结束端入口：文字型「多选」直接显示，清空历史入口以图标资源引用传入、档位留空（组件默认档位），
+   * 尺寸与返回箭头相当；无历史时返回空菜单，标题栏结束端不占位。
    * 返回箭头由组件承载，保持系统默认尺寸。
    */
   private buildTitleMenu(): HdsNavigationMenuContentOptions {
@@ -187,8 +187,8 @@ export struct ReceiveHistoryPage {
     }
     let selectItem: HdsNavigationMenuItemOptions = {
       content: {
-        icon: $r('sys.symbol.checkmark'),
-        label: $r('app.string.a11y_multi_select_enter'),
+        label: getStringSync(this.getUIContext(), $r('app.string.a11y_multi_select_enter')),
+        type: TextStyleMode.NORMAL,
         action: () => {
           this.viewModel.enterSelection('');
           announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
@@ -215,7 +215,8 @@ export struct ReceiveHistoryPage {
       }
     };
     let items: Array<HdsNavigationMenuItemOptions> = [selectItem, clearItem];
-    return { value: items };
+    // maxCount 预留自动「更多」槽位，使当前两项均直接显示
+    return { value: items, maxCount: items.length + 1 };
   }
 
   /** 多选标题文案：未选择 / 已选择 n 项。 */
@@ -1056,8 +1057,8 @@ export struct ReceiveHistoryPage {
                           .fontSize(DesignTokens.font.subtitleM)
                           .fontColor([$r('app.color.text_secondary')])
                           .responseRegion({
-                            x: -14,
-                            y: -14,
+                            x: -16,
+                            y: -16,
                             width: 48,
                             height: 48
                           })

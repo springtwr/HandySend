@@ -777,8 +777,8 @@ export struct NetworkSettingsSection {
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
                 .padding({
-                  left: DesignTokens.space.tiny,
-                  right: DesignTokens.space.tiny,
+                  left: DesignTokens.space.md,
+                  right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
                 })
@@ -797,8 +797,8 @@ export struct NetworkSettingsSection {
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
                 .padding({
-                  left: DesignTokens.space.tiny,
-                  right: DesignTokens.space.tiny,
+                  left: DesignTokens.space.md,
+                  right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
                 })
@@ -817,8 +817,8 @@ export struct NetworkSettingsSection {
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
                 .labelStyle({ maxLines: 2 })
                 .padding({
-                  left: DesignTokens.space.tiny,
-                  right: DesignTokens.space.tiny,
+                  left: DesignTokens.space.md,
+                  right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
                 })

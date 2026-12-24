@@ -75,18 +75,26 @@ export struct MtaSettingsSection {
   @Local isShowAutoConfirmSheet: boolean = false
   // 待确认的自动确认模式（paired/on），确认后落地
   @Local pendingMtaAutoConfirmMode: string = ''
-  // 当前打开的确认弹窗 id（关闭时使用）
-  private activeDialogId: number = -1
-  // 自动确认半屏关闭后立即弹出警告确认框：跳过半屏焦点回归，交由弹窗关闭时统一回归
+  // 自动确认警告框的目标档位快照（仅 paired/on），避免关闭动画或空值写入错误档位
+  private autoDialogTargetMode: string = ''
+  // 自动确认警告框异步打开结果与当前代数：被取消/销毁后到达的弹窗 id 立即关闭
+  private autoDialogId: number = -1
+  private autoDialogOpenPending: boolean = false
+  private autoDialogToken: number = 0
+  // 自动确认半屏关闭后弹出警告确认框：跳过半屏焦点回归，交由弹窗关闭时统一回归
   private suppressSheetFocusReturn: boolean = false
+  // overlay 已请求收起切页：关闭动画期间跳过半屏/弹窗的焦点回归
+  private overlayDismissed: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
     // 保留已置位的转场抑制标记（选高风险项先隐藏半屏再弹确认的竞态）
-    this.suppressSheetFocusReturn = this.suppressSheetFocusReturn ||
-      this.isShowBrandSheet || this.isShowAutoConfirmSheet;
+    this.overlayDismissed = true;
+    // 品牌半屏由 overlayDismissed 独立跳过回归，不占用自动确认的 suppress 标记
+    this.suppressSheetFocusReturn = this.suppressSheetFocusReturn || this.isShowAutoConfirmSheet;
+    this.pendingMtaAutoConfirmMode = '';
     this.isShowBrandSheet = false;
     this.isShowAutoConfirmSheet = false;
-    this.closeActiveDialog(false);
+    this.closeAutoConfirmDialog(false);
     cancelFocusRequests(this);
   }
 
@@ -95,6 +103,12 @@ export struct MtaSettingsSection {
   }
 
   aboutToDisappear(): void {
+    this.overlayDismissed = true;
+    this.pendingMtaAutoConfirmMode = '';
+    this.suppressSheetFocusReturn = false;
+    this.isShowBrandSheet = false;
+    this.isShowAutoConfirmSheet = false;
+    this.closeAutoConfirmDialog(false);
     clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
@@ -103,17 +117,62 @@ export struct MtaSettingsSection {
 
   // ── 自动确认请求（半屏三选一 + 高风险确认弹窗） ──
 
-  private selectMtaAutoConfirmOption(value: string): void {
-    // 先收起弹窗：高风险的 paired/on 随后弹出确认框，取消时保持原值；普通选择复位残留抑制标记
-    this.isShowAutoConfirmSheet = false;
+  /** 只接受 paired / on 作为需二次确认的高风险档位。 */
+  private isMtaAutoConfirmTarget(mode: string): boolean {
+    return mode === 'paired' || mode === 'on';
+  }
+
+  /** 打开自动确认半屏前复位 overlay 收起标记、抑制标记与上次残留的待确认状态。 */
+  private openMtaAutoConfirmSheet(): void {
+    this.overlayDismissed = false;
     this.suppressSheetFocusReturn = false;
-    this.applyMtaAutoConfirm(value);
+    this.pendingMtaAutoConfirmMode = '';
+    this.isShowAutoConfirmSheet = true;
+  }
+
+  /** 打开模拟品牌半屏前复位 overlay 收起标记与抑制标记。 */
+  private openMtaBrandSheet(): void {
+    this.overlayDismissed = false;
+    this.suppressSheetFocusReturn = false;
+    this.isShowBrandSheet = true;
+  }
+
+  private selectMtaAutoConfirmOption(value: string): void {
+    // 先收起半屏：off 直接生效；高风险 paired/on 等半屏完全关闭后再弹确认框，
+    // 避免两个模态层重叠导致无障碍焦点丢失
+    this.isShowAutoConfirmSheet = false;
+    if (value === this.viewModel.mtaAutoConfirmMode) {
+      this.pendingMtaAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
+      return;
+    }
+    if (value === 'off') {
+      this.pendingMtaAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
+      this.viewModel.setMtaAutoConfirmModeValue('off');
+      return;
+    }
+    if (!this.isMtaAutoConfirmTarget(value)) {
+      this.pendingMtaAutoConfirmMode = '';
+      this.suppressSheetFocusReturn = false;
+      return;
+    }
+    this.pendingMtaAutoConfirmMode = value;
+    this.suppressSheetFocusReturn = true;
   }
 
   private selectMtaBrandOption(value: number): void {
     this.viewModel.setMtaSimulatedBrandValue(value);
     this.suppressSheetFocusReturn = false;
     this.isShowBrandSheet = false;
+  }
+
+  /** 自动确认弹窗关闭后归一焦点回归；overlay 切页时跳过。 */
+  private restoreMtaAutoConfirmFocus(): void {
+    if (this.overlayDismissed) {
+      return;
+    }
+    requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
   }
 
   private getMtaAutoConfirmLabel(): ResourceStr {
@@ -125,77 +184,114 @@ export struct MtaSettingsSection {
     return MTA_AUTO_CONFIRM_OPTIONS[0].label;
   }
 
-  // 切换自动确认模式：off 直接生效；paired/on 需先弹确认
-  private applyMtaAutoConfirm(next: string): void {
-    if (next === this.viewModel.mtaAutoConfirmMode) {
-      return;
-    }
-    if (next === 'off') {
-      this.viewModel.setMtaAutoConfirmModeValue('off');
-      return;
-    }
-    this.pendingMtaAutoConfirmMode = next;
-    this.suppressSheetFocusReturn = true;
-    this.openMtaAutoConfirmDialog();
-  }
-
   private openMtaAutoConfirmDialog(): void {
+    let target: string = this.pendingMtaAutoConfirmMode;
+    this.pendingMtaAutoConfirmMode = '';
+    if (!this.isMtaAutoConfirmTarget(target)) {
+      this.suppressSheetFocusReturn = false;
+      this.restoreMtaAutoConfirmFocus();
+      return;
+    }
+    this.autoDialogTargetMode = target;
+    this.overlayDismissed = false;
+    let seq: number = ++this.autoDialogToken;
+    this.autoDialogOpenPending = true;
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.mtaAutoConfirmWarningDialog();
       },
       onDidDisappear: (): void => {
-        this.handleDialogDismissed();
+        this.handleMtaAutoDialogDismissed(seq);
       }
     };
-    this.getUIContext()
-      .getPromptAction()
-      .openCustomDialog(dialogOptions)
+    // 打开前捕获上下文与 PromptAction，避免异步回调期间组件上下文失效
+    let uiContext: UIContext = this.getUIContext();
+    let prompt = uiContext.getPromptAction();
+    prompt.openCustomDialog(dialogOptions)
       .then((id: number) => {
-        this.activeDialogId = id;
+        if (seq !== this.autoDialogToken || !this.autoDialogOpenPending) {
+          // 已在打开期间被取消/页面收起：立即关闭异步到达的弹窗
+          try {
+            prompt.closeCustomDialog(id);
+          } catch (_e) {
+          }
+          return;
+        }
+        this.autoDialogOpenPending = false;
+        this.autoDialogId = id;
       })
       .catch(() => {
-        // 弹窗打开失败：复位转场抑制标记并安排入口焦点，避免残留或丢失回归
+        if (seq !== this.autoDialogToken) {
+          return;
+        }
+        this.autoDialogOpenPending = false;
+        this.autoDialogId = -1;
+        this.autoDialogTargetMode = '';
         this.suppressSheetFocusReturn = false;
-        requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
+        this.autoDialogToken++;
+        this.restoreMtaAutoConfirmFocus();
       });
   }
 
-  private handleDialogDismissed(): void {
-    if (this.activeDialogId >= 0) {
-      this.activeDialogId = -1;
-      requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
+  private handleMtaAutoDialogDismissed(seq: number): void {
+    if (seq !== this.autoDialogToken) {
+      return;
+    }
+    this.autoDialogId = -1;
+    this.autoDialogOpenPending = false;
+    this.autoDialogTargetMode = '';
+    this.autoDialogToken++;
+    this.restoreMtaAutoConfirmFocus();
+  }
+
+  private closeAutoConfirmDialog(restoreFocus: boolean = true): void {
+    let hadDialog: boolean = this.autoDialogId >= 0 || this.autoDialogOpenPending;
+    let dialogId: number = this.autoDialogId;
+    this.autoDialogId = -1;
+    this.autoDialogOpenPending = false;
+    this.autoDialogToken++;
+    this.autoDialogTargetMode = '';
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
+    }
+    if (restoreFocus && hadDialog) {
+      this.restoreMtaAutoConfirmFocus();
     }
   }
 
-  private closeActiveDialog(restoreFocus: boolean = true): void {
-    if (this.activeDialogId >= 0) {
-      let dialogId: number = this.activeDialogId;
-      this.activeDialogId = -1;
-      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
-      if (restoreFocus) {
-        requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
-      }
+  /** 警告正文：目标被清空或非法时显示中性失效文案，不回退为“开”档警告。 */
+  private mtaAutoConfirmWarningText(): ResourceStr {
+    if (this.autoDialogTargetMode === 'paired') {
+      return $r('app.string.mta_auto_confirm_paired_warning');
     }
+    if (this.autoDialogTargetMode === 'on') {
+      return $r('app.string.mta_auto_confirm_on_warning');
+    }
+    return $r('app.string.auto_confirm_unavailable');
   }
 
   @Builder
   mtaAutoConfirmWarningDialog() {
     AlertDialogV2({
       primaryTitle: $r('app.string.auto_confirm_title'),
-      content: this.pendingMtaAutoConfirmMode === 'paired' ?
-        $r('app.string.mta_auto_confirm_paired_warning') : $r('app.string.mta_auto_confirm_on_warning'),
+      content: this.mtaAutoConfirmWarningText(),
       primaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_cancel'),
         action: () => {
-          this.closeActiveDialog();
+          this.closeAutoConfirmDialog();
         }
       }),
       secondaryButton: new AdvancedDialogV2Button({
         content: $r('app.string.dialog_confirm'),
         action: () => {
-          this.viewModel.setMtaAutoConfirmModeValue(this.pendingMtaAutoConfirmMode);
-          this.closeActiveDialog();
+          let target: string = this.autoDialogTargetMode;
+          if (this.isMtaAutoConfirmTarget(target)) {
+            this.viewModel.setMtaAutoConfirmModeValue(target);
+          }
+          this.closeAutoConfirmDialog();
         }
       })
     })
@@ -417,11 +513,11 @@ export struct MtaSettingsSection {
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_mta_auto_confirm_entry', (): void => {
-            this.isShowAutoConfirmSheet = true;
+            this.openMtaAutoConfirmSheet();
           });
         })
         .onClick(() => {
-          this.isShowAutoConfirmSheet = true;
+          this.openMtaAutoConfirmSheet();
         })
         .focusable(true)
         .id('settings_mta_auto_confirm_entry')
@@ -440,6 +536,16 @@ export struct MtaSettingsSection {
           onDisappear: (): void => {
             if (this.suppressSheetFocusReturn) {
               this.suppressSheetFocusReturn = false;
+              if (!this.overlayDismissed) {
+                this.openMtaAutoConfirmDialog();
+              } else {
+                this.pendingMtaAutoConfirmMode = '';
+              }
+              return;
+            }
+            this.pendingMtaAutoConfirmMode = '';
+            if (this.overlayDismissed) {
+              this.overlayDismissed = false;
               return;
             }
             requestFocusAfterLayout(this, 'settings_mta_auto_confirm_entry', 150);
@@ -525,11 +631,11 @@ export struct MtaSettingsSection {
         .focusBox(a11yFocusBoxStyle())
         .onKeyEvent((event: KeyEvent): void => {
           handleKeyboardActivation(event, this, 'settings_mta_simulated_brand_entry', (): void => {
-            this.isShowBrandSheet = true;
+            this.openMtaBrandSheet();
           }, false);
         })
         .onClick(() => {
-          this.isShowBrandSheet = true;
+          this.openMtaBrandSheet();
         })
         .focusable(true)
         .tabStop(true)
@@ -547,8 +653,8 @@ export struct MtaSettingsSection {
           },
           showClose: true,
           onDisappear: (): void => {
-            if (this.suppressSheetFocusReturn) {
-              this.suppressSheetFocusReturn = false;
+            if (this.overlayDismissed) {
+              this.overlayDismissed = false;
               return;
             }
             requestFocusAfterLayout(this, 'settings_mta_simulated_brand_entry', 150);

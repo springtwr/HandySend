@@ -21,19 +21,21 @@ export interface TransferCenterTitleActions {
   onEnterSelection: () => void
 }
 
-// 菜单栏最多直接显示的图标个数：自动生成的「更多」入口自身也占用一个槽位，
-// 故取值为「期望直接显示项数 + 1」。本场景无直接显示项，取 1 时「更多」占满槽位，
-// 「文件接收历史」与「清空任务历史」全部进其原生溢出菜单。
-const DIRECT_MENU_ITEM_COUNT: number = 1;
+// 菜单栏最多直接显示的项数：自动生成的「更多」入口自身也占用一个槽位，
+// 故取值为「期望直接显示项数 + 1」。本场景直接显示文字型「多选」，
+// 「文件接收历史」与「清空任务历史」收进原生溢出菜单。
+const DIRECT_MENU_ITEM_COUNT: number = 2;
 
 /**
- * 构造任务标题栏菜单内容：「文件接收历史」「多选」与「清空任务历史」收进自动溢出的「更多」菜单；
+ * 构造任务标题栏菜单内容：文字型「多选」常驻标题栏，其余入口收进自动溢出的「更多」菜单；
  * 「多选」与「清空任务历史」在无可清除内容（历史条数 + 已终态可见会话数为零）时置灰不可用。
+ * 文字型菜单项的 label 需传字符串：组件不解析 Resource。
  * 图标以资源引用传入、档位留空（组件默认档位），尺寸与返回箭头相当；
  * 返回箭头不在本模块内，保持系统默认尺寸。
+ * @param uiContext 用于解析本地化文案
  * @param clearableCount 可清除计数（历史条数 + 已终态可见会话数），为零即置灰。
  */
-export function buildTransferCenterMenuContent(clearableCount: number,
+export function buildTransferCenterMenuContent(uiContext: UIContext, clearableCount: number,
   actions: TransferCenterTitleActions): HdsNavigationMenuContentOptions {
   let fileHistory: HdsNavigationMenuItemOptions = {
     content: {
@@ -54,15 +56,15 @@ export function buildTransferCenterMenuContent(clearableCount: number,
   };
   let clearHistory: HdsNavigationMenuItemOptions = { content: clearHistoryContent };
   let enterSelectionContent: HdsNavigationIconOptions = {
-    icon: $r('sys.symbol.checkmark'),
-    label: $r('app.string.a11y_multi_select_enter'),
+    label: getStringSync(uiContext, $r('app.string.a11y_multi_select_enter')),
+    type: TextStyleMode.NORMAL,
     isEnabled: clearableCount > 0,
     action: () => {
       actions.onEnterSelection();
     }
   };
   let enterSelection: HdsNavigationMenuItemOptions = { content: enterSelectionContent };
-  let items: Array<HdsNavigationMenuItemOptions> = [fileHistory, enterSelection, clearHistory];
+  let items: Array<HdsNavigationMenuItemOptions> = [enterSelection, fileHistory, clearHistory];
   return { value: items, maxCount: DIRECT_MENU_ITEM_COUNT };
 }
 

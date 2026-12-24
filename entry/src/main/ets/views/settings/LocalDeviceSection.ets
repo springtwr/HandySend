@@ -53,6 +53,7 @@ import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewMod
 import {
   a11yFocusBoxStyle,
   clearComponentAccessibilityState,
+  formatKeyValueAccessibilityText,
   handleKeyboardActivation
 } from '../../utils/AccessibilityUtil';
 
@@ -233,12 +234,20 @@ struct LocalDeviceInfoRow {
   @Require @Param label: ResourceStr
   @Require @Param displayValue: string
 
+  /** 整行合并朗读：标签 + 当前值，与长值行保持同一套信息项播报口径。 */
+  private infoAccessibilityText(): string {
+    let value: string = this.displayValue.length > 0 ? this.displayValue :
+      getStringSync(this.getUIContext(), $r('app.string.session_detail_placeholder'));
+    return formatKeyValueAccessibilityText(this.getUIContext(), this.label, value);
+  }
+
   build() {
     Row({ space: DesignTokens.space.sm }) {
       Text(this.label)
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .layoutWeight(1)
+        .accessibilityLevel('no')
       Text(this.displayValue.length > 0 ? this.displayValue : $r('app.string.session_detail_placeholder'))
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_primary'))
@@ -246,6 +255,7 @@ struct LocalDeviceInfoRow {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.End)
         .constraintSize({ maxWidth: '62%' })
+        .accessibilityLevel('no')
     }
     .width('100%')
     .padding({
@@ -254,30 +264,25 @@ struct LocalDeviceInfoRow {
     })
     .constraintSize({ minHeight: DesignTokens.size.thumbSm })
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityLevel('yes')
+    .accessibilityText(this.infoAccessibilityText())
   }
 }
 
-/** 长值行：行距与最小高由外层容器承担，与其它信息行齐平；值经公共组件单行中间省略、点击看全文。 */
+/** 长值行：48vp 最小行高由公共组件承接，与其它信息行齐平；值单行中间省略、点击看全文。 */
 @ComponentV2
 struct LocalDeviceLongValueRow {
   @Require @Param label: ResourceStr
   @Require @Param displayValue: string
 
   build() {
-    Column() {
-      SingleLineValueRow({
-        label: this.label,
-        value: this.displayValue,
-        rowFontSize: DesignTokens.font.bodyM
-      })
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding({
-      top: DesignTokens.space.sm,
-      bottom: DesignTokens.space.sm
+    SingleLineValueRow({
+      label: this.label,
+      value: this.displayValue,
+      rowFontSize: DesignTokens.font.bodyM,
+      minRowHeight: DesignTokens.size.thumbSm
     })
-    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
   }
 }
 

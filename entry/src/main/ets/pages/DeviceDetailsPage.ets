@@ -13,7 +13,8 @@ import {
 import { DeviceDetailsViewModel } from '../viewmodel/DeviceDetailsViewModel';
 import { ipShortCode } from '../utils/NetworkPresentation';
 import { VerifyPageParams } from '../model/Types';
-import { getStringSync } from '../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import { formatKeyValueAccessibilityText } from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct DeviceDetailsPage {
@@ -299,6 +300,7 @@ export struct DeviceDetailsPage {
         .fontSize(DesignTokens.font.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .width('40%')
+        .accessibilityLevel('no')
 
       Text(value)
         .fontSize(DesignTokens.font.bodyM)
@@ -307,11 +309,15 @@ export struct DeviceDetailsPage {
         .textAlign(TextAlign.End)
         // 指纹等 hex 长串强制断行，避免溢出
         .wordBreak(WordBreak.BREAK_ALL)
+        .accessibilityLevel('no')
     }
     .width('100%')
     .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
     .constraintSize({ minHeight: DesignTokens.size.thumbSm })
     .accessibilityGroup(true)
+    .accessibilityLevel('yes')
+    .accessibilityText(formatKeyValueAccessibilityText(this.getUIContext(), label,
+      resolveTextSync(this.getUIContext(), value)))
   }
 }
 
