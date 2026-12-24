@@ -466,8 +466,14 @@ export class SessionDetailViewModel {
       return;
     }
     // 走时刷新固定 1 秒一次，与平均速度的显示节奏一致，同时推进该节奏的时间基准
-    this.lastAverageSpeedSyncMs = Date.now();
+    let now: number = Date.now();
+    this.lastAverageSpeedSyncMs = now;
     applyLiveMeta(this.meta, session, true);
+    // 进度停滞超过过期阈值时清空瞬时速度与预计剩余时间，避免沿用陈旧值
+    if (this.speedEstimator.isStale(now, SPEED_STALE_MS)) {
+      this.speed = 0;
+      this.etaSeconds = -1;
+    }
   }
 
   /** 会话（实时或历史摘要）是否已加载。 */
