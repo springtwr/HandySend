@@ -44,7 +44,7 @@ export struct WebAccessEntryCard {
 
   /** 手动链接文本尚未完成首次测量时的单行高度估算（vp），按当前字号动态计算。 */
   private manualUrlFallbackHeight(): number {
-    return Math.ceil(DesignTokens.font.bodyS * 1.5);
+    return Math.ceil(DesignTokens.regularFont.bodyS * 1.5);
   }
 
   /** 单地址链接触控热区：至少 48vp 且随换行后的实际文本高度增长，不改变布局间距。 */
@@ -147,11 +147,11 @@ export struct WebAccessEntryCard {
     Column({ space: DesignTokens.space.xxs }) {
       Row({ space: DesignTokens.space.xxs }) {
         Text($r('app.string.web_access_code_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_on_color'))
 
         Text(this.accessCode)
-          .fontSize(DesignTokens.font.titleM)
+          .fontSize(DesignTokens.regularFont.titleM)
           .fontColor($r('app.color.text_on_color'))
           .fontWeight(FontWeight.Medium)
       }
@@ -182,7 +182,7 @@ export struct WebAccessEntryCard {
       .id('web_access_code')
 
       Text($r('app.string.web_access_code_hint'))
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
 
@@ -191,7 +191,7 @@ export struct WebAccessEntryCard {
         Column({ space: DesignTokens.space.xxs }) {
           Row({ space: DesignTokens.space.mini }) {
             Text(this.manualUrl())
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.brand_text'))
               .id('web_access_manual_url')
 
@@ -231,7 +231,7 @@ export struct WebAccessEntryCard {
 
           // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
           Text($r('app.string.web_address_multi_hint'))
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.warning_text'))
             .textAlign(TextAlign.Center)
             .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
@@ -240,7 +240,7 @@ export struct WebAccessEntryCard {
         .alignItems(HorizontalAlign.Center)
       } else {
         Text(this.manualUrl())
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.brand_text'))
           .width('100%')
           .textAlign(TextAlign.Center)
@@ -295,7 +295,7 @@ export struct WebAccessEntryCard {
       .id('web_access_qr')
 
       Text($r('app.string.share_link_qr_hint'))
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
         .width('100%')
@@ -315,11 +315,11 @@ export struct WebAccessEntryCard {
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.web_access_code_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_on_color'))
 
             Text(this.accessCode)
-              .fontSize(DesignTokens.font.titleS)
+              .fontSize(DesignTokens.regularFont.titleS)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_on_color'))
           }
@@ -359,14 +359,14 @@ export struct WebAccessEntryCard {
 
       Column({ space: DesignTokens.space.xxs }) {
         Text($r('app.string.web_access_code_hint'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
 
         if (this.addresses.length > 1) {
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.manualUrl())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.brand_text'))
               .wordBreak(WordBreak.BREAK_ALL)
               .constraintSize({ maxWidth: '88%' })
@@ -409,13 +409,13 @@ export struct WebAccessEntryCard {
 
           // 多接口时提示网络一致性：与他人不在同一网络时扫码打不开网页
           Text($r('app.string.web_address_multi_hint'))
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.warning_text'))
             .width('100%')
             .id('web_access_address_hint')
         } else {
           Text(this.manualUrl())
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.brand_text'))
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')

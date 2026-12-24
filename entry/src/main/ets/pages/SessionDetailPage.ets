@@ -595,7 +595,7 @@ export struct SessionDetailPage {
     if (this.filePreviewUnavailable) {
       Text($r('app.string.session_file_preview_unavailable'))
         .width('100%')
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
     } else {
@@ -604,13 +604,13 @@ export struct SessionDetailPage {
         if (this.filePreviewTruncated) {
           Text($r('app.string.session_file_preview_over_limit'))
             .width('100%')
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.warning_text'))
         }
         Scroll() {
           Text(this.filePreviewText)
             .width('100%')
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .textAlign(this.filePreviewTextAlign())
             .wordBreak(WordBreak.BREAK_ALL)
@@ -633,7 +633,7 @@ export struct SessionDetailPage {
   /** 预览弹窗文本对齐：单行居中、多行左对齐（按单行测量宽度与内容区可用宽度比较判定）。 */
   private filePreviewTextAlign(): TextAlign {
     return resolveSingleLineTextAlign(this.getUIContext(), this.filePreviewText,
-      DesignTokens.font.bodyM, this.filePreviewContentWidth);
+      DesignTokens.regularFont.bodyM, this.filePreviewContentWidth);
   }
 
   /** 内联预览文件（会话仅一个文本类文件时用于两条出口）。 */
@@ -804,12 +804,12 @@ export struct SessionDetailPage {
         Row({ space: DesignTokens.space.sm }) {
           Text($r('app.string.send_file_count_total', this.viewModel.fileCount(),
             formatSizeDetailed(this.viewModel.session?.totalBytes ?? 0)))
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
           Text(Math.round(this.viewModel.percent()) + '%')
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.brand_text'))
             .id('session_detail_overall_percent')
@@ -821,16 +821,16 @@ export struct SessionDetailPage {
         // 其余进行中会话展示实时速度 + 预计剩余时间（不可用时占位符）
         if (this.viewModel.isPreparingState()) {
           Text(this.stageTextOf())
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
         } else {
           Row({ space: DesignTokens.space.md }) {
             Text(getStringSync(this.getUIContext(), $r('app.string.session_detail_speed')) + ' ' + this.speedText())
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
             Text(getStringSync(this.getUIContext(), $r('app.string.session_detail_eta')) + ' ' + this.etaText())
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
           }
           .width('100%')
@@ -841,7 +841,7 @@ export struct SessionDetailPage {
       .accessibilityGroup(true)
     } else if (this.hasStageText()) {
       Text(this.stageTextOf())
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
     }
@@ -851,7 +851,7 @@ export struct SessionDetailPage {
   @Builder
   sectionTitle(title: ResourceStr) {
     Text(title)
-      .fontSize(DesignTokens.font.subtitleS)
+      .fontSize(DesignTokens.regularFont.subtitleS)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
@@ -867,7 +867,7 @@ export struct SessionDetailPage {
     Column() {
       Scroll() {
         Text(this.viewModel.textPreview())
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
           // 内联文本预览支持长按自由选择复制（排版与不可用降级不变）
@@ -909,7 +909,7 @@ export struct SessionDetailPage {
         Text(this.viewModel.isOutbound() ?
           $r('app.string.session_detail_text_to_device', this.peerTitleText()) :
           $r('app.string.session_detail_text_from_device', this.peerTitleText()))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -918,7 +918,7 @@ export struct SessionDetailPage {
           .id('session_detail_text_title')
 
         Text(sessionFileStageLabel(this.textFileStage()))
-          .fontSize(DesignTokens.font.captionM)
+          .fontSize(DesignTokens.regularFont.captionM)
           .fontColor(sessionFileStageColor(this.textFileStage()))
           .backgroundColor(sessionFileStageBgColor(this.textFileStage()))
           .padding({
@@ -940,7 +940,7 @@ export struct SessionDetailPage {
 
       if (this.viewModel.previewOverLimit) {
         Text($r('app.string.session_file_preview_over_limit'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.warning_text'))
           .width('100%')
           .margin({ bottom: DesignTokens.space.sm })
@@ -950,7 +950,7 @@ export struct SessionDetailPage {
       if (this.viewModel.previewUnavailable) {
         // 内联预览但内容不可用：卡内明确提示（不空白无响应）
         Text($r('app.string.session_file_preview_unavailable'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_secondary'))
           .textAlign(TextAlign.Center)
           .width('100%')
@@ -1092,7 +1092,7 @@ export struct SessionDetailPage {
             // ── 方向说明（实时会话与历史只读摘要共用；由展示描述符驱动，风格与分区标题一致） ──
             if (this.viewModel.isLoaded() && hasDisplayText(this.viewModel.display.directionLabel)) {
               Text(this.viewModel.display.directionLabel)
-                .fontSize(DesignTokens.font.subtitleS)
+                .fontSize(DesignTokens.regularFont.subtitleS)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
@@ -1113,7 +1113,7 @@ export struct SessionDetailPage {
               // ── 大文件提示：待确认且达到阈值时展示风险提示（纯展示，不拦截确认） ──
               if (this.viewModel.needsLargeFileHint()) {
                 Text($r('app.string.large_file_receive_hint'))
-                  .fontSize(DesignTokens.font.bodyS)
+                  .fontSize(DesignTokens.regularFont.bodyS)
                   .fontColor($r('app.color.warning_text'))
                   .width('100%')
                   .padding(DesignTokens.space.sm)
@@ -1154,7 +1154,7 @@ export struct SessionDetailPage {
             } else {
               // 会话不存在（无效会话标识）：展示明确提示而非空白占位
               Text($r('app.string.session_detail_unavailable'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_secondary'))
                 .margin({ top: DesignTokens.space.xl })
                 .width('100%')

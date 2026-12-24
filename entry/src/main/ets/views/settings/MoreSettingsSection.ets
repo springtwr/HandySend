@@ -104,7 +104,7 @@ export struct MoreSettingsSection {
             .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_email'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
@@ -144,7 +144,7 @@ export struct MoreSettingsSection {
             .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_repo'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
@@ -223,7 +223,7 @@ export struct MoreSettingsSection {
     Column() {
       Column() {
         Text($r('app.string.sponsor_message'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
           .width('100%')
@@ -243,7 +243,7 @@ export struct MoreSettingsSection {
             .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.sponsor_afdian'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
@@ -282,7 +282,7 @@ export struct MoreSettingsSection {
             .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.sponsor_wechat'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
@@ -355,7 +355,7 @@ export struct MoreSettingsSection {
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
 
       Text($r('app.string.sponsor_wechat_hint'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
         .width('100%')
@@ -567,7 +567,7 @@ export struct MoreSettingsSection {
     Column() {
       Column() {
         Text($r('app.string.rate_message'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
           .width('100%')
@@ -587,7 +587,7 @@ export struct MoreSettingsSection {
             .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.rate_go'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
@@ -822,11 +822,11 @@ export struct MoreSettingsSection {
       Column() {
         Row() {
           Text($r('app.string.about_handysend_version'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
           Text(this.viewModel.handySendVersion)
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .fontWeight(FontWeight.Medium)
         }
@@ -839,11 +839,11 @@ export struct MoreSettingsSection {
 
         Row() {
           Text($r('app.string.about_protocol_version'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
           Text(this.viewModel.protocolVersion)
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .fontWeight(FontWeight.Medium)
         }
@@ -862,12 +862,12 @@ export struct MoreSettingsSection {
       Column() {
         Column() {
           Text($r('app.string.about_project_url_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .margin({ bottom: DesignTokens.space.tiny })
 
           Text('https://gitcode.com/springtwr/HandySend')
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
@@ -905,12 +905,12 @@ export struct MoreSettingsSection {
 
         Column() {
           Text($r('app.string.about_localsend_url_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .margin({ bottom: DesignTokens.space.tiny })
 
           Text('https://github.com/localsend/localsend')
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
@@ -1038,13 +1038,13 @@ export struct MoreSettingsSection {
         // 关于（右侧展示版本号）
         Row() {
           Text($r('app.string.about_card_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row() {
             Text(this.viewModel.handySendVersion)
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1104,7 +1104,7 @@ export struct MoreSettingsSection {
         // 评价
         Row() {
           Text($r('app.string.rate_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -1158,7 +1158,7 @@ export struct MoreSettingsSection {
         // 反馈
         Row() {
           Text($r('app.string.feedback_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -1212,7 +1212,7 @@ export struct MoreSettingsSection {
         // 赞助
         Row() {
           Text($r('app.string.sponsor_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -1282,13 +1282,13 @@ export struct MoreSettingsSection {
         // 缓存（右侧展示当前缓存大小；只清理临时文件）
         Row() {
           Text($r('app.string.cache_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.cacheSizeText)
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
@@ -1322,7 +1322,7 @@ export struct MoreSettingsSection {
         // 安全信息（点击弹出证书半屏弹窗）
         Row() {
           Text($r('app.string.security_info_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -1358,7 +1358,7 @@ export struct MoreSettingsSection {
         // 诊断日志（带箭头的导航入口行）
         Row() {
           Text($r('app.string.diagnostic_logs_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -1392,7 +1392,7 @@ export struct MoreSettingsSection {
         // 恢复默认（危险操作，需确认，有活跃传输时提示可能中断；卡片底部居中红色文字行）
         Row() {
           Text($r('app.string.restore_defaults'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.danger_text'))
         }
         .width('100%')

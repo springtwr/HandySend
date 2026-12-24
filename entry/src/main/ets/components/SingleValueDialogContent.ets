@@ -23,10 +23,10 @@ export struct SingleValueDialogContent {
     Scroll() {
       Text(this.value)
         .width('100%')
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .textAlign(resolveSingleLineTextAlign(this.getUIContext(), this.value,
-          DesignTokens.font.bodyM, this.contentWidth))
+          DesignTokens.regularFont.bodyM, this.contentWidth))
         .wordBreak(WordBreak.BREAK_ALL)
         .copyOption(CopyOptions.LocalDevice)
         .onAreaChange((_oldValue: Area, newValue: Area) => {

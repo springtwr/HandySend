@@ -318,14 +318,14 @@ export struct MtaSettingsSection {
               Column() {
                 Column({ space: DesignTokens.space.tiny }) {
                   Text(item.label)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor(this.viewModel.mtaAutoConfirmMode === item.value ?
                       $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.mtaAutoConfirmMode === item.value ?
                       FontWeight.Bold : FontWeight.Normal)
 
                   Text(item.desc)
-                    .fontSize(DesignTokens.font.bodyS)
+                    .fontSize(DesignTokens.regularFont.bodyS)
                     .fontColor($r('app.color.text_secondary'))
                 }
                 .width('100%')
@@ -389,7 +389,7 @@ export struct MtaSettingsSection {
                     .height(DesignTokens.size.iconSm)
 
                   Text(item.displayNameRes)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor(this.viewModel.mtaSimulatedBrandId === item.canonical ? $r('app.color.brand_text') :
                       $r('app.color.text_primary'))
                     .fontWeight(
@@ -451,7 +451,7 @@ export struct MtaSettingsSection {
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_receive_enabled_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
           }
           .layoutWeight(1)
@@ -483,13 +483,13 @@ export struct MtaSettingsSection {
         // 自动确认请求（三选一）：与 LocalSend 同口径；互传分组仅在总开关开启时显示
         Row() {
           Text($r('app.string.auto_confirm_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row() {
             Text(this.getMtaAutoConfirmLabel())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -560,7 +560,7 @@ export struct MtaSettingsSection {
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_connection_warnings_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
 
             OptionHelpIcon({ text: $r('app.string.mta_connection_warnings_desc') })
@@ -595,7 +595,7 @@ export struct MtaSettingsSection {
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_simulated_brand_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
 
             OptionHelpIcon({ text: $r('app.string.mta_simulated_brand_desc') })
@@ -612,7 +612,7 @@ export struct MtaSettingsSection {
               .margin({ right: DesignTokens.space.tiny })
 
             Text(resolveMtaBrandDisplayName(this.viewModel.mtaSimulatedBrandId))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })

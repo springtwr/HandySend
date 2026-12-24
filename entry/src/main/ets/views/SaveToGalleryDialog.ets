@@ -37,7 +37,7 @@ export struct SaveToGalleryDialog {
     Column() {
       // 标题
       Text($r('app.string.gallery_save_dialog_title'))
-        .fontSize(DesignTokens.font.titleS)
+        .fontSize(DesignTokens.regularFont.titleS)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
@@ -47,7 +47,7 @@ export struct SaveToGalleryDialog {
 
       // 媒体数量描述
       Text(this.mediaCountText)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .margin({ top: DesignTokens.space.md })
         .width('100%')
@@ -73,7 +73,7 @@ export struct SaveToGalleryDialog {
         // 关闭/跳过按钮
         Button() {
           Text($r('app.string.gallery_save_skip'))
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontColor($r('app.color.text_secondary'))
         }
         .layoutWeight(1)

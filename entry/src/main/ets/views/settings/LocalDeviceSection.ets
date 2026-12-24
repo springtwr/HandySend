@@ -80,12 +80,12 @@ struct LocalDeviceInterfaceFoldRow {
   build() {
     Row({ space: DesignTokens.space.tiny }) {
       Text($r('app.string.network_interface_label'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
       if (this.summary.length > 0) {
         Text(this.summary)
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(2)
       }
@@ -151,7 +151,7 @@ struct LocalDeviceInterfaceItem {
         .fontColor([$r('app.color.text_primary')])
       Column({ space: DesignTokens.space.mini }) {
         Text(this.interfaceName())
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(2)
@@ -160,16 +160,16 @@ struct LocalDeviceInterfaceItem {
         Row({ space: DesignTokens.space.xxs }) {
           if (this.item.ip.length > 0) {
             Text(this.item.ip)
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text('·')
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_tertiary'))
           }
           Text(networkTypeLabel(this.item.type))
-            .fontSize(DesignTokens.font.captionM)
+            .fontSize(DesignTokens.regularFont.captionM)
             .fontColor($r('app.color.text_tertiary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -181,7 +181,7 @@ struct LocalDeviceInterfaceItem {
       .alignItems(HorizontalAlign.Start)
 
       Text(this.statusLabel())
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor(this.interfaceEnabled ? $r('app.color.success_text') : $r('app.color.text_tertiary'))
         .maxLines(2)
     }
@@ -205,7 +205,7 @@ struct LocalDeviceInterfaceList {
     Column() {
       if (this.entries.length === 0) {
         Text($r('app.string.network_interface_empty'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_tertiary'))
           .width('100%')
           .padding({
@@ -248,12 +248,12 @@ struct LocalDeviceInfoRow {
   build() {
     Row({ space: DesignTokens.space.sm }) {
       Text(this.label)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .layoutWeight(1)
         .accessibilityLevel('no')
       Text(this.displayValue.length > 0 ? this.displayValue : $r('app.string.session_detail_placeholder'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -284,7 +284,7 @@ struct LocalDeviceLongValueRow {
     SingleLineValueRow({
       label: this.label,
       value: this.displayValue,
-      rowFontSize: DesignTokens.font.bodyM,
+      rowFontSize: DesignTokens.regularFont.bodyM,
       minRowHeight: DesignTokens.size.thumbSm
     })
   }
@@ -464,7 +464,7 @@ export struct LocalDeviceSection {
   @Builder
   groupTitle(label: ResourceStr, topSpace: number) {
     Text(label)
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_primary'))
       .width('100%')

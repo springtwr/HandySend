@@ -192,12 +192,12 @@ export struct ShareLinkPage {
     Row() {
       Column({ space: DesignTokens.space.xxs }) {
         Text($r('app.string.web_access_auto_accept_upload_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
 
         Text($r('app.string.web_access_auto_accept_upload_desc'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
       }
@@ -234,7 +234,7 @@ export struct ShareLinkPage {
       .labelStyle({ maxLines: 2 })
       .accessibilityText(label)
       .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.danger_solid'))
       .borderRadius(DesignTokens.radius.max)
@@ -251,7 +251,7 @@ export struct ShareLinkPage {
       .labelStyle({ maxLines: 2 })
       .accessibilityText(label)
       .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.max)
@@ -381,12 +381,12 @@ export struct ShareLinkPage {
     Row() {
       Column({ space: DesignTokens.space.xxs }) {
         Text($r('app.string.web_receive_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
 
         Text($r('app.string.web_receive_desc'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
       }

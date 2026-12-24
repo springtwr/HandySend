@@ -123,7 +123,7 @@ export struct CertificateSheet {
   securityPemBlock(param: CertificatePemBlockParam) {
     Column() {
       Text(param.label)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
@@ -131,7 +131,7 @@ export struct CertificateSheet {
         // PEM 为多行短文本（每行 ≤64 字符）
         Column() {
           Text(param.pem)
-            .fontSize(DesignTokens.font.captionM)
+            .fontSize(DesignTokens.regularFont.captionM)
             .fontFamily('monospace')
             .fontColor($r('app.color.text_primary'))
             .width('100%')
@@ -145,7 +145,7 @@ export struct CertificateSheet {
         .margin({ top: DesignTokens.space.xxs })
       } else {
         Text('-')
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_secondary'))
           .margin({ top: DesignTokens.space.xxs })
       }
@@ -179,7 +179,7 @@ export struct CertificateSheet {
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText(this.resetCertificateLabel())
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.danger_bg'))
           .fontColor($r('app.color.danger_text'))
           .borderRadius(DesignTokens.radius.max)

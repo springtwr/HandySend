@@ -12,7 +12,7 @@ export struct TransferModeOverviewSection {
       // LocalSend 总开关
       Row() {
         Text($r('app.string.localsend_enabled_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
@@ -42,7 +42,7 @@ export struct TransferModeOverviewSection {
       // 互传联盟总开关
       Row() {
         Text($r('app.string.mta_enabled_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
@@ -72,7 +72,7 @@ export struct TransferModeOverviewSection {
       // 网页传输总开关
       Row() {
         Text($r('app.string.web_send_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 

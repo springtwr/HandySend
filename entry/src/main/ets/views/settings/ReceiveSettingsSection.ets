@@ -195,14 +195,14 @@ export struct ReceiveSettingsSection {
               Column() {
                 Column({ space: DesignTokens.space.tiny }) {
                   Text(item.label)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor(this.viewModel.autoConfirmMode === item.value ? $r('app.color.brand_text') :
                       $r('app.color.text_primary'))
                     .fontWeight(
                       this.viewModel.autoConfirmMode === item.value ? FontWeight.Bold : FontWeight.Normal)
 
                   Text(item.desc)
-                    .fontSize(DesignTokens.font.bodyS)
+                    .fontSize(DesignTokens.regularFont.bodyS)
                     .fontColor($r('app.color.text_secondary'))
                 }
                 .width('100%')
@@ -460,13 +460,13 @@ export struct ReceiveSettingsSection {
       // 自动确认请求入口（半屏弹窗三选一）
       Row() {
         Text($r('app.string.auto_confirm_title'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
         Row() {
           Text(this.getAutoConfirmLabel())
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -537,7 +537,7 @@ export struct ReceiveSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.receive_pin_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
 
           OptionHelpIcon({ text: $r('app.string.receive_pin_desc') })
@@ -548,11 +548,11 @@ export struct ReceiveSettingsSection {
         Row({ space: DesignTokens.space.xxs }) {
           if (this.viewModel.receivePin.length > 0) {
             Text('****')
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           } else {
             Text($r('app.string.pin_not_set_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
 

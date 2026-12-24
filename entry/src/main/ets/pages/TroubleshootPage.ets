@@ -170,7 +170,7 @@ export struct TroubleshootPage {
                 // 不加水平 padding：与卡片左边缘对齐（卡片自身的 padding 是内边距）
                 if (item.groupTitleRes !== undefined) {
                   Text(item.groupTitleRes)
-                    .fontSize(DesignTokens.font.subtitleM)
+                    .fontSize(DesignTokens.regularFont.subtitleM)
                     .fontWeight(FontWeight.Bold)
                     .fontColor($r('app.color.text_primary'))
                     .width('100%')
@@ -185,7 +185,7 @@ export struct TroubleshootPage {
                   // 标题行（可点击）
                   Row() {
                     Text(item.titleRes)
-                      .fontSize(DesignTokens.font.subtitleM)
+                      .fontSize(DesignTokens.regularFont.subtitleM)
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.text_primary'))
                       .layoutWeight(1)
@@ -221,7 +221,7 @@ export struct TroubleshootPage {
                   if (this.expandedItems[index]) {
                     Column() {
                       Text(item.needPortSubst ? this.resolveDescWithPort(item.descRes) : item.descRes)
-                        .fontSize(DesignTokens.font.bodyM)
+                        .fontSize(DesignTokens.regularFont.bodyM)
                         .fontColor($r('app.color.text_secondary'))
                         .margin({ top: DesignTokens.space.tiny })
                         .width('100%')
@@ -229,7 +229,7 @@ export struct TroubleshootPage {
                       // 可选的附加文本（警告或高亮结论）
                       if (item.extraRes !== undefined) {
                         Text(item.extraRes)
-                          .fontSize(DesignTokens.font.bodyM)
+                          .fontSize(DesignTokens.regularFont.bodyM)
                           .fontWeight(item.extraTone === 'highlight' ?
                             FontWeight.Medium : FontWeight.Normal)
                           .fontColor(item.extraTone === 'highlight' ?

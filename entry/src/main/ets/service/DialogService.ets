@@ -306,13 +306,13 @@ class ProtocolDisableConfirmParams extends DialogBaseParams {
 function buildPinDialog(params: PinParams) {
   Column() {
     Text($r('app.string.pin_dialog_title'))
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.sm })
       .accessibilityDefaultFocus(true)
       .id('pin_dialog_title')
     Text(params.deviceName)
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_secondary'))
       .maxLines(2)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -320,7 +320,7 @@ function buildPinDialog(params: PinParams) {
       .id('pin_dialog_device')
     if (params.errorHint.length > 0) {
       Text(params.errorHint)
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.danger_text'))
         .margin({ bottom: DesignTokens.space.sm })
         .id('pin_dialog_error_hint')
@@ -384,7 +384,7 @@ function buildPinDialog(params: PinParams) {
 function buildCloseConfirmDialog(params: CloseConfirmParams) {
   Column() {
     Text($r('app.string.close_confirm_title'))
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.lg })
       .accessibilityDefaultFocus(true)
@@ -433,13 +433,13 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
 function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams) {
   Column() {
     Text(params.titleText)
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.md })
       .accessibilityDefaultFocus(true)
       .id('protocol_disable_confirm_title')
     Text(params.messageText)
-      .fontSize(DesignTokens.font.bodyM)
+      .fontSize(DesignTokens.regularFont.bodyM)
       .fontColor($r('app.color.text_secondary'))
       .margin({ bottom: DesignTokens.space.lg })
       .id('protocol_disable_confirm_message')

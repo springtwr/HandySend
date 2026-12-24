@@ -144,7 +144,7 @@ export struct AppearanceSettingsSection {
               Column() {
                 Row() {
                   Text(item.label)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor(
                       this.viewModel.theme === item.value ? $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.theme === item.value ? FontWeight.Bold : FontWeight.Normal)
@@ -206,7 +206,7 @@ export struct AppearanceSettingsSection {
               Column() {
                 Row() {
                   Text(item.label)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor(
                       this.viewModel.locale === item.value ? $r('app.color.brand_text') : $r('app.color.text_primary'))
                     .fontWeight(this.viewModel.locale === item.value ? FontWeight.Bold : FontWeight.Normal)
@@ -263,13 +263,13 @@ export struct AppearanceSettingsSection {
         // 主题模式入口（半屏弹窗三选一）
         Row() {
           Text($r('app.string.theme_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row() {
             Text(this.getThemeLabel())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -329,13 +329,13 @@ export struct AppearanceSettingsSection {
         // 语言选择入口（半屏弹窗）
         Row() {
           Text($r('app.string.language_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row() {
             Text(getLanguageDisplayName(this.viewModel.locale))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -397,7 +397,7 @@ export struct AppearanceSettingsSection {
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.hide_tab_bar_on_scroll_label'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_primary'))
 
               OptionHelpIcon({ text: $r('app.string.hide_tab_bar_on_scroll_desc') })

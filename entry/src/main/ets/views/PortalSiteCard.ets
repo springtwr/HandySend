@@ -161,7 +161,7 @@ export struct PortalSiteCard {
     }) {
       ForEach(this.site.badges, (badge: string) => {
         Text(badgeText(badge))
-          .fontSize(DesignTokens.font.captionM)
+          .fontSize(DesignTokens.regularFont.captionM)
           .fontColor(badgeColor(badge))
           .backgroundColor(badgeBgColor(badge))
           .padding({
@@ -216,7 +216,7 @@ export struct PortalSiteCard {
 
       Column({ space: DesignTokens.space.xxs }) {
         Text(this.site.name)
-          .fontSize(DesignTokens.font.bodyL)
+          .fontSize(DesignTokens.regularFont.bodyL)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(2)
@@ -226,7 +226,7 @@ export struct PortalSiteCard {
         this.badges()
 
         Text(displayUrl(this.site.url))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })

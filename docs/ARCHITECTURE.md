@@ -444,7 +444,7 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。该组件为无状态展示件，仅依赖 `common/DesignTokens.ets`、颜色资源与 `model/Types.ets` 的通用类型，不引用视图模型、服务或页面模块；调用点只传文案与开关，不再各自内联字号、颜色、内边距与对齐。
 
-- **视觉基准**：主标题 `DesignTokens.font.subtitleM` + `FontWeight.Medium` + `text_primary`；副提示 `DesignTokens.font.bodyS` + `text_secondary`（条件引导类提示由 `hintColor` 传入语义色），两者间距 `DesignTokens.space.tiny`；水平方向始终居中，副提示缺省时不渲染
+- **视觉基准**：主标题 `DesignTokens.regularFont.subtitleM` + `FontWeight.Medium` + `text_primary`；副提示 `DesignTokens.regularFont.bodyS` + `text_secondary`（条件引导类提示由 `hintColor` 传入语义色），两者间距 `DesignTokens.space.tiny`；水平方向始终居中，副提示缺省时不渲染
 - **占满高度**：`fillHeight` 开启时占满可用高度并垂直居中（仅诊断日志页使用）；空态需与列表首行同位时，由调用点在组件外挂该页的左右页边距与首元素顶部间距（文件接收历史页取 16vp，与主页、发送页、设置页同一口径）
 - **面板高度统一**：卡片型空态的面板最小高度统一取 `DesignTokens.size.emptyStateMinHeight`(120vp)，使高度不随文案行数与窗口宽度（窄屏折行）变化。非卡片型空态不套卡片，由所在容器按内容高度或整段居中排布（如 Web 分享页整段居中、会话详情时间线按内容高度）
 - **可选地址入口**：`linksHint` 提供说明文案，`links` 传入地址条目（名称 + 完整地址）；地址区在操作入口之后（无操作入口时位于空态文案之后），以说明文案 + 每条地址两行（名称在上、完整地址在下）展示，说明文案与名称用三级文字色、地址用蓝色、长地址允许任意字符折行，整块可点击；

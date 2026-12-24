@@ -42,10 +42,10 @@ export struct SessionTimeline {
         .each((ri: RepeatItem<SessionTimelineEvent>) => {
           Row({ space: DesignTokens.space.sm }) {
             Text(timelineEventLabel(ri.item.kind))
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_primary'))
             Text(formatTime(ri.item.timestamp))
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
               .textAlign(TextAlign.End)

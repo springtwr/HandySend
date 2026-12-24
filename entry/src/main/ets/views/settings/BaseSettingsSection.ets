@@ -208,7 +208,7 @@ export struct BaseSettingsSection {
       // 设备名称：当前昵称左侧提供随机/系统名称按钮，整行点击打开输入弹窗
       Row() {
         Text($r('app.string.input_alias_title'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
@@ -258,7 +258,7 @@ export struct BaseSettingsSection {
 
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.viewModel.customAlias || this.getDefaultAlias())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -300,7 +300,7 @@ export struct BaseSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.receive_directory_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor(this.viewModel.receiveDirectorySupported ? $r('app.color.text_primary') :
               $r('app.color.text_tertiary'))
 
@@ -323,7 +323,7 @@ export struct BaseSettingsSection {
 
         Row() {
           Text(this.getReceiveDirectoryValue())
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })

@@ -195,7 +195,7 @@ export struct WebSettingsSection {
 
       if (this.portErrorText.length > 0) {
         Text(this.portErrorText)
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.danger_text'))
           .width('100%')
           .id('settings_web_port_error')
@@ -372,25 +372,25 @@ export struct WebSettingsSection {
                 // 接口名 + IP 地址 + 网络类型标签
                 Column({ space: 2 }) {
                   Text(netIf.name.length > 0 ? netIf.name : netIf.ip)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor($r('app.color.text_primary'))
                     .fontWeight(FontWeight.Medium)
 
                   if (netIf.name.length > 0) {
                     Text(netIf.ip)
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_secondary'))
                   }
 
                   Row({ space: DesignTokens.space.xxs }) {
                     Text(networkTypeLabel(netIf.type))
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_tertiary'))
 
                     // 默认网络徽标只对启用的接口展示，与开关状态保持同口径
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
-                        .fontSize(DesignTokens.font.captionM)
+                        .fontSize(DesignTokens.regularFont.captionM)
                         .fontColor($r('app.color.brand_text'))
                     }
                   }
@@ -442,7 +442,7 @@ export struct WebSettingsSection {
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.refresh'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.brand_text'))
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
@@ -458,7 +458,7 @@ export struct WebSettingsSection {
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.save'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
@@ -506,7 +506,7 @@ export struct WebSettingsSection {
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.web_receive_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
           }
           .layoutWeight(1)
@@ -538,7 +538,7 @@ export struct WebSettingsSection {
         // 高级设置（可展开列表：点击标题行展开/收起）
         Row() {
           Text($r('app.string.advanced_settings_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -581,7 +581,7 @@ export struct WebSettingsSection {
           // 加密传输：独立于 LocalSend 的加密传输
           Row() {
             Text($r('app.string.web_https_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 
@@ -616,7 +616,7 @@ export struct WebSettingsSection {
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.web_port_label'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_primary'))
 
               OptionHelpIcon({ text: this.portDescText() })
@@ -626,7 +626,7 @@ export struct WebSettingsSection {
 
             Row({ space: DesignTokens.space.xxs }) {
               Text(String(this.viewModel.webPort))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_tertiary'))
               SymbolGlyph($r('sys.symbol.chevron_forward'))
                 .accessibilityLevel('no')
@@ -665,7 +665,7 @@ export struct WebSettingsSection {
           // 网络接口：多选，只影响地址展示（说明在弹层标题副标题内展示）
           Row() {
             Text($r('app.string.web_interface_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 

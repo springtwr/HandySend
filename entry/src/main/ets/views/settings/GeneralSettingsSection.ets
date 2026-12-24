@@ -120,7 +120,7 @@ export struct GeneralSettingsSection {
   sendOriginalHelpContent() {
     Scroll() {
       Text(this.helpDialogBody)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
     }
@@ -136,7 +136,7 @@ export struct GeneralSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.background_receive_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor(this.viewModel.notificationGranted ? $r('app.color.text_primary') :
               $r('app.color.text_tertiary'))
 
@@ -177,7 +177,7 @@ export struct GeneralSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.save_to_gallery_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
 
           OptionHelpIcon({ text: $r('app.string.save_to_gallery_desc') })
@@ -212,7 +212,7 @@ export struct GeneralSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.send_original_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
 
           SymbolGlyph($r('sys.symbol.questionmark_circle'))
@@ -271,7 +271,7 @@ export struct GeneralSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.auto_open_session_detail_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
 
           OptionHelpIcon({ text: $r('app.string.auto_open_session_detail_desc') })
@@ -306,7 +306,7 @@ export struct GeneralSettingsSection {
       Row() {
         Row({ space: DesignTokens.space.xxs }) {
           Text($r('app.string.auto_clear_staged_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
 
           OptionHelpIcon({ text: $r('app.string.auto_clear_staged_desc') })
@@ -340,14 +340,14 @@ export struct GeneralSettingsSection {
       // 通知权限：展示系统授权状态，未开启时点击申请，被拒后引导到系统通知设置
       Row() {
         Text($r('app.string.permission_notification_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
         Row({ space: DesignTokens.space.xxs }) {
           Text(this.viewModel.notificationGranted ? $r('app.string.permission_status_granted') :
             $r('app.string.permission_status_not_granted'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor(this.viewModel.notificationGranted ? $r('app.color.success_text') :
               $r('app.color.warning_text'))
 
@@ -383,14 +383,14 @@ export struct GeneralSettingsSection {
       // 已授予时跳转系统设置的本应用详情页以便关闭
       Row() {
         Text($r('app.string.permission_bluetooth_label'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
         Row({ space: DesignTokens.space.xxs }) {
           Text(this.viewModel.bluetoothGranted ? $r('app.string.permission_status_granted') :
             $r('app.string.permission_status_not_granted'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor(this.viewModel.bluetoothGranted ? $r('app.color.success_text') :
               $r('app.color.warning_text'))
 

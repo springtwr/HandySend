@@ -100,7 +100,7 @@ export struct EmptyState {
       Column({ space: DesignTokens.space.tiny }) {
         if (this.focusId.length > 0) {
           Text(this.mainText)
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .width('100%')
@@ -113,7 +113,7 @@ export struct EmptyState {
             .id(this.focusId)
         } else {
           Text(this.mainText)
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .width('100%')
@@ -122,7 +122,7 @@ export struct EmptyState {
 
         if (this.hintText !== undefined) {
           Text(this.hintText)
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor(this.hintColor ?? $r('app.color.text_secondary'))
             .width('100%')
             .textAlign(TextAlign.Center)
@@ -143,7 +143,7 @@ export struct EmptyState {
                   .fontColor([$r('app.color.brand_text')])
               }
               Text(this.actionText)
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.brand_text'))
             }
             .alignItems(VerticalAlign.Center)
@@ -171,7 +171,7 @@ export struct EmptyState {
           Column({ space: DesignTokens.space.mini }) {
             if (this.linksHint !== undefined) {
               Text(this.linksHint)
-                .fontSize(DesignTokens.font.bodyS)
+                .fontSize(DesignTokens.regularFont.bodyS)
                 .fontColor($r('app.color.text_tertiary'))
                 .width('100%')
                 .textAlign(TextAlign.Center)
@@ -180,12 +180,12 @@ export struct EmptyState {
             ForEach(this.linkItems(), (link: EmptyStateLink, index: number) => {
               Column({ space: DesignTokens.space.mini }) {
                 Text(link.label)
-                  .fontSize(DesignTokens.font.bodyS)
+                  .fontSize(DesignTokens.regularFont.bodyS)
                   .fontColor($r('app.color.text_tertiary'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                 Text(link.url)
-                  .fontSize(DesignTokens.font.bodyS)
+                  .fontSize(DesignTokens.regularFont.bodyS)
                   .fontColor($r('app.color.brand_text'))
                   .width('100%')
                   .textAlign(TextAlign.Center)

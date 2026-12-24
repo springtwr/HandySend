@@ -28,7 +28,7 @@ export struct VerifyPage {
   // 验证区最小高度：与图标模式自然高度对齐（4 行图标网格 + 卡片内边距），
   // 文本模式内容不足时撑到该高度、内容超过时才自适应，避免两页高度悬殊
   private readonly verifyAreaMinHeight: number =
-    DesignTokens.font.displayS * 4 + DesignTokens.space.tiny * 8 + DesignTokens.space.md * 2;
+    DesignTokens.regularFont.displayS * 4 + DesignTokens.space.tiny * 8 + DesignTokens.space.md * 2;
   // 官方分段按钮（TabSegmentButtonV2）选项集合：图标 / 文本 两种验证视图
   // 官方示例写法：SegmentButtonV2Items 直接以选项字面量数组构造
   private segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
@@ -92,7 +92,7 @@ export struct VerifyPage {
 
             // 描述性文本（居中）
             Text($r('app.string.verify_instruction'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_secondary'))
               .width('100%')
               .textAlign(TextAlign.Center)
@@ -106,7 +106,7 @@ export struct VerifyPage {
                 Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
                   Repeat(this.viewModel.combinedIcons).each((ri: RepeatItem<string>) => {
                     Text(ri.item)
-                      .fontSize(DesignTokens.font.displayS)
+                      .fontSize(DesignTokens.regularFont.displayS)
                       .minFontScale(1)
                       .maxFontScale(1)
                       .fontFamily('MaterialIcons')
@@ -131,7 +131,7 @@ export struct VerifyPage {
               // 文本模式
               Column() {
                 Text(this.viewModel.combinedFingerprint)
-                  .fontSize(DesignTokens.font.bodyM)
+                  .fontSize(DesignTokens.regularFont.bodyM)
                   .fontColor($r('app.color.text_primary'))
                   .fontFamily('monospace')
                   .wordBreak(WordBreak.BREAK_ALL)

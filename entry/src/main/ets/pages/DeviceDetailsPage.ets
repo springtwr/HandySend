@@ -94,7 +94,7 @@ export struct DeviceDetailsPage {
                     .accessibilityLevel('no')
 
                   Text(this.viewModel.deviceAlias)
-                    .fontSize(DesignTokens.font.titleM)
+                    .fontSize(DesignTokens.regularFont.titleM)
                     .fontWeight(FontWeight.Bold)
                     .fontColor($r('app.color.text_primary'))
                     .width('100%')
@@ -104,7 +104,7 @@ export struct DeviceDetailsPage {
 
                   Row({ space: DesignTokens.space.tiny }) {
                     Text($r('app.string.mta_source_badge'))
-                      .fontSize(DesignTokens.font.bodyS)
+                      .fontSize(DesignTokens.regularFont.bodyS)
                       .fontColor($r('app.color.brand_text'))
                       .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
@@ -116,7 +116,7 @@ export struct DeviceDetailsPage {
                       .borderRadius(DesignTokens.radius.sm)
 
                     Text(this.viewModel.mtaBrandBadge)
-                      .fontSize(DesignTokens.font.bodyS)
+                      .fontSize(DesignTokens.regularFont.bodyS)
                       .fontColor($r('app.color.brand_text'))
                       .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
@@ -133,13 +133,13 @@ export struct DeviceDetailsPage {
                 .width('100%')
               } else {
                 Text(this.viewModel.deviceAlias)
-                  .fontSize(DesignTokens.font.titleM)
+                  .fontSize(DesignTokens.regularFont.titleM)
                   .fontWeight(FontWeight.Bold)
                   .fontColor($r('app.color.text_primary'))
 
                 Row({ space: DesignTokens.space.tiny }) {
                   Text(ipShortCode(this.viewModel.deviceIp))
-                    .fontSize(DesignTokens.font.bodyS)
+                    .fontSize(DesignTokens.regularFont.bodyS)
                     .fontColor($r('app.color.brand_text'))
                     .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
@@ -151,7 +151,7 @@ export struct DeviceDetailsPage {
                     .borderRadius(DesignTokens.radius.sm)
 
                   Text(this.viewModel.deviceModel)
-                    .fontSize(DesignTokens.font.bodyS)
+                    .fontSize(DesignTokens.regularFont.bodyS)
                     .fontColor($r('app.color.brand_text'))
                     .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
@@ -297,13 +297,13 @@ export struct DeviceDetailsPage {
   infoRow(label: ResourceStr, value: ResourceStr): void {
     Row() {
       Text(label)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .width('40%')
         .accessibilityLevel('no')
 
       Text(value)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
         .textAlign(TextAlign.End)

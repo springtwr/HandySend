@@ -39,7 +39,7 @@ export struct SessionActions {
           .maxFontScale(1)
           .fontColor([$r('app.color.danger_text')])
         Text($r('app.string.session_detail_decline'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontColor($r('app.color.danger_text'))
       }
       .justifyContent(FlexAlign.Center)
@@ -72,7 +72,7 @@ export struct SessionActions {
           .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_confirm'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)
@@ -94,7 +94,7 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.close'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontColor($r('app.color.text_secondary'))
       }
       .justifyContent(FlexAlign.Center)
@@ -121,7 +121,7 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.copy'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)
@@ -149,7 +149,7 @@ export struct SessionActions {
           .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_cancel'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)

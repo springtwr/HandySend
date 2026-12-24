@@ -369,7 +369,7 @@ export struct PortalPage {
         .maxFontScale(1)
         .fontColor([$r('app.color.brand_text')])
       Text($r('app.string.portal_add'))
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.text_secondary'))
     }
     .width('100%')
@@ -409,12 +409,12 @@ export struct PortalPage {
     Column({ space: DesignTokens.space.md }) {
       Column({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.portal_name_label'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
         TextInput({ text: this.inputName, placeholder: $r('app.string.portal_name_placeholder') })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .accessibilityText($r('app.string.portal_name_label'))
           .accessibilityDescription(this.errorText)
           .defaultFocus(true)
@@ -430,12 +430,12 @@ export struct PortalPage {
 
       Column({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.portal_url_label'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
         TextInput({ text: this.inputUrl, placeholder: $r('app.string.portal_url_placeholder') })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .accessibilityText($r('app.string.portal_url_label'))
           .accessibilityDescription(this.errorText)
           .onChange((value: string): void => {
@@ -449,7 +449,7 @@ export struct PortalPage {
 
       Row() {
         Text($r('app.string.portal_need_login'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputNeedLogin })
@@ -474,7 +474,7 @@ export struct PortalPage {
 
       Row() {
         Text($r('app.string.portal_large_file'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputLargeFile })
@@ -499,7 +499,7 @@ export struct PortalPage {
 
       Row() {
         Text($r('app.string.portal_badge_temporary'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputTemporary })
@@ -524,7 +524,7 @@ export struct PortalPage {
 
       Row() {
         Text($r('app.string.portal_badge_p2p'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.inputP2p })
@@ -549,7 +549,7 @@ export struct PortalPage {
 
       if (this.errorText.length > 0) {
         Text(this.errorText)
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.danger_text'))
           .width('100%')
           .id('portal_sheet_error')
@@ -561,7 +561,7 @@ export struct PortalPage {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .labelStyle({ maxLines: 2 })
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.card_background'))
           .fontColor($r('app.color.text_primary'))
           .onClick((): void => {
@@ -573,7 +573,7 @@ export struct PortalPage {
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .labelStyle({ maxLines: 2 })
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .onClick((): void => {
             this.submitForm();
           })
@@ -600,7 +600,7 @@ export struct PortalPage {
         .fill($r('app.color.brand_solid'))
         .margin({ top: bold ? 8 : 7 })
       Text(text)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontWeight(bold ? FontWeight.Medium : FontWeight.Normal)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
@@ -702,7 +702,7 @@ export struct PortalPage {
   riskContent() {
     Column({ space: DesignTokens.space.md }) {
       Text($r('app.string.portal_risk_intro'))
-        .fontSize(DesignTokens.font.subtitleM)
+        .fontSize(DesignTokens.regularFont.subtitleM)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
         .textAlign(TextAlign.Start)
@@ -727,7 +727,7 @@ export struct PortalPage {
         .fontColor([$r('app.color.warning_text')])
 
       Text(text)
-        .fontSize(DesignTokens.font.subtitleM)
+        .fontSize(DesignTokens.regularFont.subtitleM)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
         .textAlign(TextAlign.Start)

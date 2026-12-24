@@ -64,7 +64,7 @@ export struct SessionHeader {
   @Builder
   badge(text: ResourceStr) {
     Text(text)
-      .fontSize(DesignTokens.font.bodyS)
+      .fontSize(DesignTokens.regularFont.bodyS)
       .fontColor($r('app.color.brand_text'))
       .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
@@ -156,7 +156,7 @@ export struct SessionHeader {
   fingerprintDialogContent() {
     Text(this.peerFingerprint)
       .width('100%')
-      .fontSize(DesignTokens.font.bodyM)
+      .fontSize(DesignTokens.regularFont.bodyM)
       .fontColor($r('app.color.text_primary'))
       .textAlign(this.fingerprintDialogTextAlign())
       .wordBreak(WordBreak.BREAK_ALL)
@@ -176,7 +176,7 @@ export struct SessionHeader {
     }
     let singleLineWidthPx: number = this.getUIContext().getMeasureUtils().measureText({
       textContent: this.peerFingerprint,
-      fontSize: DesignTokens.font.bodyM
+      fontSize: DesignTokens.regularFont.bodyM
     });
     let availableWidthPx: number = this.getUIContext().vp2px(this.fingerprintContentWidth);
     return singleLineWidthPx <= availableWidthPx ? TextAlign.Center : TextAlign.Start;
@@ -192,7 +192,7 @@ export struct SessionHeader {
 
       Column() {
         Text(hasDisplayText(this.display.peerTitle) ? this.display.peerTitle : '--')
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
@@ -215,10 +215,10 @@ export struct SessionHeader {
         if (this.peerFingerprint.length > 0) {
           Row({ space: DesignTokens.space.tiny }) {
             Text(this.identifierLabel())
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_tertiary'))
             Text(abbreviateMiddle(this.peerFingerprint, FINGERPRINT_HEAD_LEN, FINGERPRINT_TAIL_LEN))
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })

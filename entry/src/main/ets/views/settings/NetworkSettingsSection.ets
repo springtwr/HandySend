@@ -382,7 +382,7 @@ export struct NetworkSettingsSection {
 
       if (!this.inputDialogValid) {
         Text(this.inputDialogError)
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.danger_text'))
           .width('100%')
           .id('settings_input_dialog_error')
@@ -498,26 +498,26 @@ export struct NetworkSettingsSection {
                 // 接口名 + IP 地址 + 网络类型标签
                 Column({ space: 2 }) {
                   Text(netIf.name.length > 0 ? netIf.name : netIf.ip)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor($r('app.color.text_primary'))
                     .fontWeight(FontWeight.Medium)
 
                   if (netIf.name.length > 0) {
                     Text(netIf.ip)
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_secondary'))
                   }
 
                   Row({ space: DesignTokens.space.xxs }) {
                     Text(networkTypeLabel(netIf.type))
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_tertiary'))
 
                     // 默认网络徽标只对启用的接口展示：未启用的接口不参与扫描与传输，
                     // 标出系统默认路由只会与关闭状态的开关相互矛盾
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
-                        .fontSize(DesignTokens.font.captionM)
+                        .fontSize(DesignTokens.regularFont.captionM)
                         .fontColor($r('app.color.brand_text'))
                     }
                   }
@@ -587,7 +587,7 @@ export struct NetworkSettingsSection {
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.refresh'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.brand_text'))
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
@@ -604,7 +604,7 @@ export struct NetworkSettingsSection {
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.save'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
@@ -712,7 +712,7 @@ export struct NetworkSettingsSection {
         Row() {
           Text(this.viewModel.serverReady ?
             $r('app.string.server_status_running') : $r('app.string.server_status_offline'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor(this.viewModel.serverReady ?
               $r('app.color.success_text') : $r('app.color.text_secondary'))
             .layoutWeight(1)
@@ -728,7 +728,7 @@ export struct NetworkSettingsSection {
             }
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
-                .fontSize(DesignTokens.font.bodyS)
+                .fontSize(DesignTokens.regularFont.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
@@ -754,7 +754,7 @@ export struct NetworkSettingsSection {
                 .id('settings_server_start_btn')
             } else {
               Button($r('app.string.restart_server_short'))
-                .fontSize(DesignTokens.font.bodyS)
+                .fontSize(DesignTokens.regularFont.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
@@ -780,7 +780,7 @@ export struct NetworkSettingsSection {
                 .id('settings_server_restart_btn')
 
               Button($r('app.string.stop_server'))
-                .fontSize(DesignTokens.font.bodyS)
+                .fontSize(DesignTokens.regularFont.bodyS)
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
@@ -822,7 +822,7 @@ export struct NetworkSettingsSection {
         // 高级设置（可展开列表：点击标题行展开/收起）
         Row() {
           Text($r('app.string.advanced_settings_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
@@ -862,7 +862,7 @@ export struct NetworkSettingsSection {
           // 加密传输（高级设置首项，关闭时保留确认弹窗）
           Row() {
             Text($r('app.string.encrypted_transfer'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 
@@ -900,7 +900,7 @@ export struct NetworkSettingsSection {
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.create_checksums_label'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_primary'))
 
               OptionHelpIcon({ text: $r('app.string.checksum_create_desc') })
@@ -939,7 +939,7 @@ export struct NetworkSettingsSection {
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.port_label'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_primary'))
 
               if (this.viewModel.port !== DEFAULT_PORT) {
@@ -950,7 +950,7 @@ export struct NetworkSettingsSection {
             .alignItems(VerticalAlign.Center)
 
             Text(this.viewModel.port.toString())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
@@ -982,7 +982,7 @@ export struct NetworkSettingsSection {
           Row() {
             Row({ space: DesignTokens.space.xxs }) {
               Text($r('app.string.multicast_group_label'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_primary'))
 
               if (this.viewModel.multicastGroup !== DEFAULT_MULTICAST_GROUP) {
@@ -993,7 +993,7 @@ export struct NetworkSettingsSection {
             .alignItems(VerticalAlign.Center)
 
             Text(this.viewModel.multicastGroup)
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
@@ -1024,12 +1024,12 @@ export struct NetworkSettingsSection {
           // 发现超时
           Row() {
             Text($r('app.string.discovery_timeout_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 
             Text(this.viewModel.discoveryTimeout.toString())
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
           }
           .width('100%')
@@ -1059,7 +1059,7 @@ export struct NetworkSettingsSection {
           // 网络接口（点击弹出半屏弹窗）
           Row() {
             Text($r('app.string.network_interface_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 

@@ -367,7 +367,7 @@ export struct FavoriteDevicesSheet {
         })
         .labelStyle({ maxLines: 2 })
         .accessibilityText($r('app.string.multi_select_cancel'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
@@ -397,7 +397,7 @@ export struct FavoriteDevicesSheet {
         .labelStyle({ maxLines: 2 })
         .accessibilityText(this.panelViewModel.allSelected ?
           $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
@@ -422,7 +422,7 @@ export struct FavoriteDevicesSheet {
         })
         .labelStyle({ maxLines: 2 })
         .accessibilityText($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_text') :
           $r('app.color.text_tertiary'))
         .backgroundColor(Color.Transparent)
@@ -453,7 +453,7 @@ export struct FavoriteDevicesSheet {
   @Builder
   badge(text: ResourceStr, textColor: ResourceColor, bgColor: ResourceColor) {
     Text(text)
-      .fontSize(DesignTokens.font.bodyS)
+      .fontSize(DesignTokens.regularFont.bodyS)
       .fontColor(textColor)
       .backgroundColor(bgColor)
       .padding({
@@ -501,7 +501,7 @@ export struct FavoriteDevicesSheet {
 
       Column() {
         Text(item.alias)
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
@@ -535,7 +535,7 @@ export struct FavoriteDevicesSheet {
             .color($r('app.color.brand_solid'))
             .accessibilityLevel('no')
           Text($r('app.string.favorites_probing'))
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.text_secondary'))
         }
       } else if (!this.panelViewModel.selectionMode) {
@@ -652,7 +652,7 @@ export struct FavoriteDevicesSheet {
         })
         .labelStyle({ maxLines: 2 })
         .accessibilityText($r('app.string.a11y_multi_select_enter'))
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)

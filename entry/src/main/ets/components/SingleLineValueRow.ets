@@ -36,7 +36,7 @@ export struct SingleLineValueRow {
   @Param enableCopy: boolean = true
   /** 值是否靠右对齐（详情页信息行靠右；文件清单行随标签顺排） */
   @Param valueAlignEnd: boolean = true
-  /** 行内字号（0 表示随当前密集档辅助信息字号；需要与主信息行同号时由调用方覆盖） */
+  /** 行内字号（0 表示随当前常规档辅助信息字号；需要与主信息行同号时由调用方覆盖） */
   @Param rowFontSize: number = 0
   /** 标签列最小宽度（vp）：同组信息行传同一基准值以对齐标签列、值列占剩余宽度；0 表示按标签自然宽度 */
   @Param labelWidth: number = 0
@@ -46,7 +46,7 @@ export struct SingleLineValueRow {
 
   /** 当前行内字号：未指定时读取当前响应式字号，随字号档同步更新。 */
   private valueFontSize(): number {
-    return this.rowFontSize > 0 ? this.rowFontSize : DesignTokens.font.bodyS;
+    return this.rowFontSize > 0 ? this.rowFontSize : DesignTokens.regularFont.bodyS;
   }
 
   /** 行内值对齐方式。 */

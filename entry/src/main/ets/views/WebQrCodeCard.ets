@@ -27,7 +27,7 @@ export struct WebQrCodeCard {
 
       // 提示最多两行，与 WEB_QR_HINT_RESERVED_VP 的两行预留一致，避免长英文或大字体撑破卡片高度预算
       Text($r('app.string.share_link_qr_hint'))
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.qr_code_foreground'))
         .opacity(0.6)
         .textAlign(TextAlign.Center)

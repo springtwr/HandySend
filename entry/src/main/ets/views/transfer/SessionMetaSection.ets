@@ -33,7 +33,7 @@ let metaLabelWidthFontSize: number = -1;
 let metaLabelWidthValue: number = 0;
 
 function measureMetaLabelColumnWidth(uiContext: UIContext, title: string): number {
-  let fontSize: number = DesignTokens.font.subtitleS;
+  let fontSize: number = DesignTokens.regularFont.subtitleS;
   if (title === metaLabelWidthKey && fontSize === metaLabelWidthFontSize) {
     return metaLabelWidthValue;
   }
@@ -94,7 +94,7 @@ export struct SessionMetaSection {
   @Builder
   sectionTitle(title: ResourceStr) {
     Text(title)
-      .fontSize(DesignTokens.font.subtitleS)
+      .fontSize(DesignTokens.regularFont.subtitleS)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
@@ -170,7 +170,7 @@ export struct SessionMetaSection {
       // 「结果」行并入传输详情区块，作为普通信息行（间距与其它信息行一致，不再以分隔线切分）
       Row({ space: DesignTokens.space.sm }) {
         Text($r('app.string.session_detail_result_label'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
           .accessibilityLevel('no')
         Blank()

@@ -42,7 +42,7 @@ export struct OptionHelpIcon {
   helpPopupContent() {
     Column({ space: DesignTokens.space.xxs }) {
       Text(this.text)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
 
@@ -55,7 +55,7 @@ export struct OptionHelpIcon {
             })
             .labelStyle({ maxLines: 2 })
             .type(ButtonType.Normal)
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.brand_text'))
             .backgroundColor(Color.Transparent)
             .borderRadius(0)

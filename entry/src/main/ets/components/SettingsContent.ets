@@ -59,7 +59,7 @@ export struct SettingsContent {
   @Builder
   groupTitle(title: ResourceStr, isFirst: boolean) {
     Text(title)
-      .fontSize(DesignTokens.font.subtitleS)
+      .fontSize(DesignTokens.regularFont.subtitleS)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
