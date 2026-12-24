@@ -43,6 +43,8 @@ pub enum UploadEndReason {
     SaveFailed,
     /// 文件大小与声明不一致。
     SizeMismatch,
+    /// 单次上传文件数量超过上限。
+    TooManyFiles,
     /// 上传请求体读取失败/传输中断。
     Interrupted,
 }
@@ -61,6 +63,7 @@ impl UploadEndReason {
             Self::UploadDisabled => "upload_disabled",
             Self::SaveFailed => "save_failed",
             Self::SizeMismatch => "size_mismatch",
+            Self::TooManyFiles => "too_many_files",
             Self::Interrupted => "interrupted",
         }
     }
@@ -78,6 +81,7 @@ impl UploadEndReason {
             "upload_disabled" => Some(Self::UploadDisabled),
             "save_failed" => Some(Self::SaveFailed),
             "size_mismatch" => Some(Self::SizeMismatch),
+            "too_many_files" => Some(Self::TooManyFiles),
             "interrupted" => Some(Self::Interrupted),
             _ => None,
         }

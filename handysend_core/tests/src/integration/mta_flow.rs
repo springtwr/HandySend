@@ -602,6 +602,7 @@ async fn peer_download_abort_terminates_sender_ws() {
         peer_frames: std::sync::atomic::AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     });
 
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
@@ -697,6 +698,7 @@ fn close_test_context(
         peer_frames: std::sync::atomic::AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     });
     (ctx, phase_tx)
 }

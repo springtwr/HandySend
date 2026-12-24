@@ -129,7 +129,8 @@ pub fn parse_zip<R: Read, H: ZipEntryHandler>(
             | ((fixed[8] as u32) << 16)
             | ((fixed[7] as u32) << 8)
             | fixed[6] as u32;
-        let csize = u32::from_le_bytes([fixed[14], fixed[15], fixed[16], fixed[17]]);
+        let csize32 = u32::from_le_bytes([fixed[14], fixed[15], fixed[16], fixed[17]]);
+        let usize32 = u32::from_le_bytes([fixed[18], fixed[19], fixed[20], fixed[21]]);
         let name_len = u16::from_le_bytes([fixed[22], fixed[23]]) as usize;
         let extra_len = u16::from_le_bytes([fixed[24], fixed[25]]) as usize;
 
@@ -140,7 +141,7 @@ pub fn parse_zip<R: Read, H: ZipEntryHandler>(
 
         let raw_name = String::from_utf8_lossy(&name_buf).to_string();
         let has_descriptor = flags & FLAG_DATA_DESCRIPTOR != 0;
-        let zip64 = extra_has_zip64(&extra);
+        let (zip64, csize) = parse_local_zip64_extra(&extra, usize32, csize32)?;
         let is_dir = raw_name.ends_with('/') || raw_name.ends_with('\\');
         let base_name = if is_dir {
             None
@@ -164,7 +165,7 @@ pub fn parse_zip<R: Read, H: ZipEntryHandler>(
                 } else {
                     Box::new(StoredReader {
                         reader,
-                        remaining: csize as u64,
+                        remaining: csize,
                     })
                 }
             }
@@ -603,18 +604,72 @@ fn skip_exact<R: Read>(reader: &mut R, mut count: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// 解析扩展字段，判断是否包含 ZIP64 扩展（0x0001）。
-fn extra_has_zip64(extra: &[u8]) -> bool {
+/// ZIP32 字段哨兵值：使用 ZIP64 扩展保存 64 位大小。
+const ZIP32_SENTINEL: u32 = 0xFFFF_FFFF;
+/// ZIP64 扩展字段头 ID。
+const ZIP64_EXTRA_ID: u16 = 0x0001;
+
+/// 解析本地文件头扩展字段里的 ZIP64 大小信息。
+///
+/// 返回（是否按 ZIP64 描述符宽度处理，解析后的压缩大小）。32 位字段为哨兵时
+/// 必须从 0x0001 扩展中取得对应 64 位值；扩展长度不足返回可读错误而非越界读取。
+fn parse_local_zip64_extra(
+    extra: &[u8],
+    usize32: u32,
+    csize32: u32,
+) -> Result<(bool, u64), String> {
     let mut index = 0usize;
+    let mut zip64 = false;
+    let mut csize = csize32 as u64;
     while index + 4 <= extra.len() {
         let header_id = u16::from_le_bytes([extra[index], extra[index + 1]]);
         let length = u16::from_le_bytes([extra[index + 2], extra[index + 3]]) as usize;
-        if header_id == 0x0001 {
-            return true;
+        let data_start = index + 4;
+        let data_end = data_start.saturating_add(length);
+        if data_end > extra.len() {
+            if header_id == ZIP64_EXTRA_ID {
+                return Err("ZIP64 扩展字段长度越界".to_string());
+            }
+            break;
         }
-        index += 4 + length;
+        if header_id == ZIP64_EXTRA_ID {
+            if zip64 {
+                return Err("ZIP64 扩展字段重复".to_string());
+            }
+            zip64 = true;
+            let data = &extra[data_start..data_end];
+            let need_uncompressed = usize32 == ZIP32_SENTINEL;
+            let need_compressed = csize32 == ZIP32_SENTINEL;
+            let required = ((need_uncompressed as usize) + (need_compressed as usize)) * 8;
+            if required == 0 {
+                // 32 位字段未置哨兵时无需从扩展读取大小，仅保留 ZIP64 描述符宽度语义，
+                // 兼容部分写入器携带空或零值 0x0001 扩展的流式条目。
+            } else if data.len() < required {
+                return Err("ZIP64 扩展字段长度不足".to_string());
+            }
+            let mut cursor = 0usize;
+            if need_uncompressed {
+                cursor += 8;
+            }
+            if need_compressed {
+                csize = u64::from_le_bytes([
+                    data[cursor],
+                    data[cursor + 1],
+                    data[cursor + 2],
+                    data[cursor + 3],
+                    data[cursor + 4],
+                    data[cursor + 5],
+                    data[cursor + 6],
+                    data[cursor + 7],
+                ]);
+            }
+        }
+        index = data_end;
     }
-    false
+    if (csize32 == ZIP32_SENTINEL || usize32 == ZIP32_SENTINEL) && !zip64 {
+        return Err("ZIP64 大小缺少扩展字段".to_string());
+    }
+    Ok((zip64, csize))
 }
 
 /// 仅取文件名（`/` 与 `\` 均为分隔符）；空名、`.`、`..` 视为非法并跳过。
@@ -1140,6 +1195,104 @@ mod tests {
         assert_eq!(unsigned.len(), 1);
         assert_eq!(unsigned[0].0, "u.txt");
         assert_eq!(unsigned[0].1, deflated_payload);
+    }
+
+    /// 构造 Stored + ZIP64 本地头哨兵（csize/usize=0xFFFFFFFF）+ 0x0001 扩展的条目；
+    /// `descriptor` 为 `None` 表示无描述符，`Some(signed)` 控制是否附加 64 位数据描述符及签名。
+    fn stored_zip64_local_sentinel(name: &str, data: &[u8], descriptor: Option<bool>) -> Vec<u8> {
+        let crc = crc32fast::hash(data);
+        let name_bytes = name.as_bytes();
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&LOCAL_SIG.to_le_bytes());
+        out.extend_from_slice(&45u16.to_le_bytes());
+        let flags = if descriptor.is_some() {
+            FLAG_DATA_DESCRIPTOR
+        } else {
+            0
+        };
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&METHOD_STORED.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0x0021u16.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        out.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(data);
+        if let Some(signed) = descriptor {
+            if signed {
+                out.extend_from_slice(&DESCRIPTOR_SIG.to_le_bytes());
+            }
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+            out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        }
+        out.extend_from_slice(&CENTRAL_SIG.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn stored_zip64_local_sentinel_uses_extra_sizes() {
+        let payload = b"stored zip64 sentinel payload".to_vec();
+        let no_descriptor = stored_zip64_local_sentinel("0/a.bin", &payload, None);
+        let entries = parse_bytes(&no_descriptor, 10, 1024 * 1024).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "a.bin");
+        assert_eq!(entries[0].1, payload);
+
+        for (signed, name, file_name) in [(true, "0/b.bin", "b.bin"), (false, "0/c.bin", "c.bin")] {
+            let with_descriptor = stored_zip64_local_sentinel(name, &payload, Some(signed));
+            let entries = parse_bytes(&with_descriptor, 10, 1024 * 1024).unwrap();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].0, file_name);
+            assert_eq!(entries[0].1, payload);
+        }
+    }
+
+    #[test]
+    fn stored_zip64_malformed_extra_returns_error() {
+        let mut missing_extra = Vec::new();
+        missing_extra.extend_from_slice(&LOCAL_SIG.to_le_bytes());
+        missing_extra.extend_from_slice(&45u16.to_le_bytes());
+        missing_extra.extend_from_slice(&0u16.to_le_bytes());
+        missing_extra.extend_from_slice(&METHOD_STORED.to_le_bytes());
+        missing_extra.extend_from_slice(&0u16.to_le_bytes());
+        missing_extra.extend_from_slice(&0x0021u16.to_le_bytes());
+        missing_extra.extend_from_slice(&0u32.to_le_bytes());
+        missing_extra.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        missing_extra.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        missing_extra.extend_from_slice(&1u16.to_le_bytes());
+        missing_extra.extend_from_slice(&0u16.to_le_bytes());
+        missing_extra.push(b'a');
+        assert!(parse_bytes(&missing_extra, 10, 1024)
+            .unwrap_err()
+            .contains("ZIP64"));
+
+        let mut short_extra = Vec::new();
+        short_extra.extend_from_slice(&LOCAL_SIG.to_le_bytes());
+        short_extra.extend_from_slice(&45u16.to_le_bytes());
+        short_extra.extend_from_slice(&0u16.to_le_bytes());
+        short_extra.extend_from_slice(&METHOD_STORED.to_le_bytes());
+        short_extra.extend_from_slice(&0u16.to_le_bytes());
+        short_extra.extend_from_slice(&0x0021u16.to_le_bytes());
+        short_extra.extend_from_slice(&0u32.to_le_bytes());
+        short_extra.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        short_extra.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        short_extra.extend_from_slice(&1u16.to_le_bytes());
+        short_extra.extend_from_slice(&12u16.to_le_bytes());
+        short_extra.push(b'a');
+        short_extra.extend_from_slice(&ZIP64_EXTRA_ID.to_le_bytes());
+        short_extra.extend_from_slice(&8u16.to_le_bytes());
+        short_extra.extend_from_slice(&0u64.to_le_bytes());
+        assert!(parse_bytes(&short_extra, 10, 1024)
+            .unwrap_err()
+            .contains("ZIP64"));
     }
 
     #[test]

@@ -96,6 +96,8 @@ pub(crate) const DOWNLOAD_CANCEL_TTL: Duration = Duration::from_secs(5 * 60);
 const BATCH_IDLE_GRACE: Duration = Duration::from_secs(30);
 /// 内容下发读块（fd/路径统一口径；配合单块响应体缓冲限制服务端进度领先客户端下载进度）。
 const READ_BUF_SIZE: usize = 128 * 1024;
+/// 文本预览单次读取上限（字节），与单页 Range 预览请求的范围对齐。
+const PREVIEW_MAX_BYTES: u64 = 128 * 1024;
 /// 响应体通道容量（块）：只保留 1 块背压缓冲，避免多 Range 并发时每流预刷大量字节虚增进度。
 const BODY_CHANNEL_CAPACITY: usize = 1;
 /// 单块送入响应体通道的最长等待（客户端不读/卡死时退出，取消标志检查可提前打断）。
@@ -1943,12 +1945,15 @@ impl WebServiceState {
     }
 
     /// 请求是否通过页面门禁：能力令牌与访问码并列，任一通过即可。
-    /// 未启用能力令牌（旧调用/测试）时仍只认访问码。
+    /// 两者都未启用（旧调用/测试）时放行；只启用其中一种时只认该种门禁。
     pub fn is_authorized(&self, headers: &hyper::HeaderMap, peer: SocketAddr) -> bool {
-        if !self.capability_required() {
-            return self.is_password_authorized(headers, peer);
+        if !self.capability_required() && !self.auth_required() {
+            return true;
         }
-        self.has_capability(headers, peer) || self.is_password_authorized(headers, peer)
+        if self.capability_required() && self.has_capability(headers, peer) {
+            return true;
+        }
+        self.auth_required() && self.is_password_authorized(headers, peer)
     }
 
     /// 校验二维码/URL 能力令牌并发放绑定当前 IP/UA 的 Cookie token。
@@ -2719,10 +2724,16 @@ fn events_response(state: &WebServiceState) -> Response<BoxBody> {
         .map(|tx| tx.subscribe())
         .unwrap_or(dummy_rx);
     let session_stream = futures_util::stream::unfold(session_rx, |mut rx| async move {
-        rx.recv().await.ok().map(|token| {
-            let chunk = format!("event: session-end\ndata: {token}\n\n");
-            (Ok::<_, std::io::Error>(Frame::data(Bytes::from(chunk))), rx)
-        })
+        loop {
+            match rx.recv().await {
+                Ok(token) => {
+                    let chunk = format!("event: session-end\ndata: {token}\n\n");
+                    return Some((Ok::<_, std::io::Error>(Frame::data(Bytes::from(chunk))), rx));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
     });
     // 能力快照变更（上传入口开关等）：页面收到后重新拉 /caps。
     let (dummy_caps_tx, dummy_caps_rx) = tokio::sync::broadcast::channel::<()>(1);
@@ -2733,14 +2744,20 @@ fn events_response(state: &WebServiceState) -> Response<BoxBody> {
         .map(|tx| tx.subscribe())
         .unwrap_or(dummy_caps_rx);
     let caps_stream = futures_util::stream::unfold(caps_rx, |mut rx| async move {
-        rx.recv().await.ok().map(|()| {
-            (
-                Ok::<_, std::io::Error>(Frame::data(Bytes::from_static(
-                    b"event: caps\ndata: refresh\n\n",
-                ))),
-                rx,
-            )
-        })
+        loop {
+            match rx.recv().await {
+                Ok(()) => {
+                    return Some((
+                        Ok::<_, std::io::Error>(Frame::data(Bytes::from_static(
+                            b"event: caps\ndata: refresh\n\n",
+                        ))),
+                        rx,
+                    ));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
     });
     let body = http_body_util::StreamBody::new(futures_util::stream::select(
         futures_util::stream::select(file_stream, session_stream),
@@ -3079,16 +3096,42 @@ async fn start_download(
             return download_error_response(req, StatusCode::GONE, updated_message);
         }
     };
+    // 空文件的文本预览直接返回空内容，不因 Range 起点越界返回 416。
+    if preview && total == 0 {
+        source.close();
+        log::debug!(
+            "文本预览为空文件 file={} token={}",
+            file_id,
+            redact_token(token)
+        );
+        return text_response(StatusCode::OK, "");
+    }
     // Range：起点越界回 416，其余按分片下发（200/206）。
-    let range = parse_range(
-        req.headers()
-            .get(hyper::header::RANGE)
-            .and_then(|v| v.to_str().ok()),
-        total,
-    );
+    let range_header = req
+        .headers()
+        .get(hyper::header::RANGE)
+        .and_then(|v| v.to_str().ok());
+    let range = parse_range(range_header, total);
     let (start, end_exclusive, status) = match range {
+        RangeRequest::Full if preview => {
+            source.close();
+            log::debug!("文本预览缺少 Range 请求 file={}", file_id);
+            return text_response(StatusCode::BAD_REQUEST, "预览请求需要 Range");
+        }
         RangeRequest::Full => (0, total, StatusCode::OK),
-        RangeRequest::Partial { start, end } => (start, end + 1, StatusCode::PARTIAL_CONTENT),
+        RangeRequest::Partial { start, end } => {
+            if preview && (start != 0 || end - start + 1 > PREVIEW_MAX_BYTES) {
+                source.close();
+                log::debug!(
+                    "文本预览范围超出限制 file={} start={} end={}",
+                    file_id,
+                    start,
+                    end
+                );
+                return text_response(StatusCode::BAD_REQUEST, "预览范围超出限制");
+            }
+            (start, end + 1, StatusCode::PARTIAL_CONTENT)
+        }
         RangeRequest::Unsatisfiable => {
             // 已定位的 fd 副本需在提前返回前关闭，避免越界 Range 请求泄漏 fd。
             source.close();
@@ -3376,19 +3419,29 @@ fn sanitize_zip_entry_name(name: &str) -> String {
     }
 }
 
-/// ZIP 条目名去重：同一完整路径按 `name_2.ext` 递增，避免覆盖。
-fn unique_zip_name(name: &str, used: &mut HashMap<String, usize>) -> String {
+/// ZIP 条目名去重：先按最后一个 `/` 拆出目录和文件名，再只对文件名部分
+/// 按 `name_2.ext` 递增，直到完整条目名未被占用，避免覆盖已有条目。
+fn unique_zip_name(name: &str, used: &mut HashSet<String>) -> String {
     let base = sanitize_zip_entry_name(name);
-    let count = used.entry(base.clone()).or_insert(0);
-    *count += 1;
-    if *count == 1 {
+    if used.insert(base.clone()) {
         return base;
     }
-    let (stem, ext) = base
+    let (dir_prefix, basename) = match base.rsplit_once('/') {
+        Some((dir, file)) => (format!("{dir}/"), file),
+        None => (String::new(), base.as_str()),
+    };
+    let (stem, ext) = basename
         .rsplit_once('.')
         .map(|(stem, ext)| (stem.to_string(), format!(".{ext}")))
-        .unwrap_or_else(|| (base.clone(), String::new()));
-    format!("{stem}_{count}{ext}")
+        .unwrap_or_else(|| (basename.to_string(), String::new()));
+    let mut serial: u64 = 2;
+    loop {
+        let candidate = format!("{dir_prefix}{stem}_{serial}{ext}");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        serial += 1;
+    }
 }
 
 /// 分片写出范围：跳过 ZIP 前缀 `skip` 字节，最多写出 `limit` 字节。
@@ -3834,7 +3887,7 @@ async fn prepare_download_batch(
     };
     // 登记时冻结条目元数据与 ZIP 布局：同一 batchId 的后续 GET/重试都使用同一计划，
     // 不受页面刷新/换表后会话快照变化影响；实际内容源仍在 GET 时按最新表/保留区定位。
-    let mut used: HashMap<String, usize> = HashMap::new();
+    let mut used: HashSet<String> = HashSet::new();
     let mut entries: Vec<PendingZipEntry> = Vec::with_capacity(offered_files.len());
     let mut batch_files: Vec<AdapterFileDto> = Vec::with_capacity(offered_files.len());
     for item in offered_files.into_iter() {
@@ -4542,6 +4595,9 @@ async fn prepare_upload(
             prepared.files.len(),
             peer.ip()
         );
+        if prepared.files.len() > MAX_UPLOAD_FILES {
+            return upload_reason_response(StatusCode::BAD_REQUEST, UploadEndReason::TooManyFiles);
+        }
         return text_response(StatusCode::BAD_REQUEST, "文件数量非法");
     }
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -4943,11 +4999,15 @@ async fn receive_upload(
                 };
                 if entry.done {
                     log::debug!(
-                        "文件已上传完成，重复请求 file={} token={}",
+                        "文件已上传完成，重复请求按幂等成功返回 file={} token={}",
                         file_id,
                         redact_token(token)
                     );
-                    return text_response(StatusCode::CONFLICT, "文件已上传");
+                    let body = format!(
+                        "{{\"ok\":true,\"received\":{},\"alreadyDone\":true}}",
+                        entry.received
+                    );
+                    return json_response(StatusCode::OK, &body);
                 }
                 if entry.uploading {
                     log::debug!(
@@ -5519,7 +5579,10 @@ fn percent_decode(input: &str) -> String {
                 out.push(b' ');
                 i += 1;
             }
-            b'%' if i + 2 < bytes.len() => {
+            b'%' if i + 2 < bytes.len()
+                && bytes[i + 1].is_ascii_hexdigit()
+                && bytes[i + 2].is_ascii_hexdigit() =>
+            {
                 let hex = &input[i + 1..i + 3];
                 if let Ok(byte) = u8::from_str_radix(hex, 16) {
                     out.push(byte);
@@ -5682,6 +5745,117 @@ pub async fn bind_loopback() -> std::io::Result<(TcpListener, SocketAddr)> {
 }
 
 #[cfg(test)]
+mod query_tests {
+    use super::*;
+
+    #[test]
+    fn percent_decode_handles_raw_utf8_and_invalid_sequences() {
+        assert_eq!(percent_decode("%中"), "%中");
+        assert_eq!(percent_decode("%a中"), "%a中");
+        assert_eq!(percent_decode("%😀"), "%😀");
+        assert_eq!(percent_decode("%"), "%");
+        assert_eq!(percent_decode("%G1"), "%G1");
+        assert_eq!(percent_decode("%E4%B8%AD"), "中");
+        assert_eq!(percent_decode("a+b"), "a b");
+        assert_eq!(percent_decode("%FF"), "\u{FFFD}");
+    }
+
+    #[test]
+    fn parse_query_splits_pairs_and_last_wins() {
+        let parsed = parse_query("a=1&a=2&b=x+y&flag&empty=");
+        assert_eq!(parsed.get("a").map(String::as_str), Some("2"));
+        assert_eq!(parsed.get("b").map(String::as_str), Some("x y"));
+        assert_eq!(parsed.get("flag").map(String::as_str), Some(""));
+        assert_eq!(parsed.get("empty").map(String::as_str), Some(""));
+    }
+}
+
+#[cfg(test)]
+mod sse_tests {
+    use super::*;
+
+    async fn next_sse_frame(body: &mut BoxBody) -> Option<String> {
+        let outcome = tokio::time::timeout(Duration::from_millis(500), body.frame()).await;
+        let frame = match outcome {
+            Ok(Some(Ok(frame))) => frame,
+            _ => return None,
+        };
+        let data = frame.into_data().ok()?;
+        Some(String::from_utf8_lossy(&data).into_owned())
+    }
+
+    #[tokio::test]
+    async fn lagged_session_and_caps_streams_continue() {
+        let (file_tx, _) = tokio::sync::broadcast::channel::<FileTableChange>(1);
+        let (session_tx, _) = tokio::sync::broadcast::channel::<String>(1);
+        let (caps_tx, _) = tokio::sync::broadcast::channel::<()>(1);
+        let state = WebServiceState {
+            file_events: Some(file_tx),
+            session_events: Some(session_tx),
+            caps_events: Some(caps_tx),
+            ..Default::default()
+        };
+        let mut body: BoxBody = events_response(&state).into_body();
+        // 容量 1 连续广播多次使接收端触发 Lagged；子流应跳过滞后并继续产出后续事件
+        for token in ["t1", "t2", "t3"] {
+            state
+                .session_events
+                .as_ref()
+                .unwrap()
+                .send(token.to_string())
+                .unwrap();
+        }
+        for _ in 0..3 {
+            state.caps_events.as_ref().unwrap().send(()).unwrap();
+        }
+        let mut seen_session = false;
+        let mut seen_caps = false;
+        for _ in 0..8 {
+            let Some(text) = next_sse_frame(&mut body).await else {
+                break;
+            };
+            if text.contains("event: session-end") && text.contains("t3") {
+                seen_session = true;
+            }
+            if text.contains("event: caps") {
+                seen_caps = true;
+            }
+            if seen_session && seen_caps {
+                break;
+            }
+        }
+        assert!(seen_session, "Lagged 后 session 子流应继续产出最新事件");
+        assert!(seen_caps, "Lagged 后 caps 子流应继续产出事件");
+
+        state
+            .session_events
+            .as_ref()
+            .unwrap()
+            .send("t4".to_string())
+            .unwrap();
+        state.caps_events.as_ref().unwrap().send(()).unwrap();
+        let mut seen_t4 = false;
+        let mut seen_caps_again = false;
+        for _ in 0..8 {
+            let Some(text) = next_sse_frame(&mut body).await else {
+                break;
+            };
+            if text.contains("event: session-end") && text.contains("t4") {
+                seen_t4 = true;
+            }
+            if text.contains("event: caps") {
+                seen_caps_again = true;
+            }
+            if seen_t4 && seen_caps_again {
+                break;
+            }
+        }
+        assert!(seen_t4, "session 子流在 Lagged 后应继续响应新事件");
+        assert!(seen_caps_again, "caps 子流在 Lagged 后应继续响应新事件");
+    }
+}
+
+#[cfg(test)]
 mod zip_name_tests {
     use super::*;
 
@@ -5706,10 +5880,29 @@ mod zip_name_tests {
 
     #[test]
     fn zip_duplicate_is_unique_per_full_path() {
-        let mut used: HashMap<String, usize> = HashMap::new();
+        let mut used: HashSet<String> = HashSet::new();
         assert_eq!(unique_zip_name("Photos/a.txt", &mut used), "Photos/a.txt");
         assert_eq!(unique_zip_name("Photos/a.txt", &mut used), "Photos/a_2.txt");
         assert_eq!(unique_zip_name("Other/a.txt", &mut used), "Other/a.txt");
+        // 已存在的 `_2` 名字被占用时应继续递增，不得生成重名条目
+        assert_eq!(unique_zip_name("a.txt", &mut used), "a.txt");
+        assert_eq!(unique_zip_name("a_2.txt", &mut used), "a_2.txt");
+        assert_eq!(unique_zip_name("a.txt", &mut used), "a_3.txt");
+        assert_eq!(unique_zip_name("free", &mut used), "free");
+        assert_eq!(unique_zip_name("free", &mut used), "free_2");
+        assert_eq!(unique_zip_name("free", &mut used), "free_3");
+        // 目录名带点时只改文件名，不改目录；无扩展名 basename 只追加后缀
+        assert_eq!(
+            unique_zip_name("photos.v1/README", &mut used),
+            "photos.v1/README"
+        );
+        assert_eq!(
+            unique_zip_name("photos.v1/README", &mut used),
+            "photos.v1/README_2"
+        );
+        // 空名清洗后归入 unnamed 并去重
+        assert_eq!(unique_zip_name("", &mut used), "unnamed");
+        assert_eq!(unique_zip_name("", &mut used), "unnamed_2");
     }
 }
 
