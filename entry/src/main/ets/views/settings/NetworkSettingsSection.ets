@@ -2,6 +2,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
 import { getPageMargin } from '../../common/Breakpoints';
 import { EmptyState } from '../../components/EmptyState';
 import {
@@ -583,11 +584,10 @@ export struct NetworkSettingsSection {
         Button($r('app.string.refresh'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.refresh'))
-          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.brand_text'))
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
@@ -600,11 +600,10 @@ export struct NetworkSettingsSection {
         Button($r('app.string.save'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.save'))
-          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
@@ -728,9 +727,9 @@ export struct NetworkSettingsSection {
             }
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
-                .fontSize(DesignTokens.regularFont.bodyS)
+                .controlSize(ControlSize.SMALL)
+                .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyS))
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
-                .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
@@ -754,9 +753,9 @@ export struct NetworkSettingsSection {
                 .id('settings_server_start_btn')
             } else {
               Button($r('app.string.restart_server_short'))
-                .fontSize(DesignTokens.regularFont.bodyS)
+                .controlSize(ControlSize.SMALL)
+                .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyS))
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
-                .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
@@ -780,9 +779,9 @@ export struct NetworkSettingsSection {
                 .id('settings_server_restart_btn')
 
               Button($r('app.string.stop_server'))
-                .fontSize(DesignTokens.regularFont.bodyS)
+                .controlSize(ControlSize.SMALL)
+                .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyS))
                 .constraintSize({ minHeight: DesignTokens.size.inlineButton })
-                .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,

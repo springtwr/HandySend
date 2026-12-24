@@ -73,7 +73,7 @@ export struct SaveToGalleryDialog {
         // 关闭/跳过按钮
         Button() {
           Text($r('app.string.gallery_save_skip'))
-            .fontSize(DesignTokens.regularFont.subtitleM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_secondary'))
         }
         .layoutWeight(1)
@@ -99,6 +99,7 @@ export struct SaveToGalleryDialog {
           })
             .width('100%')
             .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .fontSize(DesignTokens.regularFont.bodyM)
             .enabled(!this.saving)
             .onClick((event: ClickEvent, result: SaveButtonOnClickResult) => {
               if (result === SaveButtonOnClickResult.SUCCESS) {

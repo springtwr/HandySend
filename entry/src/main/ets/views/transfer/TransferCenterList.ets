@@ -12,6 +12,7 @@
  */
 
 import { DesignTokens } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { EmptyState } from '../../components/EmptyState';
 import { hasDisplayText } from '../../service/transfer/adapters/SessionAdapter';
@@ -70,9 +71,9 @@ struct TransferActionButton {
 
   build() {
     Button(this.label)
-      .fontSize(DesignTokens.font.bodyS)
+      .controlSize(ControlSize.SMALL)
+      .labelStyle(buttonLabelStyle(DesignTokens.font.bodyS))
       .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-      .labelStyle({ maxLines: 2 })
       .accessibilityText(resolveTextSync(this.getUIContext(), this.label))
       .accessibilityLevel('yes')
       .padding({
@@ -89,6 +90,7 @@ struct TransferActionButton {
       })
       .backgroundColor(this.buttonBackground)
       .fontColor(this.buttonTextColor)
+      .borderRadius(DesignTokens.radius.max)
       .onClick(() => {
         this.onAction();
       })

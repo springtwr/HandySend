@@ -3,6 +3,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
 import {
@@ -199,7 +200,7 @@ export struct DeviceDetailsPage {
                 Button($r('app.string.verify_device_button'))
                   .width('100%')
                   .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-                  .labelStyle({ maxLines: 2 })
+                  .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
                   .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
                   .accessibilityText(this.verifyActionLabel())
                   .backgroundColor($r('app.color.brand_solid'))
@@ -219,7 +220,7 @@ export struct DeviceDetailsPage {
                 $r('app.string.add_favorite_button'))
                 .width('100%')
                 .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-                .labelStyle({ maxLines: 2 })
+                .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
                 .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
                 .accessibilityText(this.favoriteActionLabel())
                 .enabled(this.viewModel.canFavoriteDevice)

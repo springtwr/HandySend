@@ -7,6 +7,7 @@
  */
 import { uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
 import { getHelpPopupWidthVp } from '../../common/PopupLayout';
 import {
   a11yFocusBoxStyle,
@@ -53,9 +54,8 @@ export struct OptionHelpIcon {
               minHeight: DesignTokens.size.thumbSm,
               minWidth: DesignTokens.size.thumbSm
             })
-            .labelStyle({ maxLines: 2 })
+            .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
             .type(ButtonType.Normal)
-            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.brand_text'))
             .backgroundColor(Color.Transparent)
             .borderRadius(0)

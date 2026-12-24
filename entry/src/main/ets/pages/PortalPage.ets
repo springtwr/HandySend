@@ -18,6 +18,7 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
 import { DialogWidthKind, getDialogMaxWidthVp, getSheetLayout, SheetLayout } from '../common/PopupLayout';
@@ -559,9 +560,8 @@ export struct PortalPage {
         Button($r('app.string.portal_cancel'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.card_background'))
           .fontColor($r('app.color.text_primary'))
           .onClick((): void => {
@@ -571,9 +571,8 @@ export struct PortalPage {
         Button($r('app.string.portal_save'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-          .fontSize(DesignTokens.regularFont.bodyM)
           .onClick((): void => {
             this.submitForm();
           })

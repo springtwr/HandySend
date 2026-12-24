@@ -366,8 +366,8 @@ export struct HttpLogsPage {
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
-                  top: DesignTokens.space.tiny,
-                  bottom: DesignTokens.space.tiny
+                  top: DesignTokens.space.sm,
+                  bottom: DesignTokens.space.sm
                 })
                 .responseRegion(a11yVerticalTouchRegion(this.backToBottomHeight, DesignTokens.size.thumbSm))
                 .onAreaChange((_oldValue: Area, newValue: Area) => {

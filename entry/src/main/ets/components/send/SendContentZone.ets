@@ -46,10 +46,9 @@ import {
   clearComponentAccessibilityState
 } from '../../utils/AccessibilityUtil';
 
-// 类型入口磁贴：高度、图标与字号随宽度断点放大，避免宽屏下六格被压成扁条
+// 类型入口磁贴：高度与图标随宽度断点放大，文字沿用密集档辅助字号以匹配网格比例
 const ACTION_TILE_HEIGHT: WidthBreakpointType<number> = new WidthBreakpointType<number>(96, 96, 112, 128);
-const ACTION_ICON_SIZE: WidthBreakpointType<number> = new WidthBreakpointType<number>(24, 28, 32, 32);
-const ACTION_LABEL_FONT: WidthBreakpointType<number> = new WidthBreakpointType<number>(12, 12, 14, 14);
+const ACTION_ICON_SIZE: WidthBreakpointType<number> = new WidthBreakpointType<number>(28, 32, 36, 36);
 
 // 暂存行最小高度（含 40vp 缩略图、最多两行文件名、大小、移除按钮）与行间距（对齐 DesignTokens.space.mini）
 const STAGED_ROW_HEIGHT: number = 48;
@@ -267,7 +266,9 @@ export struct SendContentZone {
             .width('100%')
             .height('100%')
             .iconSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-            .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+            .fontSize(DesignTokens.font.bodyS)
+            .minFontScale(1)
+            .maxFontScale(1)
             .borderRadius(DesignTokens.radius.md)
             .backgroundColor($r('app.color.bg_inset'))
             .iconColor($r('app.color.text_primary'))
@@ -360,7 +361,9 @@ export struct SendContentZone {
             .width('100%')
             .height('100%')
             .iconSize(ACTION_ICON_SIZE.getValue(this.breakpointInfo.widthBreakpoint))
-            .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+            .fontSize(DesignTokens.font.bodyS)
+            .minFontScale(1)
+            .maxFontScale(1)
             .borderRadius(DesignTokens.radius.md)
             .backgroundColor($r('app.color.bg_inset'))
             .iconColor($r('app.color.text_primary'))
@@ -413,7 +416,7 @@ export struct SendContentZone {
         .maxFontScale(1)
         .fontColor([emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary')])
       Text(label)
-        .fontSize(ACTION_LABEL_FONT.getValue(this.breakpointInfo.widthBreakpoint))
+        .fontSize(DesignTokens.font.bodyS)
         .fontColor(emphasized ? $r('app.color.brand_text') : $r('app.color.text_primary'))
         .textAlign(TextAlign.Center)
         .maxLines(2)

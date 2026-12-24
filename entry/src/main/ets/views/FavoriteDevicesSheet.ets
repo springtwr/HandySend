@@ -17,6 +17,7 @@ import {
 } from '@kit.ArkUI';
 import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageMargin } from '../common/Breakpoints';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
@@ -365,9 +366,8 @@ export struct FavoriteDevicesSheet {
           minHeight: DesignTokens.size.thumbSm,
           minWidth: DesignTokens.size.thumbSm
         })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .accessibilityText($r('app.string.multi_select_cancel'))
-        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
@@ -394,10 +394,9 @@ export struct FavoriteDevicesSheet {
           minHeight: DesignTokens.size.thumbSm,
           minWidth: DesignTokens.size.thumbSm
         })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .accessibilityText(this.panelViewModel.allSelected ?
           $r('app.string.multi_select_deselect_all') : $r('app.string.multi_select_all'))
-        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
@@ -420,9 +419,8 @@ export struct FavoriteDevicesSheet {
           minHeight: DesignTokens.size.thumbSm,
           minWidth: DesignTokens.size.thumbSm
         })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .accessibilityText($r('app.string.multi_select_delete_count', this.panelViewModel.selectedCount))
-        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor(this.panelViewModel.selectedCount > 0 ? $r('app.color.danger_text') :
           $r('app.color.text_tertiary'))
         .backgroundColor(Color.Transparent)
@@ -650,9 +648,8 @@ export struct FavoriteDevicesSheet {
           minHeight: DesignTokens.size.thumbSm,
           minWidth: DesignTokens.size.thumbSm
         })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .accessibilityText($r('app.string.a11y_multi_select_enter'))
-        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.brand_text'))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)

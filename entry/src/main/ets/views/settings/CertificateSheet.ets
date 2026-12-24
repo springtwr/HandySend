@@ -1,4 +1,5 @@
 import { DesignTokens } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { getPageMargin } from '../../common/Breakpoints';
 import { getPageScrollBarState } from '../../common/ScrollBarUtil';
@@ -175,11 +176,10 @@ export struct CertificateSheet {
         Button($r('app.string.reset_certificate_button'))
           .width('100%')
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText(this.resetCertificateLabel())
-          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.danger_bg'))
           .fontColor($r('app.color.danger_text'))
           .borderRadius(DesignTokens.radius.max)

@@ -19,6 +19,7 @@ import { ComponentContent, PromptAction, promptAction } from '@kit.ArkUI';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { DIALOG_WIDTH_COMPACT_VP, DIALOG_WIDTH_STANDARD_VP } from '../common/PopupLayout';
 import { announceForAccessibility, announceResource } from '../utils/AccessibilityUtil';
 
@@ -343,7 +344,7 @@ function buildPinDialog(params: PinParams) {
       Button($r('app.string.dialog_cancel'))
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
@@ -357,7 +358,7 @@ function buildPinDialog(params: PinParams) {
       Button($r('app.string.dialog_confirm'))
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
@@ -394,7 +395,7 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
       Button($r('app.string.close_confirm_exit'))
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
@@ -407,7 +408,7 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
       Button($r('app.string.close_confirm_continue'))
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
@@ -448,7 +449,7 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
       Button(params.cancelLabel)
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
@@ -461,7 +462,7 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
       Button(params.confirmLabel)
         .layoutWeight(1)
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .labelStyle({ maxLines: 2 })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
         .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)

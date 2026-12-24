@@ -6,6 +6,7 @@ import { ShareLinkViewModel } from '../viewmodel/ShareLinkViewModel';
 import { WebAccessEntryCard } from '../views/WebAccessEntryCard';
 import { WebQrCodeCard } from '../views/WebQrCodeCard';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from '../components/NoticeBanner';
@@ -231,10 +232,9 @@ export struct ShareLinkPage {
     Button(label)
       .width('100%')
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .labelStyle({ maxLines: 2 })
+      .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
       .accessibilityText(label)
       .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.danger_solid'))
       .borderRadius(DesignTokens.radius.max)
@@ -248,10 +248,9 @@ export struct ShareLinkPage {
     Button(label)
       .width('100%')
       .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-      .labelStyle({ maxLines: 2 })
+      .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
       .accessibilityText(label)
       .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
-      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_on_color'))
       .backgroundColor($r('app.color.brand_solid'))
       .borderRadius(DesignTokens.radius.max)

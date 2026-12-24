@@ -68,6 +68,8 @@
 - 主要操作按钮（通知横幅、任务卡动作、服务启停、浮层按钮）采用紧凑视觉高度（如 `DesignTokens.size.inlineButton` 与组件基准），
   使用 `constraintSize({ minHeight })`、自适应内边距与两行文案，不因大字体固定裁切；热区按实测尺寸生成且不小于视觉尺寸，
   尽量接近 `DesignTokens.size.thumbSm`，纵向受限时向左右空白扩展。
+- 带 `labelStyle` 的 Button 在 `labelStyle.font` 中显式使用当前响应式字号（统一经 `buttonLabelStyle` 构造），避免 Button 默认 16fp label 字体覆盖字号 token；
+  紧凑操作按钮（通知横幅、任务卡动作、服务启停）使用 `ControlSize.SMALL` 与对应 `bodyS` 字号，标准通栏与弹窗按钮使用 `regularFont.bodyM`。
 - 图标按钮以图标本体直接参与布局并保持原有间距，交互图标视觉尺寸固定不随系统字体缩放；热区以图标为中心对称扩展，不得与相邻控件热区重叠（保留可见间隔），也不得侵入相邻文本入口；焦点框跟随视觉控件。
 - 整行点击的开关行由整行承接热区；非整行点击的 Toggle 以 `responseRegion` 扩展命中范围并保持视觉位置不变；
   密集单行信息行（整行可点击查看全文、可长按复制）按行边界作为交互热区，不向相邻行扩展以防重叠误触；独立设置项长值行保持 `DesignTokens.size.thumbSm` 最小行高。
@@ -82,7 +84,8 @@
   启用 `fontSizeScale: "followSystem"` 与 `fontSizeMaxScale: "1.75"`；配置进入构建产物，设备端系统字体档位切换的实时生效与页面回归作为设备大字体走查项验证。
   构建与配置说明见 [BUILD.md](../BUILD.md) §10.3。
 - 响应式字号在 `common/Typography.ets` 定义三档显示档（手机、`TYPOGRAPHY_TABLET_MIN_SHORT_SIDE_VP` 平板档与 `TYPOGRAPHY_LARGE_MIN_SHORT_SIDE_VP` 大屏档；2in1 按窗口宽度分档），
-  并提供密集档 `DesignTokens.font` 与常规档 `DesignTokens.regularFont` 两套 token：常规档在密集档基础上 `subtitleL/M/S`、`bodyL/M/S`、`captionM` 各 +1fp，标题仅随显示档微调，图标与展示字形固定。
+  并提供密集档 `DesignTokens.font` 与常规档 `DesignTokens.regularFont` 两套 token：平板与大屏常规档在密集档基础上 `subtitleL/M/S`、`bodyL/M/S`、`captionM` 各 +1fp，
+  手机档常规与密集同档（较原始基准正文/辅助/说明 +1fp）；标题仅随显示档微调，图标与展示字形固定。
 - 主页面在窗口尺寸变化时经 `TypographyStore.syncTypographyForWindow` 同步显示档，仅档位变化时更新 `@ObservedV2`/`@Trace` 字号 token；旋转、折叠与自由窗口缩放后自动跨档。
   系统 `followSystem` 与 `fontSizeMaxScale` 在显示档字号之上继续生效；图标使用 `DesignTokens.size.*` 与 `font.iconInline/iconXs` 等固定尺寸 token 并限制字体缩放，不随文字分档膨胀。
 - 页面按内容密度选用字号：密集档用于发送页、任务卡片、接收历史、会话文件清单、诊断日志、设备卡片、紧凑通知横幅、主页面拖拽悬停提示与各类徽标等紧凑内容；

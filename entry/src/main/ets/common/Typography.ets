@@ -124,10 +124,13 @@ function denseTokensForTier(tier: TypographyTier): FontTokenValues {
   return phoneTokens;
 }
 
-/** 计算指定显示档与页面密度档的完整字号 token 集合；常规档在密集档基础上正文/辅助/说明再 +1fp。 */
+/**
+ * 计算指定显示档与页面密度档的完整字号 token 集合：
+ * 手机档常规与密集同档（较原始基准正文/辅助/说明 +1fp）；平板与大屏常规档在密集档基础上 7 个文本 token 各 +1fp。
+ */
 export function fontTokensFor(tier: TypographyTier, density: TypographyDensity): FontTokenValues {
   let tokens: FontTokenValues = denseTokensForTier(tier);
-  if (density === TypographyDensity.REGULAR) {
+  if (density === TypographyDensity.REGULAR && tier !== TypographyTier.PHONE) {
     tokens.subtitleL += 1;
     tokens.subtitleM += 1;
     tokens.subtitleS += 1;
@@ -137,6 +140,23 @@ export function fontTokensFor(tier: TypographyTier, density: TypographyDensity):
     tokens.captionM += 1;
   }
   return tokens;
+}
+
+/**
+ * 多行按钮标签样式：在 labelStyle 内显式指定字号与 Medium 字重，避免 Button 默认 label 字体（16fp）
+ * 覆盖业务字号 token；最大两行供系统大字体或窄宽按钮换行。
+ */
+export function buttonLabelStyle(fontSize: number): LabelStyle {
+  let style: LabelStyle = {
+    maxLines: 2,
+    font: {
+      size: fontSize,
+      weight: FontWeight.Medium,
+      style: FontStyle.Normal,
+      family: 'HarmonyOS Sans'
+    }
+  };
+  return style;
 }
 
 /** 响应式字号 token 容器：@Trace 字段变化驱动读取该 token 的组件刷新。 */

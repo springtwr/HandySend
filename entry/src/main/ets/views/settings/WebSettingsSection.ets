@@ -1,5 +1,6 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
 import { getPageMargin } from '../../common/Breakpoints';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { WebPortError, isEligibleWebInterface } from '../../model/WebAddress';
@@ -438,11 +439,10 @@ export struct WebSettingsSection {
         Button($r('app.string.refresh'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.refresh'))
-          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.brand_text'))
           .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
@@ -454,11 +454,10 @@ export struct WebSettingsSection {
         Button($r('app.string.save'))
           .layoutWeight(1)
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .type(ButtonType.Normal)
           .accessibilityText($r('app.string.save'))
-          .fontSize(DesignTokens.regularFont.bodyM)
           .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)

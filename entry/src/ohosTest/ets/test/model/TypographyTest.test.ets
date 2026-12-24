@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@ohos/hypium'
 import {
+  buttonLabelStyle,
   FontTokenValues,
   fontTokensFor,
   resolveTypographyTier,
@@ -34,7 +35,7 @@ const PHONE_DENSE_TOKENS: FontTokenValues = {
 }
 const PHONE_REGULAR_TOKENS: FontTokenValues = {
   displayS: 36, iconInline: 20, iconXs: 12, titleM: 24, titleS: 20,
-  subtitleL: 20, subtitleM: 18, subtitleS: 16, bodyL: 18, bodyM: 16, bodyS: 14, captionM: 12
+  subtitleL: 19, subtitleM: 17, subtitleS: 15, bodyL: 17, bodyM: 15, bodyS: 13, captionM: 11
 }
 const TABLET_DENSE_TOKENS: FontTokenValues = {
   displayS: 36, iconInline: 20, iconXs: 12, titleM: 25, titleS: 21,
@@ -127,11 +128,32 @@ export default function TypographyTest() {
         LARGE_REGULAR_TOKENS)
     })
 
+    it('matrix_phoneRegularMatchesDenseOthersAddOne', 0, () => {
+      let tiers: Array<TypographyTier> = [
+        TypographyTier.PHONE, TypographyTier.TABLET, TypographyTier.LARGE
+      ]
+      for (let i = 0; i < tiers.length; i++) {
+        let dense: FontTokenValues = fontTokensFor(tiers[i], TypographyDensity.DENSE)
+        let regular: FontTokenValues = fontTokensFor(tiers[i], TypographyDensity.REGULAR)
+        let delta: number = tiers[i] === TypographyTier.PHONE ? 0 : 1
+        expect(regular.bodyL - dense.bodyL).assertEqual(delta)
+        expect(regular.bodyM - dense.bodyM).assertEqual(delta)
+        expect(regular.bodyS - dense.bodyS).assertEqual(delta)
+        expect(regular.captionM - dense.captionM).assertEqual(delta)
+        expect(regular.subtitleL - dense.subtitleL).assertEqual(delta)
+        expect(regular.subtitleM - dense.subtitleM).assertEqual(delta)
+        expect(regular.subtitleS - dense.subtitleS).assertEqual(delta)
+        expect(regular.titleM).assertEqual(dense.titleM)
+        expect(regular.titleS).assertEqual(dense.titleS)
+        expect(regular.displayS).assertEqual(dense.displayS)
+      }
+    })
+
     it('responsiveFontTokens_constructorAndApply', 0, () => {
       let tokens: ResponsiveFontTokens = new ResponsiveFontTokens(TypographyDensity.REGULAR)
-      expect(tokens.subtitleL).assertEqual(20)
-      expect(tokens.bodyM).assertEqual(16)
-      expect(tokens.captionM).assertEqual(12)
+      expect(tokens.subtitleL).assertEqual(19)
+      expect(tokens.bodyM).assertEqual(15)
+      expect(tokens.captionM).assertEqual(11)
       tokens.apply(fontTokensFor(TypographyTier.LARGE, TypographyDensity.DENSE))
       expect(tokens.titleM).assertEqual(26)
       expect(tokens.subtitleL).assertEqual(21)
@@ -139,17 +161,27 @@ export default function TypographyTest() {
       expect(tokens.captionM).assertEqual(13)
     })
 
+    it('buttonLabelStyle_setsFontAndMaxLines', 0, () => {
+      let style: LabelStyle = buttonLabelStyle(13)
+      expect(style.maxLines).assertEqual(2)
+      expect(style.font !== undefined).assertTrue()
+      if (style.font !== undefined) {
+        expect(typeof style.font.size === 'number' && style.font.size === 13).assertTrue()
+        expect(style.font.weight).assertEqual(FontWeight.Medium)
+      }
+    })
+
     it('typographyStore_firstSameTierAndCrossTierSync', 0, () => {
       expect(syncTypographyForWindow('phone', 360, 780)).assertEqual(TypographyTier.PHONE)
       expect(currentTypographyTier()).assertEqual(TypographyTier.PHONE)
       expect(DesignTokens.font.subtitleL).assertEqual(19)
       expect(DesignTokens.font.bodyM).assertEqual(15)
-      expect(DesignTokens.regularFont.subtitleL).assertEqual(20)
-      expect(DesignTokens.regularFont.bodyM).assertEqual(16)
+      expect(DesignTokens.regularFont.subtitleL).assertEqual(19)
+      expect(DesignTokens.regularFont.bodyM).assertEqual(15)
       // 同档窗口变化不跨档，保持手机档字号
       expect(syncTypographyForWindow('phone', 400, 800)).assertEqual(TypographyTier.PHONE)
       expect(DesignTokens.font.bodyM).assertEqual(15)
-      expect(DesignTokens.regularFont.bodyM).assertEqual(16)
+      expect(DesignTokens.regularFont.bodyM).assertEqual(15)
       // 跨到平板档：两套 token 同步更新
       expect(syncTypographyForWindow('tablet', 800, 1280)).assertEqual(TypographyTier.TABLET)
       expect(currentTypographyTier()).assertEqual(TypographyTier.TABLET)
@@ -168,7 +200,7 @@ export default function TypographyTest() {
       // 窄屏回落手机档并复位全局 token
       expect(syncTypographyForWindow('tablet', 500, 900)).assertEqual(TypographyTier.PHONE)
       expect(DesignTokens.font.bodyM).assertEqual(15)
-      expect(DesignTokens.regularFont.bodyM).assertEqual(16)
+      expect(DesignTokens.regularFont.bodyM).assertEqual(15)
     })
   })
 }

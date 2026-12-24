@@ -371,7 +371,8 @@ export struct MoreSettingsSection {
         })
           .width('100%')
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
+          // 与设备详情「验证设备」按钮保持一致的蓝底白字与常规档正文字号
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_on_color'))
           .iconColor($r('app.color.text_on_color'))
           .backgroundColor($r('app.color.brand_solid'))

@@ -14,6 +14,7 @@
  */
 
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import {
   a11yExpandedTouchRegion,
   a11yFocusBoxStyle,
@@ -335,24 +336,23 @@ export struct NoticeBanner {
       .id(this.dismissId)
   }
 
-  /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色，紧凑胶囊视觉。 */
+  /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色，紧凑文字动作样式。 */
   @Builder
   secondaryAction() {
     if (this.secondaryText !== undefined) {
       Button(this.secondaryText)
-        .fontSize(DesignTokens.font.bodyS)
-        .fontWeight(FontWeight.Medium)
+        .controlSize(ControlSize.SMALL)
+        .labelStyle(buttonLabelStyle(DesignTokens.font.bodyS))
         .constraintSize({
           minHeight: DesignTokens.size.inlineButton,
           minWidth: DesignTokens.size.inlineButton
         })
-        .labelStyle({ maxLines: 2 })
         .fontColor(noticeBannerTextColor(this.tone))
         .backgroundColor(Color.Transparent)
         .borderRadius(0)
         .padding({
-          left: DesignTokens.space.xxs,
-          right: DesignTokens.space.xxs,
+          left: DesignTokens.space.tiny,
+          right: DesignTokens.space.tiny,
           top: DesignTokens.space.xxs,
           bottom: DesignTokens.space.xxs
         })
@@ -381,19 +381,18 @@ export struct NoticeBanner {
   primaryAction() {
     if (this.primaryText !== undefined) {
       Button(this.primaryText)
-        .fontSize(DesignTokens.font.bodyS)
-        .fontWeight(FontWeight.Medium)
+        .controlSize(ControlSize.SMALL)
+        .labelStyle(buttonLabelStyle(DesignTokens.font.bodyS))
         .constraintSize({
           minHeight: DesignTokens.size.inlineButton,
           minWidth: DesignTokens.size.inlineButton
         })
-        .labelStyle({ maxLines: 2 })
         .fontColor(noticeBannerTextColor(this.tone))
         .backgroundColor(noticeBannerSoftBgColor(this.tone))
         .borderRadius(DesignTokens.radius.max)
         .padding({
-          left: DesignTokens.space.xxs,
-          right: DesignTokens.space.xxs,
+          left: DesignTokens.space.tiny,
+          right: DesignTokens.space.tiny,
           top: DesignTokens.space.xxs,
           bottom: DesignTokens.space.xxs
         })

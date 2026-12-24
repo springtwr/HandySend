@@ -25,6 +25,7 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
 import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
 import {
@@ -968,7 +969,7 @@ export struct SessionDetailPage {
             Button($r('app.string.history_open_directory'))
               .layoutWeight(1)
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-              .labelStyle({ maxLines: 2 })
+              .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
               .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
               .accessibilityText($r('app.string.history_open_directory'))
               .backgroundColor($r('app.color.bg_inset'))
@@ -981,7 +982,7 @@ export struct SessionDetailPage {
           Button($r('app.string.session_file_open_with_app'))
             .layoutWeight(1)
             .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-            .labelStyle({ maxLines: 2 })
+            .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
             .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
             .accessibilityText($r('app.string.session_file_open_with_app'))
             .backgroundColor($r('app.color.brand_solid'))
@@ -998,7 +999,7 @@ export struct SessionDetailPage {
         Button($r('app.string.open_link'))
           .width('100%')
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .labelStyle({ maxLines: 2 })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
           .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
           .accessibilityText($r('app.string.open_link'))
           .margin({ top: DesignTokens.space.sm })
