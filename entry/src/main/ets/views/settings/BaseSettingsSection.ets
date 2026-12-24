@@ -213,58 +213,46 @@ export struct BaseSettingsSection {
           .layoutWeight(1)
 
         Row({ space: DesignTokens.space.sm }) {
-          // 两个图标按钮各用 48×48 布局容器承接热区，避免相邻 responseRegion 重叠
-          Row() {
-            SymbolGlyph($r('sys.symbol.shuffle'))
-              .fontSize(DesignTokens.font.subtitleL)
-              .fontColor([$r('app.color.text_primary')])
-              .accessibilityLevel('no')
-          }
-          .width(DesignTokens.size.thumbSm)
-          .height(DesignTokens.size.thumbSm)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .accessibilityGroup(true)
-          .accessibilityText($r('app.string.alias_random_action'))
-          .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .accessibilityLevel('yes')
-          .focusBox(a11yFocusBoxStyle())
-          .onKeyEvent((event: KeyEvent): void => {
-            handleKeyboardActivation(event, this, 'settings_alias_random_btn', (): void => {
+          // 图标直接参与布局且固定视觉尺寸；热区以图标为中心向上下行高与左右间隙对称扩展
+          SymbolGlyph($r('sys.symbol.shuffle'))
+            .fontSize(DesignTokens.size.iconMd)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_primary')])
+            .responseRegion({ x: -5, y: -15, width: 28, height: DesignTokens.size.thumbSm })
+            .accessibilityText($r('app.string.alias_random_action'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityLevel('yes')
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'settings_alias_random_btn', (): void => {
+                this.randomizeAliasAction();
+              });
+            })
+            .onClick(() => {
               this.randomizeAliasAction();
-            });
-          })
-          .onClick(() => {
-            this.randomizeAliasAction();
-          })
-          .focusable(true)
-          .id('settings_alias_random_btn')
+            })
+            .focusable(true)
+            .id('settings_alias_random_btn')
 
-          Row() {
-            SymbolGlyph($r('sys.symbol.computer_fill'))
-              .fontSize(DesignTokens.font.subtitleL)
-              .fontColor([$r('app.color.text_primary')])
-              .accessibilityLevel('no')
-          }
-          .width(DesignTokens.size.thumbSm)
-          .height(DesignTokens.size.thumbSm)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .accessibilityGroup(true)
-          .accessibilityText($r('app.string.alias_system_action'))
-          .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .accessibilityLevel('yes')
-          .focusBox(a11yFocusBoxStyle())
-          .onKeyEvent((event: KeyEvent): void => {
-            handleKeyboardActivation(event, this, 'settings_alias_system_btn', (): void => {
+          SymbolGlyph($r('sys.symbol.computer_fill'))
+            .fontSize(DesignTokens.size.iconMd)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_primary')])
+            .responseRegion({ x: -5, y: -15, width: 28, height: DesignTokens.size.thumbSm })
+            .accessibilityText($r('app.string.alias_system_action'))
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityLevel('yes')
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'settings_alias_system_btn', (): void => {
+                this.useSystemAliasAction();
+              });
+            })
+            .onClick(() => {
               this.useSystemAliasAction();
-            });
-          })
-          .onClick(() => {
-            this.useSystemAliasAction();
-          })
-          .focusable(true)
-          .id('settings_alias_system_btn')
+            })
+            .focusable(true)
+            .id('settings_alias_system_btn')
 
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.viewModel.customAlias || this.getDefaultAlias())

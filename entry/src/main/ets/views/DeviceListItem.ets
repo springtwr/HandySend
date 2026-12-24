@@ -121,7 +121,7 @@ export struct DeviceListItem {
             .width('100%')
             .id('send_device_alias')
 
-          // 操作区占用 48×48 容器后剩余宽度变窄，徽标行允许换行且单徽标单行省略
+          // 徽标行允许换行且单徽标单行省略，窄屏/大字体下保持完整
           Flex({
             wrap: FlexWrap.Wrap,
             space: {
@@ -144,63 +144,51 @@ export struct DeviceListItem {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        // 收藏与信息按钮各用 48×48 布局容器承接热区，焦点框居中且相邻热区不重叠
-        Row() {
+        // 图标直接参与布局；热区以图标为中心对称扩展，中心距 36vp 时保留 2vp 间隔
+        Row({ space: DesignTokens.space.sm }) {
           if (this.canFavorite()) {
-            Row() {
-              SymbolGlyph(
-                this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
-                .fontSize(DesignTokens.size.iconSm)
-                .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
-                  $r('app.color.text_secondary')])
-                .accessibilityLevel('no')
-            }
-            .width(DesignTokens.size.thumbSm)
-            .height(DesignTokens.size.thumbSm)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .accessibilityGroup(true)
+            SymbolGlyph(
+              this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+              .fontSize(DesignTokens.size.iconSm)
+              .maxFontScale(1)
+              .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
+                $r('app.color.text_secondary')])
+              .responseRegion({ x: -5, y: -12, width: 34, height: DesignTokens.size.thumbSm })
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText(this.favoriteLabel())
+              .accessibilityLevel('yes')
+              .focusBox(a11yFocusBoxStyle())
+              .onKeyEvent((event: KeyEvent): void => {
+                handleKeyboardActivation(event, this, 'send_device_favorite', (): void => {
+                  this.viewModel.toggleFavorite(this.device.item);
+                });
+              })
+              .onClick(() => {
+                this.viewModel.toggleFavorite(this.device.item);
+              })
+              .focusable(true)
+              .id('send_device_favorite')
+          }
+
+          SymbolGlyph($r('sys.symbol.info_circle'))
+            .fontSize(DesignTokens.size.iconSm)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+            .responseRegion({ x: -5, y: -12, width: 34, height: DesignTokens.size.thumbSm })
             .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .accessibilityText(this.favoriteLabel())
+            .accessibilityText(this.deviceDetailsLabel())
             .accessibilityLevel('yes')
             .focusBox(a11yFocusBoxStyle())
             .onKeyEvent((event: KeyEvent): void => {
-              handleKeyboardActivation(event, this, 'send_device_favorite', (): void => {
-                this.viewModel.toggleFavorite(this.device.item);
+              handleKeyboardActivation(event, this, 'send_device_info', (): void => {
+                this.onInfo(this.device);
               });
             })
             .onClick(() => {
-              this.viewModel.toggleFavorite(this.device.item);
+              this.onInfo(this.device);
             })
             .focusable(true)
-            .id('send_device_favorite')
-          }
-
-          Row() {
-            SymbolGlyph($r('sys.symbol.info_circle'))
-              .fontSize(DesignTokens.size.iconSm)
-              .fontColor([$r('app.color.text_secondary')])
-              .accessibilityLevel('no')
-          }
-          .width(DesignTokens.size.thumbSm)
-          .height(DesignTokens.size.thumbSm)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .accessibilityGroup(true)
-          .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .accessibilityText(this.deviceDetailsLabel())
-          .accessibilityLevel('yes')
-          .focusBox(a11yFocusBoxStyle())
-          .onKeyEvent((event: KeyEvent): void => {
-            handleKeyboardActivation(event, this, 'send_device_info', (): void => {
-              this.onInfo(this.device);
-            });
-          })
-          .onClick(() => {
-            this.onInfo(this.device);
-          })
-          .focusable(true)
-          .id('send_device_info')
+            .id('send_device_info')
         }
         .alignItems(VerticalAlign.Center)
       }

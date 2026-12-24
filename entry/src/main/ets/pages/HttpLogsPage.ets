@@ -29,6 +29,7 @@ import { getStringSyncFromContext } from '../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
 import {
   a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
   announceResource,
   cancelFocusRequests,
   clearComponentAccessibilityState,
@@ -53,6 +54,8 @@ export struct HttpLogsPage {
   private scroller: Scroller = new Scroller()
   // 是否处于「跟随最新」模式：默认跟随；用户上滑脱离底部即暂停
   @Local isFollowing: boolean = true
+  // 「回到底部」浮层按钮实测高度（vp）：按实测高度向上下扩展热区
+  @Local private backToBottomHeight: number = 0
   // 日志设置弹层
   @Local showLogSettings: boolean = false
   // 新传输直达详情前的弹层收起：本页只处理日志设置半模态
@@ -361,10 +364,15 @@ export struct HttpLogsPage {
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
-                  top: DesignTokens.space.sm,
-                  bottom: DesignTokens.space.sm
+                  top: DesignTokens.space.tiny,
+                  bottom: DesignTokens.space.tiny
                 })
-                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .responseRegion(a11yVerticalTouchRegion(this.backToBottomHeight, DesignTokens.size.thumbSm))
+                .onAreaChange((_oldValue: Area, newValue: Area) => {
+                  if (typeof newValue.height === 'number' && this.backToBottomHeight !== newValue.height) {
+                    this.backToBottomHeight = newValue.height;
+                  }
+                })
                 .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .shadow(ShadowStyle.OUTER_DEFAULT_SM)

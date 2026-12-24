@@ -19,6 +19,7 @@ import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/Over
 import { getStringSync } from '../../utils/ResourceUtil';
 import {
   a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
   cancelFocusRequests,
   clearComponentAccessibilityState,
   handleKeyboardActivation
@@ -41,6 +42,8 @@ export struct SessionHeader {
   @Param peerFingerprint: string = ''
   // 指纹弹窗内容区可用宽度（vp，由内容文本 onAreaChange 获取，用于判定单行/多行对齐）
   @Local fingerprintContentWidth: number = 0
+  // 指纹行实测高度（vp）：热区借助上下留白对称扩展
+  @Local private fingerprintRowHeight: number = 0
   private fingerprintDialogId: number = -1
   // 新传输直达详情前的弹层收起：关闭本组件打开的指纹弹窗
   private overlayCloseCallback: () => void = (): void => {
@@ -192,7 +195,7 @@ export struct SessionHeader {
           .fontSize(DesignTokens.font.subtitleM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(2)
+          .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if (hasDisplayText(this.sourceLabel) || this.display.badges.length > 0) {
@@ -222,9 +225,14 @@ export struct SessionHeader {
               .layoutWeight(1)
           }
           .width('100%')
-          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .margin({ top: DesignTokens.space.tiny })
           .alignItems(VerticalAlign.Center)
+          .responseRegion(a11yVerticalTouchRegion(this.fingerprintRowHeight, 36))
+          .onAreaChange((_oldValue: Area, newValue: Area) => {
+            if (typeof newValue.height === 'number' && this.fingerprintRowHeight !== newValue.height) {
+              this.fingerprintRowHeight = newValue.height;
+            }
+          })
           .accessibilityGroup(true)
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .accessibilityText(this.fingerprintRowLabel())

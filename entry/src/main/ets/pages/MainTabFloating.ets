@@ -850,7 +850,7 @@ struct MainTabFloating {
 
   /**
    * 重枚举本地网卡：SoftAP（热点）与次要 STA 不产生网络连接事件，系统的网络变化监听
-   * 覆盖不到开关热点，故停留在发送页或设置页时主动刷新一次接口列表与警告状态。
+   * 覆盖不到开关热点，故停留在发送页或设置页时主动刷新一次接口列表与服务状态（本地网络警告仅发送页展示）。
    */
   private refreshLocalInterfacesIfHomeVisible(): void {
     if (!this.firstFrameContentReady || (this.currentTabIndex !== 0 && this.currentTabIndex !== 2)) {

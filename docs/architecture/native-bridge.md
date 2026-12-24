@@ -329,7 +329,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 
 `tap*` 存在歧义：既可能是 OpenVPN 等隧道接口，也可能是 StratoVirt 虚拟机在宿主侧的二层网卡。当前一律归 `vpn` 并默认启用；宿主侧 tap 若无 IPv4 地址不会被枚举，Host-Only 等模式给宿主侧分配了 IPv4 时才会出现。真实鸿蒙 PC 的接口命名尚未实测。
 
-三个页面（发送/接收/设置）统一显示网络警告横幅：`noWifiWarning`（无 WiFi/以太网物理接口）优先于 `allInterfacesDisabled`（用户关闭了所有接口）。
+发送页统一显示网络警告横幅：`noWifiWarning`（无 WiFi/以太网物理接口）优先于 `allInterfacesDisabled`（用户关闭了所有接口）；设置页不重复渲染同一警告。
 
 ### IPv6 现状
 

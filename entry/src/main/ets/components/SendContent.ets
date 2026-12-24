@@ -71,13 +71,13 @@ const WIDE_LAYOUT_TRANSITION_MS: number = 220;
 
 // 连接警告横幅文案：短标题 + 一句说明
 interface ConnectionWarningCopy {
-  // 警告种类 episode key：仅语义相同的警告在发送页与设置页之间共享
+  // 警告种类 episode key：发送页为本地网络警告唯一展示入口，各警告按 key 独立去重
   key: string
   title: ResourceStr
   body: ResourceStr
 }
 
-// 发送页专用的连接警告 key（不含与设置页共享的本地网络两个 key）
+// 发送页专用的连接警告 key（不含本地网络警告的两个 key）
 const SEND_PRIVATE_WARNING_KEYS: Array<string> = [
   'send_wifi_off_lan_and_mta',
   'send_mta_wifi_off_standalone',
@@ -376,8 +376,8 @@ export struct SendContent {
     return warning !== undefined ? warning.key : '';
   }
 
-  // 以当前实际展示的优先级警告 key 为准结束发送页专用旧 episode；
-  // 共享 key 仅在设置页同口径条件也不再展示时清理，避免误清设置页仍在显示的警告
+  // 发送页是本地网络警告唯一展示入口：发送页专用 key 按当前展示优先级结束；
+  // 本地网络 key 按各自底层展示条件清理，被更高优先级互传警告抢占展示时不误清，条件消失后可重新播报
   private clearInactiveConnectionWarningEpisodes(): void {
     let activeKey: string = this.connectionWarningKey();
     for (let i = 0; i < SEND_PRIVATE_WARNING_KEYS.length; i++) {
@@ -386,12 +386,12 @@ export struct SendContent {
       }
     }
     if (activeKey !== 'network_no_wifi' &&
-      !(this.viewModel.noWifiWarning && this.viewModel.serverReady)) {
+      !(this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady)) {
       endNoticeEpisode('network_no_wifi');
     }
     if (activeKey !== 'network_all_interfaces_disabled' &&
-      !(!this.viewModel.noWifiWarning && this.viewModel.allInterfacesDisabled &&
-        this.viewModel.serverReady)) {
+      !(this.viewModel.localSendEnabled && !this.viewModel.noWifiWarning &&
+        this.viewModel.allInterfacesDisabled && this.viewModel.serverReady)) {
       endNoticeEpisode('network_all_interfaces_disabled');
     }
   }
@@ -1482,7 +1482,7 @@ export struct SendContent {
         title: this.connectionWarningTitle(),
         bodyText: this.connectionWarningBody(),
         announceOnAppear: true,
-        // 按警告种类使用独立 episode key；语义相同的本地网络警告与设置页共享
+        // 按警告种类使用独立 episode key，发送页作为本地网络警告唯一展示入口
         announceKey: this.connectionWarningKey()
       })
         .margin({ top: DesignTokens.space.md })

@@ -15,6 +15,7 @@
 
 import { DesignTokens } from '../common/DesignTokens';
 import {
+  a11yExpandedTouchRegion,
   a11yFocusBoxStyle,
   announceForAccessibility,
   clearComponentAccessibilityState,
@@ -29,13 +30,37 @@ export enum NoticeBannerTone {
   info
 }
 
-// 三段式标题行图标字号与标题文字一致；紧凑单行结构图标适当放大
-const NOTICE_ICON_SIZE: number = DesignTokens.font.bodyM;
-const NOTICE_COMPACT_ICON_SIZE: number = DesignTokens.font.iconInline;
-// 标题行图标容器最小高度（vp）：文字随系统字号增长时不再用固定行高裁切
-const NOTICE_TITLE_MIN_HEIGHT: number = DesignTokens.font.iconInline;
-// 说明行缩进到标题左缘：图标宽度 + 图标与标题间距
-const NOTICE_TEXT_INDENT: number = NOTICE_ICON_SIZE + DesignTokens.space.inner;
+// 操作按钮采用紧凑胶囊视觉高度，热区向卡片留白与操作行间距扩展
+const NOTICE_ACTION_TOUCH_HEIGHT: number = 44;
+const NOTICE_ACTION_TOUCH_WIDTH: number = 40;
+const NOTICE_ACTION_SINGLE_TOUCH_WIDTH: number = DesignTokens.size.thumbSm;
+// 双操作并排时操作行间隔 8vp，单侧最多外扩 3vp 以保留 2vp 热区间隔
+const NOTICE_ACTION_DUAL_MAX_EXPAND_X: number = 3;
+// 三段式无正文时操作行紧邻标题行，只向下借卡片底部留白，不向上侵入关闭按钮热区
+const NOTICE_ACTION_NO_BODY_BOTTOM_EXPAND: number = 8;
+
+/** 计算横幅操作按钮的居中/非对称热区：无正文三段式限制上扩，双操作限制横向扩展。 */
+export function resolveNoticeActionTouchRegion(visualWidth: number, visualHeight: number,
+  hasBody: boolean, compactLayout: boolean, dualActions: boolean): Rectangle {
+  let expandX: number = 0;
+  if (dualActions) {
+    expandX = Math.min(NOTICE_ACTION_DUAL_MAX_EXPAND_X,
+      Math.max(0, (NOTICE_ACTION_TOUCH_WIDTH - visualWidth) / 2));
+  } else {
+    expandX = Math.max(0, (NOTICE_ACTION_SINGLE_TOUCH_WIDTH - visualWidth) / 2);
+  }
+  let expandTop: number = 0;
+  let expandBottom: number = 0;
+  let desiredVertical: number = Math.max(0, NOTICE_ACTION_TOUCH_HEIGHT - visualHeight);
+  if (!hasBody && !compactLayout) {
+    expandBottom = Math.min(NOTICE_ACTION_NO_BODY_BOTTOM_EXPAND, desiredVertical);
+  } else {
+    expandTop = desiredVertical / 2;
+    expandBottom = desiredVertical / 2;
+  }
+  return a11yExpandedTouchRegion(visualWidth, visualHeight, expandX, expandTop, expandBottom);
+}
+
 // 稳定 key 的已播记录：同一持久警告 episode 集中在一个可见横幅播报；
 // 由调用方在警告条件真正消失时显式结束 episode，避免 UI 重建/多实例导致重复或漏抑制
 const lastAnnouncedByKey: Map<string, string> = new Map<string, string>();
@@ -135,6 +160,11 @@ export struct NoticeBanner {
   @Local private isBannerVisible: boolean = false
   // 本实例上次播报内容签名：同一实例内容重复触发/文本不变时不重复
   @Local private lastAnnouncedText: string = ''
+  // 主/次按钮实测视觉尺寸（vp）：随大字体增长时动态扩大热区，避免固定热区缩小可点范围
+  @Local private primaryButtonWidth: number = 0
+  @Local private primaryButtonHeight: number = 0
+  @Local private secondaryButtonWidth: number = 0
+  @Local private secondaryButtonHeight: number = 0
 
   @Monitor('title', 'bodyText', 'hintText', 'announceOnAppear', 'announceKey')
   onAnnounceInputsChanged(): void {
@@ -200,16 +230,38 @@ export struct NoticeBanner {
     return !this.dismissible && this.secondaryText === undefined;
   }
 
+  /** 三段式标题行图标字号：与标题文字一致并随字体分档更新。 */
+  private noticeIconSize(): number {
+    return DesignTokens.font.bodyM;
+  }
+
+  /** 标题行图标容器最小高度（vp）：适配系统字体增长，避免固定行高裁切。 */
+  private noticeTitleMinHeight(): number {
+    return DesignTokens.font.iconInline;
+  }
+
+  /** 说明行缩进到标题左缘：图标宽度 + 图标与标题间距。 */
+  private noticeTextIndent(): number {
+    return this.noticeIconSize() + DesignTokens.space.inner;
+  }
+
+  /** 操作按钮热区：按实测尺寸扩展，并适配单/双操作与有无正文的安全留白。 */
+  private actionTouchRegion(buttonWidth: number, buttonHeight: number): Rectangle {
+    let dualActions: boolean = this.secondaryText !== undefined && this.primaryText !== undefined;
+    return resolveNoticeActionTouchRegion(buttonWidth, buttonHeight, this.hasBody(),
+      this.useCompactLayout(), dualActions);
+  }
+
   /** 三段式标题行图标：字号与标题一致，在标题行高内居中。 */
   @Builder
   iconSymbol() {
     Row() {
       SymbolGlyph(noticeBannerSymbol(this.tone))
-        .fontSize(NOTICE_ICON_SIZE)
+        .fontSize(this.noticeIconSize())
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
-    .constraintSize({ minHeight: NOTICE_TITLE_MIN_HEIGHT })
+    .constraintSize({ minHeight: this.noticeTitleMinHeight() })
     .alignItems(VerticalAlign.Center)
     .justifyContent(FlexAlign.Center)
   }
@@ -219,11 +271,11 @@ export struct NoticeBanner {
   compactIconSymbol() {
     Row() {
       SymbolGlyph(noticeBannerSymbol(this.tone))
-        .fontSize(NOTICE_COMPACT_ICON_SIZE)
+        .fontSize(DesignTokens.font.iconInline)
         .fontColor([noticeBannerTextColor(this.tone)])
         .accessibilityLevel('no')
     }
-    .constraintSize({ minHeight: NOTICE_TITLE_MIN_HEIGHT })
+    .constraintSize({ minHeight: this.noticeTitleMinHeight() })
     .alignItems(VerticalAlign.Center)
     .justifyContent(FlexAlign.Center)
   }
@@ -252,17 +304,21 @@ export struct NoticeBanner {
     }
   }
 
-  /** 标题行右侧关闭图标：热区扩展到最小触控尺寸。 */
+  /**
+   * 标题行右侧关闭图标：视觉尺寸固定；热区向左与卡片上内边距扩展，
+   * 底部不越过标题行，避免与下方操作按钮热区重叠。
+   */
   @Builder
   closeAction() {
     SymbolGlyph($r('sys.symbol.xmark'))
       .fontSize(DesignTokens.font.iconInline)
+      .maxFontScale(1)
       .fontColor([$r('app.color.text_secondary')])
       .responseRegion({
-        x: -14,
-        y: -14,
+        x: -16,
+        y: -12,
         width: DesignTokens.size.thumbSm,
-        height: DesignTokens.size.thumbSm
+        height: 32
       })
       .accessibilityText($r('app.string.close'))
       .accessibilityRole(AccessibilityRoleType.BUTTON)
@@ -279,7 +335,7 @@ export struct NoticeBanner {
       .id(this.dismissId)
   }
 
-  /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色。 */
+  /** 次要文字动作（如「刷新设备列表」）：语义前景色，无底色，紧凑胶囊视觉。 */
   @Builder
   secondaryAction() {
     if (this.secondaryText !== undefined) {
@@ -287,8 +343,8 @@ export struct NoticeBanner {
         .fontSize(DesignTokens.font.bodyS)
         .fontWeight(FontWeight.Medium)
         .constraintSize({
-          minHeight: DesignTokens.size.thumbSm,
-          minWidth: DesignTokens.size.thumbSm
+          minHeight: DesignTokens.size.inlineButton,
+          minWidth: DesignTokens.size.inlineButton
         })
         .labelStyle({ maxLines: 2 })
         .fontColor(noticeBannerTextColor(this.tone))
@@ -300,6 +356,17 @@ export struct NoticeBanner {
           top: DesignTokens.space.xxs,
           bottom: DesignTokens.space.xxs
         })
+        .responseRegion(this.actionTouchRegion(this.secondaryButtonWidth, this.secondaryButtonHeight))
+        .onAreaChange((_oldValue: Area, newValue: Area) => {
+          if (typeof newValue.width === 'number' && typeof newValue.height === 'number') {
+            if (this.secondaryButtonWidth !== newValue.width) {
+              this.secondaryButtonWidth = newValue.width;
+            }
+            if (this.secondaryButtonHeight !== newValue.height) {
+              this.secondaryButtonHeight = newValue.height;
+            }
+          }
+        })
         .accessibilityText(this.secondaryText !== undefined ?
           resolveTextSync(this.getUIContext(), this.secondaryText) : '')
         .onClick(() => {
@@ -309,7 +376,7 @@ export struct NoticeBanner {
     }
   }
 
-  /** 主操作：语义浅底胶囊 + 语义前景字，不再使用品牌蓝实底跳色。 */
+  /** 主操作：语义浅底胶囊 + 语义前景字，热区利用周围留白外扩。 */
   @Builder
   primaryAction() {
     if (this.primaryText !== undefined) {
@@ -317,8 +384,8 @@ export struct NoticeBanner {
         .fontSize(DesignTokens.font.bodyS)
         .fontWeight(FontWeight.Medium)
         .constraintSize({
-          minHeight: DesignTokens.size.thumbSm,
-          minWidth: DesignTokens.size.thumbSm
+          minHeight: DesignTokens.size.inlineButton,
+          minWidth: DesignTokens.size.inlineButton
         })
         .labelStyle({ maxLines: 2 })
         .fontColor(noticeBannerTextColor(this.tone))
@@ -329,6 +396,17 @@ export struct NoticeBanner {
           right: DesignTokens.space.xxs,
           top: DesignTokens.space.xxs,
           bottom: DesignTokens.space.xxs
+        })
+        .responseRegion(this.actionTouchRegion(this.primaryButtonWidth, this.primaryButtonHeight))
+        .onAreaChange((_oldValue: Area, newValue: Area) => {
+          if (typeof newValue.width === 'number' && typeof newValue.height === 'number') {
+            if (this.primaryButtonWidth !== newValue.width) {
+              this.primaryButtonWidth = newValue.width;
+            }
+            if (this.primaryButtonHeight !== newValue.height) {
+              this.primaryButtonHeight = newValue.height;
+            }
+          }
         })
         .accessibilityText(this.primaryText !== undefined ?
           resolveTextSync(this.getUIContext(), this.primaryText) : '')
@@ -423,7 +501,7 @@ export struct NoticeBanner {
             .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
-          .padding({ left: NOTICE_TEXT_INDENT })
+          .padding({ left: this.noticeTextIndent() })
           .margin({ top: DesignTokens.space.tiny })
         }
 

@@ -47,13 +47,54 @@ import { copyText } from '../../utils/ClipboardUtil';
 import { resolveTextSync } from '../../utils/ResourceUtil';
 import {
   a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
   announceResource,
   clearComponentAccessibilityState,
   handleKeyboardActivation
 } from '../../utils/AccessibilityUtil';
 
-// 放大卡片动作按钮高度（vp）：与全局触控热区一致
-const EXPANDED_ACTION_BUTTON_HEIGHT: number = DesignTokens.size.thumbSm;
+// 放大卡片动作按钮采用紧凑视觉高度，热区借助卡片底部留白向上下扩展
+const EXPANDED_ACTION_BUTTON_HEIGHT: number = 34;
+const EXPANDED_ACTION_TOUCH_HEIGHT: number = 44;
+
+// 行内动作按钮：每个按钮独立测量视觉高度，大字体换行时热区不小于自身实际尺寸
+@ComponentV2
+struct TransferActionButton {
+  @Require @Param label: ResourceStr
+  @Param buttonBackground: ResourceColor = $r('app.color.brand_solid')
+  @Param buttonTextColor: ResourceColor = $r('app.color.text_on_color')
+  @Param buttonId: string = ''
+  @Event onAction: () => void = (): void => {
+  }
+  @Local private buttonHeight: number = 0
+
+  build() {
+    Button(this.label)
+      .fontSize(DesignTokens.font.bodyS)
+      .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
+      .labelStyle({ maxLines: 2 })
+      .accessibilityText(resolveTextSync(this.getUIContext(), this.label))
+      .accessibilityLevel('yes')
+      .padding({
+        left: DesignTokens.space.md,
+        right: DesignTokens.space.md,
+        top: DesignTokens.space.xxs,
+        bottom: DesignTokens.space.xxs
+      })
+      .responseRegion(a11yVerticalTouchRegion(this.buttonHeight, EXPANDED_ACTION_TOUCH_HEIGHT))
+      .onAreaChange((_oldValue: Area, newValue: Area) => {
+        if (typeof newValue.height === 'number' && this.buttonHeight !== newValue.height) {
+          this.buttonHeight = newValue.height;
+        }
+      })
+      .backgroundColor(this.buttonBackground)
+      .fontColor(this.buttonTextColor)
+      .onClick(() => {
+        this.onAction();
+      })
+      .id(this.buttonId)
+  }
+}
 
 @ComponentV2
 export struct TransferCenterList {
@@ -194,7 +235,6 @@ export struct TransferCenterList {
   private rowHasFocusableAction(row?: SessionRowModel): boolean {
     return row !== undefined && rowIsExpanded(row) && this.hasExpandedActions(row);
   }
-
 
   aboutToDisappear(): void {
     clearComponentAccessibilityState(this);
@@ -449,108 +489,60 @@ export struct TransferCenterList {
                         if (rowIsTextSession(ri.item.session)) {
                           // 文本消息会话：待确认时的「关闭」+「复制」；其余阶段仅取消
                           if (rowActions(ri.item.session).canConfirm) {
-                            Button($r('app.string.close'))
-                              .fontSize(DesignTokens.font.bodyS)
-                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                              .labelStyle({ maxLines: 2 })
-                              .accessibilityLevel('yes')
-                              .padding({
-                                left: DesignTokens.space.md,
-                                right: DesignTokens.space.md,
-                                top: DesignTokens.space.xxs,
-                                bottom: DesignTokens.space.xxs
-                              })
-                              .backgroundColor($r('app.color.bg_inset'))
-                              .fontColor($r('app.color.text_secondary'))
-                              .onClick(() => {
+                            TransferActionButton({
+                              label: $r('app.string.close'),
+                              buttonBackground: $r('app.color.bg_inset'),
+                              buttonTextColor: $r('app.color.text_secondary'),
+                              onAction: (): void => {
                                 this.viewModel.confirm(ri.item.session?.sessionId ?? '');
-                              })
-                            Button($r('app.string.copy'))
-                              .fontSize(DesignTokens.font.bodyS)
-                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                              .labelStyle({ maxLines: 2 })
-                              .accessibilityLevel('yes')
-                              .padding({
-                                left: DesignTokens.space.md,
-                                right: DesignTokens.space.md,
-                                top: DesignTokens.space.xxs,
-                                bottom: DesignTokens.space.xxs
-                              })
-                              .onClick(() => {
+                              }
+                            })
+                            TransferActionButton({
+                              label: $r('app.string.copy'),
+                              onAction: (): void => {
                                 this.copyTextInRow(ri.item.session?.textPreview ?? '',
                                   ri.item.session?.sessionId ?? '');
-                              })
+                              }
+                            })
                           } else if (rowActions(ri.item.session).canCancel) {
-                            Button($r('app.string.session_detail_cancel'))
-                              .fontSize(DesignTokens.font.bodyS)
-                              .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                              .labelStyle({ maxLines: 2 })
-                              .accessibilityLevel('yes')
-                              .padding({
-                                left: DesignTokens.space.md,
-                                right: DesignTokens.space.md,
-                                top: DesignTokens.space.xxs,
-                                bottom: DesignTokens.space.xxs
-                              })
-                              .backgroundColor($r('app.color.bg_inset'))
-                              .fontColor($r('app.color.danger_text'))
-                              .onClick(() => {
+                            TransferActionButton({
+                              label: $r('app.string.session_detail_cancel'),
+                              buttonBackground: $r('app.color.bg_inset'),
+                              buttonTextColor: $r('app.color.danger_text'),
+                              onAction: (): void => {
                                 this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
-                              })
-                              .id('transfer_center_session_text_cancel_btn')
+                              },
+                              buttonId: 'transfer_center_session_text_cancel_btn'
+                            })
                           }
                         } else if (rowActions(ri.item.session).canDecline ||
                           rowActions(ri.item.session).canConfirm) {
                           // 待确认文件会话：「接受」+「拒绝」
-                          Button($r('app.string.session_detail_confirm'))
-                            .fontSize(DesignTokens.font.bodyS)
-                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                            .labelStyle({ maxLines: 2 })
-                            .accessibilityLevel('yes')
-                            .padding({
-                              left: DesignTokens.space.md,
-                              right: DesignTokens.space.md,
-                              top: DesignTokens.space.xxs,
-                              bottom: DesignTokens.space.xxs
-                            })
-                            .onClick(() => {
+                          TransferActionButton({
+                            label: $r('app.string.session_detail_confirm'),
+                            onAction: (): void => {
                               this.viewModel.confirm(ri.item.session?.sessionId ?? '');
-                            })
-                          Button($r('app.string.session_detail_decline'))
-                            .fontSize(DesignTokens.font.bodyS)
-                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                            .labelStyle({ maxLines: 2 })
-                            .accessibilityLevel('yes')
-                            .padding({
-                              left: DesignTokens.space.md,
-                              right: DesignTokens.space.md,
-                              top: DesignTokens.space.xxs,
-                              bottom: DesignTokens.space.xxs
-                            })
-                            .backgroundColor($r('app.color.bg_inset'))
-                            .fontColor($r('app.color.text_secondary'))
-                            .onClick(() => {
+                            }
+                          })
+                          TransferActionButton({
+                            label: $r('app.string.session_detail_decline'),
+                            buttonBackground: $r('app.color.bg_inset'),
+                            buttonTextColor: $r('app.color.text_secondary'),
+                            onAction: (): void => {
                               this.viewModel.decline(ri.item.session?.sessionId ?? '');
-                            })
+                            }
+                          })
                         } else if (rowActions(ri.item.session).canCancel) {
                           // 任意方向进行中（含发送「等待对端接收/确认」）：单键「取消传输」
-                          Button($r('app.string.session_detail_cancel'))
-                            .fontSize(DesignTokens.font.bodyS)
-                            .constraintSize({ minHeight: EXPANDED_ACTION_BUTTON_HEIGHT })
-                            .labelStyle({ maxLines: 2 })
-                            .accessibilityLevel('yes')
-                            .padding({
-                              left: DesignTokens.space.md,
-                              right: DesignTokens.space.md,
-                              top: DesignTokens.space.xxs,
-                              bottom: DesignTokens.space.xxs
-                            })
-                            .backgroundColor($r('app.color.bg_inset'))
-                            .fontColor($r('app.color.danger_text'))
-                            .onClick(() => {
+                          TransferActionButton({
+                            label: $r('app.string.session_detail_cancel'),
+                            buttonBackground: $r('app.color.bg_inset'),
+                            buttonTextColor: $r('app.color.danger_text'),
+                            onAction: (): void => {
                               this.viewModel.cancelSession(ri.item.session?.sessionId ?? '');
-                            })
-                            .id('transfer_center_session_cancel_btn')
+                            },
+                            buttonId: 'transfer_center_session_cancel_btn'
+                          })
                         }
                       }
                     }

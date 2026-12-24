@@ -51,8 +51,6 @@ import {
   isServerRestarting,
   getPendingReasonCount,
   getLastServerStartError,
-  getNoWifiWarning,
-  getAllInterfacesDisabled,
   subscribe,
   unsubscribe,
   getAppContext,
@@ -252,8 +250,6 @@ export class SettingsViewModel {
   @Trace public theme: string = DEFAULT_THEME
   @Trace public locale: string = DEFAULT_LOCALE
   @Trace public serverReady: boolean = false
-  @Trace public noWifiWarning: boolean = false
-  @Trace public allInterfacesDisabled: boolean = false
   @Trace public notificationGranted: boolean = false
   @Trace public bluetoothGranted: boolean = false
   @Trace public interfaceListVersion: number = 0 // 接口列表版本号，每次刷新递增，供 UI 监听
@@ -318,7 +314,6 @@ export class SettingsViewModel {
       this.serverReady = isServerRunning();
     }
     this.refreshServerStartError();
-    this.noWifiWarning = getNoWifiWarning();
     // 权限为系统状态（非持久化设置），随设置加载一并查询刷新
     this.notificationGranted = isNotificationPermissionGranted();
     this.bluetoothGranted = isBluetoothPermissionGranted();
@@ -343,8 +338,6 @@ export class SettingsViewModel {
         this.serverReady = isServerRunning();
       }
       this.refreshServerStartError();
-      this.noWifiWarning = getNoWifiWarning();
-      this.allInterfacesDisabled = getAllInterfacesDisabled();
       // 网页方向开关可由面板内按钮改写（双向同步），此处一并重读，
       // 否则从面板返回设置页时开关状态残留旧值
       this.webSendAllowed = getWebSendAllowed();

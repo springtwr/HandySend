@@ -209,6 +209,68 @@ export function a11yFocusBoxStyle(): FocusBoxStyle {
   };
 }
 
+/**
+ * 以控件视觉区域为中心生成对称扩展热区：视觉尺寸不足目标值时向四周借空白扩展，
+ * 字体会长高时保持不小于视觉尺寸；尺寸尚未测量时退化为控件自身区域。
+ */
+export function a11yCenteredTouchRegion(visualWidth: number, visualHeight: number,
+  targetWidth: number, targetHeight: number): Rectangle {
+  if (visualWidth <= 0 || visualHeight <= 0) {
+    let fallback: Rectangle = { x: 0, y: 0, width: '100%', height: '100%' };
+    return fallback;
+  }
+  let width: number = Math.max(visualWidth, targetWidth);
+  let height: number = Math.max(visualHeight, targetHeight);
+  let region: Rectangle = {
+    x: -(width - visualWidth) / 2,
+    y: -(height - visualHeight) / 2,
+    width: width,
+    height: height
+  };
+  return region;
+}
+
+/**
+ * 保持控件完整宽度、仅向上下对称扩展热区：用于宽度已充足而高度受限的按钮或整行入口。
+ * 尺寸尚未测量时退化为控件自身区域。
+ */
+export function a11yVerticalTouchRegion(visualHeight: number, targetHeight: number): Rectangle {
+  if (visualHeight <= 0) {
+    let fallback: Rectangle = { x: 0, y: 0, width: '100%', height: '100%' };
+    return fallback;
+  }
+  let height: number = Math.max(visualHeight, targetHeight);
+  let region: Rectangle = {
+    x: 0,
+    y: -(height - visualHeight) / 2,
+    width: '100%',
+    height: height
+  };
+  return region;
+}
+
+/**
+ * 按各方向独立扩展热区：横向以控件为中心对称外扩，纵向可分别向上下借空间，
+ * 适合紧邻其他可点击控件或卡片边缘的按钮；尺寸尚未测量时退化为控件自身区域。
+ */
+export function a11yExpandedTouchRegion(visualWidth: number, visualHeight: number,
+  expandX: number, expandTop: number, expandBottom: number): Rectangle {
+  if (visualWidth <= 0 || visualHeight <= 0) {
+    let fallback: Rectangle = { x: 0, y: 0, width: '100%', height: '100%' };
+    return fallback;
+  }
+  let horizontal: number = Math.max(0, expandX);
+  let top: number = Math.max(0, expandTop);
+  let bottom: number = Math.max(0, expandBottom);
+  let region: Rectangle = {
+    x: -horizontal,
+    y: -top,
+    width: visualWidth + horizontal * 2,
+    height: visualHeight + top + bottom
+  };
+  return region;
+}
+
 interface PendingFocusRequest {
   timer: number
   action: () => void

@@ -4,7 +4,16 @@ import {
   composeSessionRowAccessibilityText,
   SessionRowAccessibilityParts
 } from '../../../../main/ets/viewmodel/TransferCenterViewModel'
-import { foldAccessibilityPreviewText } from '../../../../main/ets/utils/AccessibilityUtil'
+import {
+  a11yCenteredTouchRegion,
+  a11yExpandedTouchRegion,
+  a11yVerticalTouchRegion,
+  foldAccessibilityPreviewText
+} from '../../../../main/ets/utils/AccessibilityUtil'
+
+function dimensionNumber(value: Length | undefined): number {
+  return typeof value === 'number' ? value : -1
+}
 
 function fullParts(): SessionRowAccessibilityParts {
   return {
@@ -73,6 +82,63 @@ export default function AccessibilitySummaryTest() {
 
     it('foldAccessibilityPreviewText_nonPositiveMaxOnlyFolds', 0, () => {
       expect(foldAccessibilityPreviewText('a\nb', 0)).assertEqual('a b')
+    })
+
+    it('centeredTouchRegion_unmeasuredFallsBackToComponent', 0, () => {
+      let region: Rectangle = a11yCenteredTouchRegion(0, 0, 48, 48)
+      expect(dimensionNumber(region.x)).assertEqual(0)
+      expect(dimensionNumber(region.y)).assertEqual(0)
+      expect(region.width).assertEqual('100%')
+      expect(region.height).assertEqual('100%')
+    })
+
+    it('centeredTouchRegion_targetSmallerKeepsVisualSize', 0, () => {
+      let region: Rectangle = a11yCenteredTouchRegion(48, 40, 32, 32)
+      expect(dimensionNumber(region.x)).assertEqual(0)
+      expect(dimensionNumber(region.y)).assertEqual(0)
+      expect(dimensionNumber(region.width)).assertEqual(48)
+      expect(dimensionNumber(region.height)).assertEqual(40)
+    })
+
+    it('centeredTouchRegion_oddDifferenceCentersExactly', 0, () => {
+      let region: Rectangle = a11yCenteredTouchRegion(29, 30, 40, 44)
+      expect(dimensionNumber(region.x)).assertEqual(-5.5)
+      expect(dimensionNumber(region.y)).assertEqual(-7)
+      expect(dimensionNumber(region.width)).assertEqual(40)
+      expect(dimensionNumber(region.height)).assertEqual(44)
+    })
+
+    it('verticalTouchRegion_expandsHeightOnly', 0, () => {
+      let region: Rectangle = a11yVerticalTouchRegion(28, 44)
+      expect(dimensionNumber(region.x)).assertEqual(0)
+      expect(dimensionNumber(region.y)).assertEqual(-8)
+      expect(region.width).assertEqual('100%')
+      expect(dimensionNumber(region.height)).assertEqual(44)
+    })
+
+    it('verticalTouchRegion_largeVisualNotShrunk', 0, () => {
+      let region: Rectangle = a11yVerticalTouchRegion(50, 44)
+      expect(dimensionNumber(region.y)).assertEqual(0)
+      expect(dimensionNumber(region.height)).assertEqual(50)
+    })
+
+    it('expandedTouchRegion_supportsAsymmetricVerticalExpansion', 0, () => {
+      let region: Rectangle = a11yExpandedTouchRegion(34, 28, 3, 0, 8)
+      expect(dimensionNumber(region.x)).assertEqual(-3)
+      expect(dimensionNumber(region.y)).assertEqual(0)
+      expect(dimensionNumber(region.width)).assertEqual(40)
+      expect(dimensionNumber(region.height)).assertEqual(36)
+    })
+
+    it('expandedTouchRegion_clampsNegativeExpansionAndFallback', 0, () => {
+      let region: Rectangle = a11yExpandedTouchRegion(28, 28, -5, 4, 4)
+      expect(dimensionNumber(region.x)).assertEqual(0)
+      expect(dimensionNumber(region.y)).assertEqual(-4)
+      expect(dimensionNumber(region.width)).assertEqual(28)
+      expect(dimensionNumber(region.height)).assertEqual(36)
+      let fallback: Rectangle = a11yExpandedTouchRegion(0, 28, 3, 0, 8)
+      expect(fallback.width).assertEqual('100%')
+      expect(fallback.height).assertEqual('100%')
     })
   })
 }

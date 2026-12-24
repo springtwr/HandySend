@@ -32,6 +32,7 @@ interface SpaceTokens {
 
 interface SizeTokens {
   iconXs: number
+  iconMd: number
   iconSm: number
   iconLg: number
   thumbSm: number
@@ -114,6 +115,7 @@ export const DesignTokens: DesignTokensType = {
   // ── 尺寸体系 (vp) ──
   size: {
     iconXs: 16,
+    iconMd: 18,
     iconSm: 24,
     iconLg: 40,
     thumbSm: 48,

@@ -35,9 +35,9 @@ import {
 } from '@kit.ArkUI';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
 import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
-import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from '../../components/NoticeBanner';
 import {
   a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
   announceForAccessibility,
   handleKeyboardActivation,
   requestFocusAfterLayout,
@@ -49,7 +49,7 @@ const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网�
 
 // LocalSend 协议设置分组（单卡片详情态）：服务器状态 → 自动确认请求 → 接收 PIN 码 →
 // 高级设置折叠（加密传输/创建校验和/端口/组播组/发现超时/网络接口）。
-// LocalSend 总开关已迁至传输方式总览分组；网络警告横幅仍位于本卡片上方。
+// LocalSend 总开关已迁至传输方式总览分组；网络警告统一在发送页展示。
 // 接口排序/比较、白名单编辑、脏状态检测等业务逻辑已下沉至 networkSettingsViewModel。
 
 @ComponentV2
@@ -62,6 +62,10 @@ export struct NetworkSettingsSection {
   // 壳层待生效卡片触发的重启：与本地服务器操作共用加载态，避免状态行短暂闪成离线
   @Param externalRestarting: boolean = false
   @Local isRestarting: boolean = false
+  // 服务器操作按钮实测高度（vp）：随大字体增长时动态扩大垂直热区
+  @Local private startButtonHeight: number = 0
+  @Local private restartButtonHeight: number = 0
+  @Local private stopButtonHeight: number = 0
   @Local isShowNetworkInterfaceSheet: boolean = false
   // 网络接口半屏是否由 overlay 关闭触发：抑制其 onDisappear 的焦点回归
   private suppressSheetFocusReturn: boolean = false
@@ -99,34 +103,6 @@ export struct NetworkSettingsSection {
 
   aboutToAppear(): void {
     subscribeOverlayClose(this.overlayCloseCallback);
-    this.syncNetworkWarningEpisode();
-  }
-
-  @Monitor('viewModel.noWifiWarning', 'viewModel.allInterfacesDisabled', 'viewModel.serverReady')
-  onNetworkWarningStateChange(): void {
-    this.syncNetworkWarningEpisode();
-  }
-
-  // 当前网络警告 episode key（无警告时返回空串）
-  private currentNetworkWarningKey(): string {
-    if (this.viewModel.noWifiWarning && this.viewModel.serverReady) {
-      return 'network_no_wifi';
-    }
-    if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
-      return 'network_all_interfaces_disabled';
-    }
-    return '';
-  }
-
-  // 按当前有效展示 key 结束非当前共享 episode（含页面关闭期间发生切换后的首次挂载）
-  private syncNetworkWarningEpisode(): void {
-    let currentKey: string = this.currentNetworkWarningKey();
-    if (currentKey !== 'network_no_wifi') {
-      endNoticeEpisode('network_no_wifi');
-    }
-    if (currentKey !== 'network_all_interfaces_disabled') {
-      endNoticeEpisode('network_all_interfaces_disabled');
-    }
   }
 
   aboutToDisappear(): void {
@@ -728,30 +704,7 @@ export struct NetworkSettingsSection {
 
   build() {
     Column() {
-      // 网络警告横幅（服务器运行中时显示；LocalSend 总开关关闭时分组已隐藏）
-      // 没有网络连接优先级高于接口关闭
-      if (this.viewModel.noWifiWarning && this.viewModel.serverReady) {
-        NoticeBanner({
-          tone: NoticeBannerTone.warning,
-          title: $r('app.string.no_wifi_warning'),
-          bodyText: $r('app.string.no_wifi_warning_desc'),
-          announceOnAppear: true,
-          // 与发送页同语义本地网络警告共享 episode key：当前可见页签的横幅只播一次，隐藏页签不播
-          announceKey: 'network_no_wifi'
-        })
-          .margin({ top: DesignTokens.space.md })
-      } else if (this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
-        NoticeBanner({
-          tone: NoticeBannerTone.warning,
-          title: $r('app.string.all_interfaces_disabled_warning'),
-          bodyText: $r('app.string.all_interfaces_disabled_warning_desc'),
-          announceOnAppear: true,
-          announceKey: 'network_all_interfaces_disabled'
-        })
-          .margin({ top: DesignTokens.space.md })
-      }
-
-      // 卡片（标题由设置分组统一渲染）
+      // 卡片（标题由设置分组统一渲染；本地网络警告统一由发送页展示）
       Column() {
         // 服务器状态：运行中 / 离线（LocalSend 总开关关闭时整个分组隐藏，无「已禁用」态）
         Row() {
@@ -774,13 +727,19 @@ export struct NetworkSettingsSection {
             if (!this.viewModel.serverReady) {
               Button($r('app.string.start_server'))
                 .fontSize(DesignTokens.font.bodyS)
-                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
+                })
+                .responseRegion(a11yVerticalTouchRegion(this.startButtonHeight, DesignTokens.size.thumbSm))
+                .onAreaChange((_oldValue: Area, newValue: Area) => {
+                  if (typeof newValue.height === 'number' && this.startButtonHeight !== newValue.height) {
+                    this.startButtonHeight = newValue.height;
+                  }
                 })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
@@ -794,13 +753,19 @@ export struct NetworkSettingsSection {
             } else {
               Button($r('app.string.restart_server_short'))
                 .fontSize(DesignTokens.font.bodyS)
-                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
+                })
+                .responseRegion(a11yVerticalTouchRegion(this.restartButtonHeight, DesignTokens.size.thumbSm))
+                .onAreaChange((_oldValue: Area, newValue: Area) => {
+                  if (typeof newValue.height === 'number' && this.restartButtonHeight !== newValue.height) {
+                    this.restartButtonHeight = newValue.height;
+                  }
                 })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.brand_solid'))
@@ -814,13 +779,19 @@ export struct NetworkSettingsSection {
 
               Button($r('app.string.stop_server'))
                 .fontSize(DesignTokens.font.bodyS)
-                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .constraintSize({ minHeight: DesignTokens.size.inlineButton })
                 .labelStyle({ maxLines: 2 })
                 .padding({
                   left: DesignTokens.space.md,
                   right: DesignTokens.space.md,
                   top: DesignTokens.space.xxs,
                   bottom: DesignTokens.space.xxs
+                })
+                .responseRegion(a11yVerticalTouchRegion(this.stopButtonHeight, DesignTokens.size.thumbSm))
+                .onAreaChange((_oldValue: Area, newValue: Area) => {
+                  if (typeof newValue.height === 'number' && this.stopButtonHeight !== newValue.height) {
+                    this.stopButtonHeight = newValue.height;
+                  }
                 })
                 .fontColor($r('app.color.text_on_color'))
                 .backgroundColor($r('app.color.danger_solid'))
