@@ -187,6 +187,7 @@ function closeChannel(channel: LogChannel): void {
   } catch (_e) {
   }
   channel.file = null;
+  channel.generation++;
   channel.queue = [];
 }
 
@@ -247,7 +248,7 @@ function flushDebugSuppressionSummary(flushNow: boolean = true): void {
 }
 
 /**
- * 导出前先等待正在进行的异步 flush，再把两通道队列同步落盘。
+ * 导出前先等待在途 flush 标记清除，再把两通道队列同步落盘。
  * 否则用户刚操作产生的最后一段日志可能还在队列里，ZIP 会缺内容。
  */
 async function prepareExportSnapshot(): Promise<void> {
@@ -285,31 +286,29 @@ function enqueue(channel: LogChannel, line: string): void {
   channel.queue.push(line);
 }
 
+// 落盘统一走同步写入临界区（flushChannelAsync 保留异步调用入口，内部直接同步写入）：
+// 日志定时器、退出收尾、清空与轮转串行执行，flushing 标记防重入，避免写入与关闭/轮转交错丢行
 async function flushChannelAsync(channel: LogChannel): Promise<void> {
+  flushChannelSync(channel);
+}
+
+/** 写入失败时把本次未落盘的日志放回队首，保留后续 flush 重试机会（受队列上限约束） */
+function requeueChannelLines(channel: LogChannel, lines: Array<string>): void {
+  if (channel.file === null || lines.length === 0) {
+    return;
+  }
+  let combined: Array<string> = lines.concat(channel.queue);
+  if (combined.length > MAX_QUEUE_LINES) {
+    combined = combined.slice(combined.length - MAX_QUEUE_LINES);
+  }
+  channel.queue = combined;
+}
+
+function flushChannelSync(channel: LogChannel): void {
   if (channel.flushing || channel.file === null || channel.queue.length === 0) {
     return;
   }
   channel.flushing = true;
-  let lines: Array<string> = channel.queue.splice(0, channel.queue.length);
-  let text: string = lines.join('');
-  try {
-    await fs.write(channel.file.fd, text);
-    channel.writtenBytes += utf8ByteLength(text);
-    if (channel.writtenBytes > channelMaxBytes(channel.kind)) {
-      rotateChannel(channel);
-    }
-    notifyFileChanged(channel.kind);
-  } catch (e) {
-    fileError = errorText(e);
-  } finally {
-    channel.flushing = false;
-  }
-}
-
-function flushChannelSync(channel: LogChannel): void {
-  if (channel.file === null || channel.queue.length === 0) {
-    return;
-  }
   let lines: Array<string> = channel.queue.splice(0, channel.queue.length);
   let text: string = lines.join('');
   try {
@@ -321,10 +320,13 @@ function flushChannelSync(channel: LogChannel): void {
     notifyFileChanged(channel.kind);
   } catch (e) {
     fileError = errorText(e);
+    requeueChannelLines(channel, lines);
+  } finally {
+    channel.flushing = false;
   }
 }
 
-/** 主动 flush；sync=true 用于退出前收尾，sync=false 用于退后台等异步场景。 */
+/** 主动 flush；sync=true 用于退出前收尾并等待 fsync，sync=false 用于退后台等场景（当前实现均同步落盘）。 */
 export function flushDiagnosticLog(reason: string, sync: boolean): void {
   if (!initialized) {
     return;
