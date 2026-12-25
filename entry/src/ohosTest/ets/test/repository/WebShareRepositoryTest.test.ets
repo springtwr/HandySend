@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@ohos/hypium'
 import {
   nativeGetServerStatus
 } from '../../../../main/ets/service/NativeBridge'
-import { startServer, stopServer, allocateTestPort } from '../helper/TestHelper'
+import { startServer, stopServer, allocateTestPort, getTestSaveDir } from '../helper/TestHelper'
 
 export default function WebShareRepositoryTest() {
   describe('WebShareRepositoryTest', () => {
@@ -17,7 +17,7 @@ export default function WebShareRepositoryTest() {
         deviceModel: 'TestModel',
         deviceType: 'mobile',
         port: suitePort,
-        saveDir: '/data/app/el2/100/base/com.springtwr.handysend/cache/handysend_test/',
+        saveDir: getTestSaveDir(),
         useHttps: false
       })
       done()

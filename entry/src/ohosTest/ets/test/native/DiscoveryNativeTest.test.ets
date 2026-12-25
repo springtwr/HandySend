@@ -19,6 +19,7 @@ import {
   stopServer,
   createTestDiscoveryConfig,
   allocateTestPort,
+  getTestSaveDir,
   sleep,
   waitUntil
 } from '../helper/TestHelper'
@@ -35,7 +36,7 @@ export default function DiscoveryNativeTest() {
         deviceModel: 'TestModel',
         deviceType: 'mobile',
         port: suitePort,
-        saveDir: '/data/app/el2/100/base/com.springtwr.handysend/cache/handysend_test/',
+        saveDir: getTestSaveDir(),
         useHttps: false
       })
       done()
