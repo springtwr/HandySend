@@ -217,7 +217,10 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 `entry/src/main/ets/service/BackgroundAttentionNotifier.ets`
 
-应用退到后台、PC 主窗口最小化或失去焦点（可能被其他窗口遮挡）时，把需要用户关注的事件收敛为**一条**可点击回到前台的系统通知（独立通知 id，与实况进度通知区分）：只展示待确认请求（LocalSend / MTA 接收、Web 上传）。网页访问/网页下载不进入该通知，只写诊断日志并续期网页服务的有界后台保活。
+应用退到后台、PC 主窗口最小化或失去焦点（可能被其他窗口遮挡）时，把需要用户关注的事件收敛为**一条**可点击回到前台的系统通知
+（独立通知 id，与实况进度通知区分）：只展示待确认请求（LocalSend / MTA 接收、Web 上传）。
+网页访问/网页下载不进入该通知：网页访问只写诊断日志（不延长进入后台时开启的固定 5 分钟保活窗口，仅在保活任务空闲且窗口未过期时补启动任务）；
+网页下载批次由传输长时任务（实况聚合通知）承载，与保活任务独立。
 通知按统一注册表的待确认计数驱动发布/撤回，回到前台且窗口获得焦点、窗口恢复或相关会话结束即撤回；单条待确认点击直达该请求详情，多条合并回到任务中心。PC/2in1 上同时设置应用角标（`setBadgeNumber`，数量与通知同源），撤回时清空；手机/平板只保留后台通知，不设置系统角标。
 
 详见 [architecture/background-transfer.md](architecture/background-transfer.md) §2。
@@ -446,7 +449,10 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 ### 8.6 空态
 
-空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。该组件不引用视图模型、页面或业务服务，依赖 `common/DesignTokens.ets`、`common/Typography.ets`、`common/TypographyStore.ets`、`utils/ResourceUtil.ets`、`utils/AccessibilityUtil.ets` 等通用模块、颜色资源与 `model/Types.ets` 的通用类型；调用点只传文案、开关与入口配置，不各自内联字号、颜色、内边距与对齐。
+空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。
+该组件不引用视图模型、页面或业务服务，依赖 `common/DesignTokens.ets`、`common/Typography.ets`、`common/TypographyStore.ets`、
+`utils/ResourceUtil.ets`、`utils/AccessibilityUtil.ets` 等通用模块、颜色资源与 `model/Types.ets` 的通用类型；
+调用点只传文案、开关、焦点与入口配置，不各自内联字号、颜色、内边距与对齐。
 
 - **视觉基准**：主标题 `DesignTokens.regularFont.subtitleM` + `FontWeight.Medium` + `text_primary`；副提示 `DesignTokens.regularFont.bodyS` + `text_secondary`（条件引导类提示由 `hintColor` 传入语义色），两者间距 `DesignTokens.space.tiny`；水平方向始终居中，副提示缺省时不渲染
 - **占满高度**：`fillHeight` 开启时占满可用高度并垂直居中（诊断日志页整页空态、收藏面板空态与发送页宽屏设备区空态使用）；空态需与列表首行同位时，由调用点在组件外挂该页的左右页边距与首元素顶部间距（文件接收历史页取 16vp，与主页、发送页、设置页同一口径）
@@ -482,7 +488,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 采用 HarmonyOS NEXT 官方系统 Token 色值（宇宙蓝/雪域灰 + 官方 brand、warning、alert、confirm 语义色），浅/深色通过 `base`/`dark` 同名颜色资源成对覆盖；
 品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底）与 `brand_border`（信息横幅柔和描边），深色 `brand_solid` 保留单一对比切换点；
 语义色按 `success_*`、`warning_*`（含 `warning_border`）、`danger_text`/`danger_solid`/`danger_bg`/`danger_border` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。
-内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
+内置网页分享页 CSS 变量按 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §4 的角色映射与 App 颜色资源同步取值
+（网页端警告横幅使用 1px 实色 `--harmony-warning` 描边，不使用 App 的柔和语义描边 token）；
+完整角色表、对比度口径与「已知坑」见该文档。
 
 ### 8.8 无障碍与适老化
 
@@ -544,7 +552,7 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 ## 11. 功能特性
 
 - **传输**：文件传输、图片传输、剪贴板共享、文本发送、传输取消、HTTPS 加密传输、校验和（SHA-256）、传输保真（局域网与互传联盟两条链路均采集并在接收端还原源文件修改时间）、后台续传（后台存在活跃传输时申请或保持 dataTransfer 长时任务并以实况通知展示聚合进度，覆盖 LocalSend 收发、MTA 收发与 Web 下载批次/上传；
-  网页访问只续期 5 分钟有界保活；删通知即取消全部传输，见 §4.7）
+  网页访问不延长进入后台时开启的固定 5 分钟保活窗口（仅在保活任务空闲且窗口未过期时补启动）；删通知即取消全部传输，见 §4.7）
 - **发现**：UDP 组播 + HTTP 子网扫描设备发现、收藏设备
 - **用户文件访问**：各入口单次选择上限由 `MAX_PICK_SELECT_NUMBER` 统一控制（文件、图库两个 Picker 入口），Picker URI 选择后持久化授权、访问前激活，暂存句柄在发送、校验和与网页分享间复用（详见 [architecture/user-file-access.md](architecture/user-file-access.md)）
 - **网页**：网页传输总开关 + 允许上传子开关（总开关控制自研网页服务，与 LocalSend 服务器生命周期无关）、二维码 + Web Send 浏览器下载（网页鸿蒙高保真风格 + 手动文本内联预览；页头可切换主题与语言，偏好保存在浏览器本地）、Web Upload（浏览器上传文件 / 发送文本，支持把文件拖入页面；

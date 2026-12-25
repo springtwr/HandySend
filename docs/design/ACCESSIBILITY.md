@@ -113,6 +113,9 @@
 - 新增无障碍文案同步维护 `base`（英文）、`zh_CN`（简体）与 `zh_Hant`（繁体）三份 `element/string.json`，键集一致、无重复键、占位符（`%s`/`%d`）一致且参数顺序一致。
 - 播报与拼接使用 `ResourceUtil.resolveTextSync` / `getStringSync` 自动解析并应用 `$r` 参数；不硬编码中文/英文，不把“按钮”“双击即可”等控件类型或操作提示写入语义文本。
 - 句子分隔符与键值分隔符统一使用 `a11y_sentence_separator` / `a11y_key_value_separator` 等资源；可读文本与无障碍摘要引用同一组资源，避免多语言下顺序或标点分叉。
+- 已知例外（待后续无障碍专项统一）：以下四处摘要仍使用 `segments.join(', ')` 连接——
+  `pages/ReceiveHistoryPage.ets:970`、`views/transfer/SessionFileList.ets:156`、`views/FavoriteDevicesSheet.ets:156`、
+  `viewmodel/TransferCenterViewModel.ets:215`；迁移时同步更新 `AccessibilitySummaryTest` 的摘要断言。
 
 ## 9. 无障碍 Lint 与豁免
 

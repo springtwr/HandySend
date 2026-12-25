@@ -70,7 +70,7 @@
     },
     {
       "name": "warning_border",
-      "value": "#85ED6F21"
+      "value": "#85F47C34"
     },
     {
       "name": "danger_text",
@@ -86,7 +86,7 @@
     },
     {
       "name": "danger_border",
-      "value": "#85FF5C52"
+      "value": "#85FF6D65"
     },
     {
       "name": "border_light",

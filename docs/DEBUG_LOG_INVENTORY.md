@@ -138,7 +138,9 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
   - `detail-current.log` / `detail-previous.log`：始终写 info+；详细日志开启时额外写 debug，单文件上限 `DETAIL_MAX_BYTES`
 - 时间：本地时区 ISO 8601，带偏移（如 `2026-11-01T03:48:47.184+08:00`），不是 UTC `Z`
 - 行格式：`<本地 ISO 时间> [<级别>] [<模块标签>] <正文>`
-- 写入：内存队列 + 按 `FLUSH_INTERVAL_MS` 周期批量同步写入（单通道写入临界区串行，写入失败时未落盘行放回队首并按队列上限截断）；warn/error/fatal 立即 flush；退后台、窗口销毁、正常退出主动 flush，关闭/轮转与写入共用同一临界区
+- 写入：内存队列 + 按 `FLUSH_INTERVAL_MS` 周期批量同步写入（写入以 `flushing` 防重入，轮转在写入流程内同步调用；
+  写入失败时未落盘行放回队首并按队列上限截断）；warn/error/fatal 立即 flush；退后台、窗口销毁、正常退出主动 flush；
+  写入、关闭与轮转均同步执行、串行不交错
 - 轮转：current 超过上限时删除旧 previous，current 改名为 previous，新建 current 并写新会话头
 - 会话标记：`# session-start ...`、`# session-end ...`；previous 保存上一次会话内容，或本会话超出容量前的片段，供 ZIP 导出携带
 - 页面：固定只读 detail 当前文件尾部（`TAIL_BYTES` 范围），按偏移增量刷新；时间按本地 24 小时制显示；详细开关只决定后续是否追加 debug
