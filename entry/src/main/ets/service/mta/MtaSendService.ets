@@ -1699,6 +1699,8 @@ export class MtaSendService {
       return;
     }
     this.resourcesReleased = true;
+    // 兜底结算在途地址短扫（幂等）：正常完成路径为空操作，异常/失败提前释放时清理并停止本次扫描
+    this.ble.cancelFreshAddress();
     this.clearWaitingWsTimeout();
     this.clearPeerAcceptTimeout();
     this.clearTransferStallWatchdog();
@@ -1752,6 +1754,8 @@ export class MtaSendService {
       this.appendLog('服务', '已在等待通知对方取消，忽略重复取消', LogLevels.DEBUG);
       return;
     }
+    // 取消即结算在途地址重扫：旧短扫不等待服务延迟销毁，避免迟到定时器/监听残留
+    this.ble.cancelFreshAddress();
     let cancelStartMs = Date.now();
     this.appendLog('服务', '用户取消发送', LogLevels.INFO);
     this.cancelledThisSession = true;
