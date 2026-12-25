@@ -59,10 +59,10 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 > 同时校验响应指纹与发现记录一致，DHCP 复用或设备互换 IP 后不会把内容发往其他设备。
 >
 > **注 3**：`ReceiveRepository` 为接收链路的**协议 I/O 与事件来源**：pending requests、
-> 自动确认、接收会话/进度事件、finishReceiveSession、请求轮询、接收直写目标管理（确认接收
-> 时预创建目标文件并注册 fd（普通文件落接收目录，默认 `Download/<包名>/`，
-> 文本消息落 `filesDir/text_recv/`；
-> 落盘前先做存储预留检查，不足直接拒绝）；取消/失败时只删除预创建的未完成文件，
+> 自动确认、接收会话/进度事件、finishReceiveSession、请求轮询、预注册接收目标管理（确认接收
+> 时预创建空临时文件并以 `fd = -1` 注册路径目标；Rust 以 `FileUploadTarget::Stream` 写临时区、
+> 按需校验并提交；普通文件落接收目录，默认 `Download/<包名>/`，文本消息落 `filesDir/text_recv/`；
+> 落盘前先做存储预留检查，不足直接拒绝）；取消/失败时只删除未完成的临时文件，
 > 已完成文件保留并补记接收历史；文本消息落沙箱后文件名仅为内部实现细节，UI 不展示）、
 > 自动接收决策纯函数 `computeShouldAutoAccept`（off/paired/on
 > 三模式，文本消息同样按模式决策，纯文本消息自动接收时复制到剪贴板并在屏幕中央提示，可独立测试）；会话/待确认请求经 `LocalSendReceiveAdapter` 登记到
@@ -186,8 +186,11 @@ Rust 桥接层通过 mpsc channel 以强类型 `BridgeEvent` 输出事件（came
 
 桥接 `bridge/server.rs` 结果跟踪任务 + `ReceiveRepository`：
 
-- 传输中断（网络断开/写入失败）时，核心将文件置 `Failed` 并以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
-- 由于 100% 进度事件与 `SessionEnd` 由不同 tokio 任务推送、顺序不保证，ArkTS 侧**延迟 3 秒判定**：若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败（已完成文件保留并补记接收历史），否则按失败处理（显示"传输失败"、清理进度与半成品文件），避免误删刚写完、尚未导出的文件
+- 传输中断（网络断开/写入或提交失败）时，核心将该文件置 `Failed`；同一会话内全部文件均进入终态（`Finished`/`Failed`）后，才以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
+- 正常路径 Rust 提交成功后先发 100% 进度再回结果 `Ok(())`，上游随后返回 200；会话全部文件终态时发出 `SessionEnd`，100% 先于 `SessionEnd` 入队；
+  保留 3 秒延迟判定作为既有事件通道 1 秒超时（终值/关键事件仍可能丢失，见 [native-bridge.md](native-bridge.md) 事件推送）与调度边界的兜底：
+  若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败（已完成文件保留并补记接收历史），
+  否则按失败处理（显示"传输失败"、清理进度与半成品文件）
 
 ## 发送 PIN 保护流程
 
@@ -235,7 +238,9 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
   接收历史每个根生成一条文件夹记录（路径为该根目录），混合批次的独立文件另逐条写入；删除文件夹记录时按该根递归删除。
 - **草稿完成日志**：`SessionDraftStore` 的会话头只在创建/快速保存时写一次，单文件完成 `appendSessionDraftRecord` 追加 `.log`，恢复时回放；不逐文件全量重写 JSON。
 - **文件级接收历史**：`ReceiveHistoryEntry` 只写入路径与元数据；读取旧数据时剥离其遗留的 `textContent` 字段并全量回写一次；`ReceiveHistoryService.deleteEntryFile` 对文本与普通文件一致删除；
-  接收历史页的查看全文/复制经共用工具 `utils/FileTextUtil.readTextOfLocation` 读取文件（沙箱路径直读、选择器 URI 经文件描述符读取，失败返回不可用并由界面明确提示）。
+  删除/批量删除/清空（`removeEntry` / `removeEntries` / `clearAll`）在 `saveHistory()` 后立即 `flushNow()` 落盘，避免防抖落盘窗口内进程被杀导致已删除记录在冷启动后复活；
+  普通追加与相册保存标记更新仍走防抖落盘；接收历史页的查看全文/复制经共用工具 `utils/FileTextUtil.readTextOfLocation` 读取文件
+  （沙箱路径直读、选择器 URI 经文件描述符读取，失败返回不可用并由界面明确提示）。
 
 ## 预准备结果缓存与失效
 

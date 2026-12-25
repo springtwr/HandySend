@@ -735,7 +735,7 @@ pub fn close_unconsumed_recv_fds(state: &Mutex<BridgeState>, session_id: &str) {
     }
 }
 
-/// 丢弃某个会话已注册但尚未开始上传的直写目标（respond 失败/回滚时由 ArkTS 调用）。
+/// 丢弃某个会话已注册但尚未开始上传的接收目标（respond 失败/回滚时由 ArkTS 调用）。
 ///
 /// 与 [`close_unconsumed_recv_fds`] 等价，提供独立 NAPI 入口供回滚路径使用。
 pub fn discard_recv_file_fds(state: &Mutex<BridgeState>, session_id: &str) {
@@ -832,7 +832,7 @@ pub fn cancel_local_session(
         }
     }
 
-    // 取消会话：关闭该会话已注册但未消费的直写 fd
+    // 取消会话：关闭该会话已注册但未消费的接收目标 fd
     close_unconsumed_recv_fds(state, session_id);
 
     // 向发送方发送 /cancel 请求（尽力而为）

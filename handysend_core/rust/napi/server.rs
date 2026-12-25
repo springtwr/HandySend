@@ -58,7 +58,7 @@ pub fn respond_transfer(
     Ok(())
 }
 
-/// 预注册接收文件的直写目标 fd（ArkTS 在 respondTransfer 前逐文件调用）。
+/// 预注册接收目标（fd 或路径；ArkTS 在 respondTransfer 前逐文件调用）。
 #[napi]
 pub fn register_recv_file_fd(
     session_id: String,
@@ -72,7 +72,7 @@ pub fn register_recv_file_fd(
     Ok(())
 }
 
-/// 丢弃某会话已注册但未开始上传的直写 fd（respond 失败/回滚时调用，关闭 fd）。
+/// 丢弃某会话已注册但未开始上传的接收目标 fd（respond 失败/回滚时调用，关闭 fd）。
 #[napi]
 pub fn discard_recv_file_fds(session_id: String) -> Result<()> {
     let state = NapiEnv::global().state;

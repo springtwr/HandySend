@@ -132,7 +132,7 @@ pub fn native_get_interface_mac(interface_name: String) -> String {
 /// 未提交的临时文件已清理。
 ///
 /// `cancelTokenId` 仅保留 NAPI 签名兼容：MTA 接收令牌独立创建并只登记在
-/// `mta_receive_transfers`，不读写 LocalSend/哈希共用的 `cancel_tokens`，
+/// `mta_receive_transfers`，不读写 LocalSend 的 `active_transfers` 与哈希使用的 `cancel_tokens`（`stop_server` 会同时清理二者），
 /// 不受 LocalSend stop_server 影响；本次下载可经 `nativeCancelTransferLocal(taskId)` 取消。
 /// `maxEntryBytes` 为单条目解压上限（0 表示不限制）；`maxTotalBytes` 为解压总量上限。
 /// `connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs` 覆盖连接、下载停滞与
@@ -160,7 +160,7 @@ pub async fn native_mta_receive_download(
     let declared_total = normalized_u64(total_bytes);
     let max_bytes = normalized_u64(max_total_bytes);
     let max_entry = normalized_u64(max_entry_bytes);
-    // cancelTokenId 兼容保留但不与 LocalSend cancel_tokens 共享，避免 stop_server 误取消 MTA 接收
+    // cancelTokenId 兼容保留；MTA 接收令牌登记在 mta_receive_transfers，不读写 LocalSend 的 active_transfers 与哈希使用的 cancel_tokens，避免 stop_server 误取消 MTA 接收
     let _ = cancel_token_id;
     let cancel = resolve_cancel_token(state, &task_id);
     let options = ZipParseOptions::new(max_entries as u64, max_bytes, max_entry, {
@@ -226,7 +226,7 @@ fn duration_from_ms(value: Option<f64>, fallback: Duration) -> Duration {
 }
 
 /// 创建独立取消令牌并登记到 `mta_receive_transfers[taskId]` 供按 taskId 取消。
-/// 不读写共享 cancel_tokens，避免停止 LocalSend 服务器时 drain cancel_tokens 误取消 MTA 接收。
+/// 不读写 LocalSend 的 active_transfers 与哈希使用的 cancel_tokens，避免停止 LocalSend 服务器时误取消 MTA 接收（stop_server 会同时清理二者）。
 fn resolve_cancel_token(state: &Mutex<BridgeState>, task_id: &str) -> CancellationToken {
     let token = CancellationToken::new();
     lock(state)
