@@ -210,6 +210,23 @@ export function consumePendingSharedTexts(): string {
   return json;
 }
 
+// 外部分享的文本/链接因条数或字符上限被丢弃的条数：仅用于发送页文本截断提示
+let pendingSharedTextTruncatedCount: number = 0;
+
+/** 记录外部分享文本被截断的数量；多次分享累计。 */
+export function addPendingSharedTextTruncatedCount(count: number): void {
+  if (count > 0) {
+    pendingSharedTextTruncatedCount += count;
+  }
+}
+
+/** 消费待展示的文本截断数量。 */
+export function consumePendingSharedTextTruncatedCount(): number {
+  let count: number = pendingSharedTextTruncatedCount;
+  pendingSharedTextTruncatedCount = 0;
+  return count;
+}
+
 export function getActiveProgress(): Array<TransferProgress> {
   return activeProgress;
 }

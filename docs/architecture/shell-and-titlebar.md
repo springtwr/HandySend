@@ -75,8 +75,9 @@
 新增滚动容器须显式调用该函数；非超长列表不传参（默认 `false`），全文预览弹窗等普通滚动内容按非超长列表处理。
 
 PC/2in1 与平板自由窗口的系统标题栏底色由窗口容器色决定，不随 `setWindowBackgroundColor` 变化；
-因此窗口背景色与容器色同步设为 `page_background`（容器色经 `setWindowContainerColor` 设置，需在 `module.json5` 声明 `ohos.permission.SET_WINDOW_TRANSPARENT`）。
-侧边栏与页面同底色后，标题栏整条与页面无缝衔接；标题栏三键颜色模式随应用当前深浅色下发（`setDecorButtonStyle`），应用外观覆盖系统深浅色时按钮仍可辨识。
+因此窗口背景色与容器色同步设为当前实际生效浅/深色对应的 `page_background`（容器色经 `setWindowContainerColor` 设置，需在 `module.json5` 声明 `ohos.permission.SET_WINDOW_TRANSPARENT`）。
+侧边栏与页面同底色后，标题栏整条与页面无缝衔接；标题栏三键颜色模式随实际生效浅/深色下发（`setDecorButtonStyle`，不把 `COLOR_MODE_NOT_SET` 直接当作浅色），应用外观覆盖系统深浅色时按钮仍可辨识。
+冷启动、应用内切换主题与跟随系统变化均经统一入口刷新窗口背景/容器色/三键（详见主文档 §4.1）。
 
 标题栏的标题与菜单均须恒定下发：组件按字段合并配置、省略字段会沿用上一次的值；宽屏形态同样显示当前页签名与多选状态标题（标题栏内容经起始内边距让到右侧内容列，不与侧边栏覆盖层重叠），若改用省略字段表示，平板在竖屏与横屏之间切换时标题会滞留为上一形态的值。
 由此宽屏下推入的子页面（`HdsNavDestination`）在右侧内容列内正常渲染，侧边栏覆盖层常驻其上；窄屏形态不受影响（子页面仍全屏推入）。

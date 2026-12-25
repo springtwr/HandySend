@@ -210,6 +210,7 @@
 | `copy_truncated_message` | Content too long, only the first %s was copied | 内容过长，仅复制了前 %s | 內容過長，僅複製了前 %s |
 | `share_truncated_title` | Some shared items were not imported | 部分分享内容未导入 | 部分分享內容未匯入 |
 | `share_truncated_message` | Up to %d items; %d were skipped | 最多支持 %d 个，已忽略 %d 个 | 最多支援 %d 個，已略過 %d 個 |
+| `share_text_truncated_message` | Up to %d texts or %d characters; %d were skipped | 最多支持 %d 条文本或 %d 个字符，已忽略 %d 条 | 最多支援 %d 則文字或 %d 個字元，已略過 %d 則 |
 | `log_file_unavailable` | File logging unavailable; showing temporary memory logs | 文件日志不可用，当前显示临时内存日志 | 檔案日誌不可用，目前顯示暫存記憶體日誌 |
 | `history_open_file_missing` | File has been moved or deleted | 文件已被移动或删除 | 檔案已被移動或刪除 |
 | `history_open_file_access_denied` | File is temporarily unavailable. Please try again later | 文件暂不可用，请稍后重试 | 檔案暫不可用，請稍後重試 |

@@ -48,9 +48,7 @@ import { setAppContext, addLog, triggerRefresh } from './repository/AppCore';
 import { activateConfiguredReceiveDirectory } from './repository/ReceiveDirectory';
 import {
   loadFromPreferences,
-  getTheme,
   getLocale,
-  applyThemeToApp,
   applyLocaleToApp,
   getWebHttpsEnabled
 } from './repository/SettingsRepository';
@@ -321,6 +319,8 @@ export { sendResultErrorMessage,
   consumePendingSharedTexts,
   addPendingSharedTruncatedCount,
   consumePendingSharedTruncatedCount,
+  addPendingSharedTextTruncatedCount,
+  consumePendingSharedTextTruncatedCount,
   setPrePreparedItems,
   peekPrePreparedItems,
   invalidatePrePreparedItems,
@@ -604,9 +604,6 @@ export function initAppService(context: common.UIAbilityContext): void {
   } catch (e) {
     logger.error('原生桥接初始化失败：' + JSON.stringify(e));
   }
-
-  // 立即应用已保存的主题（浅色/深色/跟随系统）
-  applyThemeToApp(getTheme());
 
   // 应用已保存的语言偏好
   applyLocaleToApp(getLocale());

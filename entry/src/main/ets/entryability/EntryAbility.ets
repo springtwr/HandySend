@@ -13,9 +13,17 @@
  * limitations under the License.
  */
 
-import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import {
+  AbilityConstant,
+  Configuration,
+  ConfigurationConstant,
+  systemConfiguration,
+  UIAbility,
+  Want
+} from '@kit.AbilityKit';
 import { ThemeControl, window } from '@kit.ArkUI';
 import { deviceInfo, BusinessError, commonEventManager } from '@kit.BasicServicesKit';
+import { resourceManager } from '@kit.LocalizationKit';
 import { systemShare } from '@kit.ShareKit';
 import {
   triggerRefresh,
@@ -26,6 +34,7 @@ import {
   setPendingSharedTexts,
   consumePendingSharedTexts,
   addPendingSharedTruncatedCount,
+  addPendingSharedTextTruncatedCount,
   setPendingNavigation,
   NAV_TARGET_SEND,
   cleanupSendDirWithContext,
@@ -48,7 +57,14 @@ import { initFavorites } from '../service/repository/FavoritesService';
 import { initHistory } from '../service/repository/ReceiveHistoryService';
 import { initDeviceIdentity } from '../service/repository/DeviceRepository';
 import { setAppContext } from '../service/repository/AppCore';
-import { loadFromPreferences, syncSystemLanguageIfFollowing } from '../service/repository/SettingsRepository';
+import {
+  loadFromPreferences,
+  syncSystemLanguageIfFollowing,
+  getTheme,
+  applyThemeToApp,
+  subscribeThemeApplied,
+  unsubscribeThemeApplied
+} from '../service/repository/SettingsRepository';
 import { isMtaReceivingActive } from '../service/repository/MtaRepository';
 import {
   initBackgroundTransferService,
@@ -75,8 +91,15 @@ import {
   mergeShareTextJson,
   mergeShareUriJson,
   parseShareUriList,
-  SHARE_MAX_ITEMS
+  SHARE_MAX_ITEMS,
+  SHARE_MAX_TEXTS,
+  SHARE_MAX_TEXT_CHARS
 } from '../model/ShareInbox';
+import {
+  fromResourceColorMode,
+  normalizeColorMode,
+  resolveEffectiveColorMode
+} from '../utils/ThemeModeUtil';
 import { LogDomains } from '../common/LogDomains';
 import { APP_THEME } from '../common/AppTheme';
 import { initAllPreferences, flushAllPreferences } from '../utils/PreferencesUtil';
@@ -108,6 +131,20 @@ export default class EntryAbility extends UIAbility {
   private cleanupTimerId: number = -1;
   // Ability 是否已销毁：异步回调据此避免操作已销毁实例
   private destroyed: boolean = false;
+  // 窗口当前已应用的实际生效浅/深色：按生效模式去重，窗口销毁时清空
+  private lastWindowColorMode: ConfigurationConstant.ColorMode | undefined = undefined;
+  // 主题已应用事件的订阅标志：EventBus 订阅不去重，保证同一 Ability 只绑定一次
+  private themeListenerBound: boolean = false;
+  // 系统配置回调最近一次给出的系统深浅色
+  private lastSystemColorMode: ConfigurationConstant.ColorMode | undefined = undefined;
+  // API 24+ 系统配置更新回调引用：退订时须传入与注册相同的对象
+  private systemConfigCallback: systemConfiguration.UpdatedCallback | null = null;
+  // 主题应用完成后的窗口刷新回调：仅刷新窗口，不重入 setColorMode
+  private themeAppliedCallback: () => void = (): void => {
+    if (!this.destroyed) {
+      this.refreshWindowTheme();
+    }
+  };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     // 文件日志必须早于其余初始化：首帧前的启动异常也要留下会话记录。
@@ -141,6 +178,9 @@ export default class EntryAbility extends UIAbility {
     // 已关闭的开关在启动瞬间失效。loadFromPreferences 为幂等读取，后续
     // initAppService 中再次调用无副作用。
     loadFromPreferences();
+    // 系统深浅色回调仅在偏好已加载后注册：回调内按当前持久化主题决定是否刷新窗口；
+    // API 24 以下不注册，跟随系统切换由 onForeground 与 onConfigurationUpdate 补偿。
+    this.registerSystemColorModeListener();
 
     // 初始化后台传输服务：订阅 changeBus + 注册长时任务取消监听（进程级幂等）
     initBackgroundTransferService();
@@ -245,7 +285,8 @@ export default class EntryAbility extends UIAbility {
       let uris: Array<string> = [];
       let folders: Array<string> = [];
       let texts: Array<Record<string, string>> = [];
-      let truncatedCount: number = 0;
+      let itemTruncatedCount: number = 0; // 文件/文件夹截断项数
+      let textTruncatedCount: number = 0; // 文本记录截断条数
       let records: Array<systemShare.SharedRecord> = data.getRecords();
       for (let i = 0; i < records.length; i++) {
         let record: systemShare.SharedRecord = records[i];
@@ -276,33 +317,44 @@ export default class EntryAbility extends UIAbility {
       logger.debug('分享意图汇总：records=' + records.length + ' files=' + uris.length +
         ' folders=' + folders.length + ' texts=' + texts.length);
       if (uris.length > SHARE_MAX_ITEMS) {
-        truncatedCount += uris.length - SHARE_MAX_ITEMS;
+        itemTruncatedCount += uris.length - SHARE_MAX_ITEMS;
         uris = uris.slice(0, SHARE_MAX_ITEMS);
       }
       if (folders.length > SHARE_MAX_ITEMS) {
-        truncatedCount += folders.length - SHARE_MAX_ITEMS;
+        itemTruncatedCount += folders.length - SHARE_MAX_ITEMS;
         folders = folders.slice(0, SHARE_MAX_ITEMS);
       }
       // 与尚未消费的 pending 合并（多次分享连续到达时不覆盖），合并后再按上限截断
       if (uris.length > 0) {
         let merged = mergeShareUriJson(consumePendingSharedUris(), JSON.stringify(uris));
         setPendingSharedUris(merged.json);
-        truncatedCount += merged.truncatedCount;
+        itemTruncatedCount += merged.truncatedCount;
       }
       if (folders.length > 0) {
         let merged = mergeShareUriJson(consumePendingSharedFolders(), JSON.stringify(folders));
         setPendingSharedFolders(merged.json);
-        truncatedCount += merged.truncatedCount;
+        itemTruncatedCount += merged.truncatedCount;
       }
       if (texts.length > 0) {
         let merged = mergeShareTextJson(consumePendingSharedTexts(), JSON.stringify(texts));
         setPendingSharedTexts(merged.json);
+        textTruncatedCount += merged.truncatedCount;
       }
+      let totalTruncated: number = itemTruncatedCount + textTruncatedCount;
       logger.debug('分享收件箱：files=' + uris.length + ' folders=' + folders.length +
-        ' texts=' + texts.length + ' truncated=' + truncatedCount + ' limit=' + SHARE_MAX_ITEMS);
-      if (truncatedCount > 0) {
-        addPendingSharedTruncatedCount(truncatedCount);
-        logger.warn('外部分享超上限，已截断 ' + truncatedCount + ' 项');
+        ' texts=' + texts.length + ' truncated=' + totalTruncated +
+        ' truncatedItems=' + itemTruncatedCount + ' truncatedTexts=' + textTruncatedCount +
+        ' limit=' + SHARE_MAX_ITEMS + ' textLimit=' + SHARE_MAX_TEXTS +
+        ' textCharLimit=' + SHARE_MAX_TEXT_CHARS);
+      if (itemTruncatedCount > 0) {
+        addPendingSharedTruncatedCount(itemTruncatedCount);
+      }
+      if (textTruncatedCount > 0) {
+        addPendingSharedTextTruncatedCount(textTruncatedCount);
+      }
+      if (totalTruncated > 0) {
+        logger.warn('外部分享超上限，已截断 ' + totalTruncated + ' 项（文件/文件夹 ' +
+          itemTruncatedCount + '，文本 ' + textTruncatedCount + '）');
       }
       if (uris.length > 0 || folders.length > 0 || texts.length > 0) {
         // 分享内容有效：置位一次性导航信号，主页面消费后回到发送页（与拖入落点一致）
@@ -334,6 +386,9 @@ export default class EntryAbility extends UIAbility {
     this.destroyed = true;
     this.cancelCleanupTimer();
     logger.info('Ability 销毁（onDestroy）');
+    // 退订主题已应用事件与系统深浅色回调，避免订阅者泄漏（窗口已销毁时退订为空操作）
+    this.unbindThemeAppliedListener();
+    this.unregisterSystemColorModeListener();
     // 退订系统语言/地区变化公共事件（onCreate 中订阅），避免订阅者泄漏
     this.unsubscribeSystemLocaleChanged();
     // 退订隐私弹框签署结果公共事件（等待用户同意时按需订阅），避免订阅者泄漏
@@ -378,9 +433,17 @@ export default class EntryAbility extends UIAbility {
       }
       try {
         // 将窗口背景色与页面背景对齐并最先设置：内容未绘制/页面转场期间状态栏
-        // 和导航条避让区会露出窗口背景色，若不设置则为系统默认背景色，造成闪变
+        // 和导航条避让区会露出窗口背景色，若不设置则为系统默认背景色，造成闪变；
+        // 取到主窗口后先绑定主题事件并应用持久化主题，随后独立刷新一次窗口配色（按生效模式去重）
         this.mainWindow = windowStage.getMainWindowSync();
-        this.applyWindowBackgroundColor();
+        try {
+          this.lastWindowColorMode = undefined;
+          this.bindThemeAppliedListener();
+          applyThemeToApp(getTheme());
+          this.refreshWindowTheme();
+        } catch (e) {
+          logger.warn('初始化窗口主题失败，原因：' + errorText(e));
+        }
         let uiContext = this.mainWindow.getUIContext();
         // 初始化 DialogService：弹窗服务可能被早期流程使用，需在内容加载后即时就绪
         DialogService.init(uiContext);
@@ -672,8 +735,10 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     this.cancelCleanupTimer();
-    // 主窗口销毁，释放 UI 相关资源
+    // 主窗口销毁，释放 UI 相关资源；先退订主题事件并清空已应用模式，窗口重建时重新应用
     this.unregisterDesktopWindowAttention();
+    this.unbindThemeAppliedListener();
+    this.lastWindowColorMode = undefined;
     this.mainWindow = null;
     logger.info('Ability 窗口舞台销毁（onWindowStageDestroy）');
     // 随后可能进入 onDestroy 并关闭文件，这里同步落盘，避免异步 flush 与关闭竞态
@@ -689,6 +754,8 @@ export default class EntryAbility extends UIAbility {
     // 置于方法开头，避免被后续调用（如 startMtaReceiveIfEnabled 等）抛出的异常阻断，
     // 保证语言同步始终有机会执行。
     syncSystemLanguageIfFollowing();
+    // 补偿 API 24 以下无系统深浅色回调与后台期间系统主题切换：回前台按当前设置刷新窗口
+    this.refreshWindowTheme();
     // 回前台延迟停止长时任务（通知随之消失）；3 秒内重新退后台则取消停止并复用任务
     stopTransferTask();
     // 同步复位 PC 最小化/焦点标记：窗口状态事件可能晚于前后台事件或缺失，
@@ -731,63 +798,205 @@ export default class EntryAbility extends UIAbility {
 
   onConfigurationUpdate(newConfig: Configuration): void {
     logger.debug('Ability 配置更新（onConfigurationUpdate）：colorMode=' + JSON.stringify(newConfig.colorMode));
-    // 深浅色模式切换时同步更新窗口背景色，避免避让区露出与页面不匹配的底色
-    this.applyWindowBackgroundColor(newConfig.colorMode);
+    // 配置更新仅作为系统深浅色提示：显式主题不采用提示值；跟随系统时按提示刷新窗口配色，
+    // 避免避让区露出与页面不匹配的底色（未变化时由生效模式去重）
+    this.refreshWindowTheme(getTheme() === 'system' ? newConfig.colorMode : undefined);
     // 注意：此处不再同步「跟随系统」语言——设置应用语言会触发本回调，若在此再次设置
     // 会形成无限递归（Stack overflow）；该同步已移至 onForeground 及系统语言变化公共事件回调执行。
   }
 
-  // 将窗口背景色与页面背景色（page_background 资源）对齐。
-  // 非沉浸式布局下，状态栏/导航条避让区以及页面转场时露出的区域都使用窗口背景色，
-  // 默认白色会与页面背景（资源 page_background，浅/深主题各异）不一致，形成"白块"。
-  // PC/2in1 与平板自由窗口还需同步窗口容器色：系统标题栏底色取容器色、不随窗口背景色变化，
-  // 同步后标题栏与页面背景无缝衔接（见 module.json5 的 SET_WINDOW_TRANSPARENT 权限声明）。
-  private applyWindowBackgroundColor(colorMode?: ConfigurationConstant.ColorMode): void {
+  /** 注册系统深浅色变化回调（API 24+）：仅在跟随系统主题时触发窗口刷新。 */
+  private registerSystemColorModeListener(): void {
+    if (this.systemConfigCallback !== null) {
+      return;
+    }
+    if (deviceInfo.sdkApiVersion < 24 || !deviceInfo.apiAvailable(24)) {
+      return;
+    }
+    let callback: systemConfiguration.UpdatedCallback = {
+      onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode): void => {
+        if (this.destroyed) {
+          return;
+        }
+        this.lastSystemColorMode = normalizeColorMode(colorMode);
+        if (getTheme() === 'system') {
+          this.refreshWindowTheme(colorMode);
+        }
+      }
+    };
+    try {
+      this.context.getApplicationContext().onSystemConfigurationUpdated(callback);
+      this.systemConfigCallback = callback;
+      logger.debug('已注册系统深浅色变化回调');
+    } catch (e) {
+      this.systemConfigCallback = null;
+      logger.warn('注册系统深浅色变化回调失败：' + errorText(e));
+    }
+  }
+
+  /** 退订系统深浅色变化回调：必须传入与注册相同的回调对象，重复调用为空操作。 */
+  private unregisterSystemColorModeListener(): void {
+    let callback: systemConfiguration.UpdatedCallback | null = this.systemConfigCallback;
+    this.systemConfigCallback = null;
+    if (callback === null) {
+      return;
+    }
+    try {
+      this.context.getApplicationContext().offSystemConfigurationUpdated(callback);
+      logger.debug('已退订系统深浅色变化回调');
+    } catch (e) {
+      logger.warn('退订系统深浅色变化回调失败：' + errorText(e));
+    }
+  }
+
+  /** 订阅主题已应用事件：幂等绑定，先退订由窗口销毁/Ability 销毁配对处理。 */
+  private bindThemeAppliedListener(): void {
+    if (this.themeListenerBound) {
+      return;
+    }
+    subscribeThemeApplied(this.themeAppliedCallback);
+    this.themeListenerBound = true;
+  }
+
+  /** 退订主题已应用事件，避免窗口销毁后回调继续持有 Ability。 */
+  private unbindThemeAppliedListener(): void {
+    if (!this.themeListenerBound) {
+      return;
+    }
+    unsubscribeThemeApplied(this.themeAppliedCallback);
+    this.themeListenerBound = false;
+  }
+
+  /**
+   * 按持久化主题解析目标浅/深色并同步窗口配色（window 背景；PC/2in1 与平板另同步容器色及三键）：
+   * 显式 light/dark 完全忽略系统模式与 COLOR_MODE_NOT_SET；跟随系统才解析系统模式并兜底浅色。
+   * 按实际生效浅/深色去重；取色失败不更新去重缓存，后续事件或回前台重试。
+   */
+  private refreshWindowTheme(systemHint?: ConfigurationConstant.ColorMode): void {
     if (this.mainWindow === null) {
       return;
     }
     try {
-      const colorValue: number = this.context.resourceManager.getColorSync($r('app.color.page_background').id);
-      // getColorSync 返回 ARGB 格式，转为 #RRGGBB 字符串
-      const hexColor: string = '#' + (colorValue & 0xFFFFFF).toString(16).padStart(6, '0');
-      this.mainWindow.setWindowBackgroundColor(hexColor);
-      logger.debug('窗口背景色已设置为 ' + hexColor);
-      if (deviceInfo.deviceType === '2in1' || deviceInfo.deviceType === 'tablet') {
-        this.applyWindowContainerColor(hexColor, colorMode ?? this.context.config.colorMode);
+      let theme: string = getTheme();
+      let systemMode: ConfigurationConstant.ColorMode | undefined = undefined;
+      if (theme === 'system') {
+        systemMode = this.resolveSystemColorMode(systemHint);
+      }
+      let targetMode: ConfigurationConstant.ColorMode = resolveEffectiveColorMode(theme, systemMode);
+      if (targetMode === this.lastWindowColorMode) {
+        return;
+      }
+      let hexColor: string = this.readPageBackgroundHex(targetMode);
+      if (hexColor.length === 0) {
+        return;
+      }
+      if (this.applyWindowColors(hexColor, targetMode)) {
+        this.lastWindowColorMode = targetMode;
+        logger.debug('窗口主题配色已同步：mode=' +
+          (targetMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ? 'dark' : 'light') +
+          ' color=' + hexColor);
       }
     } catch (e) {
-      logger.warn('设置窗口背景色失败：' + errorText(e));
+      logger.warn('刷新窗口主题配色失败：' + errorText(e));
     }
   }
 
   /**
-   * 设置窗口容器背景色（覆盖系统标题栏与内容区域）并与应用当前深浅色同步：
-   * - 容器色与页面背景同值，使自由窗口系统标题栏底色与页面一致（API 20+，PC/2in1 与平板生效）；
-   * - 三键颜色模式按应用实际配置下发（应用外观可覆盖系统深浅色，不能依赖默认的跟随系统模式）。
-   * 两项设置分开关联捕获：任一失败只记录对应告警，不影响另一项及窗口背景色主流程。
+   * 解析跟随系统模式下的系统浅/深色：依次取事件提示、资源管理器当前配置、Ability 当前配置、
+   * 最近一次系统回调记录，均无效时兜底浅色（不把 COLOR_MODE_NOT_SET 当作有效模式）。
+   * 实测 setColorMode 回调期间 Ability 配置可能短暂滞后而同栈资源管理器配置已更新，
+   * 且窗口色需与资源实际解析结果一致，故资源管理器配置优先于 Ability 配置。
    */
-  private applyWindowContainerColor(hexColor: string,
-    colorMode?: ConfigurationConstant.ColorMode): void {
+  private resolveSystemColorMode(systemHint?: ConfigurationConstant.ColorMode):
+    ConfigurationConstant.ColorMode {
+    let hintMode: ConfigurationConstant.ColorMode | undefined = normalizeColorMode(systemHint);
+    if (hintMode !== undefined) {
+      return hintMode;
+    }
+    try {
+      let resourceConfig: resourceManager.Configuration =
+        this.context.resourceManager.getConfigurationSync();
+      let resourceMode: ConfigurationConstant.ColorMode | undefined =
+        fromResourceColorMode(resourceConfig.colorMode);
+      if (resourceMode !== undefined) {
+        return resourceMode;
+      }
+    } catch (e) {
+      logger.warn('读取资源配置深浅色失败：' + errorText(e));
+    }
+    let contextMode: ConfigurationConstant.ColorMode | undefined =
+      normalizeColorMode(this.context.config.colorMode);
+    if (contextMode !== undefined) {
+      return contextMode;
+    }
+    let lastMode: ConfigurationConstant.ColorMode | undefined = normalizeColorMode(this.lastSystemColorMode);
+    if (lastMode !== undefined) {
+      return lastMode;
+    }
+    logger.debug('系统深浅色来源均不可用，窗口按浅色兜底');
+    return ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+  }
+
+  /**
+   * 按目标浅/深色读取 page_background：经差异化资源配置读取目标模式的颜色，
+   * 不依赖 setColorMode 后当前资源管理器是否已刷新；失败时回退当前资源取色，均失败返回空串。
+   */
+  private readPageBackgroundHex(mode: ConfigurationConstant.ColorMode): string {
+    try {
+      let config: resourceManager.Configuration =
+        this.context.resourceManager.getOverrideConfiguration();
+      config.colorMode = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ?
+        resourceManager.ColorMode.DARK : resourceManager.ColorMode.LIGHT;
+      let overrideManager: resourceManager.ResourceManager =
+        this.context.resourceManager.getOverrideResourceManager(config);
+      let colorValue: number = overrideManager.getColorSync($r('app.color.page_background').id);
+      // getColorSync 返回 ARGB 格式，转为 #RRGGBB 字符串
+      return '#' + (colorValue & 0xFFFFFF).toString(16).padStart(6, '0');
+    } catch (e) {
+      logger.warn('按目标模式读取页面背景色失败，回退当前资源：' + errorText(e));
+    }
+    try {
+      let colorValue: number = this.context.resourceManager.getColorSync($r('app.color.page_background').id);
+      return '#' + (colorValue & 0xFFFFFF).toString(16).padStart(6, '0');
+    } catch (e) {
+      logger.warn('读取页面背景色失败：' + errorText(e));
+    }
+    return '';
+  }
+
+  /**
+   * 设置窗口背景色（与 page_background 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条
+   * 避让区露出的底色；PC/2in1 与平板自由窗口同步容器色（系统标题栏底色）与三键颜色模式。
+   * 各项独立捕获异常，仅当全部成功时返回 true 以便调用方更新去重缓存、失败留待下次重试。
+   */
+  private applyWindowColors(hexColor: string, colorMode: ConfigurationConstant.ColorMode): boolean {
     if (this.mainWindow === null) {
-      return;
+      return false;
     }
+    let allApplied: boolean = true;
     try {
-      this.mainWindow.setWindowContainerColor(hexColor, hexColor);
-      logger.debug('窗口容器背景色已设置为 ' + hexColor);
+      this.mainWindow.setWindowBackgroundColor(hexColor);
+      logger.debug('窗口背景色已设置为 ' + hexColor);
     } catch (e) {
-      logger.warn('设置窗口容器背景色失败：' + errorText(e));
+      allApplied = false;
+      logger.warn('设置窗口背景色失败：' + errorText(e));
     }
-    try {
-      // 配置更新回调中以新配置为准（context.config 可能尚未刷新），其余时机回退读取当前配置
-      let effectiveColorMode: ConfigurationConstant.ColorMode =
-        colorMode ?? this.context.config.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-      let buttonColorMode: ConfigurationConstant.ColorMode =
-        effectiveColorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ?
-          ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-      let buttonStyle: window.DecorButtonStyle = { colorMode: buttonColorMode };
-      this.mainWindow.setDecorButtonStyle(buttonStyle);
-    } catch (e) {
-      logger.warn('设置标题栏按钮颜色模式失败：' + errorText(e));
+    if (deviceInfo.deviceType === '2in1' || deviceInfo.deviceType === 'tablet') {
+      try {
+        this.mainWindow.setWindowContainerColor(hexColor, hexColor);
+        logger.debug('窗口容器背景色已设置为 ' + hexColor);
+      } catch (e) {
+        allApplied = false;
+        logger.warn('设置窗口容器背景色失败：' + errorText(e));
+      }
+      try {
+        let buttonStyle: window.DecorButtonStyle = { colorMode: colorMode };
+        this.mainWindow.setDecorButtonStyle(buttonStyle);
+      } catch (e) {
+        allApplied = false;
+        logger.warn('设置标题栏按钮颜色模式失败：' + errorText(e));
+      }
     }
+    return allApplied;
   }
 }

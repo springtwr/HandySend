@@ -1,6 +1,3 @@
-import {
-  ConfigurationConstant, common
-} from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DesignTokens
@@ -113,23 +110,13 @@ export struct AppearanceSettingsSection {
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 切换主题：仅在新值与当前值不同时生效，避免初始化回灌时重复调用系统 API
+  // 切换主题：仅在新值与当前值不同时生效，避免初始化回灌时重复调用；
+  // 主题应用与窗口刷新统一由 setThemeMode → SettingsRepository.setTheme 触发，此处不直接调用 setColorMode
   private applyTheme(next: string): void {
     if (next === this.viewModel.theme) {
       return;
     }
     this.viewModel.setThemeMode(next);
-    try {
-      let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      if (next === 'light') {
-        context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
-      } else if (next === 'dark') {
-        context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
-      } else {
-        context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
-      }
-    } catch (_e) {
-    }
   }
 
   // 主题半屏弹窗：系统标题 + 卡片列表，选中项仅文字高亮
