@@ -1623,7 +1623,7 @@ export class SendViewModel {
     return prepared;
   }
 
-  /** 是否存在进行中的 MTA 发送（发送页「设备忙」反馈，判定取自注册表与收发互斥计数）。 */
+  /** 是否存在进行中的 MTA 发送（发送页「设备忙」反馈，判定取 isMtaSendSessionActive：覆盖预处理/发起窗口与未终态注册表会话）。 */
   isMtaSendBusy(): boolean {
     return isMtaSendSessionActive();
   }

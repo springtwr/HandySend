@@ -62,7 +62,9 @@ LocalSend 的文件夹传输是“多个文件 + `fileName` 带相对路径”�
 - 单次 LocalSend 请求上限 2000 个文件（`MAX_RECV_FILES`），超过整包拒绝并给出文案。
 
 `ReceiveTargets.prepareRecvTargets` 分两阶段：先规划全部最终路径并回写条目/草稿，再创建最终目录、空临时文件并注册路径目标。路径目标模式下 accept 前不持有 fd：临时文件创建后立即关闭，`registerRecvFileFd` 注册 `fd = -1`；
-Rust 在上传到达时用 `O_NOFOLLOW` 打开临时路径，取得 fd 后仍走 `FileUploadTarget::Fd`，完成后 `rename` 到最终路径。因此大文件夹不会占用 N 个 fd，后台写入也不依赖 ArkTS 逐文件回调。
+Rust 在上传到达时用 `O_NOFOLLOW` 打开临时路径，取得句柄后统一走 `FileUploadTarget::Stream` 由自有任务写入临时文件、按声明长度与可选 SHA-256 校验，
+校验通过后 `rename` 提交到最终路径；提交成功后才上报 100% 进度并向 HTTP 层回 Ok（上游随后返回本次请求 200；会话全部文件终态时才发出 SessionEnd），
+打开/写入/写入长度校验/flush/提交失败由上游返回 500，校验不匹配时不提交、不发 100%，回 Ok 交给上游返回 422 并保留 Pending 重试语义。因此大文件夹不会占用 N 个 fd，后台写入也不依赖 ArkTS 逐文件回调。
 
 配套行为：
 

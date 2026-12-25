@@ -319,7 +319,8 @@ interface RecvTargetPlan {
 // → 注册路径目标。
 //
 // 路径目标模式：临时文件创建后立即关闭，不保留 fd；Rust 在对应文件上传到达时
-// 用 O_NOFOLLOW 打开临时路径，拿到 fd 后仍走 FileUploadTarget::Fd。
+// 用 O_NOFOLLOW 打开临时路径，统一走 FileUploadTarget::Stream 由自有任务写入临时区并按需校验，
+// 校验通过且 rename 提交成功后才上报 100% 与 Ok（打开/写入/写入长度校验/flush/提交失败由上游返回 500，校验不匹配保留 422/Pending）。
 // 文本消息条目落应用私有接收文本目录（filesDir/text_recv/），普通文件落用户设置的
 // 接收目录（默认 Download/<包名>/）；任一文件准备失败 → 回滚并返回错误原因。
 export function prepareRecvTargets(sessionId: string, fileIds: Array<string>,

@@ -317,7 +317,7 @@ export function hasActiveTransfers(): boolean {
 
 // 入站传输请求统一摄入（事件回调与轮询备份两条路径共用）：
 // 去重/免打扰检查 → 构建文件列表 → 自动接收判定 → 会话状态初始化并入队待处理请求。
-// 两条路径仅发送方网络身份来源不同（轮询不携带）；自动接收动作共用 acceptAutoReceive（fd-direct 目标准备后接受）。
+// 两条路径仅发送方网络身份来源不同（轮询不携带）；自动接收动作共用 acceptAutoReceive（预注册接收目标后接受）。
 // 返回 true 表示已入队，调用方负责 notifyChange。
 function ingestIncomingRequest(
   sessionId: string,
@@ -475,7 +475,7 @@ function failAutoReceive(sid: string, errorText: string): void {
   notifyChange();
 }
 
-// 自动接收统一动作（事件与轮询备份路径共用）：必须走 fd-direct 的目标准备再接受。
+// 自动接收统一动作（事件与轮询备份路径共用）：必须先准备并预注册接收目标再接受。
 function acceptAutoReceive(sid: string, allFileIds: Array<string>): void {
   acceptWithTargets(sid, allFileIds).then((acceptError: string): void => {
     if (acceptError.length > 0) {
@@ -559,7 +559,7 @@ export function handlePrepareUploadEventTyped(event: NativePrepareUploadEvent): 
     senderDeviceModel,
     event.files,
     (sid: string, allFileIds: Array<string>) => {
-      // 自动接收同样走"预注册直写目标 → accept"流程（fd-direct）；
+      // 自动接收同样走"预注册接收目标 → accept"流程（Rust 以 Stream 写入并按需校验提交）；
       // 失败是本地原因（沙箱/目标注册错误），置 failed 而非 canceledBySender，
       // 使 UI 呈现"传输失败"而非误导性的"发送方已取消"
       acceptAutoReceive(sid, allFileIds);
@@ -603,15 +603,15 @@ export function handleSessionEndEventTyped(event: NativeSessionEndEvent): void {
     notifyChange();
   } else {
     // reason === 'Finished'：Rust 侧会话已结束。可能是成功完成（全部文件
-    // 到位），也可能是失败（网络中断/写入失败导致文件未全部完成）。由于
-    // 100% 进度事件与 SessionEnd 由不同 tokio 任务推送、到达顺序不保证，
-    // 若这里立即按失败清理，会误删刚写完、尚未导出的文件。因此延迟 3 秒
-    // 再判定：期间会话完成导出则视为成功；否则按失败处理并清理。
+    // 到位），也可能是失败（网络中断/写入或提交失败导致文件未全部完成）。
+    // 正常路径 Rust 提交成功后先发 100% 再回结果 Ok，上游随后才返回本次请求 200；会话全部文件终态时才发出 SessionEnd
+    // （仍受既有 1 秒事件通道超时影响）；保留 3 秒延迟判定作为事件通道超时/调度边界兜底：
+    // 期间会话完成导出则视为成功，否则按失败处理并清理未完成文件。
     scheduleSessionEndFinishedCheck(sessionId);
   }
 }
 
-// 延迟判定 SessionEnd(Finished)：等待可能仍在下行的 100% 进度事件处理完。
+// 延迟判定 SessionEnd(Finished)：为既有事件通道 1 秒超时/调度边界保留的 3 秒兜底。
 let sessionEndCheckTimers: Record<string, number> = {};
 
 // 已成功完成导出的会话标记。finishReceiveSession 结尾会同步清理各状态
@@ -977,7 +977,7 @@ function finishReceiveSession(sessionId: string): void {
       recordReceiveHistory(sessionId, sessionEntries, senderAlias, pathMap);
     }
   } else {
-    // 非文本分支：文件已在接收目录就位（fd-direct），
+    // 非文本分支：文件已提交到接收目录最终路径（预注册目标写入），
     // 无需导出；历史 path 直接用登记的真实路径（含去重后文件名）
     let pathMap: Record<string, string> = {};
     if (sessionEntries !== undefined && sessionEntries.length > 0) {
@@ -1381,7 +1381,7 @@ export async function respondToRequest(sessionId: string, accept: boolean,
     } catch (e) {
       logger.error('响应失败：' + e);
     }
-    // 拒绝后的资源清理：释放预创建直写目标（通常未创建）与半成品文件
+    // 拒绝后的资源清理：释放预注册接收目标（通常未创建）与半成品文件
     removeRecvTargetFiles(sessionId);
     nativeDiscardRecvFileFds(sessionId);
     removeLocalSendDraft(sessionId);
@@ -1579,7 +1579,7 @@ function recordPartialReceiveHistory(sessionId: string,
 }
 
 // 清理接收会话残留文件（传输被取消或失败时调用）。
-// fd-direct 模式下预创建的是临时区文件（recvTargetTempPaths 登记）；
+// 预注册目标模式下预创建的是临时区文件（recvTargetTempPaths 登记）；
 // 已完成文件已提交到最终路径，属于部分交付物，保留并补记接收历史；
 // 只有未完成临时文件按半成品删除。
 function cleanupSessionReceiveFiles(sessionId: string): void {
@@ -1614,7 +1614,7 @@ setLocalReceiveInvokers(
     });
   },
   (protocolSessionId: string): void => {
-    // 待确认超时：释放预创建的直写目标与半成品文件
+    // 待确认超时：释放预注册接收目标与半成品文件
     removeRecvTargetFiles(protocolSessionId);
     nativeDiscardRecvFileFds(protocolSessionId);
     cleanupSessionReceiveFiles(protocolSessionId);

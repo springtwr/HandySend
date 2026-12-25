@@ -215,7 +215,7 @@ export function getServerFingerprint(): string {
 
 // Rust 服务器 save_dir（{filesDir}/HandySend/，持久目录）：
 // Rust 层用于 TLS 身份持久化（identity.pem，见 handysend_core/rust/bridge/identity.rs），
-// 接收文件不落此处（普通文件经 fd-direct 落用户设置的接收目录，文本消息落 filesDir/text_recv/）。
+// 接收文件不落此处（普通文件按预注册目标提交到用户设置的接收目录，文本消息落 filesDir/text_recv/）。
 // 带 context 的纯路径函数与运行期读取共用同一口径，供冷启动清理等显式传参调用方复用（不依赖 AppCore 当前 context）。
 function receiveSaveDirOf(context: common.Context): string {
   return context.filesDir + '/HandySend/';
@@ -230,7 +230,7 @@ export function getReceiveSaveDir(): string {
 }
 
 // 接收相关临时目录（{cacheDir}/receive/，带尾斜杠）：
-// fd-direct 流程下普通接收文件落用户设置的接收目录、文本消息落 filesDir/text_recv/，
+// 预注册目标接收流程下普通接收文件落用户设置的接收目录、文本消息落 filesDir/text_recv/，
 // 此处仅作旧路径回退与孤儿文件清扫；
 // 异常退出残留属应用缓存，可经系统存储设置清除。
 function receiveCacheDirOf(context: common.Context): string {
@@ -283,7 +283,7 @@ export function cleanupReceiveCacheDirWithContext(context: common.UIAbilityConte
 
 // 清理接收临时目录（{cacheDir}/receive/）中的孤儿文件（无对应进行中会话的
 // 残留文件，如崩溃/强杀遗留）。best-effort：单个文件删除失败不阻塞；
-// fd-direct 后待消费媒体文件（相册保存弹窗仍引用）位于 Download，不落此
+// 接收目标提交后待消费媒体文件（相册保存弹窗仍引用）位于 Download，不落此
 // 目录，跳过逻辑仅作防御。
 function cleanupOrphanSandboxFiles(): void {
   let saveDir: string = getReceiveCacheDir();

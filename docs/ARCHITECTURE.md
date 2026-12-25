@@ -195,7 +195,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 1. 接收会话成功终结 → 壳层 `MainTabFloating` 在「保存到相册」开启且会话声明 `canSaveToGallery` 时自动弹出保存弹窗（同一会话只提示一次；文本消息会话不提示）
 2. 媒体来源优先取协议适配器的 `getGalleryMediaFiles`（MTA 接收与网页上传），适配器未提供该能力时回退到接收侧一次性媒体信号（`ReceiveRepository.finishReceiveSession` 写入的 `pendingRecvMediaFiles`）
 3. 用户点击 SaveButton 授权后经 `GallerySaveService.saveMediaToGallery` 从接收目录的最终位置读取媒体文件保存到相册（接收目录由 `ReceiveDirectory` 统一提供；默认 `Download/<包名>/`，可在设置中自定义）
-4. 保存结果回写接收历史（fd-direct 下无沙箱副本，文件即交付物、保留于接收目录）：整会话自动保存按会话前缀标记（`updateGallerySavedStatus`）；
+4. 保存结果回写接收历史（接收文件按预注册目标由 Rust Stream 写入临时区并按需校验后提交到最终路径，无沙箱副本，文件即交付物、保留于接收目录）：
+   整会话自动保存按会话前缀标记（`updateGallerySavedStatus`）；
    任务详情文件清单与接收历史条目的单文件菜单保存按条目 id（`updateGallerySavedStatusById`）或文件路径（`updateGallerySavedStatusByPath`）精确标记，避免同会话中未保存的文件被误标
 5. 单文件保存入口仅在**接收方向**、文件已成功落盘的图片 / 视频且非图库来源时提供；已保存过的条目保留该项但置灰为「已保存到相册」。点击保存项时与「打开所在位置」同口径探测源文件，文件缺失则提示「文件已被移动或删除」并中止。
    标记只表示曾经保存成功：应用未申请相册读取权限，无法检测用户随后是否从图库删除副本，源文件与相册副本相互独立
@@ -259,9 +260,10 @@ LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进�
 ## 5. Rust NAPI 层
 
 `handysend_core/rust/` 按业务域组织：桥接层（`bridge/`，纯逻辑，不依赖 runtime/NAPI，可脱离 napi feature 编译测试）、部分上游类型适配与隔离（`bridge/adapter/`；桥接层其余模块仍有直接 `localsend` 类型依赖）、NAPI 适配层（`napi/`，`napi` feature 门控）。
-核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件保证送达、高频进度事件可丢弃）、adapter 以纯函数转换已纳入 adapter 的事件、错误与 DTO（上游类型尚未全部收敛到 adapter）、幂等且错误语义明确。
+核心设计：runtime 归 NAPI 层管理、事件走 mpsc channel（关键事件走带 1 秒超时防护的发送路径、超时丢弃并告警，
+高频非终值进度事件可丢弃）、adapter 以纯函数转换已纳入 adapter 的事件、错误与 DTO（上游类型尚未全部收敛到 adapter）、幂等且错误语义明确。
 
-模块结构、架构关键决策、zip_stream 约束、事件系统、进度追踪、Web Share 架构、fd-direct 收发、设备发现详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
+模块结构、架构关键决策、zip_stream 约束、事件系统、进度追踪、Web Share 架构、直读/直写收发、设备发现详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
 
 ## 6. 类型定义
 

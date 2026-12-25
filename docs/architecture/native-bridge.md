@@ -39,7 +39,7 @@
 | `nativeAcceptWebSession(token)` / `nativeDeclineWebSession(token)` / `nativeExpireWebSession(token)` | 接受 / 拒绝 / 令待确认浏览器会话过期 |
 | `nativeRespondTransfer(sessionId, accept, acceptedFileIds)` | 响应传输请求（同步 void；accept 前需先经 `nativeRegisterRecvFileFd` 逐文件预注册接收目标） |
 | `nativeSendFiles(target, senderAlias, files, sendKey)` | 发送文件（files 携带 `fd` 内容源描述符；fd≥0 由 Rust 直读源文件，否则回退 filePath；`sendKey` 见注 5） |
-| `nativeRegisterRecvFileFd(sessionId, fileId, fd, path)` | 预注册接收目标（respondTransfer 前逐文件；`path` 为最终路径）。`fd >= 0` 为直写句柄；`fd = -1` 为路径目标模式：ArkTS 预创建 `.handysend-temp/localsend/` 临时文件后立即关闭，Rust 在上传到达时用 `O_NOFOLLOW` 打开，仍构造 `FileUploadTarget::Fd`；终态只清理未消费句柄 |
+| `nativeRegisterRecvFileFd(sessionId, fileId, fd, path)` | 预注册接收目标（respondTransfer 前逐文件；`path` 为最终路径）。`fd >= 0` 为已打开的临时文件写句柄；`fd = -1` 为路径目标模式：ArkTS 预创建 `.handysend-temp/localsend/` 空临时文件后立即关闭，Rust 在上传到达时用 `O_NOFOLLOW` 打开。上传到达后统一以 `FileUploadTarget::Stream` 由自有任务写临时文件、按声明长度与可选 SHA-256 校验并 `rename` 提交到最终路径，提交成功后才上报 100% 并向 HTTP 层回 Ok；打开/写入/写入长度校验/flush/提交失败由上游返回 500，校验不匹配不提交、回 Ok 保留 422/Pending 语义；终态只清理未消费句柄 |
 | `nativeDiscardRecvFileFds(sessionId)` | 丢弃某会话已注册但未开始上传的接收目标（fd 或路径；respond 失败/回滚时调用） |
 | `nativeCancelTransfer(target, sessionId)` | 向对端设备发送取消传输请求 |
 | `nativeCancelTransferLocal(cancelKey)` | 按取消键取消本地传输（局域网发送传会话专属 `sendKey`；对端取消回调传接收方会话标识，二者指向同一令牌；其他场景传对应会话标识） |
@@ -49,7 +49,7 @@
 | `nativePollDebugLogWithLevels()` | 带级别的 Rust 日志轮询（返回原始 `level\|target\|message` 元素，供 MTA 链路按级别还原展示） |
 | `nativeSetRustLogLevel(level)` | 同步 Rust 日志级别，供诊断日志开关联动 |
 | `nativeHashFileStream(filePath, cancelId)` | 文件流哈希（沙箱路径版） |
-| `nativeHashFileStreamFd(fd, cancelId)` | 基于文件描述符的流式哈希（fd-direct 源文件哈希；fd 由 Rust 关闭） |
+| `nativeHashFileStreamFd(fd, cancelId)` | 基于文件描述符的流式哈希（源文件 fd 直读；fd 由 Rust 关闭） |
 | `nativeCancelHash(cancelId)` | 取消哈希 |
 | `nativeHashBuffer(buffer)` | 缓冲区哈希 |
 | `nativeFailFileUpload(sessionId, fileId)` | 标记文件上传失败 |
@@ -305,9 +305,10 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 单页（`bridge/web/assets/single.html`，与服务同仓）按 `/caps` 条件渲染下载/发送页签；文案经 `/i18n.json` 按浏览器语言或页头选择下发（简体/繁体/英文，失败回退内置简体中文）；主题与语言偏好保存在浏览器本地
 - NAPI 层（`napi/web.rs`）只做薄封装，逻辑归属 `bridge/web/runtime.rs`（全局单例：服务状态 + 服务任务 + 转发任务）
 
-## fd-direct 收发（直读/直写，无沙箱中转拷贝）
+## 直读/直写收发（无沙箱中转拷贝）
 
-发送与接收均以文件描述符直读/直写，避免全量拷贝进沙箱再上传/导出的两段式 IO：
+发送以 fd 直读源文件；接收按预注册目标（fd 或路径）由 Rust 自有流式写任务写入临时区、按需校验并提交到最终路径，
+避免全量拷贝进沙箱再上传/导出的两段式 IO：
 
 - **发送**：`prepareSendFiles` 不拷贝文件，`SendFileItem.filePath` 承载源定位（picker URI 或沙箱路径）；`sendToDevice` 每次 `nativeSendFiles` 前优先 `dup` 暂存句柄，句柄失效时按路径打开，并携带 `fd`。
   fd 所有权契约：调用正常返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭）；调用抛错时 fd 仍由 ArkTS 发送循环的 catch 关闭，Rust 不可重复关闭
@@ -315,8 +316,13 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - **无会话收口**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，`send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
 - **接收**：确认接收时（`respondToRequest`/auto-accept 内部 `acceptWithTargets`）先经 `ReceiveDirectory.ensureReceiveDirectory` 获取接收目录（默认经 `DocumentViewPicker.save` DOWNLOAD 模式取 Download/`<包名>/`；
   自定义目录经 FOLDER Picker 选择并持久化读写授权）→ 解析相对路径并逐段净化 → 接收根目录与目标已有文件/目录同名时整体改名 → 每个最终目录内用 `uniquePath` 消歧 → 先把最终/临时路径写入会话草稿 → 创建最终目录与 `.handysend-temp/localsend/` 下的空临时文件后立即关闭 → `registerRecvFileFd(sessionId, fileId, -1, 最终路径)` 预注册路径目标 → 再发送 accept。
-  Rust `handle_file_upload` 在上传到达时用 `O_NOFOLLOW` 打开临时路径，取得 fd 后仍构造 `FileUploadTarget::Fd`（无注册按失败处理，不落沙箱），写入完成后由结果任务 `rename` 到最终路径。这样 accept 前不持有 N 个 fd，accept 后写入仍由 Rust 自主完成，不依赖 ArkTS 逐文件回调；
-  会话终态（SessionEnd/Aborted/Cancel/本地取消）只清理未消费的 fd 目标，路径目标无句柄可关。`finishReceiveSession` 直接用登记路径写历史；取消/失败时 ArkTS 删除临时区未完成文件、本次新建的空目录，已提交文件保留并补记接收历史
+  Rust `handle_file_upload` 在上传到达时取回预注册目标与元数据：`fd >= 0` 接管已打开的临时文件句柄，`fd = -1` 用 `O_NOFOLLOW` 打开预创建的临时路径；
+  未预注册或打开失败时丢弃目标使上游回 500。随后统一应答 `FileUploadTarget::Stream`，由自有任务写入临时文件并执行 flush、best-effort `set_len` 与按元数据设置时间戳，
+  按需比对声明的 SHA-256，通过后 `rename` 提交到最终路径；提交成功后才发送 100% 进度并回结果 Ok（上游随后返回本次请求 200；会话全部文件终态时才发出 SessionEnd）。
+  打开/写入/写入长度校验/flush/提交失败由上游返回 500，校验不匹配不提交、不发 100%，回 Ok 交给上游返回 422 并保留 Pending 重试语义。
+  这样 accept 前不持有 N 个 fd，accept 后写入由 Rust 自主完成，不依赖 ArkTS 逐文件回调；
+  会话终态（SessionEnd/Aborted/Cancel/本地取消）关闭该会话未消费的预注册 fd，路径目标无句柄可关；提交前若上游已放弃（结果通道关闭）则跳过提交与 100%。
+  `finishReceiveSession` 直接用登记路径写历史；取消/失败时 ArkTS 删除临时区未完成文件、本次新建的空目录，已提交文件保留并补记接收历史
 - **文本消息**：与普通文件走同一目标准备入口、按条目分流目录（普通文件落接收目录、文本消息 `filesDir/text_recv/`，同重名规则，文本即文件、长期保留）；进度兜底显示与取消清理仍尝试 `{cacheDir}/receive/` 旧路径，冷启动清扫该目录残留。哈希（创建校验和）对源文件 openSync 后经 `hashFileStreamFd` 计算
 
 ### 网页资产（自研单页）

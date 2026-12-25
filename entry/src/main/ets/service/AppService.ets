@@ -756,16 +756,16 @@ function hasUnfinishedSessions(): boolean {
   return false;
 }
 
-/** 当前是否存在阻止重置 TLS 证书的传输任务（覆盖全部协议的未终态会话、MTA 接收建链与发送启动窗口）。 */
+/** 当前是否存在阻止重置 TLS 证书的传输任务（覆盖全部协议的未终态会话、MTA 接收建链与 MTA 发送预处理/启动窗口）。 */
 export function hasTlsResetBlockingTransfers(): boolean {
-  // 统一会话注册表覆盖 LocalSend 收发、网页与 MTA 会话；MTA 建链阶段与发送启动窗口
+  // 统一会话注册表覆盖 LocalSend 收发、网页与 MTA 会话；MTA 接收建链阶段与 MTA 发送预处理/启动窗口
   // 尚未创建统一会话，补充查询对应的运行时状态。
   return hasUnfinishedSessions() || isMtaReceivingActive() || isMtaSendSessionActive();
 }
 
 /**
  * 重置 TLS 证书并持久化。
- * - 存在进行中传输（覆盖全部协议的未终态会话、MTA 接收建链与发送启动窗口）时抛错（不中断文件传输）
+ * - 存在进行中传输（覆盖全部协议的未终态会话、MTA 接收建链与 MTA 发送预处理/启动窗口）时抛错（不中断文件传输）
  * - 重置成功后若 LocalSend 服务器运行中则自动重启；网页 HTTPS 运行中同样重启以应用新证书
  * - 返回重置后的安全上下文
  */
