@@ -555,6 +555,15 @@ export class MtaBleClient {
     });
   }
 
+  /** 取消在途地址短扫并结算为 null（取消发送时调用，清理定时器/监听并停止本次扫描） */
+  cancelFreshAddress(): void {
+    let cancelResolve = this.activeResolveCancel;
+    this.activeResolveCancel = null;
+    if (cancelResolve !== null) {
+      cancelResolve();
+    }
+  }
+
   /** 请求协商 MTU（需已连接）；协商结果经 BLEMtuChange 事件回填 */
   private requestMtu(client: ble.GattClientDevice): void {
     try {
@@ -799,11 +808,7 @@ export class MtaBleClient {
   /** 页面退出时释放全部资源（扫描/GATT Client/事件） */
   destroy(): void {
     this.destroyed = true;
-    let cancelResolve = this.activeResolveCancel;
-    this.activeResolveCancel = null;
-    if (cancelResolve !== null) {
-      cancelResolve();
-    }
+    this.cancelFreshAddress();
     this.stopScan().catch((): void => {
     });
     this.disconnectGattClient().catch((): void => {
