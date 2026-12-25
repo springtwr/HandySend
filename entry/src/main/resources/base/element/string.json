@@ -2837,6 +2837,10 @@
       "value": "%s %s, view full fingerprint"
     },
     {
+      "name": "a11y_no_device_identifier",
+      "value": "No device identifier"
+    },
+    {
       "name": "a11y_file_actions",
       "value": "File actions for %s"
     },

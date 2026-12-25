@@ -1049,6 +1049,16 @@ function clickAnyTab(ctx: CaptureContext, labels: string[]): boolean {
   return false;
 }
 
+/** 优先点击宽屏侧边栏导航项，找不到时回退到页签文本前缀 */
+function clickNavOrPrefix(ctx: CaptureContext, navId: string, prefix: string, timeoutMs = 4000): void {
+  const nav = ctx.driver.find(`id=${navId}`, 300);
+  if (nav !== undefined) {
+    ctx.driver.clickNode(nav);
+    return;
+  }
+  ctx.driver.clickPrefix(prefix, timeoutMs);
+}
+
 /** 确保回到发送页（应用语言未知时也能处理详情页与设置/任务页签） */
 function ensureSendTabAny(ctx: CaptureContext): void {
   if (ctx.driver.find('id=send_content_zone', 500) !== undefined) {
@@ -1058,14 +1068,20 @@ function ensureSendTabAny(ctx: CaptureContext): void {
     clickBack(ctx.driver);
     sleep(200);
   }
-  const labels = ALL_LOCALES.map((locale) => LOCALE_TEXTS[locale].tabSend);
-  if (!clickAnyTab(ctx, labels)) {
-    const back = findBackButton(ctx.driver);
-    if (back !== undefined) {
-      ctx.driver.clickNode(back);
-      sleep(600);
+  const nav = ctx.driver.find('id=widescreen_nav_send', 300);
+  if (nav !== undefined) {
+    ctx.driver.clickNode(nav);
+    sleep(200);
+  } else {
+    const labels = ALL_LOCALES.map((locale) => LOCALE_TEXTS[locale].tabSend);
+    if (!clickAnyTab(ctx, labels)) {
+      const back = findBackButton(ctx.driver);
+      if (back !== undefined) {
+        ctx.driver.clickNode(back);
+        sleep(600);
+      }
+      clickAnyTab(ctx, labels);
     }
-    clickAnyTab(ctx, labels);
   }
   if (ctx.driver.find('id=send_content_zone', 5000) === undefined) {
     throw new Error('无法回到发送页');
@@ -1082,7 +1098,11 @@ function ensureSendTab(ctx: CaptureContext, locale: string): void {
     sleep(200);
   }
   const texts = LOCALE_TEXTS[locale];
-  if (!clickAnyTab(ctx, [texts.tabSend])) {
+  const nav = ctx.driver.find('id=widescreen_nav_send', 300);
+  if (nav !== undefined) {
+    ctx.driver.clickNode(nav);
+    sleep(200);
+  } else if (!clickAnyTab(ctx, [texts.tabSend])) {
     ensureSendTabAny(ctx);
     return;
   }
@@ -1099,7 +1119,13 @@ function appMatchesLocale(ctx: CaptureContext, locale: string): boolean {
 /** 应用语言不是跟随系统时，在设置页把语言改回「跟随系统」（仅在语言不匹配时执行一次） */
 function fixFollowSystemLanguage(ctx: CaptureContext, locale: string): void {
   if (ctx.driver.find('id=settings_alias_entry', 500) === undefined) {
-    clickAnyTab(ctx, ALL_LOCALES.map((item) => LOCALE_TEXTS[item].tabSettings));
+    const nav = ctx.driver.find('id=widescreen_nav_settings', 300);
+    if (nav !== undefined) {
+      ctx.driver.clickNode(nav);
+      sleep(200);
+    } else {
+      clickAnyTab(ctx, ALL_LOCALES.map((item) => LOCALE_TEXTS[item].tabSettings));
+    }
   }
   if (ctx.driver.find('id=settings_alias_entry', 4000) === undefined) {
     throw new Error('无法进入应用设置页以修正应用语言');
@@ -1169,11 +1195,11 @@ function bringAppToForeground(ctx: CaptureContext, locale: string): void {
 /** 切换到任务页签 */
 function goTasksTab(ctx: CaptureContext, locale: string): void {
   const texts = LOCALE_TEXTS[locale];
-  ctx.driver.clickPrefix(texts.tabTasks, 4000);
+  clickNavOrPrefix(ctx, 'widescreen_nav_transfer', texts.tabTasks, 4000);
   const deadline = Date.now() + 6000;
   while (Date.now() < deadline) {
     if (
-      ctx.driver.find('id=transfer_center_session_item', 500) !== undefined ||
+      ctx.driver.find('id^=transfer_center_session_item_', 500) !== undefined ||
         ctx.driver.find('id=transfer_center_empty_state', 500) !== undefined
     ) {
       return;
@@ -1186,7 +1212,7 @@ function goTasksTab(ctx: CaptureContext, locale: string): void {
 /** 切换到设置页签 */
 function goSettingsTab(ctx: CaptureContext, locale: string): void {
   const texts = LOCALE_TEXTS[locale];
-  ctx.driver.clickPrefix(texts.tabSettings, 4000);
+  clickNavOrPrefix(ctx, 'widescreen_nav_settings', texts.tabSettings, 4000);
   if (ctx.driver.find('id=settings_alias_entry', 5000) === undefined) {
     throw new Error('切换到设置页签失败');
   }
@@ -1224,9 +1250,7 @@ function disableMtaConnectionWarnings(ctx: CaptureContext, locale: string): void
       sleep(300);
     }
   }
-  const texts = LOCALE_TEXTS[locale];
-  ctx.driver.clickPrefix(texts.tabSend, 4000);
-  ctx.driver.find('id=send_content_zone', 5000);
+  ensureSendTab(ctx, locale);
   ctx.driver.find(`text=${DEMO_DEVICE_ALIAS}[0]`, 8000);
 }
 
@@ -1332,7 +1356,7 @@ function captureMta(ctx: CaptureContext, locale: string): void {
 /** 删除上一语言截取 speed 时创建的演示任务（先取消进行中任务，再多选删除） */
 function deletePreviousSpeedTask(ctx: CaptureContext, locale: string): void {
   const texts = LOCALE_TEXTS[locale];
-  let topRow = ctx.driver.find('id=transfer_center_session_item', 5000);
+  let topRow = ctx.driver.find('id^=transfer_center_session_item_', 5000);
   if (topRow === undefined) {
     return;
   }
@@ -1350,7 +1374,7 @@ function deletePreviousSpeedTask(ctx: CaptureContext, locale: string): void {
     sleep(300);
   }
   // 长按最新任务进入多选（终态行会自动勾选）
-  topRow = ctx.driver.find('id=transfer_center_session_item', 5000);
+  topRow = ctx.driver.find('id^=transfer_center_session_item_', 5000);
   if (topRow === undefined) {
     return;
   }
@@ -1385,7 +1409,7 @@ function captureTasks(ctx: CaptureContext, locale: string, cleanupSpeedTask: boo
   if (cleanupSpeedTask) {
     deletePreviousSpeedTask(ctx, locale);
   }
-  if (ctx.driver.find('id=transfer_center_session_item', 5000) === undefined) {
+  if (ctx.driver.find('id^=transfer_center_session_item_', 5000) === undefined) {
     throw new Error('任务列表未出现记录');
   }
   sleep(200);
@@ -1617,7 +1641,10 @@ function captureSpeedAndBackground(
   let firstItem: LayoutNode | undefined;
   while (Date.now() < deadline) {
     const roots = ctx.driver.layout();
-    firstItem = findNode(roots, (node) => node.id === 'transfer_center_session_item');
+    firstItem = findNode(
+      roots,
+      (node) => node.id !== undefined && node.id.startsWith('transfer_center_session_item_'),
+    );
     if (firstItem !== undefined) {
       break;
     }

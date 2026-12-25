@@ -2837,6 +2837,10 @@
       "value": "%s %s，查看完整指纹"
     },
     {
+      "name": "a11y_no_device_identifier",
+      "value": "无设备标识"
+    },
+    {
       "name": "a11y_file_actions",
       "value": "%s 的文件操作菜单"
     },

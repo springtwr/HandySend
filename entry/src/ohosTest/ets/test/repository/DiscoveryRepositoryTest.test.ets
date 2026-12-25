@@ -15,7 +15,14 @@ import {
   nativeDiscoverySetAnswerAnnouncements,
   nativeDiscoveryStop
 } from '../../../../main/ets/service/NativeBridge'
-import { startServer, stopServer, createTestDiscoveryConfig, allocateTestPort, sleep } from '../helper/TestHelper'
+import {
+  startServer,
+  stopServer,
+  createTestDiscoveryConfig,
+  allocateTestPort,
+  getTestSaveDir,
+  sleep
+} from '../helper/TestHelper'
 
 export default function DiscoveryRepositoryTest() {
   describe('DiscoveryRepositoryTest', () => {
@@ -27,7 +34,7 @@ export default function DiscoveryRepositoryTest() {
         deviceModel: 'TestModel',
         deviceType: 'mobile',
         port: suitePort,
-        saveDir: '/data/app/el2/100/base/com.springtwr.handysend/cache/handysend_test/',
+        saveDir: getTestSaveDir(),
         useHttps: false
       })
       done()

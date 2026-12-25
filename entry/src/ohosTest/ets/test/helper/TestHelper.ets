@@ -29,11 +29,6 @@ const TEST_DEVICE_TYPE: string = 'mobile'
 const DEFAULT_WAIT_TIMEOUT_MS: number = 5000
 const POLL_INTERVAL_MS: number = 100
 
-// 测试用可写 saveDir：App 沙箱 cache 子目录
-// Rust reset_security_context 需要写盘保存 TLS 身份，
-// 使用 App 沙箱 cache 目录确保写盘成功
-export const TEST_SAVE_DIR: string = '/data/app/el2/100/base/com.springtwr.handysend/cache/handysend_test/'
-
 // ── 服务器启停 ──
 
 // 当前服务器实际绑定端口（port=0 时由 OS 分配）
@@ -156,7 +151,7 @@ export function createTestServerConfig(saveDir?: string, port?: number): NativeS
     deviceModel: TEST_DEVICE_MODEL,
     deviceType: TEST_DEVICE_TYPE,
     port: port !== undefined ? port : allocateTestPort(),
-    saveDir: saveDir !== undefined ? saveDir : TEST_SAVE_DIR,
+    saveDir: saveDir !== undefined ? saveDir : getTestSaveDir(),
     useHttps: false
   }
   return config
@@ -272,6 +267,16 @@ export function getTestCacheDir(): string {
     return ''
   }
   return ctx.cacheDir
+}
+
+/**
+ * 测试用可写 saveDir：测试模块沙箱 cache 下的专用子目录。
+ * Rust 持久化 TLS 身份需要写盘，测试 HAP 运行在测试模块自己的沙箱，
+ * 必须落在其 cacheDir 内才能写入，不能使用主模块的应用级 cache。
+ * 依赖 TestAbility.onCreate 注入的 context，须在测试执行时调用。
+ */
+export function getTestSaveDir(): string {
+  return getTestCacheDir() + '/handysend_test/'
 }
 
 /**
