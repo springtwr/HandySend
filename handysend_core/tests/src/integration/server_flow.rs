@@ -161,6 +161,8 @@ async fn test_server_prepare_upload_flow() {
     };
 
     // 用户接受传输
+    let final_path = std::path::Path::new(&recv_dir).join("照片.jpg");
+    super::register_recv_target(&state, &session_id, "file-a", &final_path);
     server::accept_transfer(&state, &session_id, &["file-a".to_string()])
         .expect("accept_transfer 失败");
 
@@ -221,6 +223,10 @@ async fn test_server_prepare_upload_flow() {
         }
         _ => unreachable!(),
     }
+
+    // 核心断言：Stream 路径提交到最终路径且内容一致
+    let saved = std::fs::read(&final_path).expect("接收文件应已提交到最终路径");
+    assert_eq!(saved, bytes, "保存文件内容应与发送一致");
 
     // 清理
     server::stop_server(&state);
@@ -346,6 +352,8 @@ async fn test_create_server_saves_file_to_save_dir() {
         }
         _ => unreachable!(),
     };
+    let final_path = std::path::Path::new(&save_dir).join(file_name);
+    super::register_recv_target(&state, &session_id, "file-a", &final_path);
     server::accept_transfer(&state, &session_id, &["file-a".to_string()])
         .expect("accept_transfer 失败");
 

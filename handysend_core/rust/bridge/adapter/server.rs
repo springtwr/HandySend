@@ -16,7 +16,7 @@ use crate::bridge::adapter::types::{
 };
 use crate::bridge::engine::StateAction;
 use crate::bridge::event::BridgeEvent;
-use crate::bridge::state::PendingRequest;
+use crate::bridge::state::{PendingFileUploadMeta, PendingRequest};
 
 /// 将上游 ServerEventV2 适配为桥接层事件 + 状态变更动作。
 ///
@@ -119,17 +119,23 @@ pub fn adapt_server_event(event: ServerEventV2) -> (Option<BridgeEvent>, Vec<Sta
             file,
             target_tx,
         } => {
+            let meta = PendingFileUploadMeta {
+                sha256: file.sha256.clone(),
+                modified: file.metadata.as_ref().and_then(|m| m.modified_time()),
+                accessed: file.metadata.as_ref().and_then(|m| m.accessed_time()),
+            };
             let event = BridgeEvent::FileUpload {
                 session_id: session_id.clone(),
                 file_id: file_id.clone(),
                 file_name: file.file_name.clone(),
                 size: file.size,
             };
-            // 先存储 target_tx，使 fail_file_upload 可以在应答前丢弃发送端
-            // （导致 500 响应）。事件循环随后取回应答。
+            // 先存储 target_tx 与文件元数据，使 fail_file_upload 可在应答前丢弃发送端
+            // （导致 500 响应）；事件循环随后取回应答并执行流式写盘/校验/提交。
             let actions = vec![StateAction::StorePendingFileUpload {
                 key: (session_id, file_id),
                 tx: target_tx,
+                meta,
             }];
             (Some(event), actions)
         }
@@ -178,6 +184,7 @@ mod tests {
     use localsend::http::server::PeerIp;
     use localsend::model::discovery::DeviceType;
     use localsend::model::transfer::FileDto as UpstreamFileDto;
+    use localsend::model::transfer::FileMetadata;
     use tokio::sync::oneshot;
 
     fn peer_ipv4(a: u8, b: u8, c: u8, d: u8) -> PeerIp {
@@ -330,6 +337,10 @@ mod tests {
     #[test]
     fn adapt_file_upload() {
         let (tx, _rx) = oneshot::channel();
+        let metadata = FileMetadata {
+            modified: Some("2020-09-13T12:26:40Z".to_string()),
+            accessed: Some("2022-04-15T06:40:00Z".to_string()),
+        };
         let (event, actions) = adapt_server_event(ServerEventV2::FileUpload {
             session_id: "sess-up".to_string(),
             file_id: "f1".to_string(),
@@ -338,9 +349,9 @@ mod tests {
                 file_name: "doc.pdf".to_string(),
                 size: 999,
                 file_type: "application/pdf".to_string(),
-                sha256: None,
+                sha256: Some("abc123".to_string()),
                 preview: None,
-                metadata: None,
+                metadata: Some(metadata.clone()),
             },
             target_tx: tx,
         });
@@ -362,6 +373,14 @@ mod tests {
         assert!(
             matches!(&actions[0], StateAction::StorePendingFileUpload { key, .. } if key == &("sess-up".to_string(), "f1".to_string()))
         );
+        match &actions[0] {
+            StateAction::StorePendingFileUpload { meta, .. } => {
+                assert_eq!(meta.sha256.as_deref(), Some("abc123"));
+                assert_eq!(meta.modified, metadata.modified_time());
+                assert_eq!(meta.accessed, metadata.accessed_time());
+            }
+            _ => unreachable!(),
+        }
     }
 
     #[test]

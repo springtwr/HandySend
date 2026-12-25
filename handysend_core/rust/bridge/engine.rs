@@ -13,7 +13,7 @@ use localsend::model::discovery::ProtocolType;
 use tokio::sync::oneshot;
 
 use crate::bridge::lock;
-use crate::bridge::state::{BridgeState, PendingRequest};
+use crate::bridge::state::{BridgeState, PendingFileUpload, PendingFileUploadMeta, PendingRequest};
 
 /// 状态变更动作。
 pub enum StateAction {
@@ -36,10 +36,11 @@ pub enum StateAction {
         protocol: ProtocolType,
     },
 
-    /// 存储待处理文件上传目标。
+    /// 存储待处理文件上传目标及其元数据。
     StorePendingFileUpload {
         key: (String, String),
         tx: oneshot::Sender<FileUploadTarget>,
+        meta: PendingFileUploadMeta,
     },
 
     /// 推入一个待处理请求。
@@ -80,8 +81,10 @@ fn apply_action(state: &mut BridgeState, action: StateAction) {
         } => {
             state.session_peers.insert(session_id, (ip, port, protocol));
         }
-        StateAction::StorePendingFileUpload { key, tx } => {
-            state.pending_file_uploads.insert(key, tx);
+        StateAction::StorePendingFileUpload { key, tx, meta } => {
+            state
+                .pending_file_uploads
+                .insert(key, PendingFileUpload { tx, meta });
         }
         StateAction::PushPendingRequest { request } => {
             lock(&state.pending_requests).push(request);
@@ -218,9 +221,15 @@ mod tests {
             vec![StateAction::StorePendingFileUpload {
                 key: key.clone(),
                 tx,
+                meta: PendingFileUploadMeta {
+                    sha256: Some("hash".to_string()),
+                    modified: None,
+                    accessed: None,
+                },
             }],
         );
-        assert!(state.pending_file_uploads.contains_key(&key));
+        let stored = state.pending_file_uploads.get(&key).unwrap();
+        assert_eq!(stored.meta.sha256.as_deref(), Some("hash"));
     }
 
     #[test]
@@ -258,6 +267,7 @@ mod tests {
             StateAction::StorePendingFileUpload {
                 key: ("a".into(), "b".into()),
                 tx,
+                meta: PendingFileUploadMeta::default(),
             },
         ];
         apply_actions(&mut state, actions);
