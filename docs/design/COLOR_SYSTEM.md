@@ -46,9 +46,9 @@
 |------|------|------|------|
 | `success_text` / `success_bg` | `#2B7830` / `#E8F5E7` | `#65B35E` / `#263029` | 成功/在线状态文字、图标 + 浅底徽标；色相取官方 `confirm`（绿），浅/深色按同色相校准保证文字 4.5:1；浅底为官方 `confirm` 15% 叠白（深色为官方深色 `confirm` 10% 叠卡片）；在浅底上实测 4.87:1，深色浅底上 5.31:1 |
 | `warning_text` / `warning_bg` | `#A84300` / `#FCE9DE` | `#F47C34` / `#332927` | `warning_text` 用于警告图标、次要文字动作与主按钮文字，`warning_bg` 用于主按钮底、紧凑提示条、状态徽标与网页无脚本兜底提示底色；色相取官方 `alert`（橙），浅色按同色相压深保证可读，深色按同色相提亮校准；浅底为官方 `alert` 15% 叠白（深色为官方深色 `alert` 10% 叠卡片）；`warning_text` 在 `warning_bg` 上实测浅色 5.15:1 / 深色 5.23:1 |
-| `warning_border` | `#85A84300` | `#85ED6F21` | 警告横幅柔和描边（`NoticeBanner` warning 语义与设置待生效浮卡，线宽 `component.borderSlim`）；浅色为现行 `warning_text` 52% 透明度，深色保留旧 `warning_text #ED6F21` 的 52% 透明度（未随新前景 `#F47C34` 重算） |
+| `warning_border` | `#85A84300` | `#85F47C34` | 警告横幅柔和描边（`NoticeBanner` warning 语义与设置待生效浮卡，线宽 `component.borderSlim`）；深浅色均取现行 `warning_text` 的 52% 透明度（ARGB alpha `#85`） |
 | `danger_text` / `danger_bg` | `#CA2929` / `#FDECE9` | `#FF6D65` / `#332626` | 错误文字、删除/取消/拒绝文字、收藏心形图标等前景 + 浅底；色相取官方 `warning`（红），浅色保留可读性同时取更鲜亮的红，深色提亮保证可读；浅底为官方 `warning` 10% 叠白（深色为官方深色 `warning #D94838` 10% 叠卡片）；实测浅色 4.75:1 / 深色 5.27:1 |
-| `danger_border` | `#85D02B2B` | `#85FF5C52` | 错误横幅与发送失败浮卡柔和描边（`NoticeBanner` danger 语义，线宽 `component.borderSlim`）；保留旧 `danger_text`（浅 `#D02B2B` / 深 `#FF5C52`）的 52% 透明度，未随新前景重算 |
+| `danger_border` | `#85CA2929` | `#85FF6D65` | 错误横幅与发送失败浮卡柔和描边（`NoticeBanner` danger 语义，线宽 `component.borderSlim`）；深浅色均取现行 `danger_text` 的 52% 透明度（ARGB alpha `#85`） |
 | `danger_solid` | `#DB392D` | `#D9363E` | 需要白字的危险实底按钮/圆形移除按钮；浅色取官方 `warning` 色相提亮后的可读值（避免浅色大按钮发暗），配 `text_on_color` 白字 4.53:1 / 4.62:1 |
 
 ### 通用叠加与固定色
@@ -75,17 +75,23 @@
     ② **说明行**——正文 / 补充说明以 `font.bodyS` `text_secondary` 另起一行并缩进到标题左缘，与标题行相隔 `space.tiny`，始终获得整行宽度；
     ③ **操作行**——次要文字动作（无底色、语义前景色）与主操作（语义浅底胶囊 + 语义前景字）统一放在卡片右下角并右对齐，顺序固定为「次要动作 → 主操作」；
     操作行与说明行相隔 `space.mini`（主操作胶囊按钮内部已有上下留白，外间距取小值使「标题—说明」与「说明—按钮文字」视觉间距相近）。
-  卡片本体为 `card_background` 底色 + `component.borderSlim` 语义柔和描边（`warning_border` / `danger_border` / `brand_border`；除 §2 标注保留旧值的三处描边外，由对应语义前景色以半透明叠加得到）；横幅操作不使用品牌蓝实底按钮。
+  卡片本体为 `card_background` 底色 + `component.borderSlim` 语义柔和描边（`warning_border` / `danger_border` / `brand_border`；
+  均由对应语义前景色以 52% 透明度（ARGB alpha `#85`）叠加得到）；横幅操作不使用品牌蓝实底按钮。
   浮层卡片（发送失败浮卡、设置待生效提示）保留 `shadow_color` 阴影，均由 `NoticeBanner` 自绘卡片表面（`ownSurface=true`、`elevated=true`）；
   紧凑行内提示（大文件提示等）与状态徽标继续使用 `warning_bg` 浅底，不套横幅卡片。
 - 底部浮动页签选中色通过 `BottomTabBarStyle.labelStyle/iconStyle` 显式取 `brand_solid`，避免 `HdsTabs` 深色默认浅蓝（`#5090F8` 附近）与品牌色脱节；未选中态保持系统默认。
 
 ## 4. 内置网页分享页
 
-`handysend_core/rust/bridge/web/assets/single.html` 的 CSS 变量与 App 颜色资源按角色对应：浅色 `--harmony-brand`（`brand_solid`）、`--harmony-brand-text`（`brand_text`）、`--harmony-brand-soft-bg`（`brand_soft_bg`）、`--harmony-warning`（`warning_text`）、`--harmony-warning-bg`（`warning_bg`）与当前 App 资源一致；深色 `--harmony-brand`/`--harmony-comp-background-emphasize`、`--harmony-warning`、`--harmony-font-tertiary` 当前仍为旧值（分别对应旧 `brand_solid #317AF7`、`warning_text #ED6F21`、`text_tertiary #9A9A9A`），尚未与当前 App 深色资源同步。
+`handysend_core/rust/bridge/web/assets/single.html` 的 CSS 变量与 App 颜色资源按角色对应：
+`--harmony-brand` 与 `--harmony-comp-background-emphasize` 均对应 `brand_solid`（后者经 `AppTheme` 的 `compBackgroundEmphasize` 映射）；
+`--harmony-brand-text` 对应 `brand_text`，`--harmony-brand-soft-bg` 对应 `brand_soft_bg`，`--harmony-warning` 对应 `warning_text`，
+`--harmony-warning-bg` 对应 `warning_bg`，`--harmony-font-tertiary` 对应 `text_tertiary`；深浅色取值均与当前 App 资源一致。
 
 网页端警告横幅保持无阴影卡片风格：底色取 `--harmony-comp-background-primary`，描边取 1px 实色 `--harmony-warning`（未随 App 横幅改用半透明柔和描边）；微信提示卡操作行分隔线取 `--harmony-comp-divider`；无脚本兜底提示仍使用 `--harmony-warning-bg` 底色。
-`--harmony-warning-bg-hover` 用于交互悬停：浅色取官方 `alert` 20% 叠白（`rgba(251, 226, 211, 1)`），深色取官方深色 `alert` 11% 叠卡片（`rgba(53, 42, 39, 1)`），与对应 `warning` 文字组合保持 ≥4.5:1。修改 App 品牌/语义色或深浅色表面时须同步网页变量。
+`--harmony-warning-bg-hover` 用于交互悬停：浅色取官方 `alert` 20% 叠白（`rgba(251, 226, 211, 1)`），
+深色取官方深色 `alert` 11% 叠卡片（`rgba(53, 42, 39, 1)`），与对应 `warning` 文字组合保持 ≥4.5:1。
+修改 App 品牌/语义色或深浅色表面时须按上述角色映射同步网页变量，并同步 `--harmony-warning-bg-hover` 等按官方色派生的变量。
 
 ## 5. 已知坑与后续项
 

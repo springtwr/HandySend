@@ -485,7 +485,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 采用 HarmonyOS NEXT 官方系统 Token 色值（宇宙蓝/雪域灰 + 官方 brand、warning、alert、confirm 语义色），浅/深色通过 `base`/`dark` 同名颜色资源成对覆盖；
 品牌色按角色拆分为 `brand_solid`（实底/填充/进度/访问码块）、`brand_text`（中性背景上的文字/图标/链接/选中态）、`brand_soft_bg`（浅底）与 `brand_border`（信息横幅柔和描边），深色 `brand_solid` 保留单一对比切换点；
 语义色按 `success_*`、`warning_*`（含 `warning_border`）、`danger_text`/`danger_solid`/`danger_bg`/`danger_border` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。
-内置网页分享页 CSS 变量与 App 颜色资源使用同一套主题色。完整角色表、对比度口径与「已知坑」见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md)。
+内置网页分享页 CSS 变量按 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §4 的角色映射与 App 颜色资源同步取值
+（网页端警告横幅使用 1px 实色 `--harmony-warning` 描边，不使用 App 的柔和语义描边 token）；
+完整角色表、对比度口径与「已知坑」见该文档。
 
 ### 8.8 无障碍与适老化
 

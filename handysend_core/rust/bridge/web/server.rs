@@ -5682,7 +5682,7 @@ fn friendly_error_page(
   @media (prefers-color-scheme: dark) {{
     body {{ background: #121212; color: #f5f5f5; }}
     .card {{ background: #1e1e1e; box-shadow: none; }}
-    .action {{ background: #317af7; }}
+    .action {{ background: #2b6fe0; }}
   }}
 </style>
 </head>
