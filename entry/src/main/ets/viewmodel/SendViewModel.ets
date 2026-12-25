@@ -41,6 +41,7 @@ import {
   consumePendingSharedFolders,
   consumePendingSharedTexts,
   consumePendingSharedTruncatedCount,
+  consumePendingSharedTextTruncatedCount,
   sendToDeviceMulti,
   deviceNeedsPlaintextConfirmation,
   startServer,
@@ -414,6 +415,8 @@ export class SendViewModel {
   @Trace public batchNoticeCount: number = 0
   // 外部分享被代码上限截断的数量：发送页显示一次防御性提示
   @Trace public shareTruncatedCount: number = 0
+  // 系统分享文本因条数/字符上限被截断的数量：发送页独立提示，与文件项上限分开计数
+  @Trace public shareTextTruncatedCount: number = 0
   // 文件夹扫描结果缓存：StagedFile.folderScanId → 扫描结果
   private folderScans: Map<string, FolderScanResult> = new Map()
   private folderScanSeq: number = 0
@@ -538,6 +541,11 @@ export class SendViewModel {
     this.shareTruncatedCount = 0;
   }
 
+  /** 关闭发送页系统分享文本截断提示。 */
+  clearShareTextTruncatedCount(): void {
+    this.shareTextTruncatedCount = 0;
+  }
+
   refresh(): void {
     // 失效手动文本条目自检：清除发送文本文件后移除底层文件已消失的条目（先于消费新内容收敛）
     this.pruneMissingStagedTextFiles();
@@ -566,6 +574,10 @@ export class SendViewModel {
     let shareTruncated: number = consumePendingSharedTruncatedCount();
     if (shareTruncated > 0) {
       this.shareTruncatedCount += shareTruncated;
+    }
+    let shareTextTruncated: number = consumePendingSharedTextTruncatedCount();
+    if (shareTextTruncated > 0) {
+      this.shareTextTruncatedCount += shareTextTruncated;
     }
     // 消费系统分享的文件夹：逐个扫描后以聚合条目暂存（扫描是异步的，失败只提示）
     let pendingFoldersJson: string = consumePendingSharedFolders();

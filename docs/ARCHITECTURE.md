@@ -83,11 +83,15 @@ HandySend/
 `entry/src/main/ets/entryability/EntryAbility.ets`
 
 - 处理系统分享 Intent（`ohos.want.action.sendData/sendMultipleData`）：未消费 pending 与本次新增合并去重后截断（文件/文件夹各 500 条，对齐 Share Kit 条目上限；文本 20 条、20 万字符上限。Share Kit 同时限制单次分享的数据描述总量不超过 200KB，实际设备可能在少于 500 条时因体积隐藏应用图标；
-  系统分享面板的可选数量还受设备/选择器限制，模拟器上为 100。代码侧只在合并超过 500 时防御性截断并提示）
+  系统分享面板的可选数量还受设备/选择器限制，模拟器上为 100。代码侧在合并超过上限时防御性截断并提示：文件/文件夹与文本的截断条数分别统计、分别展示独立横幅，日志同时记录总数与分项；单条文本超过字符上限时至少保留 1 条，不产生文本截断计数）
 - 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`（与页面背景 `page_background` 同值）；不配置增强启动页 `startWindow` profile
-- `loadContent` 回调内最先设置窗口背景色（与 `page_background` 对齐），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色；PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），使系统标题栏与页面背景一致
+- `loadContent` 回调内最先同步窗口主题与背景色：取到主窗口后先订阅主题已应用事件、应用持久化主题并刷新一次窗口配色（按实际生效浅/深色去重），覆盖内容未绘制与页面转场期间状态栏/导航条避让区露出的底色
+- `page_background` 按目标 `colorMode` 经 `getOverrideResourceManager` 读取（不依赖 `setColorMode` 后当前资源是否已刷新），显式 `light`/`dark` 主题忽略系统模式并完全按目标色取色，`COLOR_MODE_NOT_SET` 不直接当作浅色；应用内切换主题经 `SettingsRepository` 的主题已应用事件即时刷新窗口
+- 跟随系统主题时 API 24+ 经 `systemConfiguration.onColorModeUpdated`（`ApplicationContext.onSystemConfigurationUpdated`）刷新窗口配色；其余时机由 `onForeground` 与 `onConfigurationUpdate` 补偿（配置回调仅作为提示，不覆盖显式主题）
+- 最低兼容 API 23 上无系统配置回调，跟随系统时前台期间切换系统深浅色需回前台或配置更新回调后刷新窗口
+- PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），目标模式取同一实际生效浅/深色，使系统标题栏与页面背景一致
 - 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
   申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
 - 动态照片临时目录在 `onCreate` 经进程内一次性守卫清理；其余临时目录清扫同样由进程内一次性守卫延后到内容加载完成后执行（让出主线程，不参与首屏渲染），两项清理在 Ability 重建时不重复执行；延迟清理定时器在窗口销毁时取消（未执行不置位，重建后可补执行）；MaterialIcons 字体注册不属于清理守卫，Ability/窗口重建时仍会重新注册

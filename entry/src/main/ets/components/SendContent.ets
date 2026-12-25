@@ -60,7 +60,7 @@ import {
 } from '../utils/AccessibilityUtil';
 import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
 import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
-import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
+import { SHARE_MAX_ITEMS, SHARE_MAX_TEXTS, SHARE_MAX_TEXT_CHARS } from '../model/ShareInbox';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送内容');
 
@@ -257,6 +257,13 @@ export struct SendContent {
     }
   }
 
+  @Monitor('viewModel.shareTextTruncatedCount')
+  onShareTextTruncatedCountChange(): void {
+    if (this.viewModel.shareTextTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_text_truncated');
+    }
+  }
+
   aboutToAppear(): void {
     this.isDetached = false;
     subscribeOverlayClose(this.overlayCloseCallback);
@@ -274,6 +281,9 @@ export struct SendContent {
     this.syncServerOfflineEpisode();
     if (this.viewModel.shareTruncatedCount <= 0) {
       endNoticeEpisode('send_share_truncated');
+    }
+    if (this.viewModel.shareTextTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_text_truncated');
     }
     // 方式区动作分发：方式描述符的 action 交由发送页执行真实副作用（弹窗/导航/分享链接）
     setTransferMethodDispatcher((key: string): void => {
@@ -961,6 +971,12 @@ export struct SendContent {
       return;
     }
     let prepared = await this.viewModel.buildMtaSendParams(device);
+    // 准备参数期间（含暂存元数据等待）可能已有另一次发起进入忙态：二次检查避免
+    // 弹出“已开始”toast、覆盖 mtaWatchBeforeIds 或在适配器入口被静默丢弃
+    if (this.viewModel.isMtaSendBusy()) {
+      logger.debug('MTA 发送准备完成时已有发送进行中，放弃本次发起');
+      return;
+    }
     let request: MtaSendRequest | undefined = prepared.request;
     if (prepared.status !== MtaSendPrepareStatus.ok || request === undefined) {
       if (this.isDetached) {
@@ -1549,6 +1565,24 @@ export struct SendContent {
           this.viewModel.clearShareTruncatedCount();
         },
         dismissId: 'send_share_truncated_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 系统分享文本因条数/字符上限被截断的提示：与文件项上限分开计数和文案
+    if (this.viewModel.shareTextTruncatedCount > 0) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.share_truncated_title'),
+        bodyText: $r('app.string.share_text_truncated_message', SHARE_MAX_TEXTS,
+          SHARE_MAX_TEXT_CHARS, this.viewModel.shareTextTruncatedCount),
+        dismissible: true,
+        announceOnAppear: true,
+        announceKey: 'send_share_text_truncated',
+        onDismiss: (): void => {
+          this.viewModel.clearShareTextTruncatedCount();
+        },
+        dismissId: 'send_share_text_truncated_dismiss'
       })
         .margin({ top: DesignTokens.space.md })
     }

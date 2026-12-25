@@ -2693,6 +2693,10 @@
       "value": "最多支援 %d 個，已略過 %d 個"
     },
     {
+      "name": "share_text_truncated_message",
+      "value": "最多支援 %d 則文字或 %d 個字元，已略過 %d 則"
+    },
+    {
       "name": "settings_group_base",
       "value": "本機"
     },

@@ -14,7 +14,11 @@ import { fileIo as fs } from '@kit.CoreFileKit'
 // sendResultErrorMessage 依赖 getAppContext()，在无 UIAbilityContext 时回退到硬编码英文消息
 // 因此可以在 instrument test 环境下验证回退逻辑
 import {
+  addPendingSharedTextTruncatedCount,
+  addPendingSharedTruncatedCount,
   clearAllSendSessions,
+  consumePendingSharedTextTruncatedCount,
+  consumePendingSharedTruncatedCount,
   createSendSession,
   handleSendPrepareAcceptedTyped,
   prepareSendFiles,
@@ -213,6 +217,30 @@ export default function SendRepositoryTest() {
     })
 
     // ── 对端确认事件：按发送键定位会话并标记已确认、回填协议会话标识 ──
+
+    // ── 分享截断待展示计数：文件项与文本各自累计、消费互不串扰 ──
+
+    it('pendingSharedTruncatedCount_separatesItemsAndTexts', 0, () => {
+      // 清理可能残留的计数，避免其他用例影响
+      consumePendingSharedTruncatedCount()
+      consumePendingSharedTextTruncatedCount()
+      addPendingSharedTruncatedCount(2)
+      addPendingSharedTextTruncatedCount(3)
+      addPendingSharedTruncatedCount(1)
+      addPendingSharedTextTruncatedCount(4)
+      expect(consumePendingSharedTruncatedCount()).assertEqual(3)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(7)
+      // 消费后清空，重复消费为 0
+      expect(consumePendingSharedTruncatedCount()).assertEqual(0)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(0)
+      // 非正数不计入
+      addPendingSharedTruncatedCount(0)
+      addPendingSharedTruncatedCount(-1)
+      addPendingSharedTextTruncatedCount(0)
+      addPendingSharedTextTruncatedCount(-2)
+      expect(consumePendingSharedTruncatedCount()).assertEqual(0)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(0)
+    })
 
     it('handleSendPrepareAccepted_marksPeerAcceptedAndProtocolId', 0, () => {
       clearAllSendSessions()

@@ -2693,6 +2693,10 @@
       "value": "Up to %d items; %d were skipped"
     },
     {
+      "name": "share_text_truncated_message",
+      "value": "Up to %d texts or %d characters; %d were skipped"
+    },
+    {
       "name": "settings_group_base",
       "value": "This device"
     },

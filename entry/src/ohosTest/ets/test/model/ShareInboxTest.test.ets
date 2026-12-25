@@ -66,6 +66,22 @@ export default function ShareInboxTest() {
       let result = mergeShareTextJson('', json)
       let parsed: Array<Object> = JSON.parse(result.json) as Array<Object>
       expect(parsed.length).assertEqual(1)
+      // 单条超字符上限仍保留至少一条，不产生截断计数
+      expect(result.truncatedCount).assertEqual(0)
+    })
+
+    it('merge_texts_truncates_when_total_chars_over_limit', 0, () => {
+      // 两条合计 30 万字符超过 20 万上限：保留首条，后续被截断并计数
+      let first: string = JSON.stringify([
+        { 'content': 'a'.repeat(150000), 'title': '', 'utd': 'general.text' }
+      ])
+      let second: string = JSON.stringify([
+        { 'content': 'b'.repeat(150000), 'title': '', 'utd': 'general.text' }
+      ])
+      let result = mergeShareTextJson(first, second)
+      let parsed: Array<Object> = JSON.parse(result.json) as Array<Object>
+      expect(parsed.length).assertEqual(1)
+      expect(result.truncatedCount).assertEqual(1)
     })
   })
 }

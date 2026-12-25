@@ -62,6 +62,7 @@ import FileTypeIconUtilTest from './utils/FileTypeIconUtilTest.test'
 import FormatUtilTest from './utils/FormatUtilTest.test'
 import IPValidatorTest from './utils/IPValidatorTest.test'
 import EventBusTest from './utils/EventBusTest.test'
+import ThemeModeUtilTest from './utils/ThemeModeUtilTest.test'
 import NetworkPresentationTest from './utils/NetworkPresentationTest.test'
 import NetworkInterfaceRulesTest from './utils/NetworkInterfaceRulesTest.test'
 import NetworkInterfaceSelectionTest from './utils/NetworkInterfaceSelectionTest.test'
@@ -196,6 +197,7 @@ export default function testsuite() {
   FormatUtilTest()
   IPValidatorTest()
   EventBusTest()
+  ThemeModeUtilTest()
   NetworkPresentationTest()
   NetworkInterfaceRulesTest()
   NetworkInterfaceSelectionTest()

@@ -1,6 +1,7 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { i18n } from '@kit.LocalizationKit';
 import { getLogger } from '../../utils/Logger';
+import { EventBus } from '../../utils/EventBus';
 import { LogDomains } from '../../common/LogDomains';
 import { preferencesRepo } from './PreferencesRepo';
 import {
@@ -480,7 +481,22 @@ export function getCustomAlias(): string {
   return preferencesRepo.getCustomAlias();
 }
 
+// 主题已应用事件专用总线：仅通知窗口主题刷新方，与设置项变更总线隔离，
+// 避免任意设置变更都触发窗口刷新；回调由 EventBus 逐个隔离异常，且不重入 setColorMode。
+const themeAppliedBus: EventBus = new EventBus();
+
+/** 订阅主题已应用事件（applyThemeToApp 触发后通知）；同一回调不去重，调用方自行保证只订阅一次 */
+export function subscribeThemeApplied(callback: () => void): void {
+  themeAppliedBus.subscribe(callback);
+}
+
+/** 退订主题已应用事件 */
+export function unsubscribeThemeApplied(callback: () => void): void {
+  themeAppliedBus.unsubscribe(callback);
+}
+
 // 应用主题色模式到应用上下文（浅色/深色/跟随系统）。theme 应用逻辑的唯一实现。
+// setColorMode 失败时仍通知窗口按持久化主题独立刷新颜色，窗口刷新方不依赖本次调用成功。
 export function applyThemeToApp(mode: string): void {
   try {
     let appCtx = getAppContext();
@@ -497,6 +513,7 @@ export function applyThemeToApp(mode: string): void {
   } catch (_e) {
     logger.warn('应用配色模式失败');
   }
+  themeAppliedBus.notifyChange();
 }
 
 // 语言应用重入守卫：设置应用语言会触发系统配置变化回调，回调链路若重入语言设置
