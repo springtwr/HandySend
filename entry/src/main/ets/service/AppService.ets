@@ -17,6 +17,7 @@ import {
   NativeSessionEndEvent,
   NativeCancelReceivedEvent,
   NativePrepareUploadAbortedEvent,
+  NativeSendPrepareAcceptedEvent,
   NativeProgressEvent,
   NativeChecksumProgressEvent,
   NativeWebAccessEvent,
@@ -33,7 +34,11 @@ import {
 } from '../model/NativeTypes';
 import { ReceiveHistoryEntry, SendSessionState } from '../model/Types';
 import { getHistory } from './repository/ReceiveHistoryService';
-import { getSendSessions, isTerminalSendStatus } from './repository/SendRepository';
+import {
+  getSendSessions,
+  handleSendPrepareAcceptedTyped,
+  isTerminalSendStatus
+} from './repository/SendRepository';
 import { getLogger, initLogger, registerAddLog } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { initBackgroundAttentionNotifier } from './BackgroundAttentionNotifier';
@@ -43,9 +48,7 @@ import { setAppContext, addLog, triggerRefresh } from './repository/AppCore';
 import { activateConfiguredReceiveDirectory } from './repository/ReceiveDirectory';
 import {
   loadFromPreferences,
-  getTheme,
   getLocale,
-  applyThemeToApp,
   applyLocaleToApp,
   getWebHttpsEnabled
 } from './repository/SettingsRepository';
@@ -62,7 +65,6 @@ import {
 import {
   startRequestPolling,
   stopRequestPolling,
-  hasActiveTransfers,
   handlePrepareUploadEventTyped,
   handleSessionEndEventTyped,
   handleCancelReceivedEventTyped,
@@ -83,15 +85,16 @@ import {
   handleWebUploadFinished,
   refreshWebAddress,
   getWebActualPort,
-  restartWebService,
-  hasActiveWebDownloads,
-  hasActiveWebUploads } from './repository/WebShareRepository';
+  restartWebService } from './repository/WebShareRepository';
 import { noteWebAccess } from './BackgroundTransferService';
+import { isMtaReceivingActive } from './repository/MtaRepository';
+import { getAllSessions } from './transfer/TransferSessionRegistry';
+import { isTerminalStage } from '../model/transfer/TransferSession';
 
 // ── 协议适配器模块导入（触发模块级自注册；ArkTS 无副作用导入，故引用其键常量） ──
 import { LOCAL_SEND_KEY } from './transfer/adapters/LocalSendSendAdapter';
 import { LOCAL_RECEIVE_KEY } from './transfer/adapters/LocalSendReceiveAdapter';
-import { MTA_SEND_KEY } from './transfer/adapters/MtaSendAdapter';
+import { MTA_SEND_KEY, isMtaSendSessionActive } from './transfer/adapters/MtaSendAdapter';
 import { MTA_RECEIVE_KEY } from './transfer/adapters/MtaReceiveAdapter';
 import { WEB_DOWNLOAD_KEY } from './transfer/adapters/WebDownloadAdapter';
 import { initializeAdapters } from './transfer/adapters/SessionAdapter';
@@ -316,6 +319,8 @@ export { sendResultErrorMessage,
   consumePendingSharedTexts,
   addPendingSharedTruncatedCount,
   consumePendingSharedTruncatedCount,
+  addPendingSharedTextTruncatedCount,
+  consumePendingSharedTextTruncatedCount,
   setPrePreparedItems,
   peekPrePreparedItems,
   invalidatePrePreparedItems,
@@ -426,7 +431,11 @@ export { registerSource, getSource, listSources, filterEnabledDeviceSources } fr
 
 export { registerMethod, getMethod, listMethods, listMethodsByGroup } from './transfer/TransferMethodRegistry';
 
-export { registerSettingsGroup, listSettingsGroups } from './transfer/SettingsGroupRegistry';
+export {
+  registerSettingsGroup,
+  listSettingsGroups,
+  filterVisibleSettingsGroups
+} from './transfer/SettingsGroupRegistry';
 
 // 协议适配器契约与注册表
 export { registerAdapter, getAdapter } from './transfer/adapters/SessionAdapter';
@@ -476,7 +485,8 @@ export function initAppService(context: common.UIAbilityContext): void {
   // 先注册 addLog 回调（打破 Logger → AppCore 的循环依赖）
   registerAddLog(addLog);
 
-  // 初始化日志系统：优先使用用户持久化选择，未保存过时使用构建默认级别
+  // 日志系统正常启动已由 EntryAbility.onCreate 按持久化选择初始化；
+  // 此处为未经过该入口时的兜底，使用构建默认级别
   initLogger();
 
   // 启动时校验原生库版本
@@ -504,6 +514,9 @@ export function initAppService(context: common.UIAbilityContext): void {
     });
     onBridgeEvent('cancelReceived', (e: NativeEvent) => {
       handleCancelReceivedEventTyped(e as NativeCancelReceivedEvent);
+    });
+    onBridgeEvent('sendPrepareAccepted', (e: NativeEvent) => {
+      handleSendPrepareAcceptedTyped(e as NativeSendPrepareAcceptedEvent);
     });
     onBridgeEvent('uploadProgress', (e: NativeEvent) => {
       handleProgressUpdateTyped(e as NativeProgressEvent);
@@ -569,7 +582,7 @@ export function initAppService(context: common.UIAbilityContext): void {
   // 初始化统一会话引擎（协议适配器事件订阅；适配器在文件头部导入以完成注册）
   try {
     initSessionEngine();
-    // 后台关注通知按注册表待确认会话与网页访问状态发布/撤回
+    // 后台关注通知按注册表待确认会话状态发布/撤回
     initBackgroundAttentionNotifier();
     logger.debug('会话引擎已初始化');
     // 同步恢复上次强杀/退出遗留的会话草稿，保证任务列表首次构建前历史已补写。
@@ -591,9 +604,6 @@ export function initAppService(context: common.UIAbilityContext): void {
   } catch (e) {
     logger.error('原生桥接初始化失败：' + JSON.stringify(e));
   }
-
-  // 立即应用已保存的主题（浅色/深色/跟随系统）
-  applyThemeToApp(getTheme());
 
   // 应用已保存的语言偏好
   applyLocaleToApp(getLocale());
@@ -735,15 +745,32 @@ export function getSecurityContext(): NativeSecurityContext {
   return nativeGetSecurityContext();
 }
 
+/** 统一会话注册表中是否存在未终态会话（覆盖全部协议、待确认与尚未产生进度的发送窗口）。 */
+function hasUnfinishedSessions(): boolean {
+  let sessions = getAllSessions();
+  for (let i = 0; i < sessions.length; i++) {
+    if (!isTerminalStage(sessions[i].stage)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 当前是否存在阻止重置 TLS 证书的传输任务（覆盖全部协议的未终态会话、MTA 接收建链与 MTA 发送预处理/启动窗口）。 */
+export function hasTlsResetBlockingTransfers(): boolean {
+  // 统一会话注册表覆盖 LocalSend 收发、网页与 MTA 会话；MTA 接收建链阶段与 MTA 发送预处理/启动窗口
+  // 尚未创建统一会话，补充查询对应的运行时状态。
+  return hasUnfinishedSessions() || isMtaReceivingActive() || isMtaSendSessionActive();
+}
+
 /**
  * 重置 TLS 证书并持久化。
- * - 存在进行中传输（含网页下载/上传）时抛错（不中断文件传输）
+ * - 存在进行中传输（覆盖全部协议的未终态会话、MTA 接收建链与 MTA 发送预处理/启动窗口）时抛错（不中断文件传输）
  * - 重置成功后若 LocalSend 服务器运行中则自动重启；网页 HTTPS 运行中同样重启以应用新证书
  * - 返回重置后的安全上下文
  */
 export async function resetTlsCertificate(): Promise<NativeSecurityContext> {
-  // Web 传输不占用统一传输任务，需单独检查：重置会换掉网页 HTTPS 复用证书
-  if (hasActiveTransfers() || hasActiveWebDownloads() || hasActiveWebUploads()) {
+  if (hasTlsResetBlockingTransfers()) {
     throw new Error(RESET_BUSY_ERROR);
   }
   let ctx: NativeSecurityContext = nativeResetSecurityContext();

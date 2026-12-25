@@ -52,7 +52,7 @@ git submodule update --init
 ```bash
 ohrs doctor                              # 验证环境（armv7 一项 ✖ 可忽略，鸿蒙无 armv7 设备）
 hvigorw assembleHap --mode module      # 全量构建（HAR + HAP）
-hvigorw assembleHar                      # 仅 Rust 原生库
+hvigorw assembleHar --mode module       # 仅 Rust 原生库
 ```
 
 **⚠️ 增量构建两大坑**：
@@ -85,10 +85,11 @@ git commit -m "chore: 更新 submodule 至 <说明>"
 ### 场景 C：页面/网页改动后的验证
 
 ```bash
-rm -rf handysend_core/package/libs/      # 强制重编（见 §2 坑 1）
 hvigorw assembleHap --mode module && devecocli run --skip-build
 # 浏览器打开应用内分享链接，验证下载/上传/PIN/文本预览等
 ```
+
+页面/网页资产位于 Rust 增量检查范围内（见 §2 坑 1），正常增量构建即可；仅在增量构建异常或缓存损坏时，按 [BUILD.md §7](BUILD.md) 删除 `libs/` 强制重编。
 
 ## 4. git worktree 专项
 
@@ -153,7 +154,7 @@ git -C handysend_core/third_party/localsend checkout -b main origin/main
 |---|---|---|
 | `build-profile.json5` | 复制 | IDE 构建必需，含本地签名路径 |
 | `.env` | 软链接 | 本机工具链路径，软链接保证多工作树共用一份 |
-| `.opencode/` | 复制 | OpenCode 的 MCP 配置，不用则不存在时自动跳过 |
+| `.opencode/` | 复制 | OpenCode 的本地 MCP 配置（自定义命令已入库，脚本按文件补齐本地配置），不用则不存在时自动跳过 |
 | `codegraph.json` | 复制 | 索引排除规则，不存在时跳过 |
 | `.codegraph/` | 重新建索引 | 每台机器/每个工作树独立，不能共享 |
 

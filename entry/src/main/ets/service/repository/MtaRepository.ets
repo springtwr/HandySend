@@ -2,13 +2,13 @@
  * MtaRepository.ets — 应用级 MTA 运行时仓储
  *
  * 汇聚主流程所需的 MTA 关注点：
- * - 发现扫描：持有一个仅用于扫描的 MtaBleClient 实例（每轮一次性、非常驻），
+ * - 发现扫描：惰性创建并复用单个仅用于扫描的 MtaBleClient 实例（模块级常驻，停止只停扫不释放），
  *   把发现的 MTA 设备按 BLE 标识去重合并，供发送页并入统一设备列表；
  * - 接收服务单例：持有 MtaReceiveService，按「允许接收」设置与应用前后台
  *   生命周期启停（前台自动运行，后台停止）；
  * - 事件总线：把接收请求到达与状态快照转成订阅通知，供页面导航与渲染；
  * - 命令门面：accept/reject/cancel 转发给接收服务；
- * - 收发互斥：维护全局「发送进行中」标志，发送期间暂停接收服务，发送结束后恢复。
+ * - 收发互斥：维护并发发送配对计数，发送前暂停接收服务，全部发送结束后按需恢复。
  *
  * UI 侧变化统一经 AppCore.notifyChange() 通知（与其它仓储一致）。
  */
@@ -1002,6 +1002,11 @@ async function performStartReceive(): Promise<void> {
   if (receiveRunning) {
     return;
   }
+  // 发送期间接收必须保持暂停：只保留启动意愿（receiveDesired），待发送全部结束由恢复路径拉起
+  if (sendActiveCount > 0) {
+    logger.debug('发送进行中，推迟启动 MTA 接收服务');
+    return;
+  }
   let context = appContext;
   if (context === undefined) {
     logger.error('缺少应用上下文，无法启动 MTA 接收服务');
@@ -1129,6 +1134,15 @@ export async function suspendMtaReceiveForSend(): Promise<void> {
   notifyChange();
 }
 
+/**
+ * 发送全部结束后是否应恢复 MTA 接收：发送前在运行或发送期间开启接收（如恢复默认）
+ * 都保留恢复意愿，且总开关与接收开关均开启。
+ */
+export function shouldResumeMtaReceiveAfterSend(shouldResume: boolean, receiveDesiredNow: boolean,
+  mtaEnabled: boolean, receiveEnabled: boolean): boolean {
+  return (shouldResume || receiveDesiredNow) && mtaEnabled && receiveEnabled;
+}
+
 /** MTA 发送结束（完成/失败/取消）后按开关恢复接收服务 */
 export async function resumeMtaReceiveAfterSend(): Promise<void> {
   sendActiveCount = Math.max(0, sendActiveCount - 1);
@@ -1136,11 +1150,13 @@ export async function resumeMtaReceiveAfterSend(): Promise<void> {
   if (sendActiveCount === 0) {
     let shouldResume = resumeReceiveAfterSend;
     resumeReceiveAfterSend = false;
-    if (shouldResume && getMtaEnabled() && getMtaReceiveEnabled()) {
+    // 发送期间开启接收（如恢复默认）会保留 receiveDesired；发送全部结束后据此恢复
+    let wantResume: boolean = shouldResume || receiveDesired;
+    if (shouldResumeMtaReceiveAfterSend(shouldResume, receiveDesired, getMtaEnabled(), getMtaReceiveEnabled())) {
       // 复用优先：对外服务仍完整且身份未变时无需重建（start 内部亦为幂等，此处仅作诊断判定）
       logReceiveReuseDecision();
       startReceiveServiceInternal();
-    } else if (shouldResume) {
+    } else if (wantResume) {
       logger.debug('发送结束后不恢复接收：总开关或接收开关已关闭');
     }
   }

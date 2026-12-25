@@ -69,10 +69,6 @@
       "value": "文本"
     },
     {
-      "name": "nearby_devices_subtitle",
-      "value": "请确保与目标连接到同一个 Wi-Fi 网络"
-    },
-    {
       "name": "auto_confirm_title",
       "value": "自动确认请求"
     },
@@ -138,7 +134,11 @@
     },
     {
       "name": "restore_defaults_confirm",
-      "value": "确定要将所有设置恢复为默认值吗？此操作不可撤销"
+      "value": "确定要将所有设置恢复为默认值吗？"
+    },
+    {
+      "name": "restore_defaults_confirm_interrupt",
+      "value": "当前有传输任务进行中，恢复默认设置可能会中断传输。确定要继续吗？"
     },
     {
       "name": "cache_label",
@@ -285,10 +285,6 @@
       "value": "觉得好用的话可以到应用市场为便捷快传评分，助力项目更好的发展"
     },
     {
-      "name": "rate_hint",
-      "value": "你的好评就是开发者前进的动力"
-    },
-    {
       "name": "rate_go",
       "value": "去评分"
     },
@@ -330,15 +326,15 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "向你发送文件时要求对方输入 PIN 码，留空则禁用"
+      "value": "向你发送文件时要求对方输入 PIN 码"
+    },
+    {
+      "name": "receive_pin_placeholder",
+      "value": "留空则禁用"
     },
     {
       "name": "receive_directory_label",
       "value": "文件保存目录"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "接收到的文件默认保存在「Download/便捷快传」"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -366,27 +362,19 @@
     },
     {
       "name": "save_to_gallery_label",
-      "value": "保存到相册"
+      "value": "保存到图库"
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "接收的文件包含图片时会提示保存到相册"
+      "value": "未开启此选项时可通过任务详情的文件扩展菜单将接收到的图片保存到图库"
     },
     {
       "name": "send_original_label",
       "value": "发送原图"
     },
     {
-      "name": "send_original_desc",
-      "value": "关闭后图片可能会被转换为兼容格式"
-    },
-    {
-      "name": "send_original_help",
-      "value": "详情"
-    },
-    {
       "name": "send_original_help_body",
-      "value": "开启：从图库选择时优先保留原始格式与分辨率。\n关闭：系统可能将图片转换为兼容格式（JPEG），动态照片可能以静态图片发送。\n注意：\n1. 如需发送 HEIC 原图，请手动在图库选择器中把格式切换为「当前格式」。\n2. 文件暂存列表中的动态照片显示主图大小（不含视频），实际发送大小以任务详情为准。\n3. 仅鸿蒙 6.1.1(API 24)及以上版本支持高分辨率照片原图；HEIC 等原始格式保留需鸿蒙 7.0.0(API 26)及以上。\n4. 仅影响之后从图库选择的文件，已暂存文件不变。"
+      "value": "开启：保留原始格式与分辨率。\n\n关闭：由系统按需转换（如 HEIC 转 JPEG）并使用标准分辨率。\n\n发送 HEIC 格式图片需鸿蒙 7.0.0(API 26)及以上\n发送高分辨率照片需鸿蒙 6.1.1(API 24)及以上\n\n已在暂存列表中的文件不受此设置影响。"
     },
     {
       "name": "live_photo_tag_short",
@@ -398,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "点击设备发送后自动进入该任务的详情页"
+      "value": "点击设备开始发送任务后自动进入任务详情"
     },
     {
       "name": "advanced_settings_label",
@@ -413,6 +401,10 @@
       "value": "非默认端口可能与其他 LocalSend 设备不兼容"
     },
     {
+      "name": "port_invalid",
+      "value": "请输入 1–65535 之间的端口"
+    },
+    {
       "name": "multicast_group_label",
       "value": "组播地址"
     },
@@ -421,8 +413,16 @@
       "value": "非默认组播地址可能无法发现其他 LocalSend 设备"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "请输入有效的组播地址（224.0.0.0–239.255.255.255）"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "发现超时（毫秒）"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "请输入大于 0 的整数（毫秒）"
     },
     {
       "name": "restart_server",
@@ -437,10 +437,6 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "关闭后将无法与 LocalSend 互传文件"
-    },
-    {
       "name": "server_status_running",
       "value": "服务器运行中"
     },
@@ -449,12 +445,12 @@
       "value": "服务器离线"
     },
     {
-      "name": "server_status_disabled",
-      "value": "服务器已禁用"
-    },
-    {
       "name": "start_server",
       "value": "启动服务"
+    },
+    {
+      "name": "start_server_short",
+      "value": "启动"
     },
     {
       "name": "stop_server",
@@ -722,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "未连接局域网，LocalSend 设备可能无法发现本机"
+      "value": "未连接局域网"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend 设备可能无法发现本机"
     },
     {
       "name": "diagnostic_logs_title",
@@ -735,6 +735,10 @@
     {
       "name": "security_info_title",
       "value": "安全信息"
+    },
+    {
+      "name": "security_info_desc",
+      "value": "LocalSend 与网页加密传输共用"
     },
     {
       "name": "certificate_label",
@@ -750,7 +754,7 @@
     },
     {
       "name": "reset_cert_confirm_content",
-      "value": "重置后将生成新的TLS证书与密钥，正在传输的文件可能被中断。确认重置？"
+      "value": "重置后将生成新的 TLS 证书与密钥，LocalSend 设备指纹会变化，之前验证过的设备需重新确认；网页加密传输会换用新证书并刷新访问码。有传输任务时无法重置，确认继续？"
     },
     {
       "name": "reset_cert_success",
@@ -790,7 +794,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "发送前计算 SHA-256 哈希值"
+      "value": "发送文件时为文件创建校验和"
     },
     {
       "name": "appearance_settings",
@@ -845,16 +849,16 @@
       "value": "自动接受所有文件传输请求。请注意，这会让此网络中的所有人都可以向你发送文件"
     },
     {
-      "name": "pin_set_label",
-      "value": "设置"
-    },
-    {
       "name": "send_file_count_total",
       "value": "共%d个文件，%s"
     },
     {
       "name": "send_staged_folder_summary",
       "value": "%d个文件夹，%d个文件，%s"
+    },
+    {
+      "name": "send_folder_item_name",
+      "value": "%s（%d 个文件）"
     },
     {
       "name": "send_preparing_files",
@@ -865,12 +869,40 @@
       "value": "添加文件"
     },
     {
+      "name": "send_content_section_title",
+      "value": "要发送的内容"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "清空"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "点击这里也可以添加文件"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "把文件拖到这里，或点击添加"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "查看全部 %d 个文件 ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "全部文件"
+    },
+    {
       "name": "send_no_source_title",
-      "value": "暂未发现附近设备"
+      "value": "未发现设备"
     },
     {
       "name": "send_no_source_subtitle",
-      "value": "请确认网络与蓝牙已开启"
+      "value": "请确认本机蓝牙与 WLAN 已开启\n目标设备已打开 LocalSend 并处于同一网络\n互传设备需在附近并已开启分享功能"
+    },
+    {
+      "name": "send_no_source_disabled_hint",
+      "value": "请开启 LocalSend 或互传联盟以发现附近设备"
     },
     {
       "name": "server_offline_warning",
@@ -970,7 +1002,7 @@
     },
     {
       "name": "send_error_too_many",
-      "value": "尝试次数过多，请稍后再试"
+      "value": "PIN 错误次数过多，请在接收端重启应用或更换网络后重试"
     },
     {
       "name": "send_error_connection",
@@ -1089,16 +1121,20 @@
       "value": "刷新"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "优先使用 HTTPS 加密传输，对端未启用时需确认后以明文发送"
+      "name": "web_share_https_title",
+      "value": "加密连接可能被浏览器拦截"
     },
     {
       "name": "web_share_https_hint",
-      "value": "加密连接使用自签名证书，可能被浏览器或广告拦截扩展拦截，若下载失败，请关闭加密传输或禁用相关扩展后重试"
+      "value": "使用自签名证书，下载失败时可关闭加密传输或禁用相关扩展后重试"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "所有网络接口均已关闭，LocalSend 无法使用，请到 设置 > LocalSend > 高级设置 > 网络接口 中开启"
+      "value": "所有网络接口均已关闭"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "请到 设置 > LocalSend > 高级设置 > 网络接口 中开启"
     },
     {
       "name": "network_interface_desc",
@@ -1134,7 +1170,7 @@
     },
     {
       "name": "no_devices_found",
-      "value": "未发现设备，请确保目标设备已安装并打开 LocalSend"
+      "value": "未发现 LocalSend 设备"
     },
     {
       "name": "web_access_auto_accept_upload_label",
@@ -1277,16 +1313,8 @@
       "value": "通知权限"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "用于后台传输和临时保活"
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "设备发现和连接"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "用于发现附近可互传文件的设备"
     },
     {
       "name": "permission_status_granted",
@@ -1309,20 +1337,8 @@
       "value": "允许接收"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "允许附近的互传联盟成员设备向你发送文件"
-    },
-    {
       "name": "mta_enabled_label",
       "value": "互传联盟"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "关闭后将无法与附近的互传联盟成员设备互传文件"
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "开启上方的互传联盟开关后可接收"
     },
     {
       "name": "mta_settings",
@@ -1334,7 +1350,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "伪装成指定品牌的设备传输文件，仅对部分厂商生效"
+      "value": "伪装成指定品牌的设备传输文件，仅对部分设备有效"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1390,7 +1406,7 @@
     },
     {
       "name": "mta_devices_empty",
-      "value": "未发现互传设备，请确保本机已开启蓝牙和 WLAN（无需连接网络）"
+      "value": "未发现互传设备"
     },
     {
       "name": "mta_bluetooth_off",
@@ -1398,27 +1414,47 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "蓝牙未开启，互传无法使用，请开启蓝牙"
+      "value": "蓝牙未开启"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "互传无法使用，请开启蓝牙"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN 未开启，LocalSend 与互传无法使用，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend 与互传无法使用，请开启 WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN 未开启，互传无法使用，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "互传无法使用，请开启 WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN 未开启，互传设备可被发现但无法传输，请开启 WLAN"
+      "value": "WLAN 未开启"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "互传设备可被发现但无法传输，请开启 WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "蓝牙与 WLAN 均未开启，互传无法使用，请开启后重试"
+      "value": "蓝牙与 WLAN 均未开启"
     },
     {
-      "name": "nearby_devices_subtitle_mta",
-      "value": "请确保目标设备在附近并已开启分享功能"
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "互传无法使用，请开启后重试"
+    },
+    {
+      "name": "mta_devices_empty_hint",
+      "value": "请确保本机已开启蓝牙和 WLAN（无需连接网络）\n目标设备需在附近并已开启分享功能"
     },
     {
       "name": "brand_name_xiaomi",
@@ -1501,12 +1537,20 @@
       "value": "退出"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s 已关闭"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s 已关闭，相关设备与入口将不会显示"
+      "value": "相关设备与入口不再显示"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "所有传输方式均已关闭"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "所有传输方式均已关闭，应用无法使用，请到设置中开启至少一种传输方式"
+      "value": "开启一种传输方式即可使用"
     },
     {
       "name": "send_protocol_hint_settings",
@@ -1809,10 +1853,6 @@
       "value": "收藏列表"
     },
     {
-      "name": "settings_group_general",
-      "value": "通用"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "本机信息"
     },
@@ -1834,19 +1874,11 @@
     },
     {
       "name": "discovery_empty_hint_localsend",
-      "value": "请确认设备处于同一网络"
-    },
-    {
-      "name": "localsend_client_install_hint",
-      "value": "其他系统设备如需使用客户端，可安装 LocalSend"
+      "value": "请确保目标设备已安装并打开 LocalSend，\n且与本机处于同一网络"
     },
     {
       "name": "localsend_download_address",
-      "value": "下载地址"
-    },
-    {
-      "name": "send_no_source_links_hint",
-      "value": "若目标手机支持互传联盟，可打开手机的互传功能\n\n其他系统设备如需使用客户端，可安装 LocalSend"
+      "value": "下载 LocalSend"
     },
     {
       "name": "settings_source_localsend",
@@ -1858,7 +1890,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "发送完成后自动清空选择文件列表"
+      "value": "发送完成后自动清空选中的文件列表"
     },
     {
       "name": "stub_source_label",
@@ -1881,20 +1913,12 @@
       "value": "设备指纹"
     },
     {
-      "name": "local_device_type",
-      "value": "设备类型"
-    },
-    {
       "name": "local_device_model",
       "value": "设备型号"
     },
     {
       "name": "local_device_port",
       "value": "端口"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "广播名称"
     },
     {
       "name": "local_device_mta_device_id",
@@ -1961,6 +1985,14 @@
       "value": "文本"
     },
     {
+      "name": "transfer_center_file_progress",
+      "value": "%d / %d"
+    },
+    {
+      "name": "transfer_center_eta",
+      "value": "剩余 %s"
+    },
+    {
       "name": "session_meta_performance_title",
       "value": "传输详情"
     },
@@ -1989,12 +2021,80 @@
       "value": "峰值速度"
     },
     {
-      "name": "session_meta_error_code_label",
-      "value": "错误码"
+      "name": "session_meta_error_reason_label",
+      "value": "失败原因"
     },
     {
-      "name": "session_meta_error_message_label",
-      "value": "错误信息"
+      "name": "session_error_reason_timeout",
+      "value": "设备未响应，请确认对方在线后重试"
+    },
+    {
+      "name": "session_error_reason_busy",
+      "value": "对方设备正忙，请稍后重试"
+    },
+    {
+      "name": "session_error_reason_too_many_attempts",
+      "value": "PIN 错误次数过多，请重启接收端应用或切换网络后重试"
+    },
+    {
+      "name": "session_error_reason_pin_required",
+      "value": "对方要求输入 PIN 码"
+    },
+    {
+      "name": "session_error_reason_finished_with_errors",
+      "value": "部分文件发送失败"
+    },
+    {
+      "name": "session_error_reason_declined",
+      "value": "对方拒绝接收"
+    },
+    {
+      "name": "session_error_reason_app_killed",
+      "value": "应用被关闭，传输已中断"
+    },
+    {
+      "name": "session_error_reason_app_killed_before_start",
+      "value": "应用在传输开始前被关闭"
+    },
+    {
+      "name": "session_error_reason_pending_timeout",
+      "value": "等待确认超时"
+    },
+    {
+      "name": "session_error_reason_text_save_timeout",
+      "value": "文本保存超时"
+    },
+    {
+      "name": "session_error_reason_request_lost",
+      "value": "接收请求已失效"
+    },
+    {
+      "name": "session_error_reason_peer_idle",
+      "value": "对端长时间无数据，传输已中断"
+    },
+    {
+      "name": "session_error_reason_peer_no_upload",
+      "value": "对方未上传任何文件"
+    },
+    {
+      "name": "session_error_reason_partial",
+      "value": "部分文件未完成"
+    },
+    {
+      "name": "session_error_reason_failed",
+      "value": "传输失败，请重试"
+    },
+    {
+      "name": "session_error_reason_no_progress",
+      "value": "长时间无进展，传输已中断"
+    },
+    {
+      "name": "session_error_reason_transfer_interrupted",
+      "value": "传输中断，未完成的文件已清理"
+    },
+    {
+      "name": "session_error_reason_upload_session_ended",
+      "value": "网页已关闭，部分文件已上传"
     },
     {
       "name": "session_meta_local_network_label",
@@ -2165,10 +2265,6 @@
       "value": "尚未选择要发送的文件"
     },
     {
-      "name": "web_send_desc",
-      "value": "关闭后将无法通过网页传输文件"
-    },
-    {
       "name": "web_receive_desc",
       "value": "其他人可以通过网页向你发送文件"
     },
@@ -2191,10 +2287,6 @@
     {
       "name": "web_https_label",
       "value": "加密传输"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "使用 HTTPS 加密传输文件"
     },
     {
       "name": "web_access_code_label",
@@ -2222,7 +2314,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "默认 53310，被占用时自动使用临时端口"
+      "value": "被占用时自动使用临时端口"
     },
     {
       "name": "web_port_invalid",
@@ -2233,8 +2325,12 @@
       "value": "端口不能与 LocalSend 端口相同"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "端口 %d 被占用"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "端口 %d 被占用，已改用 %d，可在网页设置中更换端口"
+      "value": "已改用 %d，可在网页设置中更换端口"
     },
     {
       "name": "web_port_fallback_value",
@@ -2287,10 +2383,6 @@
     {
       "name": "background_receive_label",
       "value": "允许后台接收"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "没有传输任务时，应用将在后台继续运行5分钟，期间可接收网页或 LocalSend 的传输请求"
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2582,7 +2674,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend 昵称将在服务重启后生效"
+      "value": "重启服务后生效"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2682,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend 设置将在服务重启后生效"
+      "value": "重启服务后生效"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "重启将中断进行中的 LocalSend 传输"
+      "value": "重启将中断进行中的传输"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2714,215 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "外部分享最多支持 %d 个文件或文件夹，其中 %d 个未导入"
+      "value": "最多支持 %d 个，已忽略 %d 个"
+    },
+    {
+      "name": "share_text_truncated_message",
+      "value": "最多支持 %d 条文本或 %d 个字符，已忽略 %d 条"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "本机"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "传输方式"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "接收与发送"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "没有传输任务时在后台继续运行5分钟，期间可接收网页和 LocalSend 的传输请求"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "随机名称"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "系统名称"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "未设置"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "应用版本"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "未启用"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d 个已启用"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "发送给 %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "收藏 %s"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "取消收藏 %s"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "查看 %s 的设备详情"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "刷新设备列表"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "正在扫描设备，点击刷新"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "移除 %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "编辑文本消息"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "复制访问码 %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "复制手动访问地址 %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "当前地址 %s，切换网页地址"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "复制当前地址"
+    },
+    {
+      "name": "a11y_key_value_separator",
+      "value": "，"
+    },
+    {
+      "name": "auto_confirm_unavailable",
+      "value": "该确认已失效。"
+    },
+    {
+      "name": "a11y_web_qr_code",
+      "value": "网页传输二维码，可扫描打开"
+    },
+    {
+      "name": "a11y_opening_permission_settings",
+      "value": "正在打开权限设置"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "%s 的站点操作菜单"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "%s 的更多操作"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "%s %s，查看完整指纹"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "%s 的文件操作菜单"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "多选"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "已展开"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "已折叠"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "加载中"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "已开启"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "已关闭"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "文本内容"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP 地址"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN 码"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "来自 %s 的文件等待确认"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "更多传输方式"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "该设备缺少可用设备标识，无法收藏"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "查看完整值"
+    },
+    {
+      "name": "a11y_device_renamed",
+      "value": "已重命名为 %s"
+    },
+    {
+      "name": "a11y_favorites_removed",
+      "value": "已移除收藏"
+    },
+    {
+      "name": "a11y_history_deleted",
+      "value": "已删除记录"
+    },
+    {
+      "name": "a11y_multi_select_entered",
+      "value": "已进入多选模式"
+    },
+    {
+      "name": "a11y_multi_select_exited",
+      "value": "已退出多选模式"
+    },
+    {
+      "name": "a11y_default_alias_restored",
+      "value": "已恢复默认名称"
+    },
+    {
+      "name": "a11y_transfer_terminal",
+      "value": "%s：%s"
+    },
+    {
+      "name": "a11y_sentence_separator",
+      "value": "。"
     }
   ]
 }

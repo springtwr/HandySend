@@ -3,7 +3,7 @@
  *
  * 同一时刻只呈现一组动作，不堆叠多行：
  * - 待确认文件会话：两键「拒绝」+「确认」
- * - 文本消息会话：仅待确认时两键「关闭」+「复制」（关闭＝直接接受，复制＝写剪贴板后接受）；其余阶段不渲染动作
+ * - 文本消息会话：待确认时两键「关闭」+「复制」（关闭＝直接接受，复制＝写剪贴板后接受）；进行中可取消时单键「取消传输」；终态不渲染动作
  * - 进行中：单键「取消传输」（红色，约 60% 宽）
  * - 终态：不渲染按钮（返回由系统手势与标题栏承担，不占用底部动作位）。
  * 指纹验证与保存到相册不在此常驻，分别经详情页标题栏菜单与弹窗入口提供。
@@ -33,20 +33,24 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(DesignTokens.font.subtitleL)
-          .fontColor([$r('app.color.danger_red')])
+          .accessibilityLevel('no')
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
+          .fontColor([$r('app.color.danger_text')])
         Text($r('app.string.session_detail_decline'))
-          .fontSize(DesignTokens.font.subtitleM)
-          .fontColor($r('app.color.danger_red'))
+          .fontSize(DesignTokens.regularFont.bodyM)
+          .fontColor($r('app.color.danger_text'))
       }
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.card_background'))
     .border({
       width: DesignTokens.component.borderSlim,
-      color: $r('app.color.danger_red'),
+      color: $r('app.color.danger_text'),
       style: BorderStyle.Solid
     })
     .borderRadius(DesignTokens.radius.max)
@@ -62,17 +66,21 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.checkmark'))
-          .fontSize(DesignTokens.font.subtitleL)
+          .accessibilityLevel('no')
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_confirm'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.accent_blue'))
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+    .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onConfirm();
@@ -86,13 +94,14 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.close'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_secondary'))
       }
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
     .backgroundColor($r('app.color.card_background'))
     .border({
       width: DesignTokens.component.borderSlim,
@@ -112,14 +121,15 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.copy'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.accent_blue'))
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+    .backgroundColor($r('app.color.brand_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onCopyText();
@@ -133,17 +143,21 @@ export struct SessionActions {
     Button() {
       Row({ space: DesignTokens.space.tiny }) {
         SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(DesignTokens.font.subtitleL)
+          .accessibilityLevel('no')
+          .fontSize(DesignTokens.size.iconMd)
+          .minFontScale(1)
+          .maxFontScale(1)
           .fontColor([$r('app.color.text_on_color')])
         Text($r('app.string.session_detail_cancel'))
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_on_color'))
       }
       .justifyContent(FlexAlign.Center)
     }
     .width('60%')
-    .height(DesignTokens.size.thumbSm)
-    .backgroundColor($r('app.color.danger_red'))
+    .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+    .backgroundColor($r('app.color.danger_solid'))
     .borderRadius(DesignTokens.radius.max)
     .onClick(() => {
       this.onCancel();
@@ -154,8 +168,7 @@ export struct SessionActions {
   build() {
     Column() {
       if (this.isTextSession) {
-        // ── 文本消息会话：仅待确认（canConfirm）时呈现两键「关闭」+「复制」 ──
-        // 与阶段解耦，接受过程中不落入取消分支，从根上杜绝「取消传输」按钮闪现
+        // ── 文本消息会话：待确认呈现两键「关闭」+「复制」，进行中呈现单键「取消传输」 ──
         if (this.canConfirm) {
           Row({ space: DesignTokens.space.md }) {
             this.closeButton()

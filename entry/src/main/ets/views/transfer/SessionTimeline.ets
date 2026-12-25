@@ -42,16 +42,17 @@ export struct SessionTimeline {
         .each((ri: RepeatItem<SessionTimelineEvent>) => {
           Row({ space: DesignTokens.space.sm }) {
             Text(timelineEventLabel(ri.item.kind))
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_primary'))
             Text(formatTime(ri.item.timestamp))
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
               .layoutWeight(1)
               .textAlign(TextAlign.End)
           }
           .width('100%')
           .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })
+          .accessibilityGroup(true)
         })
         // 时间线始终是单个会话的事件序列，事件在会话内不重复出现，
         // 故「时间戳 + 事件类别 + 下标」即可唯一标识；不依赖会话标识——

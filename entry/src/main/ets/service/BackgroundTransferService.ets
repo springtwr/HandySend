@@ -65,6 +65,10 @@ const CANCEL_REASON_USER = 1;
 const CANCEL_REASON_USER_REMOVE_NOTIFICATION = 3;
 // detailedReason（取消详情）从 API 26 开始提供；低版本只按 reason 判断
 const DETAILED_CANCEL_REASON_MIN_API = 26;
+// API 26 及以上版本号在 apiAvailable 中使用字符串格式
+const DETAILED_CANCEL_REASON_API_VERSION = '26.0.0';
+// 删除通知批量取消传输期间抑制 changeBus 重入，避免重新申请长时任务或发布终态通知
+let batchCancelling: boolean = false;
 
 // ── 状态机 ──
 
@@ -733,6 +737,10 @@ function scheduleWebKeepaliveStop(): void {
 // ── changeBus 驱动（进度事件 → 通知更新） ──
 
 function onTransferChanged(): void {
+  // 批量取消传输期间由 cancelAllActiveTransfers 统一收口，不响应中间态变化
+  if (batchCancelling) {
+    return;
+  }
   if (isAppForeground()) {
     maybePromptNotificationAuth();
     // 前台宽限期内任务仍可能运行：继续纳入本轮会话，保证随后退后台时终态文案完整
@@ -773,7 +781,7 @@ function onTransferChanged(): void {
   }
 }
 
-// 通知授权前台引导（T9）：前台有数据流动时引导一次，拒绝不阻塞传输
+// 通知授权前台引导：前台有数据流动时引导一次，拒绝不阻塞传输
 function maybePromptNotificationAuth(): void {
   if (authPrompted) {
     return;
@@ -882,7 +890,7 @@ function stopTaskInternal(): void {
 function onContinuousTaskCancel(info: backgroundTaskManager.ContinuousTaskCancelInfo): void {
   // detailedReason 为 API 26 新增字段：低版本不读取，避免访问未定义能力
   let supportsDetailedReason: boolean = deviceInfo.sdkApiVersion >= DETAILED_CANCEL_REASON_MIN_API &&
-    deviceInfo.apiAvailable(DETAILED_CANCEL_REASON_MIN_API);
+    deviceInfo.apiAvailable(DETAILED_CANCEL_REASON_API_VERSION);
   let detailedReasonValue: number | undefined =
     supportsDetailedReason ? info.detailedReason : undefined;
   let detailedReason: string = detailedReasonValue !== undefined ? String(detailedReasonValue) : '-';
@@ -921,14 +929,19 @@ function onContinuousTaskCancel(info: backgroundTaskManager.ContinuousTaskCancel
 // 取消后由各协议事件回调驱动会话清理与 UI 刷新，无需额外状态处理。
 function cancelAllActiveTransfers(): void {
   let sessions: Array<TransferSession> = getAllSessions();
-  for (let i = 0; i < sessions.length; i++) {
-    let session = sessions[i];
-    if (isTerminalStage(session.stage)) {
-      continue;
+  batchCancelling = true;
+  try {
+    for (let i = 0; i < sessions.length; i++) {
+      let session = sessions[i];
+      if (isTerminalStage(session.stage)) {
+        continue;
+      }
+      logger.debug('通知关闭取消活跃会话：' + session.id +
+        ' protocol=' + session.protocolKey);
+      cancelSession(session.id);
     }
-    logger.debug('通知关闭取消活跃会话：' + session.id +
-      ' protocol=' + session.protocolKey);
-    cancelSession(session.id);
+  } finally {
+    batchCancelling = false;
   }
 }
 

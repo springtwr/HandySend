@@ -1,5 +1,5 @@
 /**
- * MtaConstants.ets — MTA 接收端协议常量
+ * MtaConstants.ets — MTA 协议常量
  *
  * 集中定义 MTA 协议涉及的全部常量：BLE 广播/GATT UUID、WebSocket 与下载路径、
  * 协议版本、WiFi Direct 默认网关、AES 参数、超时与安全上限。
@@ -253,11 +253,14 @@ export class MtaConstants {
   static readonly SERVER_START_TIMEOUT_MS: number = 10000;
   /** P2pInfo 写回后等待对端 WS 连接的超时（毫秒，覆盖对端解密凭据、p2pConnect 入组与 WS 握手重试链路的最大时长） */
   static readonly WAITING_WS_TIMEOUT_MS: number = 60000;
-  /** 传输阶段无进展看门狗阈值（毫秒，对端静默消失时兜底终止；不缩短 Rust 侧状态等待超时以免误伤慢速大文件） */
+  /**
+   * 传输阶段无进展看门狗阈值（毫秒，对端静默消失时兜底终止）；Rust 侧状态等待为 180s 无进展超时
+   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短兜底。
+   */
   static readonly TRANSFER_STALL_TIMEOUT_MS: number = 30000;
   /**
    * 发送端等待对端开始接收的窗口（毫秒）：已发出 sendRequest 且对端尚未发起下载时生效，
-   * 覆盖对端用户确认窗口后判定对方未接收，避免干等到 Rust 侧 180s 状态等待超时。
+   * 覆盖对端用户确认窗口后判定对方未接收，避免干等到 Rust 侧 180s 无进展超时后才失败。
    */
   static readonly PEER_ACCEPT_TIMEOUT_MS: number = 35000;
   /**

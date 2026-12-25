@@ -49,9 +49,8 @@ import {
   getEncryptedTransfer,
   isServerRunning,
   isServerRestarting,
+  getPendingReasonCount,
   getLastServerStartError,
-  getNoWifiWarning,
-  getAllInterfacesDisabled,
   subscribe,
   unsubscribe,
   getAppContext,
@@ -100,11 +99,12 @@ import {
   guideToBluetoothPermissionSetting,
   guideToAppPermissionSettings
 } from '../service/PermissionService';
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AutoConfirmMode } from '../model/Types';
 import { generateAlias, getSystemDeviceName } from '../utils/AliasGenerator';
 import { errorText } from '../utils/FormatUtil';
+import { announceForAccessibility } from '../utils/AccessibilityUtil';
 import { getLocalSendProtocolVersion } from '../service/NativeBridge';
 import { setDebugEnabled, getLogger } from '../utils/Logger';
 import { setPersistedDebugEnabled } from '../service/log/DiagnosticLogService';
@@ -178,6 +178,17 @@ export { NetworkInterface, NetworkType } from '../model/Types';
 
 const logger = getLogger(LogDomains.SETTINGS, 'HandySend:SettingsViewModel', '设置页');
 
+/** 即将跳转系统权限设置前播报一次，权限申请弹窗分支不调用。 */
+function announcePermissionSettingOpening(context: common.UIAbilityContext): void {
+  try {
+    let text: string = context.resourceManager.getStringSync(
+      $r('app.string.a11y_opening_permission_settings').id);
+    announceForAccessibility(text);
+  } catch (e) {
+    logger.warn('权限设置播报失败：' + errorText(e));
+  }
+}
+
 // LocalSend 总开关关闭时中断的会话协议键范围：LocalSend 发送/接收
 //（网页会话已独立，自带总开关，不再随 LocalSend 开关中断）
 const LOCALSEND_SESSION_KEYS: Array<string> = [LOCAL_SEND_KEY, LOCAL_RECEIVE_KEY];
@@ -239,8 +250,6 @@ export class SettingsViewModel {
   @Trace public theme: string = DEFAULT_THEME
   @Trace public locale: string = DEFAULT_LOCALE
   @Trace public serverReady: boolean = false
-  @Trace public noWifiWarning: boolean = false
-  @Trace public allInterfacesDisabled: boolean = false
   @Trace public notificationGranted: boolean = false
   @Trace public bluetoothGranted: boolean = false
   @Trace public interfaceListVersion: number = 0 // 接口列表版本号，每次刷新递增，供 UI 监听
@@ -305,7 +314,6 @@ export class SettingsViewModel {
       this.serverReady = isServerRunning();
     }
     this.refreshServerStartError();
-    this.noWifiWarning = getNoWifiWarning();
     // 权限为系统状态（非持久化设置），随设置加载一并查询刷新
     this.notificationGranted = isNotificationPermissionGranted();
     this.bluetoothGranted = isBluetoothPermissionGranted();
@@ -330,8 +338,6 @@ export class SettingsViewModel {
         this.serverReady = isServerRunning();
       }
       this.refreshServerStartError();
-      this.noWifiWarning = getNoWifiWarning();
-      this.allInterfacesDisabled = getAllInterfacesDisabled();
       // 网页方向开关可由面板内按钮改写（双向同步），此处一并重读，
       // 否则从面板返回设置页时开关状态残留旧值
       this.webSendAllowed = getWebSendAllowed();
@@ -466,7 +472,7 @@ export class SettingsViewModel {
     setAutoOpenSessionDetailAfterSend(on);
   }
 
-  // LocalSend 总开关：开启或无活跃传输时立即持久化并启停服务器（含设备发现与网页分享）；
+  // LocalSend 总开关：开启或无活跃传输时立即持久化并启停服务器（含设备发现）；
   // 关闭且有活跃传输（含待确认）时先二次确认，确认后写入、生效并逐会话中断
   setLocalSendEnabledValue(on: boolean): void {
     this.setProtocolToggleValue(on, LOCALSEND_SESSION_KEYS, $r('app.string.localsend_enabled_label'),
@@ -583,11 +589,14 @@ export class SettingsViewModel {
       (confirmed: boolean) => {
         if (confirmed) {
           apply();
-          vm.cancelSessions(active);
+          // 确认弹窗期间可能有新的网页会话创建：重查活跃列表，避免只取消弹窗打开时的快照
+          let latest: Array<TransferSession> =
+            listActiveSessionsByProtocolKeys([WEB_DOWNLOAD_KEY, WEB_UPLOAD_KEY]);
+          vm.cancelSessions(latest);
           restartWebService().catch((e: Error) => {
             logger.error('网页设置变更后重启服务失败：' + errorText(e));
           });
-          logger.info('网页服务设置已应用：' + label + '，已中断 ' + active.length + ' 个任务');
+          logger.info('网页服务设置已应用：' + label + '，已中断 ' + latest.length + ' 个任务');
         } else {
           revert();
           logger.info('网页服务设置变更已取消：' + label);
@@ -730,6 +739,7 @@ export class SettingsViewModel {
         return;
       }
       if (this.notificationGranted) {
+        announcePermissionSettingOpening(ctx);
         await guideToNotificationSettings(ctx);
         this.notificationGranted = isNotificationPermissionGranted();
         return;
@@ -737,6 +747,7 @@ export class SettingsViewModel {
       let granted: boolean = await requestNotificationPermission(ctx);
       if (!granted) {
         // 半模态设置弹窗在用户操作完成后才返回，返回后重新查询即为最新状态
+        announcePermissionSettingOpening(ctx);
         await guideToNotificationSettings(ctx);
         granted = isNotificationPermissionGranted();
       }
@@ -757,11 +768,13 @@ export class SettingsViewModel {
         return;
       }
       if (this.bluetoothGranted) {
+        announcePermissionSettingOpening(ctx);
         await guideToAppPermissionSettings(ctx);
         return;
       }
       let granted: boolean = await requestBluetoothPermission(ctx);
       if (!granted) {
+        announcePermissionSettingOpening(ctx);
         await guideToBluetoothPermissionSetting(ctx);
         granted = isBluetoothPermissionGranted();
       }
@@ -773,8 +786,9 @@ export class SettingsViewModel {
 
   // 解析并校验对话框原始输入；应用成功时返回 true。
   setPortValue(value: string): boolean {
-    let p = parseInt(value);
-    if (isNaN(p) || p <= 0 || p > 65535) {
+    let raw: string = value.trim();
+    let p: number = Number(raw);
+    if (raw.length === 0 || !Number.isInteger(p) || p <= 0 || p > 65535) {
       return false;
     }
     this.port = p;
@@ -789,8 +803,9 @@ export class SettingsViewModel {
 
   // 解析并校验对话框原始输入；应用成功时返回 true。
   setDiscoveryTimeoutValue(value: string): boolean {
-    let t = parseInt(value);
-    if (isNaN(t) || t <= 0) {
+    let raw: string = value.trim();
+    let t: number = Number(raw);
+    if (raw.length === 0 || !Number.isInteger(t) || t <= 0) {
       return false;
     }
     this.discoveryTimeout = t;
@@ -870,13 +885,6 @@ export class SettingsViewModel {
     setTheme(DEFAULT_THEME);
     this.hideTabBarOnScroll = DEFAULT_HIDE_TAB_BAR_ON_SCROLL;
     setHideTabBarOnScroll(DEFAULT_HIDE_TAB_BAR_ON_SCROLL);
-    // LocalSend 总开关复位：值变化时才启停服务器，避免无谓重启
-    let localSendWasEnabled: boolean = this.localSendEnabled;
-    this.localSendEnabled = DEFAULT_LOCALSEND_ENABLED;
-    setLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
-    if (localSendWasEnabled !== DEFAULT_LOCALSEND_ENABLED) {
-      this.applyLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
-    }
     // MTA 总开关复位：值变化时才启停接收与扫描，避免无谓重启
     let mtaWasEnabled: boolean = this.mtaEnabled;
     this.mtaEnabled = DEFAULT_MTA_ENABLED;
@@ -891,7 +899,6 @@ export class SettingsViewModel {
     setMtaAutoConfirmMode(DEFAULT_MTA_AUTO_CONFIRM_MODE);
     this.mtaSimulatedBrandId = DEFAULT_MTA_SIMULATED_BRAND;
     setMtaSimulatedBrand(DEFAULT_MTA_SIMULATED_BRAND);
-    applyMtaSimulatedBrand();
     this.mtaConnectionWarnings = DEFAULT_MTA_CONNECTION_WARNINGS;
     setMtaConnectionWarnings(DEFAULT_MTA_CONNECTION_WARNINGS);
     // 网页方向允许开关复位：值变化时才启停服务，避免无谓操作
@@ -951,16 +958,61 @@ export class SettingsViewModel {
     setCreateChecksums(DEFAULT_CREATE_CHECKSUMS);
     setVerifyChecksums(DEFAULT_VERIFY_CHECKSUMS);
 
+    // LocalSend 总开关复位：延后到其余 LocalSend 配置复位后再启停，确保启动时读取新默认值
+    let localSendWasEnabled: boolean = this.localSendEnabled;
+    this.localSendEnabled = DEFAULT_LOCALSEND_ENABLED;
+    setLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
+    if (localSendWasEnabled !== DEFAULT_LOCALSEND_ENABLED) {
+      this.applyLocalSendEnabled(DEFAULT_LOCALSEND_ENABLED);
+    }
+
     // 详细日志（独立设置项，不经 SettingsDefaults）：恢复默认时一并复位内存态与持久化选择
     setDebugEnabled(false);
     setPersistedDebugEnabled(false);
 
-    // 刷新设备信息（服务器重启横幅会自动显示）
+    // 刷新设备信息（服务器待生效提示会自动显示）
     refreshDeviceInfo();
+    // 昵称与模拟品牌均已复位后再刷新 MTA 接收对外身份（有活跃会话时由协议层保守跳过）
+    applyMtaSimulatedBrand();
+    // 仅当 LocalSend 原本已开启时，把运行中的服务切到默认配置；
+    // 原本由关恢复为开时，上面的启动流程已在其余配置复位后读取新默认设置，无需叠加并发重启
+    if (localSendWasEnabled === DEFAULT_LOCALSEND_ENABLED) {
+      this.applyRestoredLocalSendDefaults();
+    }
+  }
 
-    // 仅当服务器确实以默认设置运行时才清除重启横幅。
-    // 不要盲目清除——setHttpsEnabled(true) 等操作可能已设置重启标志
-    // 如果服务器曾以非默认值运行（例如 HTTPS=false）。
-    // 服务器以新设置重启后，重启横幅会自动消失。
+  /**
+   * 恢复默认后让 LocalSend 运行配置立即生效：
+   * 服务运行中且存在待生效差异时，先取消活跃 LocalSend 会话再重启；
+   * 无待重启差异时仍按当前设置重算发现配置（网络名单复位不在 ServerRunConfig 中）。
+   * 配置本就等于默认且发现未变化时不重启；恢复默认确认已视为接受可能中断传输。
+   */
+  private applyRestoredLocalSendDefaults(): void {
+    if (!getLocalSendEnabled() || !isServerRunning()) {
+      return;
+    }
+    if (getPendingReasonCount() === 0) {
+      restartDiscovery();
+      return;
+    }
+    let active: Array<TransferSession> = listActiveSessionsByProtocolKeys(LOCALSEND_SESSION_KEYS);
+    if (active.length > 0) {
+      this.cancelSessions(active);
+    }
+    logger.info('恢复默认后重启 LocalSend：中断活跃会话数=' + active.length.toString());
+    restartLocalSendServer().then((): void => {
+      if (isServerRunning() && getPendingReasonCount() === 0) {
+        logger.info('恢复默认后 LocalSend 重启成功');
+        DialogService.showCenterToast($r('app.string.localsend_restarted_toast'), 2000);
+        return;
+      }
+      let reason: string = getLastServerStartError();
+      logger.warn('恢复默认后 LocalSend 重启未生效：' + reason);
+      DialogService.showCenterToast(reason.length > 0 ? reason :
+        $r('app.string.restart_server_failed'), 3000);
+    }).catch((e: Error): void => {
+      logger.error('恢复默认后 LocalSend 重启异常：' + errorText(e));
+      DialogService.showCenterToast($r('app.string.restart_server_failed'), 3000);
+    });
   }
 }

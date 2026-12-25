@@ -16,7 +16,8 @@ import {
   NativeFileToSend,
   NativeHttpError,
   NativeSendResult,
-  NativeCancelTarget
+  NativeCancelTarget,
+  NativeSendPrepareAcceptedEvent
 } from '../../model/NativeTypes';
 import {
   nativeSendFiles,
@@ -52,6 +53,7 @@ import {
   PeerIdentity,
   clearPrep,
   getSession as getRegistrySession,
+  markPeerAccepted,
   replaceTerminalSessionsForPeer,
   setPrepProgress,
   setSessionFiles,
@@ -208,6 +210,23 @@ export function consumePendingSharedTexts(): string {
   return json;
 }
 
+// 外部分享的文本/链接因条数或字符上限被丢弃的条数：仅用于发送页文本截断提示
+let pendingSharedTextTruncatedCount: number = 0;
+
+/** 记录外部分享文本被截断的数量；多次分享累计。 */
+export function addPendingSharedTextTruncatedCount(count: number): void {
+  if (count > 0) {
+    pendingSharedTextTruncatedCount += count;
+  }
+}
+
+/** 消费待展示的文本截断数量。 */
+export function consumePendingSharedTextTruncatedCount(): number {
+  let count: number = pendingSharedTextTruncatedCount;
+  pendingSharedTextTruncatedCount = 0;
+  return count;
+}
+
 export function getActiveProgress(): Array<TransferProgress> {
   return activeProgress;
 }
@@ -271,7 +290,8 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     } else if (err.status === 403) {
       return localizedText($r('app.string.send_error_declined'), 'Receiver declined');
     } else if (err.status === 429) {
-      return localizedText($r('app.string.send_error_too_many'), 'Too many attempts, try later');
+      return localizedText($r('app.string.send_error_too_many'),
+        'Too many wrong PIN attempts. Restart the receiving app or switch networks and try again');
     } else if (err.status === 409) {
       return localizedText($r('app.string.send_error_busy'), 'Recipient is busy, please try again later');
     }
@@ -284,7 +304,15 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     }
     return err.kind;
   }
-  // 非状态码错误（reqwest/io/其他/部分失败）
+  // 取消与部分失败是稳定的结局语义，不依赖底层 message 是否携带
+  if (err.kind === 'cancelled') {
+    return localizedText($r('app.string.send_error_cancelled'), 'Transfer cancelled by receiver');
+  }
+  if (err.kind === 'partialFailure') {
+    return localizedText($r('app.string.session_error_reason_finished_with_errors'),
+      'Some files failed to send');
+  }
+  // 非状态码错误（reqwest/io/其他）
   // 如果错误带有用户可读的消息（如 TLS 握手失败），直接使用。
   if (err.message !== undefined && err.message.length > 0) {
     // Reqwest 层超时 / 连接失败（例如接收方从未
@@ -292,9 +320,6 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
     // "error sending request for url (...)": "operation timed out"。
     // 将其映射为本地化、可操作的消息，而不是泄露
     // 向用户隐藏实现细节。
-    if (err.kind === 'cancelled') {
-      return localizedText($r('app.string.send_error_cancelled'), 'Transfer cancelled by receiver');
-    }
     if (err.kind === 'reqwest') {
       if (isTimeoutOrConnectionMessage(err.message)) {
         return localizedText($r('app.string.send_error_timeout'),
@@ -970,8 +995,17 @@ export function handleSendProgress(progress: TransferProgress): void {
 
 // ── 文件暂存 / 准备 ──
 
+/** URI 文本解码失败时回退原串，避免畸形百分号转义抛出异常。 */
+function decodeUriText(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch (_e) {
+    return value;
+  }
+}
+
 function extractFileName(uri: string): string {
-  let decoded = decodeURIComponent(uri);
+  let decoded: string = decodeUriText(uri);
   let idx = decoded.lastIndexOf('/');
   if (idx >= 0) {
     return decoded.substring(idx + 1);
@@ -1136,12 +1170,12 @@ async function buildSendFileItem(uri: string, index: number,
   return item;
 }
 
-// 带 context 的纯路径函数：冷启动（AppCore 尚未保存 context）与运行期共用同一口径。
+// 带 context 的纯路径函数：冷启动/清除缓存清理与运行期读取共用同一口径。
 function sendThumbnailDirOf(context: common.Context): string {
   return context.cacheDir + '/send/';
 }
 
-// 旧版本遗留的发送临时目录（已不再写入，仅冷启动清理）。
+// 旧版本遗留的发送临时目录（已不再写入，由冷启动与清除缓存清理）。
 function legacySendDirOf(context: common.Context): string {
   return context.filesDir + '/send/';
 }
@@ -1170,10 +1204,10 @@ export function legacySendDirBytes(): number {
   return total;
 }
 
-// 带 context 的清理变体：供冷启动（EntryAbility.onCreate）清扫
-// {cacheDir}/send/（发送缩略图缓存）与旧版本遗留的 {filesDir}/send/
-// （手动文本暂存，已不再写入，全量删除安全）使用——此时 AppCore 尚未保存
-// 应用 context，无法在仓库层自行取 context。返回实际释放的字节数。
+// 带 context 的清理变体：供进程内首次冷启动清理（EntryAbility.onWindowStageCreate 延迟回调）
+// 与清除缓存共用，清扫 {cacheDir}/send/（发送缩略图缓存）与旧版本遗留的
+// {filesDir}/send/（旧版手动文本暂存，已不再写入，全量删除安全）。
+// 显式传入 context 以服务两处调用方，不依赖 AppCore 当前上下文。返回实际释放的字节数。
 export function cleanupSendDirWithContext(context: common.UIAbilityContext): number {
   return clearDirContents(sendThumbnailDirOf(context)) + clearDirContents(legacySendDirOf(context));
 }
@@ -1191,7 +1225,7 @@ export function sendTextDir(): string {
 
 // 「发送缩略图」目录：发送侧预览缩略图的暂存目录，位于应用私有缓存目录
 // （cacheDir/send/）下——仅供 Rust 起服读取一次，随发送会话释放删除；
-// 冷启动清扫（cleanupSendDirWithContext）也会回收这里的残留文件。
+// 冷启动与清除缓存清扫（cleanupSendDirWithContext）也会回收这里的残留文件。
 // 应用上下文缺失时返回空串，由调用方跳过缩略图。
 export function sendThumbnailDir(): string {
   let appContext = getAppContext();
@@ -1243,6 +1277,37 @@ export function removeSendTextFiles(paths: Array<string>): number {
   return removed;
 }
 
+/**
+ * 收集发送侧仍持有的文件定位：预准备暂存项、发送会话文件与在途进度文件。
+ * 供任务历史删除自建文本时判断路径是否仍被发送暂存/在途发送引用。
+ */
+export function getSendReferencedFilePaths(): Array<string> {
+  let result: Array<string> = [];
+  let seen: Set<string> = new Set<string>();
+  let addPath = (path: string | undefined): void => {
+    if (path === undefined || path.length === 0 || seen.has(path)) {
+      return;
+    }
+    seen.add(path);
+    result.push(path);
+  };
+  if (prePreparedItems !== undefined) {
+    for (let i = 0; i < prePreparedItems.length; i++) {
+      addPath(prePreparedItems[i].filePath);
+    }
+  }
+  sendSessions.forEach((state: SendSessionState) => {
+    for (let i = 0; i < state.files.length; i++) {
+      addPath(state.files[i].filePath);
+    }
+  });
+  let progressList: Array<TransferProgress> = getActiveProgress();
+  for (let i = 0; i < progressList.length; i++) {
+    addPath(progressList[i].filePath);
+  }
+  return result;
+}
+
 export function processSharedUris(urisJson: string): Array<StagedFile> {
   let uris: Array<string> = [];
   try {
@@ -1259,7 +1324,7 @@ export function processSharedUris(urisJson: string): Array<StagedFile> {
 
   for (let i = 0; i < uris.length; i++) {
     let uri: string = uris[i];
-    let decoded: string = decodeURIComponent(uri);
+    let decoded: string = decodeUriText(uri);
     let lastSlash: number = decoded.lastIndexOf('/');
     let fileName: string = lastSlash >= 0 ? decoded.substring(lastSlash + 1) : 'file_' + Date.now();
     let dot: number = fileName.lastIndexOf('.');
@@ -1343,6 +1408,42 @@ function findSendSessionByFile(fileId: string): SendSessionState | undefined {
   return found;
 }
 
+/** 按会话专属发送键定位发起中的发送会话（发送键仅本进程内有效，归属唯一）。 */
+function findSendSessionByNativeKey(sendKey: string): SendSessionState | undefined {
+  let found: SendSessionState | undefined = undefined;
+  sendSessions.forEach((state: SendSessionState) => {
+    if (found !== undefined) {
+      return;
+    }
+    if (getLocalSendNativeKey(state.unifiedSessionId) === sendKey) {
+      found = state;
+    }
+  });
+  return found;
+}
+
+/**
+ * 对端确认发送（prepare-upload 成功返回会话标识）：按发送键定位发起中的发送会话，
+ * 回填接收方会话标识并标记统一会话已获对端确认，使任务状态在对端确认的瞬间切为传输中。
+ * 迟到或未知发送键的事件直接忽略。
+ */
+export function handleSendPrepareAcceptedTyped(event: NativeSendPrepareAcceptedEvent): void {
+  if (event.sendKey.length === 0) {
+    return;
+  }
+  let state: SendSessionState | undefined = findSendSessionByNativeKey(event.sendKey);
+  if (state === undefined) {
+    return;
+  }
+  if (event.sessionId.length > 0) {
+    updateSendSessionReceiverId(state.sessionId, event.sessionId);
+    updateProtocolSessionId(state.unifiedSessionId, event.sessionId);
+  }
+  markPeerAccepted(state.unifiedSessionId);
+  logger.debug('对端已确认接收 统一会话=' + state.unifiedSessionId +
+    ' 协议会话标识=' + event.sessionId);
+}
+
 /**
  * 发送方向进度事件归属：按文件标识定位发送会话，再按统一会话标识写入进度。
  * 进度只经统一标识更新，不再按逻辑会话标识做首匹配查找。
@@ -1383,11 +1484,37 @@ function notePeerStartedReceiving(unifiedSessionId: string, bytesSent: number, t
     ' 首个进度=' + bytesSent + '/' + totalBytes);
 }
 
-// 兜底终结：仍未进入终态的发送会话一律置失败终态，杜绝 active 悬挂（列表永久 0%）
+// 兜底终结：仍未进入终态的发送会话一律补终态，杜绝 active 悬挂（列表永久 0%）。
+// 准备期已被注册表终结的会话按注册表终态映射，避免把已取消/已成功会话误记为失败。
 function ensureTerminalSendSession(sessionId: string): void {
   let state = sendSessions.get(sessionId);
-  if (state !== undefined && !isTerminalSendStatus(state.status)) {
-    updateSendSessionStatus(sessionId, SendSessionStatus.finishedWithErrors);
+  if (state === undefined || isTerminalSendStatus(state.status)) {
+    return;
+  }
+  let registrySession = getRegistrySession(state.unifiedSessionId);
+  if (registrySession !== undefined && isTerminalStage(registrySession.stage)) {
+    let status: SendSessionStatus = SendSessionStatus.finishedWithErrors;
+    if (registrySession.stage === SessionStage.succeeded) {
+      status = SendSessionStatus.finished;
+    } else if (registrySession.stage === SessionStage.cancelled) {
+      status = SendSessionStatus.cancelled;
+    } else if (registrySession.stage === SessionStage.declined) {
+      status = SendSessionStatus.declined;
+    }
+    updateSendSessionStatus(sessionId, status);
+    return;
+  }
+  updateSendSessionStatus(sessionId, SendSessionStatus.finishedWithErrors);
+}
+
+// 统一释放发送会话及其关联元数据（不发变更通知，由调用方合并通知）。
+function releaseSendSessionState(state: SendSessionState): void {
+  cancelSessionCleanup(state.sessionId);
+  sendSessions.delete(state.sessionId);
+  peerStartedNoted.delete(state.unifiedSessionId);
+  removeSendFileInfos(state.files);
+  if (state.receiverSessionId !== undefined && state.receiverSessionId.length > 0) {
+    removeProgressForSession(state.receiverSessionId);
   }
 }
 
@@ -1397,17 +1524,14 @@ export function createSendSession(sessionId: string, targetIp: string,
   // 先清除旧会话及其残留进度，避免新会话被 fileId 回退匹配到旧进度而直接显示 100%。
   // 仅清理已终结的旧会话：进行中的会话不受影响（同一目标并发发送、
   // 或 IP 被另一台设备接管的场景下，进行中会话不应被新会话创建波及）。
-  let removed: Array<string> = [];
-  sendSessions.forEach((existing: SendSessionState, existingId: string) => {
+  let removed: Array<SendSessionState> = [];
+  sendSessions.forEach((existing: SendSessionState) => {
     if (existing.targetIp === targetIp && !isActiveSendStatus(existing.status)) {
-      removed.push(existingId);
-      if (existing.receiverSessionId !== undefined && existing.receiverSessionId.length > 0) {
-        removeProgressForSession(existing.receiverSessionId);
-      }
+      removed.push(existing);
     }
   });
   for (let i = 0; i < removed.length; i++) {
-    sendSessions.delete(removed[i]);
+    releaseSendSessionState(removed[i]);
   }
   // 同设备取代：新会话创建之前，移除该对端上一条已终态会话的可见条目，
   // 避免同一设备同时出现「旧终态条目 + 本次会话」，并把上一条结果误认为本次结果。
@@ -1458,22 +1582,22 @@ function buildAdapterDevice(device: DiscoveredDevice | undefined, targetIp: stri
 }
 
 export function clearAllSendSessions(): void {
+  // 清空暂存文件不中断已在途的传输：进行中会话仍会收到发送结果，
+  // 其状态条目必须保留，否则统一会话将永久停在 active（进度 0%）
+  let dropped: Array<SendSessionState> = [];
+  sendSessions.forEach((state: SendSessionState) => {
+    if (!isActiveSendStatus(state.status)) {
+      dropped.push(state);
+    }
+  });
+  for (let i = 0; i < dropped.length; i++) {
+    releaseSendSessionState(dropped[i]);
+  }
+  // 清理可能残留的延迟清理定时器（活跃会话的清理定时器不应存在）
   pendingSessionCleanups.forEach((timerId: number) => {
     clearTimeout(timerId);
   });
   pendingSessionCleanups.clear();
-  // 清空暂存文件不中断已在途的传输：进行中会话仍会收到发送结果，
-  // 其状态条目必须保留，否则统一会话将永久停在 active（进度 0%）
-  let kept: Array<SendSessionState> = [];
-  sendSessions.forEach((state: SendSessionState) => {
-    if (isActiveSendStatus(state.status)) {
-      kept.push(state);
-    }
-  });
-  sendSessions.clear();
-  for (let i = 0; i < kept.length; i++) {
-    sendSessions.set(kept[i].sessionId, kept[i]);
-  }
   notifyChange();
 }
 
@@ -1525,8 +1649,6 @@ export function updateSendSessionStatus(sessionId: string, status: SendSessionSt
       }
       finishLocalSend(state.unifiedSessionId, status === SendSessionStatus.finished, errorMessage,
         terminalErrorCode);
-      let receiverId: string = state.receiverSessionId ?? '';
-      let unifiedId: string = state.unifiedSessionId;
       let timerId: number = setTimeout(() => {
         pendingSessionCleanups.delete(sessionId);
         // 等待期内会话被重建/复用时不再清理，避免误删
@@ -1534,13 +1656,7 @@ export function updateSendSessionStatus(sessionId: string, status: SendSessionSt
         if (current === undefined || !isTerminalSendStatus(current.status)) {
           return;
         }
-        sendSessions.delete(sessionId);
-        // 释放该会话的「对端已开始接收」记录与逐文件元数据，避免长期累积
-        peerStartedNoted.delete(unifiedId);
-        removeSendFileInfos(current.files);
-        if (receiverId.length > 0) {
-          removeProgressForSession(receiverId);
-        }
+        releaseSendSessionState(current);
         notifyChange();
       }, 5000);
       pendingSessionCleanups.set(sessionId, timerId);
@@ -1862,37 +1978,46 @@ export async function sendToDeviceMulti(
   }
 
   // 并行发送到每台设备（跳过准备期已进入终态的会话）
-  let promises: Array<Promise<SendResult>> = [];
+  let resultSlots: Array<SendResult | undefined> = [];
+  for (let i = 0; i < devices.length; i++) {
+    resultSlots.push(undefined);
+  }
+  let promises: Array<Promise<void>> = [];
   for (let i = 0; i < devices.length; i++) {
     if (isUnifiedSessionTerminal(unifiedIds[i])) {
       continue;
     }
     let device = devices[i];
-    promises.push(sendToDeviceWithSession(device, sessionFilesList[i], sessionIds[i], allowPlaintext));
+    let deviceIndex: number = i;
+    let promise: Promise<void> = sendToDeviceWithSession(device, sessionFilesList[i], sessionIds[i],
+      allowPlaintext).then((result: SendResult): void => {
+      resultSlots[deviceIndex] = result;
+    });
+    promises.push(promise);
   }
 
   // 等待所有发送完成（但不因错误而阻塞）
-  let results: Array<SendResult> = [];
   try {
-    results = await Promise.all(promises);
+    await Promise.all(promises);
   } catch (e) {
     logger.error('批量发送已中止：' + String(e));
   }
 
-  // 仅为成功的发送更新会话状态
+  // 仅为成功的发送更新会话状态（按设备槽位对齐，跳过项不参与）
   // 失败的发送已由 sendToDeviceWithSession 设置精确状态（declined、tooManyAttempts 等）
-  for (let i = 0; i < devices.length; i++) {
-    if (i < results.length && results[i].success) {
+  for (let i = 0; i < resultSlots.length; i++) {
+    let result: SendResult | undefined = resultSlots[i];
+    if (result !== undefined && result.success) {
       updateSendSessionStatus(sessionIds[i], SendSessionStatus.finished);
     }
   }
-  // 兜底：仍在非终态的发送会话一律置失败终态，杜绝 active 悬挂导致永久 0%
+  // 兜底：仍在非终态的发送会话一律补终态，杜绝 active 悬挂导致永久 0%
   for (let i = 0; i < sessionIds.length; i++) {
     ensureTerminalSendSession(sessionIds[i]);
   }
   notifyChange();
-  // 不在此处清理 send/ 目录：fd 直读改造后该目录仅存手动文本暂存文件
-  // （多目标模式下暂存列表保留，文件需继续可用来发送给更多设备）。
+  // 不在此处清理暂存文本：多目标模式下暂存列表保留，text_send/ 下的手动文本与发送产物仍需继续用于发送；
+  // 旧版 filesDir/send/ 由冷启动与清除缓存回收，发送缩略图 cacheDir/send/ 随发送会话释放并由冷启动与清除缓存兜底。
 }
 
 // 判断错误是否为超时/连接失败（接收方未响应），与 sendResultErrorMessage 共用关键词表

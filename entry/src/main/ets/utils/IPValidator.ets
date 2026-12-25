@@ -35,6 +35,15 @@ export function isValidIpAddress(ip: string): boolean {
   return true;
 }
 
+// 组播组地址校验：合法 IPv4 且首段位于组播范围 224–239。
+export function isValidMulticastGroup(group: string): boolean {
+  if (!isValidIpAddress(group)) {
+    return false;
+  }
+  let first: number = Number(group.split('.')[0]);
+  return first >= 224 && first <= 239;
+}
+
 // URL 格式校验（http/https 协议头 + 非空白字符）。
 export function isUrl(text: string): boolean {
   return /^https?:\/\/\S+/.test(text.trim());

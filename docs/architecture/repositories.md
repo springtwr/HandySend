@@ -19,7 +19,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | 文件 | 职责 |
 |------|------|
 | `AppCore.ets` | 共享运行时：appContext、事件总线（subscribe/unsubscribe/notifyChange）、日志、本地网卡枚举、服务器指纹 |
-| `SettingsRepository.ets` | 全部设置（set/get + Preferences 持久化）、LocalSend/MTA 协议总开关（get/set + 持久化）、协议部分关闭提示的已展示签名；不再持有服务器重启布尔，待生效状态由 `ServerRepository` 的运行快照比较得出 |
+| `SettingsRepository.ets` | 全部设置（set/get + Preferences 持久化）、LocalSend/MTA 协议总开关（get/set + 持久化）、协议部分关闭提示的已展示签名；不持有服务器重启布尔，待生效状态由 `ServerRepository` 的运行快照比较得出 |
 | `DeviceRepository.ets` | 设备身份（alias/type/model）、refreshDeviceInfo、getLocalDeviceInfo |
 | `ServerRepository.ets` | 服务器生命周期（start/stop/restart）、serverRunning/serverError/noWifiWarning/allInterfacesDisabled、<br>启动时捕获运行配置快照（昵称/端口/HTTPS/PIN/组播/发现超时等），提供待生效原因查询与最近启动失败原因；<br>Rust save_dir 与接收临时目录、孤儿文件清理（细节见注 1）；`startLocalServer` 入口受 LocalSend 总开关守卫（关闭时空操作） |
 | `DiscoveryRepository.ets` | 设备发现（事件处理/rescan/staged scan/手动连接） |
@@ -30,6 +30,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | `MtaRepository.ets` | 应用级 MTA 运行时：发现扫描、接收服务启停、收发互斥、接收命令门面、自动确认判定注入与对外身份刷新（细节见注 4）；接收/扫描/发送后恢复各入口受 MTA 总开关守卫（关闭时空操作） |
 | `WebShareRepository.ets` | 分享链接、Web 上传/下载事件与会话登记；下载任务经 `WebDownloadAdapter` 建模为统一会话（见注 5）；启停与 LocalSend 解耦；按网页独立配置起服，提供地址列表与端口回退 |
 | `ChecksumRepository.ets` | 发送文件校验和计算（sha256，fd-direct 流式哈希） |
+| `FolderScan.ets` | 文件夹选择/分享/拖入的目录递归扫描：相对路径生成、跳过规则与跳过统计 |
+| `PortalSiteRepository.ets` | 远程传输站点数据：内置站点配置读取与合并、用户站点/预设覆盖与删除记录持久化、首次风险声明状态 |
 | `FavoritesService.ets` | 收藏设备持久化与订阅（经 AppCore 事件总线同构的 EventBus 实例）；收藏键按来源区分（LocalSend 指纹 / MTA `mta:<发送者 ID>`），互传收藏记录带来源快照 |
 | `ReceiveHistoryService.ets` | 接收历史持久化与查询（独立存储文件 `handysend_receive_history`） |
 | `PreferencesRepo.ets` | 设置域偏好读写的唯一数据访问层（基础 get/set + 类型化方法，委托设置存储 `PreferencesUtil` 实例）；各独立存储文件见注 6 |
@@ -41,7 +43,9 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 > **注 2**：`SendRepository` 为发送链路的**协议 I/O**：sendToDevice/Multi、文件 staging、
 > `resolveSendProtocol` / `needsPlaintextConfirmation`（优先加密与明文确认判定，可独立测试）、
 > send/recv 共享的 `activeProgress`
-> （进度事件补齐字节用）+ 共享 URIs inbox；会话创建/进度/终态经 `LocalSendSendAdapter`
+> （进度事件补齐字节用）+ 共享 URIs inbox；发送侧 `sendPrepareAccepted` 事件按发送键定位
+> 发起中的发送会话，回填接收方会话标识并调用 `markPeerAccepted` 标记对端已确认；
+> 会话创建/进度/终态经 `LocalSendSendAdapter`
 > 登记到统一注册表（仓库自身的会话表只作发送内部簿记，UI/后台/聚合不读取）；每次发送的
 > 逻辑会话标识唯一（时间戳 + 单调计数），并为其派生会话内唯一的文件标识，
 > `beginLocalSendSession` 返回的统一标识记入会话状态，进度与终态一律按该统一标识归属
@@ -55,10 +59,10 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 > 同时校验响应指纹与发现记录一致，DHCP 复用或设备互换 IP 后不会把内容发往其他设备。
 >
 > **注 3**：`ReceiveRepository` 为接收链路的**协议 I/O 与事件来源**：pending requests、
-> 自动确认、接收会话/进度事件、finishReceiveSession、请求轮询、接收直写目标管理（确认接收
-> 时预创建目标文件并注册 fd（普通文件落接收目录，默认 `Download/<包名>/`，
-> 文本消息落 `filesDir/text_recv/`；
-> 落盘前先做存储预留检查，不足直接拒绝）；取消/失败时只删除预创建的未完成文件，
+> 自动确认、接收会话/进度事件、finishReceiveSession、请求轮询、预注册接收目标管理（确认接收
+> 时预创建空临时文件并以 `fd = -1` 注册路径目标；Rust 以 `FileUploadTarget::Stream` 写临时区、
+> 按需校验并提交；普通文件落接收目录，默认 `Download/<包名>/`，文本消息落 `filesDir/text_recv/`；
+> 落盘前先做存储预留检查，不足直接拒绝）；取消/失败时只删除未完成的临时文件，
 > 已完成文件保留并补记接收历史；文本消息落沙箱后文件名仅为内部实现细节，UI 不展示）、
 > 自动接收决策纯函数 `computeShouldAutoAccept`（off/paired/on
 > 三模式，文本消息同样按模式决策，纯文本消息自动接收时复制到剪贴板并在屏幕中央提示，可独立测试）；会话/待确认请求经 `LocalSendReceiveAdapter` 登记到
@@ -83,7 +87,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 | 函数 | 说明 |
 |------|------|
-| `initAppService(context)` | 初始化：加载设置到模块状态、初始化设备身份、加载持久化 TLS 身份（save_dir，跨启动指纹稳定）、订阅 Rust 桥接事件、注册网络监听 |
+| `initAppService(context)` | 初始化：加载设置到模块状态、初始化设备身份、加载持久化 TLS 身份（save_dir，正常身份跨启动指纹稳定；加载时校验证书与私钥配对，不配对/损坏记录错误后重新生成并写盘）、订阅 Rust 桥接事件、注册网络监听 |
 | `startLocalServer()` / `stopLocalServer()` | 组合服务器生命周期 + 请求轮询；启动入口受 LocalSend 总开关守卫（关闭时空操作），首页按开关条件启动 |
 | `onBridgeEvent(type, handler)` | 类型化订阅 Rust 桥接事件（NativeBridge 按 type 分发到各 Repository） |
 
@@ -98,7 +102,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 | 层 | 来源 | 说明 |
 |----|------|------|
-| 默认值 | `model/SettingsDefaults.ets` | 新默认值集中定义于此；初始值、回退值、恢复默认、视图层默认值判断应引用该常量 |
+| 默认值 | `model/SettingsDefaults.ets` | 除诊断日志页的「记录详细日志」独立持久化开关（默认值由 `DiagnosticLogService.ets` 的持久化读取与 `Logger.ets` 的 `BuildProfile.DEBUG` 回退决定）外，其余新默认值集中定义于此；初始值、回退值、恢复默认、视图层默认值判断应引用该常量 |
 | 运行时当前值 | `SettingsRepository` 模块变量，或 Preferences（纯偏好项直接读） | 多数设置启动时经 `loadFromPreferences()` 读入模块变量；纯偏好项不缓存 |
 | 持久化 | `PreferencesUtil`（访问层 `PreferencesRepo`） | 设置存储 `handysend_settings`；KEY 定义在 `utils/PreferencesUtil.ets` |
 
@@ -116,7 +120,10 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | `SessionDraftStore.ets` | 会话草稿持久化：按会话读写 JSON、临时文件 + rename 原子落盘、完成时刻继承与临时文件清理 |
 | `OutboundDraftService.ets` | 发送方向草稿：会话创建/文件完成/终态维护出站快照，强杀恢复只补任务历史 |
 | `SessionRecoveryService.ets` | 启动恢复：读取草稿、按文件系统实际状态补写任务与接收历史、清理本协议临时区 |
-| `DeviceSourceRegistry.ets` | 设备来源注册表（标签/图标/排序/发现数据源/空态与条件化引导/是否收藏）；空态支持可选 `dynamicText()` 动态文案（优先于静态 `text`，如 MTA 蓝牙关闭时切换提示） |
+| `TempWorkspaceSweep.ets` | 接收临时区清扫：`.handysend-temp` 协议子目录与旧版残留清理，保留活跃会话登记的临时路径 |
+| `ProtocolDisableGuard.ets` | 协议总开关关闭前的活跃传输查询、确认文案与确认回调分发（设置页与网页面板共用） |
+| `LocalSendRestartGuard.ets` | LocalSend 设置待生效时的重启确认流程（确认回调内重查活跃会话） |
+| `DeviceSourceRegistry.ets` | 设备来源注册表（标签/图标/排序/发现数据源/空态与条件化引导/是否收藏）；空态支持可选 `dynamicHint()` 动态副提示（优先于静态 `hint`，如 MTA 蓝牙关闭时切换提示） |
 | `TransferMethodRegistry.ets` | 传输方式注册表（指定 IP、收藏列表等，按「其它方式」分组渲染） |
 | `SettingsGroupRegistry.ets` | 设置分组注册表（通用组固定 + 协议组动态） |
 | `DefaultRegistrations.ets` | 协议默认注册集中点（来源/方式/设置分组；网页分享来源仅为会话条目提供来源协议标签，`deviceSource=false` 使其不成为发送页来源标签） |
@@ -158,7 +165,7 @@ Rust 桥接层通过 mpsc channel 以强类型 `BridgeEvent` 输出事件（came
 | `sessionEnd` / `cancelReceived` | 会话结束（sessionEnd）/ 接收方取消本机发送（cancelReceived） |
 | `uploadProgress` | 传输进度实时推送（direction: recv/send） |
 | `prepareUploadAborted` | 发送方在确认前丢弃 prepare-upload 请求 |
-| `webAccess` | 网页访问（IP/UA/文件数）；只记日志与续期保活，不建任务 |
+| `webAccess` | 网页访问（IP/UA/文件数）；只记日志，保活任务空闲且固定 5 分钟窗口未过期时补启动任务（不延长窗口），不建任务 |
 | `webDownloadStarted` | 下载批次开始（`batchId` + 文件清单），应用建一个任务 |
 | `webDownloadProgress` / `webDownloadFileDone` | 批次内单文件进度/完成 |
 | `webDownloadEnded` | 下载批次终态（succeeded/failed/cancelled） |
@@ -179,8 +186,11 @@ Rust 桥接层通过 mpsc channel 以强类型 `BridgeEvent` 输出事件（came
 
 桥接 `bridge/server.rs` 结果跟踪任务 + `ReceiveRepository`：
 
-- 传输中断（网络断开/写入失败）时，核心将文件置 `Failed` 并以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
-- 由于 100% 进度事件与 `SessionEnd` 由不同 tokio 任务推送、顺序不保证，ArkTS 侧**延迟 3 秒判定**：若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败（已完成文件保留并补记接收历史），否则按失败处理（显示"传输失败"、清理进度与半成品文件），避免误删刚写完、尚未导出的文件
+- 传输中断（网络断开/写入或提交失败）时，核心将该文件置 `Failed`；同一会话内全部文件均进入终态（`Finished`/`Failed`）后，才以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
+- 正常路径 Rust 提交成功后先发 100% 进度再回结果 `Ok(())`，上游随后返回 200；会话全部文件终态时发出 `SessionEnd`，100% 先于 `SessionEnd` 入队；
+  保留 3 秒延迟判定作为既有事件通道 1 秒超时（终值/关键事件仍可能丢失，见 [native-bridge.md](native-bridge.md) 事件推送）与调度边界的兜底：
+  若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败（已完成文件保留并补记接收历史），
+  否则按失败处理（显示"传输失败"、清理进度与半成品文件）
 
 ## 发送 PIN 保护流程
 
@@ -217,18 +227,20 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
 - **接收（MTA）**：`MtaReceiveService.acceptTextRequest` 在回执**之前**先做存储预留检查、再把文本写入接收文本目录（同上重名规则），写入失败按既有失败语义（`failAndReset`）处理，不谎报接收成功。
 - **发送**：局域网手输文本（`SendViewModel.stageTextFile`）与互传发送文本（`MtaSendService.writeSharedTextFile`）写入应用**私有持久目录** `filesDir/text_send/`，路径统一由 `SendRepository.sendTextDir` 提供；
   未发起发送的暂存文本在移出/清空暂存时仍按既有规则删除，已发起发送的文本（`StagedFile.persisted`）不被暂存清理删除。
-  **清除与清理边界**：用户确认「清空任务历史」或批量删除历史条目时，由 `SessionHistoryStore.removeSelfBuiltFilesOf` 按 `collectSelfBuiltFilePaths` 筛出收发文本目录内的路径，再经 `SendRepository.removeSendTextFiles` 逐个删除（best-effort）；
-  确有删除时发布变更总线通知，驱动发送暂存列表自检移除底层文件已消失的手动文本条目。
-  该目录**不在**冷启动清理范围内（冷启动清理只针对手动文本暂存临时目录 `{cacheDir}/send/` 与旧版本遗留的 `{filesDir}/send/`，见 `SendRepository.cleanupSendDirWithContext`），故每次启动都不会破坏已发送文本的预览，文件只在用户主动清空任务历史时被删除。
+  **清除与清理边界**：用户确认「清空任务历史」或批量删除历史条目时，`SessionHistoryStore` 以剩余任务历史、文件接收历史与发送侧 `prePreparedItems`（预准备缓存）、`sendSessions`（发送会话文件）与 `activeProgress`（在途进度）引用的发送文本路径为保留集，仅对其余发送文本副本（`sendTextDir` 内）经 `SendRepository.removeSendTextFiles` 逐个删除（best-effort）；接收文本目录 `filesDir/text_recv/` 由接收历史管理，不随任务历史删除；
+  发送页暂存列表（`SendViewModel.stagedFiles`）不单独纳入保留集：已发送手输文本在预准备缓存失效后即便仍在暂存列表中也失去保护，若对应任务历史被删除/清空且无其他保留引用，底层文件会被清理；确有删除时发布变更总线通知，驱动发送暂存列表自检移除底层文件已消失的手动文本条目。
+  发送文本目录**不在**冷启动清理范围内（冷启动清理只针对手动文本暂存临时目录 `{cacheDir}/send/` 与旧版本遗留的 `{filesDir}/send/`，见 `SendRepository.cleanupSendDirWithContext`），故每次启动都不会破坏已发送文本的预览；文件仅在无保留集引用且对应任务历史被删除/清空时删除。
   互传发送对端可见的条目名保持 `sharedText.txt` 不变（协议行为不变）。
 - **路径贯通**：接收侧在 `acceptWithTargets` 预注册目标后经 `LocalSendReceiveAdapter.updateReceiveSessionFileTargets` 批量写入逐文件最终路径与实际相对名（含 ` (N)`；一次数组替换 + 一次变更通知），使任务详情与磁盘/接收历史一致；发送侧由发送适配器在会话创建时携带。
   归档（`SessionHistoryStore.buildHistoryEntry`）逐文件透传路径，历史态预览据此读取内容。
 - **文件夹摘要**：发送侧 `FolderScan` 递归扫描并以单个聚合条目暂存，`prepareSendFiles` 按 `SourceFileMeta.wireName/sourcePath` 生成相对名与本机路径；文档 Picker/文件夹条目走 `fd = -1`，Rust 逐文件打开。接收侧 `summarizeInboundFolder` 识别相对路径会话。
   `buildHistoryEntry` 对文件夹与 >100 文件批次只写摘要（`contentKind`/`folder`/`completedCount`/`failedCount`/`failedFiles`）；`folder.roots` 按根保存名称/路径/文件数/大小/每根完成与失败数；文件夹内逐文件不写入 `files`，混合批次的独立文件仍保留。
   接收历史每个根生成一条文件夹记录（路径为该根目录），混合批次的独立文件另逐条写入；删除文件夹记录时按该根递归删除。
-- **草稿完成日志**：`SessionDraftStore` 的会话头只在创建/快速保存时写一次，单文件完成 `appendSessionDraftRecord` 追加 `.log`，恢复时回放；不再逐文件全量重写 JSON。
+- **草稿完成日志**：`SessionDraftStore` 的会话头只在创建/快速保存时写一次，单文件完成 `appendSessionDraftRecord` 追加 `.log`，恢复时回放；不逐文件全量重写 JSON。
 - **文件级接收历史**：`ReceiveHistoryEntry` 只写入路径与元数据；读取旧数据时剥离其遗留的 `textContent` 字段并全量回写一次；`ReceiveHistoryService.deleteEntryFile` 对文本与普通文件一致删除；
-  接收历史页的查看全文/复制改为经共用工具 `utils/FileTextUtil.readTextOfLocation` 读取文件（沙箱路径直读、选择器 URI 经文件描述符读取，失败返回不可用并由界面明确提示）。
+  删除/批量删除/清空（`removeEntry` / `removeEntries` / `clearAll`）在 `saveHistory()` 后立即 `flushNow()` 落盘，避免防抖落盘窗口内进程被杀导致已删除记录在冷启动后复活；
+  普通追加与相册保存标记更新仍走防抖落盘；接收历史页的查看全文/复制经共用工具 `utils/FileTextUtil.readTextOfLocation` 读取文件
+  （沙箱路径直读、选择器 URI 经文件描述符读取，失败返回不可用并由界面明确提示）。
 
 ## 预准备结果缓存与失效
 
@@ -250,9 +262,9 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
 3. 发送端禁用 HTTPS + 接收端启用 HTTPS → 升级使用 HTTPS（接收端服务器只监听 HTTPS，明文连接无法建立）
 4. 双方都未启用 HTTPS → 使用 HTTP
 
-- 点击设备时前置确认：发送页在建立会话前用同一判定（`SendContent.needsPlaintextConfirm`），命中第 2 条时不建任务，改为弹风险确认（标题、要点、取消 / 仍要发送）。附近列表、手动 IP 与收藏设备三个入口一致
+- 点击设备时前置确认：发送页在建立会话前用同一判定（`SendContent.needsPlaintextConfirm`），命中第 2 条时不建任务，弹出风险确认（标题、要点、取消 / 仍要发送）。附近列表、手动 IP 与收藏设备三个入口一致
 - 发送链路保留兜底：`sendToDevice(..., allowPlaintext)` 在未获确认时仍拒绝，错误文案复用 `protocol_mismatch_error`，防止未来新增入口绕过确认
-- 重试沿用上次确认：本次运行内按设备指纹（缺失时按 IP）记录已确认的明文发送，详情页重试不再重复弹窗；记录不持久化，应用重启即失效
+- 重试沿用上次确认：本次运行内按设备指纹（缺失时按 IP）记录已确认的明文发送，详情页重试不重复弹窗；记录不持久化，应用重启即失效
 - 确认弹窗不修改全局加密设置；设置项描述同步为「优先使用 HTTPS 加密传输」，关闭加密仍由用户在设置页自行决定
 
 `senderProtocol`：接收端通过 `cert_fingerprint` 是否存在判断发送端协议（有证书→HTTPS，无证书→HTTP），存入 `PendingRequest.senderProtocol`，用于接收对话框验证按钮状态。

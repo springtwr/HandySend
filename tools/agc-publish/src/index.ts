@@ -1,4 +1,4 @@
-// 预览图生成工具命令行入口：
+// 预览图生成命令行入口：
 //   npm run generate                               读取真实 raw/ 生成全部语言预览图
 //   npm run generate -- --locale zh_Hans           只生成指定语言
 //   npm run generate -- --raw-dir raw-smoke        从冒烟工作区读取 raw 截图

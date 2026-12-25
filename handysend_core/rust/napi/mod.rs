@@ -4,10 +4,12 @@
 //! - `env`：NapiEnv（runtime + state + event_rx）
 //! - `event_forwarder`：事件转发（napi_threadsafe_function）
 //! - `identity`：初始化 / 安全上下文 / 基础能力
-//! - `server`：服务器 / 传输决策 / WebSend
-//! - `web`：自研 Web 服务（启停 / 文件表 / 会话决策）
-//! - `client`：发送 / 接收 / 取消 / 注册
+//! - `server`：设备对设备服务器 / 传输决策
+//! - `web`：自研 Web 服务（启停 / 文件表 / 上传会话 / 下载取消）
+//! - `client`：发送 / 取消 / 客户端信息
 //! - `discovery`：发现
+//! - `mta`：MTA 收发
+//! - `livephoto`：动态照片
 
 use napi_derive_ohos::napi;
 

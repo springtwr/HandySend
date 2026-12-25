@@ -1,4 +1,4 @@
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   HdsNavDestination,
@@ -11,16 +11,30 @@ import { HttpLogsViewModel, SaveLogsResult } from '../viewmodel/HttpLogsViewMode
 import { LogViewEntry } from '../model/Types';
 import { formatLocalClockTime } from '../utils/LogFileFormat';
 import { DesignTokens } from '../common/DesignTokens';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { EmptyState } from '../components/EmptyState';
 import {
-  getPageContentMaxWidth,
   getPageMargin,
-  getSheetWidth,
-  isWideWidth
+  PageTitlePadding
 } from '../common/Breakpoints';
+import { getSheetLayout, SheetLayout, useFitContentSheetHeight } from '../common/PopupLayout';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp,
+  isWidescreenSideBarActive
+} from '../common/PageLayout';
 import { common } from '@kit.AbilityKit';
 import { getStringSyncFromContext } from '../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
+import {
+  a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 /**
  * HttpLogsPage
@@ -31,27 +45,37 @@ import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/Overlay
 export struct HttpLogsPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: HttpLogsViewModel = new HttpLogsViewModel();
-  private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+  private context: common.UIAbilityContext | undefined = undefined;
   // NavDestination 返回栈（onReady 注入）
   // 列表滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
   // 是否处于「跟随最新」模式：默认跟随；用户上滑脱离底部即暂停
   @Local isFollowing: boolean = true
+  // 「回到底部」浮层按钮实测高度（vp）：按实测高度向上下扩展热区
+  @Local private backToBottomHeight: number = 0
   // 日志设置弹层
   @Local showLogSettings: boolean = false
   // 新传输直达详情前的弹层收起：本页只处理日志设置半模态
   private overlayCloseCallback: () => void = (): void => {
     this.showLogSettings = false;
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
+    let hostContext = this.getUIContext().getHostContext();
+    if (hostContext !== undefined) {
+      this.context = hostContext as common.UIAbilityContext;
+    }
     subscribeOverlayClose(this.overlayCloseCallback);
     this.viewModel.loadLogs();
     this.viewModel.subscribeLogs();
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     // 成对退订，防止页面销毁后仍被日志通道回调持有
     unsubscribeOverlayClose(this.overlayCloseCallback);
     this.viewModel.unsubscribeLogs();
@@ -123,6 +147,12 @@ export struct HttpLogsPage {
         .alignItems(HorizontalAlign.Start)
 
         Toggle({ type: ToggleType.Switch, isOn: this.viewModel.debugLogEnabled })
+          .responseRegion({
+            x: -8,
+            y: -14,
+            width: 52,
+            height: DesignTokens.size.thumbSm
+          })
           .onChange((isOn: boolean) => {
             this.viewModel.setDebugLogEnabled(isOn);
           })
@@ -130,7 +160,12 @@ export struct HttpLogsPage {
           .id('logs_debug_log_toggle')
       }
       .width('100%')
-      .alignItems(VerticalAlign.Top)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true, {
+        stateControllerId: 'logs_debug_log_toggle',
+        actionControllerId: 'logs_debug_log_toggle'
+      })
 
       Column({ space: DesignTokens.space.tiny }) {
         Text($r('app.string.log_settings_info_title'))
@@ -164,27 +199,30 @@ export struct HttpLogsPage {
    * 导出全部诊断日志
    */
   private async saveLogs(): Promise<void> {
-    let result: SaveLogsResult = await this.viewModel.saveLogs(this.context);
+    let hostContext: common.UIAbilityContext | undefined = this.context;
+    let result: SaveLogsResult = hostContext !== undefined ? await this.viewModel.saveLogs(hostContext) :
+      { status: 'failed', fileName: '' };
     switch (result.status) {
       case 'empty':
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.no_logs'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.no_logs'));
         break;
       case 'success':
+        let successMessage: Resource = $r('app.string.save_success',
+          getStringSyncFromContext(hostContext, $r('app.string.EntryAbility_label')),
+          result.fileName);
         this.getUIContext()
           .getPromptAction()
-          .showToast({
-            message: $r('app.string.save_success',
-              getStringSyncFromContext(this.context, $r('app.string.EntryAbility_label')),
-              result.fileName),
-            duration: 3500
-          });
+          .showToast({ message: successMessage, duration: 3500 });
+        announceResource(this.getUIContext(), successMessage);
         break;
       case 'failed':
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.save_failed'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.save_failed'));
         break;
       case 'cancelled':
         // 用户取消选择器，不弹 Toast
@@ -192,10 +230,28 @@ export struct HttpLogsPage {
     }
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   build() {
@@ -205,7 +261,7 @@ export struct HttpLogsPage {
           if (this.viewModel.fileError.length > 0) {
             Text($r('app.string.log_file_unavailable'))
               .fontSize(DesignTokens.font.bodyS)
-              .fontColor($r('app.color.danger_red'))
+              .fontColor($r('app.color.danger_text'))
               .width('100%')
               .padding({
                 left: getPageMargin(this.breakpointInfo.widthBreakpoint),
@@ -220,6 +276,7 @@ export struct HttpLogsPage {
               LoadingProgress()
                 .width(48)
                 .height(48)
+                .accessibilityText($r('app.string.a11y_loading'))
             }
             .width('100%')
             .layoutWeight(1)
@@ -239,15 +296,20 @@ export struct HttpLogsPage {
                       Text(formatLocalClockTime(ri.item.timestamp))
                         .fontSize(DesignTokens.font.captionM)
                         .fontColor($r('app.color.text_tertiary'))
+                        .maxFontScale(1)
                         .width('17%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .textAlign(TextAlign.Start)
 
                       Text('[' + ri.item.level + ']')
                         .fontSize(DesignTokens.font.captionM)
-                        .fontColor(ri.item.level === 'error' ? $r('app.color.danger_red') :
-                          ri.item.level === 'warn' ? $r('app.color.warning_orange') : $r('app.color.text_secondary'))
+                        .fontColor(ri.item.level === 'error' ? $r('app.color.danger_text') :
+                          ri.item.level === 'warn' ? $r('app.color.warning_text') : $r('app.color.text_secondary'))
+                        .maxFontScale(1)
                         .width('17%')
                         .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .textAlign(TextAlign.Start)
 
                       Text((ri.item.tag.length > 0 ? '[' + ri.item.tag + '] ' : '') + ri.item.message)
@@ -265,6 +327,7 @@ export struct HttpLogsPage {
                       top: 6,
                       bottom: 6
                     })
+                    .accessibilityGroup(true)
                   }
                 })
                 // 文件模式使用字节偏移、内存回退使用加载序号作为稳定键，
@@ -275,6 +338,7 @@ export struct HttpLogsPage {
               }
               .width('100%')
               .height('100%')
+              .scrollBar(getPageScrollBarState(true))
               // 顶部与同类列表页保持同一首元素间距（space.md）
               .padding({ top: DesignTokens.space.md })
               // 滚动容器不裁剪：滚动中的条目可绘制到标题栏区域内，使毛玻璃背板有内容可透出
@@ -295,8 +359,11 @@ export struct HttpLogsPage {
                 // 「回到底部」浮层控件：仅在暂停跟随时出现，点击恢复跟随并滚到最新
                 Row() {
                   SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.size.iconXxs)
+                    .minFontScale(1)
+                    .maxFontScale(1)
                     .fontColor([$r('app.color.text_on_color')])
+                    .accessibilityLevel('no')
                   Text($r('app.string.log_back_to_bottom'))
                     .fontSize(DesignTokens.font.bodyS)
                     .fontColor($r('app.color.text_on_color'))
@@ -308,14 +375,31 @@ export struct HttpLogsPage {
                   top: DesignTokens.space.sm,
                   bottom: DesignTokens.space.sm
                 })
-                .backgroundColor($r('app.color.accent_blue'))
+                .responseRegion(a11yVerticalTouchRegion(this.backToBottomHeight, DesignTokens.size.thumbSm))
+                .onAreaChange((_oldValue: Area, newValue: Area) => {
+                  if (typeof newValue.height === 'number' && this.backToBottomHeight !== newValue.height) {
+                    this.backToBottomHeight = newValue.height;
+                  }
+                })
+                .backgroundColor($r('app.color.brand_solid'))
                 .borderRadius(DesignTokens.radius.max)
                 .shadow(ShadowStyle.OUTER_DEFAULT_SM)
                 .margin({ right: DesignTokens.space.lg, bottom: DesignTokens.space.lg })
+                .accessibilityGroup(true)
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
+                .accessibilityText($r('app.string.log_back_to_bottom'))
+                .focusBox(a11yFocusBoxStyle())
+                .onKeyEvent((event: KeyEvent): void => {
+                  handleKeyboardActivation(event, this, 'log_back_to_bottom_btn', (): void => {
+                    this.isFollowing = true;
+                    this.scroller.scrollEdge(Edge.Bottom);
+                  });
+                })
                 .onClick(() => {
                   this.isFollowing = true;
                   this.scroller.scrollEdge(Edge.Bottom);
                 })
+                .focusable(true)
                 .id('log_back_to_bottom_btn')
               }
             }
@@ -333,15 +417,16 @@ export struct HttpLogsPage {
       .justifyContent(FlexAlign.Center)
       // 内容从顶部排列，避免内容不满一屏时被交叉轴默认居中
       .alignItems(VerticalAlign.Top)
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       // 与其他设置弹窗一致：绑定在页面内容子组件上，而不是 HdsNavDestination 根节点；
-      // 高度使用 MEDIUM，避免单个开关配 FIT_CONTENT 时弹层过矮
+      // 内容已包含开关与日志文件说明，用 FIT_CONTENT 避免居中弹窗留下大片空白
       .bindSheet($$this.showLogSettings, this.logSettingsSheet(), {
-        // 内容已包含开关与日志文件说明，使用 FIT_CONTENT 避免宽屏中心弹窗留下大片空白
-        height: SheetSize.FIT_CONTENT,
-        width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-        // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-        preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+        // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免单个开关配 FIT_CONTENT 时弹层过矮
+        height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+          SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+        width: this.sheetLayout().width,
+        preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
         showClose: true,
         blurStyle: BlurStyle.Regular,
         title: {
@@ -353,7 +438,9 @@ export struct HttpLogsPage {
     .backgroundColor($r('app.color.page_background'))
     .titleBar(buildImmersiveTitleBar({
       title: $r('app.string.diagnostic_logs_title'),
-      menu: this.buildTitleMenu()
+      menu: this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])

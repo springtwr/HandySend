@@ -55,7 +55,6 @@ function source(key: string, order: number, enabled: boolean = true,
   return {
     key: key,
     label: key,
-    subtitle: key,
     icon: $r('app.media.ic_tab_send'),
     order: order,
     favoritable: key === 'localsend',
@@ -206,6 +205,7 @@ export default function SendPageTest() {
       finishLocalSend(timeoutId, false, '接收方未响应', SendSessionStatus.timeout)
       let timeoutNotice = pickNewSendFailure(beforeIds, getAllSessions(), '10.0.0.7')
       expect(timeoutNotice !== undefined ? timeoutNotice.sessionId : '').assertEqual(timeoutId)
+      expect(timeoutNotice !== undefined ? timeoutNotice.errorCode : '').assertEqual(SendSessionStatus.timeout)
       expect(timeoutNotice !== undefined ? timeoutNotice.suggestRefresh : false).assertTrue()
       // MTA 会话不携带对端 IP：空 IP 表示按协议整体取最新一条失败
       let mtaBefore: Array<string> = []
@@ -220,9 +220,10 @@ export default function SendPageTest() {
         totalBytes: 1
       }]
       let mtaId = beginMtaSendSession('mta_task', 'MTA 设备', 'mobile', 'M', '', descriptors)
-      finishMtaSendSession(mtaId, MtaSendTerminal.failed, '组网失败')
+      finishMtaSendSession(mtaId, MtaSendTerminal.failed, '组网失败', 'failed')
       let mtaNotice = pickNewSendFailure(mtaBefore, getAllSessions(), '')
       expect(mtaNotice !== undefined ? mtaNotice.sessionId : '').assertEqual(mtaId)
+      expect(mtaNotice !== undefined ? mtaNotice.errorCode : '').assertEqual('failed')
       expect(mtaNotice !== undefined ? mtaNotice.message : '').assertEqual('组网失败')
       expect(mtaNotice !== undefined ? mtaNotice.suggestRefresh : true).assertFalse()
       resetRegistry()
@@ -458,17 +459,15 @@ export default function SendPageTest() {
       expect(shouldShowPartialProtocolDisabledHint(false, true, true, true)).assertFalse()
     })
 
-    it('protocolDisabledHint_shownOnlyWhenAllOffAndNotDismissed', 0, () => {
+    it('protocolDisabledHint_shownOnlyWhenAllOff', 0, () => {
       // 任一传输方式开启（含独立的网页传输）：不显示任何常驻提示
-      expect(shouldShowProtocolDisabledHint(false, true, false, false)).assertFalse()
-      expect(shouldShowProtocolDisabledHint(true, false, false, false)).assertFalse()
-      expect(shouldShowProtocolDisabledHint(false, false, true, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(false, true, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(true, false, false)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(false, false, true)).assertFalse()
       // 三者均开启：不显示
-      expect(shouldShowProtocolDisabledHint(true, true, true, false)).assertFalse()
-      // 三种传输方式均关闭且未关闭提示：显示
-      expect(shouldShowProtocolDisabledHint(false, false, false, false)).assertTrue()
-      // 已在本次会话内关闭提示：不再显示
-      expect(shouldShowProtocolDisabledHint(false, false, false, true)).assertFalse()
+      expect(shouldShowProtocolDisabledHint(true, true, true)).assertFalse()
+      // 三种传输方式均关闭：显示（常驻提示卡，无关闭入口）
+      expect(shouldShowProtocolDisabledHint(false, false, false)).assertTrue()
     })
   })
 }

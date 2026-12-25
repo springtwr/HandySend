@@ -1,13 +1,14 @@
 import { common, wantConstant, Want } from '@kit.AbilityKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
-import { AdvancedDialogV2Button, ConfirmDialogV2, promptAction, uiObserver } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, ConfirmDialogV2, promptAction, uiObserver, window } from '@kit.ArkUI';
 import {
   DesignTokens
 } from '../../common/DesignTokens';
-import {
-  getSheetWidth, isWideWidth
-} from '../../common/Breakpoints';
+import { getPageMargin } from '../../common/Breakpoints';
+import { getSheetLayout, SheetLayout, useFitContentSheetHeight } from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { copyText } from '../../utils/ClipboardUtil';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { getDeviceType } from '../../service/repository/DeviceRepository';
@@ -23,9 +24,20 @@ import {
 } from '../../service/CacheCleanupService';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { CertificateSheet } from './CertificateSheet';
+import { getAppContext } from '../../service/repository/AppCore';
+import {
+  a11yFocusBoxStyle,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
-// 更多设置分组（关于/反馈/评价/赞助/缓存/诊断日志/恢复默认）。
-// 关于/反馈/评价/赞助半屏弹窗直接绑定在本组件，各自独立。
+// 更多设置分组（单卡片）：关于/评价/反馈/赞助/缓存/安全信息/诊断日志/恢复默认。
+// 行间使用分隔线，入口行收敛为「标题 + 可选右侧值 + chevron」；恢复默认置于卡片底部居中红色文字行。
+// 关于/反馈/评价/赞助/安全信息半屏弹窗直接绑定在本组件，各自独立。
 
 // 反馈收件邮箱：邮箱路径统一写入收件人，避免用户手填出错
 const FEEDBACK_MAIL_ADDRESS: string = 'springtwr@qq.com';
@@ -34,15 +46,16 @@ const FEEDBACK_MAIL_ADDRESS: string = 'springtwr@qq.com';
 export struct MoreSettingsSection {
   // 系统宽度断点（随窗口尺寸变化自动刷新，半屏弹窗宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
   @Local isShowFeedbackSheet: boolean = false
   @Local isShowAboutSheet: boolean = false
   @Local isShowSponsorSheet: boolean = false
   @Local isShowRateSheet: boolean = false
-  // 赞助弹窗内容：false 展示赞助方式列表，true 切换到微信赞赏码
+  @Local isShowCertificateSheet: boolean = false
+  // 微信赞赏码是否在赞助弹窗内向下展开
   @Local sponsorShowWechat: boolean = false
-  // 赞助子页平移距离：取弹窗内容区实际宽度，避免不同窗口形态使用固定值
-  @Local private sponsorPageWidth: number = 9999
   // 反馈邮件是否附带诊断日志（每次打开联系开发者弹窗时复位为不附带）
   @Local attachDiagnosticLogs: boolean = false
   // 赞赏码保存进行中：阻止连续点击生成重复图库条目，并避免缓存文件被并发清理
@@ -51,13 +64,19 @@ export struct MoreSettingsSection {
   @Local private cacheSizeText: string = '0 B'
   // 当前打开的 A 类弹窗 id（接触开发者弹窗关闭时使用）
   private activeDialogId: number = -1
-  // 新传输直达详情前的弹层收起：本组件只处理自己打开的四个半模态与弹窗
+  // overlay 关闭半屏时抑制 onDisappear 的焦点回归，避免抢走新详情页焦点
+  private suppressSheetFocusReturn: boolean = false
+  // 新传输直达详情前的弹层收起：本组件只处理自己打开的半模态与弹窗
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowAboutSheet || this.isShowRateSheet ||
+      this.isShowFeedbackSheet || this.isShowSponsorSheet || this.isShowCertificateSheet;
     this.isShowAboutSheet = false;
     this.isShowRateSheet = false;
     this.isShowFeedbackSheet = false;
     this.isShowSponsorSheet = false;
-    this.closeActiveDialog();
+    this.isShowCertificateSheet = false;
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -66,6 +85,7 @@ export struct MoreSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
   // 打开诊断日志页意图：本组件不持有导航栈，经此上抛由持有栈的页面执行
@@ -79,31 +99,39 @@ export struct MoreSettingsSection {
         // 邮箱
         Row() {
           Image($r('app.media.ic_more_email'))
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .accessibilityLevel('no')
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_email'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_feedback_email_entry', (): void => {
+            this.openContactDeveloperDialog();
+          });
+        })
         .onClick(() => {
           this.openContactDeveloperDialog();
         })
+        .focusable(true)
         .id('settings_feedback_email_entry')
 
         Divider().color($r('app.color.border_light'))
@@ -111,194 +139,257 @@ export struct MoreSettingsSection {
         // 代码仓库
         Row() {
           Image($r('app.media.ic_more_git'))
-            .width(DesignTokens.font.subtitleM)
-            .height(DesignTokens.font.subtitleM)
+            .accessibilityLevel('no')
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
 
           Text($r('app.string.feedback_repo'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
             .margin({ left: DesignTokens.space.sm })
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
-        .onClick(() => {
-          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          context.openLink('https://gitcode.com/springtwr/HandySend/issues').catch((_e: Object) => {
-            // 浏览器可能不可用
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText($r('app.string.feedback_repo'))
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'feedback_repo', (): void => {
+            this.openFeedbackRepo();
           });
         })
+        .onClick(() => {
+          this.openFeedbackRepo();
+        })
+        .focusable(true)
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   @Builder
   sponsorSheetBuilder(): void {
-    // 两页叠放并左右平移切换：半模态内容区尺寸由宿主决定，平移距离取实际宽度
-    Stack() {
-      this.sponsorOptionsContent()
-      this.wechatSponsorContent()
-    }
-    .width('100%')
-    .height('100%')
-    .clip(true)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      let width: number = typeof newValue.width === 'number' ? newValue.width : 0;
-      if (width > 0) {
-        this.sponsorPageWidth = width;
+    // 居中/矮屏收起按内容自适应高度；底部非矮屏收起与展开由 Scroll 承载可滚动
+    if (this.sheetLayout().preferCenter ||
+      (!this.sponsorShowWechat && useFitContentSheetHeight(false, this.windowSize.height))) {
+      this.sponsorSheetContent()
+    } else {
+      Scroll() {
+        this.sponsorSheetContent()
       }
-    })
+      .width('100%')
+      .height('100%')
+      // 内容从顶部排列，避免内容少时在弹窗内垂直居中产生大片留白
+      .align(Alignment.Top)
+      .scrollBar(getPageScrollBarState())
+      .edgeEffect(EdgeEffect.Spring)
+    }
   }
 
-  /** 赞助方式列表与微信赞赏码的左右平移切换。 */
-  private switchSponsorPage(showWechat: boolean): void {
+  /** 赞助方式与微信赞赏码展开状态切换（同高级设置折叠动画）。 */
+  private setSponsorWechatExpanded(expanded: boolean): void {
     this.getUIContext().animateTo({
-      duration: DesignTokens.animation.durationNormal,
+      duration: 300,
       curve: Curve.FastOutSlowIn
     }, () => {
-      this.sponsorShowWechat = showWechat;
+      this.sponsorShowWechat = expanded;
     });
   }
 
-  /** 赞助方式列表：爱发电外链与微信赞赏码两个入口。 */
+  /** 赞助弹窗内容：说明卡片 + 入口卡片（点击微信赞赏行向下展开赞赏码）。 */
   @Builder
-  sponsorOptionsContent(): void {
-    Scroll() {
+  sponsorSheetContent(): void {
+    Column() {
       Column() {
-        Column() {
-          Text($r('app.string.sponsor_message'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-        }
-        .width('100%')
-        .backgroundColor($r('app.color.card_background'))
-        .borderRadius(DesignTokens.radius.lg)
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.md,
-          bottom: DesignTokens.space.md
-        })
-
-        Button($r('app.string.sponsor_afdian'))
+        Text($r('app.string.sponsor_message'))
+          .fontSize(DesignTokens.regularFont.bodyM)
+          .fontColor($r('app.color.text_primary'))
+          .textAlign(TextAlign.Center)
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.lg })
-          .onClick(() => {
-            let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-            context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
-              // 浏览器可能不可用
-            });
-          })
-          .id('settings_sponsor_afdian_btn')
-
-        Button($r('app.string.sponsor_wechat'))
-          .width('100%')
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.xl })
-          .onClick(() => {
-            this.switchSponsorPage(true);
-          })
-          .id('settings_sponsor_wechat_btn')
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-      .alignItems(HorizontalAlign.Start)
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .padding(DesignTokens.space.lg)
+
+      // 赞助方式入口卡片：与反馈弹窗一致的「图标 + 标题 + 箭头」行，替代大按钮
+      Column() {
+        Row() {
+          Image($r('app.media.ic_more_afdian'))
+            .accessibilityLevel('no')
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
+
+          Text($r('app.string.sponsor_afdian'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_afdian_btn', (): void => {
+            this.openSponsorAfdian();
+          });
+        })
+        .onClick(() => {
+          this.openSponsorAfdian();
+        })
+        .focusable(true)
+        .id('settings_sponsor_afdian_btn')
+
+        Divider().color($r('app.color.border_light'))
+
+        Row() {
+          Image($r('app.media.ic_more_wechat'))
+            .accessibilityLevel('no')
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
+
+          Text($r('app.string.sponsor_wechat'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          // 复用同一箭头并旋转 90°：收起朝右、展开朝下，与高级设置折叠一致
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+            .rotate({ angle: this.sponsorShowWechat ? 90 : 0 })
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityStateDescription(this.sponsorShowWechat ?
+          $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_wechat_btn', (): void => {
+            this.setSponsorWechatExpanded(!this.sponsorShowWechat);
+          });
+        })
+        .onClick(() => {
+          this.setSponsorWechatExpanded(!this.sponsorShowWechat);
+        })
+        .focusable(true)
+        .id('settings_sponsor_wechat_btn')
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .margin({ top: DesignTokens.space.md })
+
+      if (this.sponsorShowWechat) {
+        this.sponsorWechatContent()
+      }
     }
     .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.sponsorShowWechat ? -this.sponsorPageWidth : 0 })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 微信赞赏码：收款码 + 扫码提示 + 保存到图库入口。 */
   @Builder
-  wechatSponsorContent(): void {
-    Scroll() {
+  sponsorWechatContent(): void {
+    Column() {
       Column() {
-        Column() {
-          Image($r('app.media.ic_wechat_sponsor'))
-            .width(220)
-            .height(220)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(DesignTokens.radius.md)
-        }
-        .width('100%')
-        .padding(DesignTokens.space.md)
-        .backgroundColor($r('app.color.card_background'))
-        .borderRadius(DesignTokens.radius.lg)
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-
-        Text($r('app.string.sponsor_wechat_hint'))
-          .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_secondary'))
-          .textAlign(TextAlign.Center)
-          .width('100%')
-          .margin({ top: DesignTokens.space.md })
-
-        // SaveButton 安全控件：点击即授权，授权后复用 saveMediaToGallery 写入图库
-        // 安全控件不支持 margin，用容器包裹拉开与上方提示的间距
-        Column() {
-          SaveButton({
-            icon: SaveIconStyle.FULL_FILLED,
-            text: SaveDescription.SAVE_TO_GALLERY,
-            buttonType: ButtonType.ROUNDED_RECTANGLE
-          })
-            .width('100%')
-            .height(DesignTokens.size.thumbSm)
-            // 与设备详情「验证设备」按钮保持一致的蓝底白字风格（字号同样用默认值）
-            .fontColor($r('app.color.text_on_color'))
-            .iconColor($r('app.color.text_on_color'))
-            .backgroundColor($r('app.color.accent_blue'))
-            .borderRadius(DesignTokens.radius.md)
-            .enabled(!this.savingSponsorCode)
-            .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
-              this.saveWechatSponsorCode(result);
-            })
-            .id('settings_sponsor_wechat_save_btn')
-        }
-        .width('100%')
-        .margin({ top: DesignTokens.space.lg })
+        Image($r('app.media.ic_wechat_sponsor'))
+          .accessibilityLevel('no')
+          .width(220)
+          .height(220)
+          .objectFit(ImageFit.Contain)
+          .borderRadius(DesignTokens.radius.md)
       }
       .width('100%')
-      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
-      .alignItems(HorizontalAlign.Start)
+      .padding(DesignTokens.space.md)
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+
+      Text($r('app.string.sponsor_wechat_hint'))
+        .fontSize(DesignTokens.regularFont.bodyM)
+        .fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.Center)
+        .width('100%')
+        .margin({ top: DesignTokens.space.md })
+
+      // SaveButton 安全控件：点击即授权，授权后复用 saveMediaToGallery 写入图库
+      // 安全控件不支持 margin，用容器包裹拉开与上方提示的间距
+      Column() {
+        // 系统安全控件由系统按语言渲染内建文本且不提供 accessibilityText，规则无法识别
+        // eslint-disable-next-line @correctness/accessibility-label-check
+        SaveButton({
+          icon: SaveIconStyle.FULL_FILLED,
+          text: SaveDescription.SAVE_TO_GALLERY,
+          buttonType: ButtonType.Capsule
+        })
+          .width('100%')
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          // 与设备详情「验证设备」按钮保持一致的蓝底白字与常规档正文字号
+          .fontSize(DesignTokens.regularFont.bodyM)
+          .fontColor($r('app.color.text_on_color'))
+          .iconColor($r('app.color.text_on_color'))
+          .backgroundColor($r('app.color.brand_solid'))
+          .enabled(!this.savingSponsorCode)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+            this.saveWechatSponsorCode(result);
+          })
+          .id('settings_sponsor_wechat_save_btn')
+      }
+      .width('100%')
+      .margin({ top: DesignTokens.space.lg })
     }
     .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring)
-    .translate({ x: this.sponsorShowWechat ? 0 : this.sponsorPageWidth })
+    .margin({ top: DesignTokens.space.md })
+    .alignItems(HorizontalAlign.Start)
   }
 
   /**
@@ -312,6 +403,7 @@ export struct MoreSettingsSection {
     let ui = this.getUIContext();
     if (result !== SaveButtonOnClickResult.SUCCESS) {
       ui.getPromptAction().showToast({ message: $r('app.string.gallery_save_failed'), duration: 1500 });
+      announceResource(ui, $r('app.string.gallery_save_failed'));
       return;
     }
     this.savingSponsorCode = true;
@@ -335,13 +427,13 @@ export struct MoreSettingsSection {
         isImage: true
       };
       let saveResult: GallerySaveResult = await saveMediaToGallery(context, [mediaFile]);
-      ui.getPromptAction().showToast({
-        message: saveResult.successCount > 0 ? $r('app.string.gallery_save_success') :
-          $r('app.string.gallery_save_failed'),
-        duration: 1500
-      });
+      let saveMessage: Resource = saveResult.successCount > 0 ? $r('app.string.gallery_save_success') :
+        $r('app.string.gallery_save_failed');
+      ui.getPromptAction().showToast({ message: saveMessage, duration: 1500 });
+      announceResource(ui, saveMessage);
     } catch (_e) {
       ui.getPromptAction().showToast({ message: $r('app.string.gallery_save_failed'), duration: 1500 });
+      announceResource(ui, $r('app.string.gallery_save_failed'));
     } finally {
       this.savingSponsorCode = false;
       if (path.length > 0) {
@@ -366,6 +458,7 @@ export struct MoreSettingsSection {
         message: $r('app.string.clear_cache_empty'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.clear_cache_empty'));
       return;
     }
     if (this.savingSponsorCode || hasActiveTransferSessions()) {
@@ -373,6 +466,7 @@ export struct MoreSettingsSection {
         message: $r('app.string.clear_cache_busy'),
         duration: 2000
       });
+      announceResource(this.getUIContext(), $r('app.string.clear_cache_busy'));
       return;
     }
     this.getUIContext().showAlertDialog({
@@ -402,6 +496,7 @@ export struct MoreSettingsSection {
             message = $r('app.string.clear_cache_busy');
           }
           this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+          announceResource(this.getUIContext(), message);
         }
       }
     });
@@ -412,51 +507,132 @@ export struct MoreSettingsSection {
     this.cacheSizeText = formatSizeDetailed(getAppCacheSize());
   }
 
+  // 证书半屏弹窗内容：三段 PEM 展示 + 重置证书
+  @Builder
+  certificateSheetBuilder(): void {
+    CertificateSheet()
+  }
+
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  // 证书半屏弹窗参数：底部弹窗多挡位可拖拽（detents），居中弹窗高度取 90%
+  private buildCertificateSheetOptions(widthBp: WidthBreakpoint): SheetOptions {
+    let layout: SheetLayout = getSheetLayout(widthBp, this.windowSize.width,
+      isWidescreenSideBarActive(widthBp, this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+    if (layout.preferCenter) {
+      // 居中弹窗：高度取 90%（系统最大高度为窗口短边 90%）
+      return {
+        width: layout.width,
+        preferType: SheetType.CENTER,
+        height: '90%',
+        blurStyle: BlurStyle.Regular,
+        title: {
+          title: $r('app.string.security_info_title'),
+          subtitle: $r('app.string.security_info_desc')
+        },
+        showClose: true,
+        onDisappear: (): void => {
+          if (this.suppressSheetFocusReturn) {
+            this.suppressSheetFocusReturn = false;
+            return;
+          }
+          requestFocusAfterLayout(this, 'settings_certificate_entry', 150);
+        }
+      };
+    }
+    // 底部弹窗：设置 detents 后 height 被忽略，首元素为初始高度，可拖拽切换挡位
+    return {
+      width: layout.width,
+      preferType: SheetType.BOTTOM,
+      detents: ['60%', '90%'],
+      blurStyle: BlurStyle.Regular,
+      title: {
+        title: $r('app.string.security_info_title'),
+        subtitle: $r('app.string.security_info_desc')
+      },
+      showClose: true,
+      onDisappear: (): void => {
+        if (this.suppressSheetFocusReturn) {
+          this.suppressSheetFocusReturn = false;
+          return;
+        }
+        requestFocusAfterLayout(this, 'settings_certificate_entry', 150);
+      }
+    };
+  }
+
   @Builder
   rateSheetBuilder(): void {
     Column() {
       Column() {
         Text($r('app.string.rate_message'))
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
           .width('100%')
-          .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
       }
       .width('100%')
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding(DesignTokens.space.lg)
 
-      Button($r('app.string.rate_go'))
+      // 评分入口：与反馈/赞助弹窗一致的「图标 + 标题 + 箭头」卡片行
+      Column() {
+        Row() {
+          Image($r('app.media.ic_more_appgallery'))
+            .accessibilityLevel('no')
+            .width(DesignTokens.size.iconXs)
+            .height(DesignTokens.size.iconXs)
+
+          Text($r('app.string.rate_go'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+            .margin({ left: DesignTokens.space.sm })
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+        }
         .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .backgroundColor($r('app.color.accent_blue'))
-        .fontColor($r('app.color.text_on_color'))
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.lg, bottom: DesignTokens.space.xl })
-        .onClick(() => {
-          let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          let bundleName = context.abilityInfo.bundleName;
-          let deepLink = `store://appgallery.huawei.com/app/detail?id=${bundleName}&action=write-review`;
-          let want: Want = {
-            action: 'ohos.want.action.appdetail',
-            uri: deepLink
-          };
-          context.startAbility(want).catch((_e: BusinessError) => {
-            // AppGallery 可能不可用（例如在模拟器上）
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_rate_go_btn', (): void => {
+            this.openAppGalleryRate();
           });
         })
+        .onClick(() => {
+          this.openAppGalleryRate();
+        })
+        .focusable(true)
         .id('settings_rate_go_btn')
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
+      .backgroundColor($r('app.color.card_background'))
+      .borderRadius(DesignTokens.radius.lg)
+      .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   /** 设备类型取值（mobile / desktop / tablet）转展示文案，与「本机信息」同一套资源。 */
@@ -577,6 +753,9 @@ export struct MoreSettingsSection {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.contactDeveloperDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -589,10 +768,21 @@ export struct MoreSettingsSection {
       });
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_feedback_email_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_feedback_email_entry', 150);
+      }
     }
   }
 
@@ -613,6 +803,7 @@ export struct MoreSettingsSection {
             this.getUIContext()
               .getPromptAction()
               .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+              announceResource(this.getUIContext(), $r('app.string.copy_success'));
           }
           this.closeActiveDialog();
         }
@@ -634,21 +825,16 @@ export struct MoreSettingsSection {
       Column() {
         Row() {
           Text($r('app.string.about_handysend_version'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
           Text(this.viewModel.handySendVersion)
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .fontWeight(FontWeight.Medium)
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.sm,
-          bottom: DesignTokens.space.sm
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
 
@@ -656,25 +842,21 @@ export struct MoreSettingsSection {
 
         Row() {
           Text($r('app.string.about_protocol_version'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
           Text(this.viewModel.protocolVersion)
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .fontWeight(FontWeight.Medium)
         }
         .width('100%')
-        .padding({
-          left: DesignTokens.space.lg,
-          right: DesignTokens.space.lg,
-          top: DesignTokens.space.sm,
-          bottom: DesignTokens.space.sm
-        })
+        .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
@@ -683,30 +865,38 @@ export struct MoreSettingsSection {
       Column() {
         Column() {
           Text($r('app.string.about_project_url_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .margin({ bottom: DesignTokens.space.tiny })
 
           Text('https://gitcode.com/springtwr/HandySend')
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.ip_blue_text'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
-            .onClick(() => {
-              let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-              context.openLink('https://gitcode.com/springtwr/HandySend').catch((_e: Object) => {
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'about_project_url', (): void => {
+                this.openProjectUrl();
               });
             })
+            .onClick(() => {
+              this.openProjectUrl();
+            })
+            .focusable(true)
             .gesture(
               LongPressGesture().onAction(() => {
                 if (copyText('https://gitcode.com/springtwr/HandySend')) {
                   this.getUIContext()
                     .getPromptAction()
                     .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+                    announceResource(this.getUIContext(), $r('app.string.copy_success'));
                 }
               })
             )
@@ -718,30 +908,38 @@ export struct MoreSettingsSection {
 
         Column() {
           Text($r('app.string.about_localsend_url_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_tertiary'))
             .margin({ bottom: DesignTokens.space.tiny })
 
           Text('https://github.com/localsend/localsend')
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.ip_blue_text'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.brand_text'))
             .fontWeight(FontWeight.Medium)
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .backgroundColor($r('app.color.accent_blue_bg'))
+            .backgroundColor($r('app.color.brand_soft_bg'))
             .borderRadius(DesignTokens.radius.md)
-            .onClick(() => {
-              let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-              context.openLink('https://github.com/localsend/localsend').catch((_e: Object) => {
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'about_localsend_url', (): void => {
+                this.openLocalSendUrl();
               });
             })
+            .onClick(() => {
+              this.openLocalSendUrl();
+            })
+            .focusable(true)
             .gesture(
               LongPressGesture().onAction(() => {
                 if (copyText('https://github.com/localsend/localsend')) {
                   this.getUIContext()
                     .getPromptAction()
                     .showToast({ message: $r('app.string.copy_success'), duration: 1500 });
+                    announceResource(this.getUIContext(), $r('app.string.copy_success'));
                 }
               })
             )
@@ -749,154 +947,313 @@ export struct MoreSettingsSection {
         .width('100%')
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding(DesignTokens.space.md)
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.lg, bottom: DesignTokens.space.xl })
+      .margin({ top: DesignTokens.space.md, bottom: DesignTokens.space.lg })
     }
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
+  }
+
+  private openFeedbackRepo(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://gitcode.com/springtwr/HandySend/issues').catch((_e: Object) => {
+      // 浏览器可能不可用
+    });
+  }
+
+  private openSponsorAfdian(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://ifdian.net/a/springtwr').catch((_e: Object) => {
+      // 浏览器可能不可用
+    });
+  }
+
+  private openAppGalleryRate(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    let bundleName: string = context.abilityInfo.bundleName;
+    let deepLink: string = `store://appgallery.huawei.com/app/detail?id=${bundleName}&action=write-review`;
+    let want: Want = {
+      action: 'ohos.want.action.appdetail',
+      uri: deepLink
+    };
+    context.startAbility(want).catch((_e: BusinessError) => {
+      // AppGallery 可能不可用（例如在模拟器上）
+    });
+  }
+
+  private openProjectUrl(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://gitcode.com/springtwr/HandySend').catch((_e: Object) => {
+    });
+  }
+
+  private openLocalSendUrl(): void {
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      return;
+    }
+    context.openLink('https://github.com/localsend/localsend').catch((_e: Object) => {
+    });
+  }
+
+  private confirmRestoreDefaults(): void {
+    this.getUIContext().showAlertDialog({
+      title: $r('app.string.restore_defaults'),
+      message: hasActiveTransferSessions() ?
+        $r('app.string.restore_defaults_confirm_interrupt') :
+        $r('app.string.restore_defaults_confirm'),
+      primaryButton: {
+        value: $r('app.string.dialog_cancel'),
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: $r('app.string.dialog_confirm'),
+        action: () => {
+          this.viewModel.restoreDefaults();
+        }
+      }
+    });
   }
 
   build() {
     Column() {
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // 关于（首行：承载卡片上边距）
+        // 关于（右侧展示版本号）
         Row() {
           Text($r('app.string.about_card_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
-          SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_secondary')])
+          Row() {
+            Text(this.viewModel.handySendVersion)
+              .fontSize(DesignTokens.regularFont.bodyM)
+              .fontColor($r('app.color.text_tertiary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .textAlign(TextAlign.End)
+              .layoutWeight(1)
+              .margin({ right: DesignTokens.space.xxs })
+            SymbolGlyph($r('sys.symbol.chevron_forward'))
+              .accessibilityLevel('no')
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.End)
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_about_entry', (): void => {
+            this.isShowAboutSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowAboutSheet = true;
         })
+        .focusable(true)
         .id('settings_about_entry')
         .bindSheet($$this.isShowAboutSheet, this.aboutSheetBuilder(), {
-          height: SheetSize.FIT_CONTENT,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.about_card_label'),
             subtitle: $r('app.string.about_description')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_about_entry', 150);
+          }
         })
 
+        Divider().color($r('app.color.border_light'))
+
         // 评价
-        Column() {
-          Row() {
-            Text($r('app.string.rate_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+        Row() {
+          Text($r('app.string.rate_label'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
 
-            SymbolGlyph($r('sys.symbol.chevron_forward'))
-              .fontSize(DesignTokens.font.subtitleL)
-              .fontColor([$r('app.color.text_secondary')])
-          }
-          .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-          .alignItems(VerticalAlign.Center)
-
-          Text($r('app.string.rate_hint'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_rate_entry', (): void => {
+            this.isShowRateSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowRateSheet = true;
         })
+        .focusable(true)
         .id('settings_rate_entry')
         .bindSheet($$this.isShowRateSheet, this.rateSheetBuilder(), {
-          height: SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.rate_label'),
             subtitle: $r('app.string.rate_description')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_rate_entry', 150);
+          }
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 反馈
         Row() {
           Text($r('app.string.feedback_title'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_feedback_entry', (): void => {
+            this.isShowFeedbackSheet = true;
+          });
+        })
         .onClick(() => {
           this.isShowFeedbackSheet = true;
         })
+        .focusable(true)
         .id('settings_feedback_entry')
         .bindSheet($$this.isShowFeedbackSheet, this.feedbackSheetBuilder(), {
-          height: SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+          height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+            SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.feedback_title'),
             subtitle: $r('app.string.feedback_desc')
           },
-          showClose: true
+          showClose: true,
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_feedback_entry', 150);
+          }
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 赞助
         Row() {
           Text($r('app.string.sponsor_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_sponsor_entry', (): void => {
+            // 每次打开都从赞助方式列表开始
+            this.sponsorShowWechat = false;
+            this.isShowSponsorSheet = true;
+          });
+        })
         .onClick(() => {
           // 每次打开都从赞助方式列表开始
           this.sponsorShowWechat = false;
           this.isShowSponsorSheet = true;
         })
+        .focusable(true)
         .id('settings_sponsor_entry')
         .bindSheet($$this.isShowSponsorSheet, this.sponsorSheetBuilder(), {
-          // 两种赞助方式视图共用同一弹窗高度，切换时高度保持不变
-          height: SheetSize.MEDIUM,
-          width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-          preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+          // 居中/矮屏收起按内容自适应；底部非矮屏收起用 MEDIUM，展开用 LARGE 并支持滚动
+          height: !this.sheetLayout().preferCenter && this.sponsorShowWechat ? SheetSize.LARGE :
+            (useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+              SheetSize.FIT_CONTENT : SheetSize.MEDIUM),
+          width: this.sheetLayout().width,
+          preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
           blurStyle: BlurStyle.Regular,
           title: {
             title: $r('app.string.sponsor_label'),
@@ -904,32 +1261,44 @@ export struct MoreSettingsSection {
           },
           showClose: true,
           onWillDismiss: (dismissSheetAction: DismissSheetAction) => {
-            // 微信赞赏页时系统返回先退回赞助方式列表，不关闭半模态
+            // 微信赞赏展开时系统返回先收起展开区，不关闭半模态
             if (dismissSheetAction.reason === DismissReason.PRESS_BACK && this.sponsorShowWechat) {
-              this.switchSponsorPage(false);
+              this.setSponsorWechatExpanded(false);
               return;
             }
             dismissSheetAction.dismiss();
           },
           onWillSpringBackWhenDismiss: (_springBackAction: SpringBackAction) => {
             // 不调用 springBack：取消下拉回弹，使下拉直接进入关闭流程
+          },
+          onDisappear: (): void => {
+            if (this.suppressSheetFocusReturn) {
+              this.suppressSheetFocusReturn = false;
+              return;
+            }
+            requestFocusAfterLayout(this, 'settings_sponsor_entry', 150);
           }
         })
+
+        Divider().color($r('app.color.border_light'))
 
         // 缓存（右侧展示当前缓存大小；只清理临时文件）
         Row() {
           Text($r('app.string.cache_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           Row({ space: DesignTokens.space.xxs }) {
             Text(this.cacheSizeText)
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_tertiary'))
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
-              .fontSize(DesignTokens.font.subtitleL)
+              .accessibilityLevel('no')
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
         }
@@ -937,68 +1306,122 @@ export struct MoreSettingsSection {
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_clear_cache_entry', (): void => {
+            this.requestClearCache();
+          });
+        })
         .onClick(() => {
           this.requestClearCache();
         })
+        .focusable(true)
         .id('settings_clear_cache_entry')
 
-        // 诊断日志（带箭头的导航入口行）
+        Divider().color($r('app.color.border_light'))
+
+        // 安全信息（点击弹出证书半屏弹窗）
         Row() {
-          Text($r('app.string.diagnostic_logs_title'))
-            .fontSize(DesignTokens.font.bodyM)
+          Text($r('app.string.security_info_title'))
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
           SymbolGlyph($r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%')
         .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_certificate_entry', (): void => {
+            this.isShowCertificateSheet = true;
+          });
+        })
+        .onClick(() => {
+          this.isShowCertificateSheet = true;
+        })
+        .focusable(true)
+        .id('settings_certificate_entry')
+        .bindSheet($$this.isShowCertificateSheet, this.certificateSheetBuilder(),
+          this.buildCertificateSheetOptions(this.breakpointInfo.widthBreakpoint))
+
+        Divider().color($r('app.color.border_light'))
+
+        // 诊断日志（带箭头的导航入口行）
+        Row() {
+          Text($r('app.string.diagnostic_logs_title'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_diagnostic_logs_entry', (): void => {
+            this.onOpenDiagnosticLogs();
+          });
+        })
         .onClick(() => {
           this.onOpenDiagnosticLogs();
         })
+        .focusable(true)
         .id('settings_diagnostic_logs_entry')
 
-        // 恢复默认（危险操作，需确认）
-        Button($r('app.string.restore_defaults'))
-          .width('100%')
-          .backgroundColor($r('app.color.danger_red'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.md)
-          .margin({ top: DesignTokens.space.md })
-          .onClick(() => {
-            this.getUIContext().showAlertDialog({
-              title: $r('app.string.restore_defaults'),
-              message: $r('app.string.restore_defaults_confirm'),
-              primaryButton: {
-                value: $r('app.string.dialog_cancel'),
-                action: () => {
-                }
-              },
-              secondaryButton: {
-                value: $r('app.string.dialog_confirm'),
-                action: () => {
-                  this.viewModel.restoreDefaults();
-                }
-              }
-            });
-          })
-          .id('settings_restore_defaults_btn')
+        Divider().color($r('app.color.border_light'))
+
+        // 恢复默认（危险操作，需确认，有活跃传输时提示可能中断；卡片底部居中红色文字行）
+        Row() {
+          Text($r('app.string.restore_defaults'))
+            .fontSize(DesignTokens.regularFont.bodyM)
+            .fontColor($r('app.color.danger_text'))
+        }
+        .width('100%')
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_restore_defaults_btn', (): void => {
+            this.confirmRestoreDefaults();
+          });
+        })
+        .onClick(() => {
+          this.confirmRestoreDefaults();
+        })
+        .focusable(true)
+        .id('settings_restore_defaults_btn')
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .borderRadius(DesignTokens.radius.lg)
       .backgroundColor($r('app.color.card_background'))
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
   }

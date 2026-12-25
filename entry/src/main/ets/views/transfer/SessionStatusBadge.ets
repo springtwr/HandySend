@@ -33,16 +33,16 @@ export function sessionFileStageLabel(stage: SessionFileStage): ResourceStr {
 /** 逐文件阶段 → 前景色。 */
 export function sessionFileStageColor(stage: SessionFileStage): ResourceColor {
   if (stage === SessionFileStage.transferring) {
-    return $r('app.color.accent_blue');
+    return $r('app.color.brand_text');
   }
   if (stage === SessionFileStage.completed) {
-    return $r('app.color.success_green');
+    return $r('app.color.success_text');
   }
   if (stage === SessionFileStage.failed) {
-    return $r('app.color.danger_red');
+    return $r('app.color.danger_text');
   }
   if (stage === SessionFileStage.partiallyFailed) {
-    return $r('app.color.warning_orange');
+    return $r('app.color.warning_text');
   }
   // 已取消沿用非进行中的次级色（与「等待中」同口径）
   if (stage === SessionFileStage.cancelled) {
@@ -54,7 +54,7 @@ export function sessionFileStageColor(stage: SessionFileStage): ResourceColor {
 /** 逐文件阶段 → 背景色。 */
 export function sessionFileStageBgColor(stage: SessionFileStage): ResourceColor {
   if (stage === SessionFileStage.transferring) {
-    return $r('app.color.accent_blue_bg');
+    return $r('app.color.brand_soft_bg');
   }
   if (stage === SessionFileStage.completed) {
     return $r('app.color.success_bg');
@@ -67,9 +67,9 @@ export function sessionFileStageBgColor(stage: SessionFileStage): ResourceColor 
   }
   // 已取消沿用非进行中的次级背景（与「等待中」同口径）
   if (stage === SessionFileStage.cancelled) {
-    return $r('app.color.page_background');
+    return $r('app.color.bg_inset');
   }
-  return $r('app.color.page_background');
+  return $r('app.color.bg_inset');
 }
 
 /** 统一状态 → 文案。 */
@@ -101,19 +101,19 @@ export function sessionStageLabel(stage: SessionStage): ResourceStr {
 /** 统一状态 → 前景色。 */
 export function sessionStageColor(stage: SessionStage): ResourceColor {
   if (stage === SessionStage.active) {
-    return $r('app.color.accent_blue');
+    return $r('app.color.brand_text');
   }
   if (stage === SessionStage.awaitingConfirmation) {
-    return $r('app.color.warning_orange');
+    return $r('app.color.warning_text');
   }
   if (stage === SessionStage.succeeded) {
-    return $r('app.color.success_green');
+    return $r('app.color.success_text');
   }
   if (stage === SessionStage.partiallyFailed) {
-    return $r('app.color.warning_orange');
+    return $r('app.color.warning_text');
   }
   if (stage === SessionStage.failed) {
-    return $r('app.color.danger_red');
+    return $r('app.color.danger_text');
   }
   return $r('app.color.text_secondary');
 }
@@ -121,7 +121,7 @@ export function sessionStageColor(stage: SessionStage): ResourceColor {
 /** 统一状态 → 背景色。 */
 export function sessionStageBgColor(stage: SessionStage): ResourceColor {
   if (stage === SessionStage.active) {
-    return $r('app.color.accent_blue_bg');
+    return $r('app.color.brand_soft_bg');
   }
   if (stage === SessionStage.awaitingConfirmation) {
     return $r('app.color.warning_bg');
@@ -135,7 +135,7 @@ export function sessionStageBgColor(stage: SessionStage): ResourceColor {
   if (stage === SessionStage.failed) {
     return $r('app.color.danger_bg');
   }
-  return $r('app.color.page_background');
+  return $r('app.color.bg_inset');
 }
 
 /**

@@ -1,13 +1,13 @@
-# 预览图生成工具 screenshot-gen 使用说明
+# 应用市场发布工具 agc-publish 使用说明
 
-> `tools/screenshot-gen/` 是独立的 Node.js 命令行工具，覆盖应用市场（AGC）预览图的三步流程：在演示构建上自动采集 raw 截图、叠加设备框与文案生成三端预览图、调用 AGC Connect API 写入应用信息。
+> `tools/agc-publish/` 是独立的 Node.js 命令行工具，覆盖应用市场（AGC）预览图的三步流程：在演示构建上自动采集 raw 截图、叠加设备框与文案生成三端预览图、调用 AGC Connect API 写入应用信息；另提供 `release-notes` 命令将新版本特性文案写入 AGC 当前草稿版本。
 > 工具不参与应用打包，运行在开发者本机（要求 Node.js ≥ 18；截图采集还要求 hdc、DevEco Studio 自带的 hvigorw / Emulator 工具与模拟器），目前在 Linux 上开发验证。
 
 ## 1. 工作方式
 
 完整流水线为 `capture`（可选，自动采集 raw 截图）→ `generate`（合成三端预览图）→ `upload`（写入 AGC 应用信息）。`generate` 一次运行完成指定语言（缺省为全部语言）三端全部预览图的生成：
 
-1. 读取 `tools/screenshot-gen/config.json`（语言清单、特性文案、预览图序列、三端输出尺寸、设备框素材、屏幕区域坐标）；
+1. 读取 `tools/agc-publish/config.json`（语言清单、特性文案、预览图序列、三端输出尺寸、设备框素材、屏幕区域坐标）；
 2. 渲染前一次性校验配置结构与全部引用文件，任何缺失立即报错退出、不产出文件；
 3. 用 Playwright 无头 Chromium 加载三端 HTML 模板，将 raw 截图（`.png` 或 `.jpg`，PNG 优先）以等比缩放居中裁剪（`object-fit: cover`）填入设备框屏幕区域，叠加标题/副标题文案；
 4. 按端与语言导出到 `output/<端>/<语言>/<特性>.png`，尺寸精确等于配置的 `outputSize`。
@@ -19,24 +19,24 @@
 
 三端布局：手机端与平板端为竖排（上方文案、下方设备框），2in1 端为横排（左侧设备框、右侧文案）；`feature` 风格下三端均为文案居中。
 
-冒烟与真实生成彻底隔离：`npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被冒烟写入或覆盖任何文件；
+冒烟与真实生成彻底隔离：`npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被冒烟写入或覆盖任何文件；占位素材脚本的 `--raw-dir` 只允许解析后等于工具目录下 `raw-smoke` 的路径，拒绝 `raw/`、`assets/` 等越界目录、白名单外的绝对路径/祖先路径以及符号链接/普通文件替代；
 真实 `npm run generate` 只读取真实 `raw/`，raw 截图稀疏提供（仅部分端/语言组合有真实图）时，缺真实图的组合自动退化为特性图，不使用任何占位图。
 
 ## 2. 安装
 
-在 `tools/screenshot-gen/` 目录下执行：
+在 `tools/agc-publish/` 目录下执行：
 
 ```bash
 npm install
 npx playwright install chromium
 ```
 
-首次运行前必须完成上述两步；Chromium 由 Playwright 下载到 `~/.cache/ms-playwright/`。
+首次运行前需完成 `npm install`；使用 `generate` / `capture` 时还需执行 `npx playwright install chromium`（Chromium 下载到 `~/.cache/ms-playwright/`）。
 
 ## 3. 目录结构
 
 ```text
-tools/screenshot-gen/
+tools/agc-publish/
 ├── package.json          # 依赖与 npm scripts
 ├── tsconfig.json
 ├── config.json           # 唯一内容来源：语言、特性文案、预览图序列、尺寸、素材、坐标
@@ -79,7 +79,7 @@ hvigorw assembleHap --mode module
 脚本不要求当前 checkout 所在分支：未传 `--demo-dir` 时通过 `git worktree list` 自动定位 `config.json` 的 `capture.branch` 对应的 worktree，找不到该 worktree 或目录分支不符时报错。
 尚未创建演示 worktree 时可先 `git fetch` 再执行 `git worktree add ../HandySend-demo <演示分支>`（本地没有该分支时从对应远端分支创建）。模拟器名称在 `config.json` 的 `capture.devices` 中配置。
 
-在 `tools/screenshot-gen/` 下：
+在 `tools/agc-publish/` 下：
 
 ```bash
 # 采集手机端简体中文全部特性（模拟器需已启动）
@@ -242,7 +242,7 @@ width = 920/1000 = 0.92    height = 1920/2000 = 0.96
 
 ## 6. 运行命令
 
-在 `tools/screenshot-gen/` 目录下执行：
+在 `tools/agc-publish/` 目录下执行：
 
 ```bash
 # 自动采集（详见 §4；自动定位演示分支 worktree，也可加 --demo-dir）
@@ -262,15 +262,21 @@ npm run upload -- --dry-run
 
 # 上传全部预览图并写入 AGC 应用信息（详见 §7）
 npm run upload
+
+# 校验并查看新版本特性写入计划（不发起网络请求）
+npm run release-notes -- /path/to/release-notes.json --dry-run
+
+# 写入新版本特性到 AGC 当前草稿版本并回读校验（详见 §7.4）
+npm run release-notes -- /path/to/release-notes.json
 ```
 
 - `generate` 成功时打印每语言每端张数与产物路径，缺 raw 的条目标注「（无截图，特性图）」；重复运行直接覆盖同名产物。
 - `--locale` 的值须为 `config.json` 的 `locales` 中声明的语言，否则报错并列出可用语言。
 - `check-size`（`node scripts/check-size.mjs`）单独运行时按语言 × 端 × 条目校验既有产物尺寸与 `outputSize` 一致，不依赖图像库。
-- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，该脚本使用独立可丢弃工作区 `raw-smoke/`（gitignore）：每次运行清空重建，占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径）只写入工作区，真实 `raw/` 目录不被写入或覆盖任何文件；
+- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，该脚本使用独立可丢弃工作区 `raw-smoke/`（gitignore）：每次运行清空重建，占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径）只写入工作区，真实 `raw/` 目录不被写入或覆盖任何文件；该脚本的 `--raw-dir` 只允许解析后等于工具目录下的 `raw-smoke`，越界路径及符号链接/普通文件替代直接报错退出；
   `smoke` 的生成与尺寸校验均以工作区为输入。真实 `generate`（`npm run generate`）只读取真实 `raw/`，raw 截图稀疏提供时缺真实图的组合自动退化为特性图。设备框占位仅在 `assets/frames/` 目标缺失时生成，已存在的设备框保持原样。
 
-## 7. 上传预览图到 AGC
+## 7. 写入 AGC 应用信息
 
 `npm run upload` 读取 `output/<端>/<语言>/<特性>.png`，通过 AGC Connect API 上传文件并写入应用信息。上传前先 `npm run generate` 生成全部语言与端的产物；脚本不提供局部上传，避免 `screenShotList` 更新时漏掉其他语言或端。
 
@@ -309,6 +315,23 @@ npm run upload
 - 首次在真实账号上使用前，先用 `--dry-run` 校验本地文件，再在开发者中心核对语言、设备类型与截图方向；`screenShotList` 的更新范围（按语言/设备覆盖还是全量覆盖）以账号实际返回为准，脚本按 `upload.languages` 与各端 `excludeShots` 全量写入。
 - 华为《应用文件要求》中 PC/2in1 的分辨率与《素材规范》存在差异；本工具按配置的 `outputSize` 生成，实际上传以开发者中心校验结果为准。
 
+### 7.4 写入新版本特性
+
+`npm run release-notes -- <文案 JSON 路径>` 把新版本特性文案写入 AGC 应用当前草稿版本的语言描述信息，并逐语言回读校验；不自动提交审核。认证方式与环境变量同 §7.1。
+
+文案 JSON 为对象，键为本地语言代码（对应 `upload.languages[].source`，当前为 `zh_Hans` / `zh_Hant` / `en`），值为该语言的纯文本新版本特性文案，不能为空。
+`upload.languages` 中同一本地语言对应的多个 AGC 语言写入相同文案（当前简体中文写 `zh-CN`，繁体中文写 `zh-HK` 与 `zh-TW`，英文写 `en-GB` 与 `en-US`）；每种语言的完整文案不超过 1000 字符（AGC `newFeatures` 上限）。
+`--dry-run` 只校验文案结构与长度并打印写入计划，不读取凭证也不请求接口。
+
+写入流程分四步：按 `upload.packageName` 查询应用 ID；查询应用现有语言，目标语言缺失时在写入前报错；逐语言调用 `PUT /api/publish/v3/app-language-info` 平铺写入 `lang` 与 `newFeatures`；逐语言调用 `GET /api/publish/v3/app-info?lang=...` 回读 `languages[].newFeatures`，与写入内容逐字一致才算成功（最多尝试 3 次仍不一致即报错，已写入的语言不回滚）。
+
+坑与口径：
+
+- 写新版本特性必须走 `app-language-info` 的扁平 body；`PUT /api/publish/v3/app-info` 写 `newFeatures` 会返回成功但服务端不落库。
+- 回读用 `GET /api/publish/v3/app-info?lang=<语言>`；`app-language-info` 没有 GET 接口（返回 404，不能用于区分平台或验证写入）。
+- 接口返回 `code=0` 不代表成功，以回读 `newFeatures` 逐字一致为准；回读响应缺少 `newFeatures` 字段时按不一致处理。
+- 已上架应用写入语言信息会更新当前草稿版本，不改变线上展示；需在开发者中心提交审核通过后才生效。
+
 ## 8. 常见调整
 
 | 需求 | 操作 |
@@ -325,8 +348,9 @@ npm run upload
 | 系统语言名称变化 | 修改 `capture.systemLanguages` 中对应语言的原生名称 |
 | AGC 语言/设备类型变化 | 修改 `upload.languages` 或 `upload.platforms`（含 `deviceType`、`showType`、`excludeShots`） |
 | 调整采集场景或等待条件 | 修改 `src/capture.ts` 中对应场景函数 |
+| 写入新版本特性 | 准备含 `zh_Hans` / `zh_Hant` / `en` 的文案 JSON，运行 `npm run release-notes -- <文件>` |
 
-内容、文案、布局与尺寸调整不需要改 `src/`；采集场景与上传协议细节分别由 `src/capture.ts`、`src/upload.ts` 承担。
+内容、文案、布局与尺寸调整不需要改 `src/`；采集场景、上传协议与新版本特性写入分别由 `src/capture.ts`、`src/upload.ts`、`src/release-notes.ts` 承担，AGC 认证与请求封装由 `src/agc.ts` 共用。
 
 ## 9. 字体依赖
 
@@ -355,6 +379,7 @@ npm run upload
 | 渲染布局偏差 | 画布尺寸或屏幕区域实际值与期望值（容差 1px） |
 
 采集与上传阶段同样在动作前校验前置条件，失败时直接报错并以非零退出码结束；错误信息包含可定位对象（模拟器、worktree、演示构建、系统语言参数、页面选择器、凭证或文件路径、AGC 张数限制与接口返回码），HTTP 403 时附凭证角色权限提示。
+新版本特性写入会在发请求前校验文案 JSON 结构、语言覆盖与长度上限，任一失败即报错退出；回读校验失败同样以非零退出码结束。
 
 raw 截图缺失（`.png` 与 `.jpg` 均不存在）不报错：对应预览图自动退化为特性图，输出摘要标注「（无截图，特性图）」。
 

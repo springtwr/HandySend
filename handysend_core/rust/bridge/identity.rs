@@ -133,9 +133,8 @@ pub fn init_with_persisted_identity(
                 // 锁外生成证书（RSA 密钥生成可达数百毫秒）
                 let cert = crypto::cert::generate_self_signed()?;
                 if let Some(dir) = persist_dir_opt {
-                    // 锁外写盘持久化
-                    let _ =
-                        save_persisted_identity(dir, &cert.private_key_pem, &cert.certificate_pem);
+                    // 锁外写盘持久化；首次写盘失败必须返回错误，避免内存启用新证书而磁盘无身份导致重启后指纹漂移
+                    save_persisted_identity(dir, &cert.private_key_pem, &cert.certificate_pem)?;
                 }
                 cert
             }
@@ -194,7 +193,42 @@ fn load_persisted_identity(dir: &str) -> Result<Option<(String, String)>> {
     if key.trim().is_empty() || cert.trim().is_empty() {
         return Ok(None);
     }
+    // 校验私钥与证书是否配对；损坏或不配对（如两次 rename 之间崩溃遗留）按无身份重新生成，不装入不匹配的证书对
+    if let Err(e) = validate_identity_pair(&key, &cert) {
+        log::error!("持久化身份校验失败，按无身份重新生成：{e:#}");
+        return Ok(None);
+    }
     Ok(Some((key, cert)))
+}
+
+/// 校验持久化私钥与证书可解析且公钥配对。
+fn validate_identity_pair(key_pem: &str, cert_pem: &str) -> Result<()> {
+    let cert_der = extract_der_from_pem(cert_pem);
+    if cert_der.is_empty() {
+        anyhow::bail!("证书 PEM 解析失败");
+    }
+    let mut reader = std::io::BufReader::new(key_pem.as_bytes());
+    let item = rustls_pemfile::read_one(&mut reader)?;
+    let key_der = match item {
+        Some(rustls_pemfile::Item::PKCS8Key(bytes)) => {
+            rustls::pki_types::PrivateKeyDer::Pkcs8(bytes.into())
+        }
+        Some(rustls_pemfile::Item::RSAKey(bytes)) => {
+            rustls::pki_types::PrivateKeyDer::Pkcs1(bytes.into())
+        }
+        Some(rustls_pemfile::Item::ECKey(bytes)) => {
+            rustls::pki_types::PrivateKeyDer::Sec1(bytes.into())
+        }
+        _ => anyhow::bail!("私钥 PEM 解析失败"),
+    };
+    let provider = rustls::crypto::ring::default_provider();
+    rustls::sign::CertifiedKey::from_der(
+        vec![rustls::pki_types::CertificateDer::from(cert_der)],
+        key_der,
+        &provider,
+    )
+    .map_err(|e| anyhow::anyhow!("证书与私钥不匹配或无法解析: {e}"))?;
+    Ok(())
 }
 
 fn save_persisted_identity(dir: &str, key_pem: &str, cert_pem: &str) -> Result<()> {
@@ -202,7 +236,8 @@ fn save_persisted_identity(dir: &str, key_pem: &str, cert_pem: &str) -> Result<(
     std::fs::create_dir_all(dir)?;
     let key_path = Path::new(dir).join(IDENTITY_KEY_FILE);
     let cert_path = Path::new(dir).join(IDENTITY_CERT_FILE);
-    // 原子替换：先写临时文件后重命名，避免崩溃留下新旧混搭
+    // 先写临时文件后逐个重命名，降低写失败留下混杂文件的概率；
+    // 两次 rename 之间崩溃仍可能留下不配对的 key/cert，加载时会校验配对并按无身份重新生成
     let tmp_key = Path::new(dir).join("identity.key.tmp");
     let tmp_cert = Path::new(dir).join("identity.pem.tmp");
     std::fs::write(&tmp_key, key_pem)?;
@@ -210,10 +245,15 @@ fn save_persisted_identity(dir: &str, key_pem: &str, cert_pem: &str) -> Result<(
         let _ = std::fs::remove_file(&tmp_key);
         return Err(e.into());
     }
-    std::fs::rename(&tmp_key, &key_path)?;
+    if let Err(e) = std::fs::rename(&tmp_key, &key_path) {
+        let _ = std::fs::remove_file(&tmp_key);
+        let _ = std::fs::remove_file(&tmp_cert);
+        return Err(e.into());
+    }
     if let Err(e) = std::fs::rename(&tmp_cert, &cert_path) {
-        // 证书替换失败时清理已写入的新私钥，避免不一致
+        // 证书替换失败时清理已写入的新私钥与临时文件，避免不一致
         let _ = std::fs::remove_file(&key_path);
+        let _ = std::fs::remove_file(&tmp_cert);
         return Err(e.into());
     }
     Ok(())
@@ -245,8 +285,8 @@ pub fn get_security_context(state: &BridgeState) -> Result<SecurityContextDto, B
 
 /// 重置安全上下文：生成新的自签名证书与私钥，
 /// 先覆盖持久化身份文件（save_dir 非空时），再更新 BridgeState 生效状态。
-/// 写盘失败立即返回 Err，内存态保持旧值；磁盘不留半新身份
-/// （key/cert 写入失败时清理已写入部分，下次启动按无身份重新生成）。
+/// 写盘失败立即返回 Err，内存态保持旧值；写失败时会清理已写入部分避免残留不一致文件，
+/// 但两次 rename 之间崩溃仍可能留下不配对的 key/cert（加载时会校验配对并按无身份重新生成）。
 /// 重载 IO 在 state 锁外执行，由 IDENTITY_LOCK 串行化（与 init 互斥），
 /// 避免写盘锁块与更新锁块之间出现并发分裂窗口。
 pub fn reset_security_context(
@@ -619,15 +659,24 @@ pub fn init_hilog_logger() {
         #[cfg(feature = "napi")]
         {
             let _ = log::set_logger(&hilog_impl::HILOG_LOGGER);
-            log::set_max_level(log::LevelFilter::Debug);
+            log::set_max_level(initial_log_level(log::max_level()));
             let _ = tracing_log::LogTracer::init();
         }
         #[cfg(not(feature = "napi"))]
         {
             let _ = log::set_logger(&BUF_LOGGER);
-            log::set_max_level(log::LevelFilter::Debug);
+            log::set_max_level(initial_log_level(log::max_level()));
         }
     });
+}
+
+/// 首次注册日志输出器时的默认级别：调用方（如 ArkTS）已提前设置过级别则保持不变，否则默认 Debug。
+fn initial_log_level(current: log::LevelFilter) -> log::LevelFilter {
+    if current == log::LevelFilter::Off {
+        log::LevelFilter::Debug
+    } else {
+        current
+    }
 }
 
 // ── 文件名工具 ──────────────────────────────────────────────────────
@@ -760,6 +809,76 @@ mod tests {
     }
 
     // ── 初始化 / 证书测试 ──
+
+    #[test]
+    fn init_with_file_persist_path_returns_error_and_leaves_state_uninitialized() {
+        let path = std::env::temp_dir().join(format!(
+            "handysend-identity-file-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, b"not a directory").unwrap();
+        let state = Mutex::new(BridgeState::new());
+        let result = init_with_persisted_identity(
+            &state,
+            "A".to_string(),
+            DeviceType::Mobile,
+            path.to_str().unwrap(),
+        );
+        assert!(result.is_err(), "持久化目录不可写时初始化应失败");
+        {
+            let s = state.lock().unwrap();
+            assert!(!s.initialized);
+            assert!(s.fingerprint.is_empty());
+            assert!(s.cert_pem.is_empty());
+            assert!(s.key_pem.is_empty());
+            assert_eq!(s.local_alias, "HarmonyOS");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn init_regenerates_when_persisted_key_and_cert_mismatch() {
+        let dir = std::env::temp_dir().join(format!(
+            "handysend-identity-mismatch-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pair_a = crypto::cert::generate_self_signed().unwrap();
+        let pair_b = crypto::cert::generate_self_signed().unwrap();
+        std::fs::write(dir.join(IDENTITY_KEY_FILE), &pair_a.private_key_pem).unwrap();
+        std::fs::write(dir.join(IDENTITY_CERT_FILE), &pair_b.certificate_pem).unwrap();
+
+        let state = Mutex::new(BridgeState::new());
+        init_with_persisted_identity(
+            &state,
+            "A".to_string(),
+            DeviceType::Mobile,
+            dir.to_str().unwrap(),
+        )
+        .unwrap();
+        let fingerprint = state.lock().unwrap().fingerprint.clone();
+        assert!(!fingerprint.is_empty());
+        assert_ne!(fingerprint, pair_a.fingerprint, "不匹配的旧私钥不应被装入");
+        assert_ne!(fingerprint, pair_b.fingerprint, "不匹配的旧证书不应被装入");
+
+        let state2 = Mutex::new(BridgeState::new());
+        init_with_persisted_identity(
+            &state2,
+            "B".to_string(),
+            DeviceType::Mobile,
+            dir.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            state2.lock().unwrap().fingerprint,
+            fingerprint,
+            "重新生成的身份应已写盘并在下次启动时复用"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn init_generates_cert_and_sets_initialized() {
@@ -974,6 +1093,22 @@ mod tests {
     }
 
     // ── 日志测试 ──
+
+    #[test]
+    fn initial_log_level_preserves_preset_level() {
+        assert_eq!(
+            initial_log_level(log::LevelFilter::Off),
+            log::LevelFilter::Debug
+        );
+        assert_eq!(
+            initial_log_level(log::LevelFilter::Info),
+            log::LevelFilter::Info
+        );
+        assert_eq!(
+            initial_log_level(log::LevelFilter::Debug),
+            log::LevelFilter::Debug
+        );
+    }
 
     #[test]
     fn log_entry_carries_level_prefix() {

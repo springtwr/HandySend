@@ -5,9 +5,17 @@ import {
   sessionBadgeText,
   sessionFileStageBgColor,
   sessionFileStageColor,
-  sessionFileStageLabel
+  sessionFileStageLabel,
+  sessionStageLabel
 } from '../../../../main/ets/views/transfer/SessionStatusBadge'
 import { SessionFileStage, SessionStage } from '../../../../main/ets/model/transfer/TransferSession'
+
+function expectResourceLabel(value: ResourceStr, expected: Resource): void {
+  expect(typeof value === 'string').assertFalse();
+  if (typeof value !== 'string') {
+    expect(value.id).assertEqual(expected.id);
+  }
+}
 
 export default function SessionStatusBadgeTest() {
   describe('SessionStatusBadgeTest', () => {
@@ -36,6 +44,23 @@ export default function SessionStatusBadgeTest() {
       expect(sessionBadgeText(SessionStage.awaitingConfirmation, '待确认')).assertEqual('待确认');
     })
 
+    it('stage_label_maps_known_stages', 0, () => {
+      expectResourceLabel(sessionStageLabel(SessionStage.awaitingConfirmation),
+        $r('app.string.session_stage_awaiting'));
+      expectResourceLabel(sessionStageLabel(SessionStage.active), $r('app.string.session_stage_active'));
+      expectResourceLabel(sessionStageLabel(SessionStage.succeeded), $r('app.string.session_stage_succeeded'));
+      expectResourceLabel(sessionStageLabel(SessionStage.partiallyFailed), $r('app.string.session_stage_partial'));
+      expectResourceLabel(sessionStageLabel(SessionStage.failed), $r('app.string.session_stage_failed'));
+      expectResourceLabel(sessionStageLabel(SessionStage.cancelled), $r('app.string.session_stage_cancelled'));
+      expectResourceLabel(sessionStageLabel(SessionStage.declined), $r('app.string.session_stage_declined'));
+    })
+
+    it('file_stage_default_stages_haveLabel', 0, () => {
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.waiting), $r('app.string.file_status_waiting'));
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.transferring), $r('app.string.file_status_transferring'));
+      expectResourceLabel(sessionFileStageLabel(SessionFileStage.completed), $r('app.string.file_status_completed'));
+    })
+
     it('file_stage_failed_hasLabelAndColors', 0, () => {
       // 逐文件「失败」映射文案/配色可用（详情页与历史条目同口径复用）
       let label = sessionFileStageLabel(SessionFileStage.failed)
@@ -44,7 +69,7 @@ export default function SessionStatusBadgeTest() {
         expect(label.id).assertEqual($r('app.string.file_status_failed').id)
       }
       let color = sessionFileStageColor(SessionFileStage.failed) as Resource
-      expect(color.id).assertEqual($r('app.color.danger_red').id)
+      expect(color.id).assertEqual($r('app.color.danger_text').id)
       let bg = sessionFileStageBgColor(SessionFileStage.failed) as Resource
       expect(bg.id).assertEqual($r('app.color.danger_bg').id)
     })
@@ -59,7 +84,7 @@ export default function SessionStatusBadgeTest() {
       let color = sessionFileStageColor(SessionFileStage.cancelled) as Resource
       expect(color.id).assertEqual($r('app.color.text_secondary').id)
       let bg = sessionFileStageBgColor(SessionFileStage.cancelled) as Resource
-      expect(bg.id).assertEqual($r('app.color.page_background').id)
+      expect(bg.id).assertEqual($r('app.color.bg_inset').id)
     })
 
     it('file_stage_partiallyFailed_hasLabelAndColors', 0, () => {
@@ -70,7 +95,7 @@ export default function SessionStatusBadgeTest() {
         expect(label.id).assertEqual($r('app.string.session_stage_partial').id)
       }
       let color = sessionFileStageColor(SessionFileStage.partiallyFailed) as Resource
-      expect(color.id).assertEqual($r('app.color.warning_orange').id)
+      expect(color.id).assertEqual($r('app.color.warning_text').id)
       let bg = sessionFileStageBgColor(SessionFileStage.partiallyFailed) as Resource
       expect(bg.id).assertEqual($r('app.color.warning_bg').id)
     })

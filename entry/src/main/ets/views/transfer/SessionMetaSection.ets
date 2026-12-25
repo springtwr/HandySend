@@ -13,12 +13,41 @@
  * 因为该类 `@Builder` 按值传递参数，参数变化不会触发其内部 UI 刷新。
  */
 
+import { UIContext } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
 import { SessionDetailViewModel } from '../../viewmodel/SessionDetailViewModel';
 import { formatDuration, formatSizeDetailed, formatSpeed } from '../../utils/FormatUtil';
-import { getStringSync } from '../../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../../utils/ResourceUtil';
+import { formatKeyValueAccessibilityText } from '../../utils/AccessibilityUtil';
 import { SingleLineValueRow } from '../../components/SingleLineValueRow';
-import { SessionStatusBadge } from './SessionStatusBadge';
+import { SessionStatusBadge, sessionBadgeText } from './SessionStatusBadge';
+import {
+  normalizeSessionErrorReasonText,
+  resolveSessionErrorReason,
+  SessionErrorReasonView
+} from './SessionErrorReason';
+
+// 标签列基准宽度缓存：按分组标题与当前字号（当前语言下通常为最长左列文案）的渲染宽度测定，避免重复测量
+let metaLabelWidthKey: string = '';
+let metaLabelWidthFontSize: number = -1;
+let metaLabelWidthValue: number = 0;
+
+function measureMetaLabelColumnWidth(uiContext: UIContext, title: string): number {
+  let fontSize: number = DesignTokens.regularFont.subtitleS;
+  if (title === metaLabelWidthKey && fontSize === metaLabelWidthFontSize) {
+    return metaLabelWidthValue;
+  }
+  let widthPx: number = uiContext.getMeasureUtils().measureText({
+    textContent: title,
+    fontSize: fontSize,
+    fontWeight: FontWeight.Medium
+  });
+  let widthVp: number = Math.ceil(uiContext.px2vp(widthPx)) + 2;
+  metaLabelWidthKey = title;
+  metaLabelWidthFontSize = fontSize;
+  metaLabelWidthValue = widthVp;
+  return widthVp;
+}
 
 @ComponentV2
 export struct SessionMetaSection {
@@ -65,10 +94,41 @@ export struct SessionMetaSection {
   @Builder
   sectionTitle(title: ResourceStr) {
     Text(title)
-      .fontSize(DesignTokens.font.subtitleS)
+      .fontSize(DesignTokens.regularFont.subtitleS)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
+  }
+
+  /**
+   * 标签列基准宽度：取分组标题「本机设备与标识」（当前语言下通常为最长左列文案）的渲染宽度，
+   * 作为各信息行标签列的最小宽度（标签更长时按内容撑开），宽屏由值列自动获得更多空间。
+   */
+  private labelColumnWidth(): number {
+    let uiContext: UIContext = this.getUIContext();
+    let title: string = getStringSync(uiContext, $r('app.string.session_meta_local_title'));
+    return measureMetaLabelColumnWidth(uiContext, title);
+  }
+
+  /** 「结果」行整行朗读文案：标签 + 当前状态徽标文案。 */
+  private resultAccessibilityText(): string {
+    let stageText: string = resolveTextSync(this.getUIContext(),
+      sessionBadgeText(this.viewModel.currentStage(), ''));
+    return formatKeyValueAccessibilityText(this.getUIContext(),
+      $r('app.string.session_detail_result_label'), stageText);
+  }
+
+  /** 失败原因单行文本：仅失败/部分失败阶段有值，资源文案按当前语言解析并统一去除句末标点。 */
+  private errorReasonText(): string {
+    let view: SessionErrorReasonView = resolveSessionErrorReason(this.viewModel.currentStage(),
+      this.viewModel.meta.errorCode, this.viewModel.meta.errorMessage);
+    if (!view.show) {
+      return '';
+    }
+    if (typeof view.text === 'string') {
+      return normalizeSessionErrorReasonText(view.text);
+    }
+    return normalizeSessionErrorReasonText(getStringSync(this.getUIContext(), view.text));
   }
 
   /** 信息区块容器。 */
@@ -78,26 +138,31 @@ export struct SessionMetaSection {
       this.sectionTitle($r('app.string.session_meta_performance_title'))
       SingleLineValueRow({
         label: $r('app.string.session_meta_total_size_label'),
+        labelWidth: this.labelColumnWidth(),
         value: formatSizeDetailed(this.viewModel.meta.totalBytes),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_task_duration_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.durationText(this.viewModel.meta.taskDurationMs),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_transfer_duration_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.durationText(this.viewModel.meta.transferDurationMs),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_average_speed_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.speedText(this.viewModel.meta.averageSpeedBps),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_peak_speed_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.speedText(this.viewModel.meta.peakSpeedBps),
         enableCopy: false
       })
@@ -105,26 +170,27 @@ export struct SessionMetaSection {
       // 「结果」行并入传输详情区块，作为普通信息行（间距与其它信息行一致，不再以分隔线切分）
       Row({ space: DesignTokens.space.sm }) {
         Text($r('app.string.session_detail_result_label'))
-          .fontSize(DesignTokens.font.bodyS)
+          .fontSize(DesignTokens.regularFont.bodyS)
           .fontColor($r('app.color.text_secondary'))
+          .accessibilityLevel('no')
         Blank()
-        SessionStatusBadge({ stage: this.viewModel.currentStage(), stageText: '' })
+        Row() {
+          SessionStatusBadge({ stage: this.viewModel.currentStage(), stageText: '' })
+        }
+        .accessibilityLevel('no')
       }
       .width('100%')
       .padding({ top: DesignTokens.space.mini, bottom: DesignTokens.space.mini })
       .alignItems(VerticalAlign.Center)
+      .accessibilityGroup(true)
+      .accessibilityLevel('yes')
+      .accessibilityText(this.resultAccessibilityText())
 
-      if (this.viewModel.meta.errorCode.length > 0) {
+      if (this.errorReasonText().length > 0) {
         SingleLineValueRow({
-          label: $r('app.string.session_meta_error_code_label'),
-          value: this.viewModel.meta.errorCode,
-          enableCopy: false
-        })
-      }
-      if (this.viewModel.meta.errorMessage.length > 0) {
-        SingleLineValueRow({
-          label: $r('app.string.session_meta_error_message_label'),
-          value: this.viewModel.meta.errorMessage,
+          label: $r('app.string.session_meta_error_reason_label'),
+          labelWidth: this.labelColumnWidth(),
+          value: this.errorReasonText(),
           enableCopy: false
         })
       }
@@ -139,21 +205,25 @@ export struct SessionMetaSection {
 
       SingleLineValueRow({
         label: $r('app.string.local_device_alias'),
+        labelWidth: this.labelColumnWidth(),
         value: this.valueOrPlaceholder(this.viewModel.meta.localAlias),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_local_network_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.localNetworkText(),
         enableCopy: false
       })
       SingleLineValueRow({
         label: $r('app.string.session_meta_protocol_session_id_label'),
+        labelWidth: this.labelColumnWidth(),
         value: this.viewModel.meta.protocolSessionId,
         enableCopy: true
       })
       SingleLineValueRow({
         label: $r('app.string.transfer_detail_session_id'),
+        labelWidth: this.labelColumnWidth(),
         value: this.viewModel.meta.sessionId,
         enableCopy: true
       })

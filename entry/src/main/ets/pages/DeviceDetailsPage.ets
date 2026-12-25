@@ -1,17 +1,28 @@
-import { uiObserver } from '@kit.ArkUI';
+import { uiObserver, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
-import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
+import { buttonLabelStyle } from '../common/Typography';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp
+} from '../common/PageLayout';
 import { DeviceDetailsViewModel } from '../viewmodel/DeviceDetailsViewModel';
 import { ipShortCode } from '../utils/NetworkPresentation';
 import { VerifyPageParams } from '../model/Types';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import { formatKeyValueAccessibilityText } from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct DeviceDetailsPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: DeviceDetailsViewModel = new DeviceDetailsViewModel();
   // 路由参数（经 DeviceDetailsPageBuilder 传入，结构与旧 pushUrl params 一致）
   @Param pageParam: Object = new Object()
@@ -40,10 +51,32 @@ export struct DeviceDetailsPage {
     }
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
+  }
+
+  // 操作按钮朗读文本：解析资源为字符串，避免无障碍文本与 Button 资源名重复触发控件类型冗余检查
+  private verifyActionLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.verify_device_button'));
+  }
+
+  private favoriteActionLabel(): string {
+    return getStringSync(this.getUIContext(), this.viewModel.isFavoriteDevice ?
+      $r('app.string.remove_favorite_button') : $r('app.string.add_favorite_button'));
   }
 
   build() {
@@ -59,21 +92,22 @@ export struct DeviceDetailsPage {
                   Image(this.viewModel.mtaBrandIcon)
                     .width(DesignTokens.size.iconLg)
                     .height(DesignTokens.size.iconLg)
+                    .accessibilityLevel('no')
 
                   Text(this.viewModel.deviceAlias)
-                    .fontSize(DesignTokens.font.titleM)
+                    .fontSize(DesignTokens.regularFont.titleM)
                     .fontWeight(FontWeight.Bold)
                     .fontColor($r('app.color.text_primary'))
                     .width('100%')
                     .textAlign(TextAlign.Center)
-                    .maxLines(1)
+                    .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                   Row({ space: DesignTokens.space.tiny }) {
                     Text($r('app.string.mta_source_badge'))
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.ip_blue_text'))
-                      .backgroundColor($r('app.color.accent_blue_bg'))
+                      .fontSize(DesignTokens.regularFont.bodyS)
+                      .fontColor($r('app.color.brand_text'))
+                      .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
                         left: DesignTokens.space.tiny,
                         right: DesignTokens.space.tiny,
@@ -83,9 +117,9 @@ export struct DeviceDetailsPage {
                       .borderRadius(DesignTokens.radius.sm)
 
                     Text(this.viewModel.mtaBrandBadge)
-                      .fontSize(DesignTokens.font.bodyS)
-                      .fontColor($r('app.color.ip_blue_text'))
-                      .backgroundColor($r('app.color.accent_blue_bg'))
+                      .fontSize(DesignTokens.regularFont.bodyS)
+                      .fontColor($r('app.color.brand_text'))
+                      .backgroundColor($r('app.color.brand_soft_bg'))
                       .padding({
                         left: DesignTokens.space.tiny,
                         right: DesignTokens.space.tiny,
@@ -100,15 +134,15 @@ export struct DeviceDetailsPage {
                 .width('100%')
               } else {
                 Text(this.viewModel.deviceAlias)
-                  .fontSize(DesignTokens.font.titleM)
+                  .fontSize(DesignTokens.regularFont.titleM)
                   .fontWeight(FontWeight.Bold)
                   .fontColor($r('app.color.text_primary'))
 
                 Row({ space: DesignTokens.space.tiny }) {
                   Text(ipShortCode(this.viewModel.deviceIp))
-                    .fontSize(DesignTokens.font.bodyS)
-                    .fontColor($r('app.color.ip_blue_text'))
-                    .backgroundColor($r('app.color.accent_blue_bg'))
+                    .fontSize(DesignTokens.regularFont.bodyS)
+                    .fontColor($r('app.color.brand_text'))
+                    .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
                       left: DesignTokens.space.tiny,
                       right: DesignTokens.space.tiny,
@@ -118,9 +152,9 @@ export struct DeviceDetailsPage {
                     .borderRadius(DesignTokens.radius.sm)
 
                   Text(this.viewModel.deviceModel)
-                    .fontSize(DesignTokens.font.bodyS)
-                    .fontColor($r('app.color.ip_blue_text'))
-                    .backgroundColor($r('app.color.accent_blue_bg'))
+                    .fontSize(DesignTokens.regularFont.bodyS)
+                    .fontColor($r('app.color.brand_text'))
+                    .backgroundColor($r('app.color.brand_soft_bg'))
                     .padding({
                       left: DesignTokens.space.tiny,
                       right: DesignTokens.space.tiny,
@@ -165,8 +199,11 @@ export struct DeviceDetailsPage {
               if (!this.viewModel.isMtaDevice) {
                 Button($r('app.string.verify_device_button'))
                   .width('100%')
-                  .height(DesignTokens.size.thumbSm)
-                  .backgroundColor($r('app.color.accent_blue'))
+                  .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                  .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+                  .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                  .accessibilityText(this.verifyActionLabel())
+                  .backgroundColor($r('app.color.brand_solid'))
                   .fontColor($r('app.color.text_on_color'))
                   .borderRadius(DesignTokens.radius.md)
                   .onClick(() => {
@@ -182,18 +219,23 @@ export struct DeviceDetailsPage {
               Button(this.viewModel.isFavoriteDevice ? $r('app.string.remove_favorite_button') :
                 $r('app.string.add_favorite_button'))
                 .width('100%')
-                .height(DesignTokens.size.thumbSm)
+                .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+                .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+                .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+                .accessibilityText(this.favoriteActionLabel())
                 .enabled(this.viewModel.canFavoriteDevice)
                 .opacity(this.viewModel.canFavoriteDevice ? 1 : 0.4)
+                // 次要按钮使用品牌浅底 + 品牌文字：浅色页面灰底上能与背景明确区分，且与其它页面的次要操作一致
                 .backgroundColor(
-                  this.viewModel.isFavoriteDevice ? $r('app.color.danger_red') : $r('app.color.page_background'))
+                  this.viewModel.isFavoriteDevice ? $r('app.color.danger_solid') : $r('app.color.brand_soft_bg'))
                 .fontColor(
-                  this.viewModel.isFavoriteDevice ? $r('app.color.text_on_color') : $r('app.color.text_primary'))
+                  this.viewModel.isFavoriteDevice ? $r('app.color.text_on_color') : $r('app.color.brand_text'))
                 .border({
                   width: DesignTokens.component.borderSlim,
-                  color: this.viewModel.isFavoriteDevice ? $r('app.color.danger_red') : $r('app.color.border_light')
+                  color: this.viewModel.isFavoriteDevice ? $r('app.color.danger_solid') : $r('app.color.brand_soft_bg')
                 })
                 .borderRadius(DesignTokens.radius.md)
+                .accessibilityDescription(this.favoriteUnavailableDescription())
                 .onClick(() => {
                   this.viewModel.toggleFavorite();
                 })
@@ -209,7 +251,7 @@ export struct DeviceDetailsPage {
         }
         .layoutWeight(1)
         .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Off)
+        .scrollBar(getPageScrollBarState())
         .width('100%')
         .height('100%')
         .constraintSize({ maxWidth: this.getContentMaxWidth() })
@@ -225,12 +267,17 @@ export struct DeviceDetailsPage {
       .justifyContent(FlexAlign.Center)
       // 内容从顶部排列，避免内容不满一屏时被交叉轴默认居中
       .alignItems(VerticalAlign.Top)
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }
     // 子页面容器背景覆盖至标题栏区域：无内容经过时标题栏底色与页面背景一致，不露出系统默认底色
     .backgroundColor($r('app.color.page_background'))
-    .titleBar(buildImmersiveTitleBar({ title: $r('app.string.device_details_title') }))
+    .titleBar(buildImmersiveTitleBar({
+      title: $r('app.string.device_details_title'),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
+    }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -239,25 +286,39 @@ export struct DeviceDetailsPage {
     })
   }
 
+  /** 收藏按钮不可用时的原因说明（可用时为空串，不附加说明）。 */
+  private favoriteUnavailableDescription(): string {
+    if (this.viewModel.canFavoriteDevice) {
+      return '';
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_favorite_unavailable'));
+  }
+
   @Builder
   infoRow(label: ResourceStr, value: ResourceStr): void {
     Row() {
       Text(label)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .width('40%')
+        .accessibilityLevel('no')
 
       Text(value)
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
         .textAlign(TextAlign.End)
         // 指纹等 hex 长串强制断行，避免溢出
         .wordBreak(WordBreak.BREAK_ALL)
+        .accessibilityLevel('no')
     }
     .width('100%')
     .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
     .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+    .accessibilityGroup(true)
+    .accessibilityLevel('yes')
+    .accessibilityText(formatKeyValueAccessibilityText(this.getUIContext(), label,
+      resolveTextSync(this.getUIContext(), value)))
   }
 }
 

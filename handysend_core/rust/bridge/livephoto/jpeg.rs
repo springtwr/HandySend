@@ -168,7 +168,7 @@ pub fn inject_xmp_and_exif(data: &[u8], xml: &str, exif: &[u8]) -> Result<Vec<u8
     inject_segments(data, exif, &segment)
 }
 
-/// 移除 JPEG 中已有的动态照片 XMP，保留其他段与图像数据。
+/// 移除 JPEG 中已有的动态照片 XMP，保留其他段与图像数据，并截断 EOI 之后的尾随数据。
 pub fn strip_motion_xmp(data: &[u8]) -> Result<Vec<u8>> {
     inject_segments(data, &[], &[])
 }
@@ -216,8 +216,9 @@ fn inject_segments(data: &[u8], exif: &[u8], xmp: &[u8]) -> Result<Vec<u8>> {
             return Ok(output);
         }
         if marker == 0xDA {
-            // SOS 之后是熵编码数据，原样复制到文件末尾。
-            output.extend_from_slice(&data[marker_start..]);
+            // SOS 之后是熵编码数据，只保留到图像 EOI；丢弃 EOI 之后可能存在的旧追加视频等尾随数据。
+            let image_end = find_image_end(data)?;
+            output.extend_from_slice(&data[marker_start..image_end]);
             return Ok(output);
         }
         if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
@@ -271,6 +272,20 @@ mod tests {
         assert!(output.len() > data.len());
         assert!(find_bytes(&output, b"http://ns.adobe.com/xap/1.0/").is_some());
         assert_eq!(&output[output.len() - 2..], &[0xFF, 0xD9]);
+    }
+
+    #[test]
+    fn rewrite_drops_bytes_after_eoi() {
+        let mut data = simple_jpeg();
+        let trailing = b"old-appended-video-bytes";
+        data.extend_from_slice(trailing);
+        let xml = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:Description \
+                   GCamera:MotionPhoto=\"1\"/></x:xmpmeta>";
+        let with_xmp = inject_xmp(&data, xml).unwrap();
+        assert!(with_xmp.ends_with(&[0xFF, 0xD9]));
+        assert!(find_bytes(&with_xmp, trailing).is_none());
+        let stripped = strip_motion_xmp(&with_xmp).unwrap();
+        assert_eq!(stripped, simple_jpeg());
     }
 
     #[test]

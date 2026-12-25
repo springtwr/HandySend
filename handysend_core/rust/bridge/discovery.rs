@@ -52,9 +52,6 @@ pub async fn start_discovery_v2(
         )
     };
 
-    // 热重启：如果旧发现正在运行则先停止
-    stop_discovery(&state);
-
     let port = config::u16_field(&config, "port", 53317)?;
     let protocol_str = config::str_field(&config, "protocol", "https")?;
     let protocol = identity::parse_protocol(&protocol_str);
@@ -103,6 +100,9 @@ pub async fn start_discovery_v2(
         timeout: Duration::from_millis(timeout_ms),
         event_tx: Some(event_tx),
     };
+
+    // 热重启：配置全部校验通过后再停止旧发现，避免非法新配置导致旧服务被提前清除
+    stop_discovery(&state);
 
     let handle = Arc::new(discovery::start(config, stop_rx).await);
 
@@ -453,6 +453,29 @@ mod tests {
         let state = BridgeState::new();
         let result = discovery_set_answer_announcements(&state, true);
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_invalid_config_does_not_stop_existing_discovery() {
+        for config in [
+            serde_json::json!({"networkWhitelist": "bad"}).to_string(),
+            serde_json::json!({"multicastGroup": "bad"}).to_string(),
+        ] {
+            let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let state = Arc::new(Mutex::new(BridgeState::new()));
+            state.lock().unwrap().discovery_stop_tx = Some(stop_tx);
+
+            let result = start_discovery_v2(state.clone(), &config).await;
+            assert!(result.is_err(), "非法配置应返回错误: {config}");
+            assert!(
+                state.lock().unwrap().discovery_stop_tx.is_some(),
+                "非法配置不得停止已有发现服务: {config}"
+            );
+            assert!(
+                stop_rx.try_recv().is_err(),
+                "已有发现服务的停止信号不应被提前触发: {config}"
+            );
+        }
     }
 
     #[test]

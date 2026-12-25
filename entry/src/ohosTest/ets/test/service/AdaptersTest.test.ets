@@ -51,9 +51,12 @@ import {
   WEB_UPLOAD_KEY,
   beginWebUploadBurst,
   handleWebUploadDone,
+  handleWebUploadIdleTimeout,
   handleWebUploadProgress,
-  isWebUploadTextMessage
+  isWebUploadTextMessage,
+  setWebUploadInvokers
 } from '../../../../main/ets/service/transfer/adapters/WebUploadAdapter'
+import { handleWebUploadFinished } from '../../../../main/ets/service/repository/WebShareRepository'
 import {
   WEB_DOWNLOAD_KEY,
   beginWebDownloadBatch,
@@ -744,7 +747,7 @@ export default function AdaptersTest() {
 
     it('mtaSend_sessionPerRequest_sameDeviceIndependent', 0, () => {
       resetRegistry()
-      // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并（FR-003）
+      // 同一设备先后两次发送：各自使用本次请求信息创建独立会话，互不合并
       let first = beginMtaSendSession('task-a', '同一设备', 'mobile', 'Model', 'Brand',
         [{
           fileId: 'f1',
@@ -771,7 +774,7 @@ export default function AdaptersTest() {
         expect(s2.totalBytes).assertEqual(20)
         expect(s1.files[0].fileName).assertEqual('a.txt')
         expect(s2.files[0].fileName).assertEqual('b.txt')
-        // 两条会话各自独立成行、互不覆盖（FR-008）
+        // 两条会话各自独立成行、互不覆盖
         expect(liveSessionRow(s1).key === liveSessionRow(s2).key).assertFalse()
       }
       // 文本发送（无文件条目）仍产生可展示会话，且结果归属本次请求
@@ -977,6 +980,7 @@ export default function AdaptersTest() {
       expect(found !== undefined).assertTrue()
       if (found !== undefined) {
         expect(found.stage).assertEqual(SessionStage.partiallyFailed)
+        expect(found.errorCode).assertEqual('partial')
         expect(found.files.length).assertEqual(1)
         expect(found.files[0].fileName).assertEqual('a.txt')
         expect(found.files[0].path).assertEqual('/storage/Download/com.example/a.txt')
@@ -1449,6 +1453,7 @@ export default function AdaptersTest() {
       let failed = getSession(id)
       if (failed !== undefined) {
         expect(failed.stage).assertEqual(SessionStage.partiallyFailed)
+        expect(failed.errorCode).assertEqual('partial')
       }
       resetRegistry()
     })
@@ -2057,6 +2062,9 @@ export default function AdaptersTest() {
       expect(mid !== undefined).assertTrue()
       if (mid !== undefined) {
         expect(mid.stage).assertEqual(SessionStage.active)
+        // 单文件完成事件应同步推进统一会话文件阶段（不依赖最终 100% 进度事件）
+        expect(mid.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(mid.files[0].bytesSent).assertEqual(4)
       }
       handleWebUploadProgress('web-batch-1', 'f1', 2, 2)
       handleWebUploadDone('web-batch-1', 'f1', '/storage/Download/b.txt')
@@ -2065,6 +2073,199 @@ export default function AdaptersTest() {
       if (done !== undefined) {
         expect(done.stage).assertEqual(SessionStage.succeeded)
       }
+      resetRegistry()
+    })
+
+    it('web_upload_noPrematureSuccessWhenDeclaredFilesIncomplete', 0, async (done: Function) => {
+      resetRegistry()
+      // 单文件：100% 进度先到但 UploadDone 尚未到达，不得提前成功（旧静默窗口 3s 会误成功）。
+      let singleId = beginWebUploadBurst('web-late-done-1', false, [{
+        fileId: 'f0',
+        fileName: 'single.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 5
+      }], '10.0.0.12')
+      handleWebUploadProgress('web-late-done-1', 'f0', 5, 5)
+      // 多文件：f0 已完成但 f1 尚未开始/上报，不得按已知文件子集提前成功。
+      let multiId = beginWebUploadBurst('web-multi-wait-1', false, [{
+        fileId: 'f0',
+        fileName: 'a.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 4
+      }, {
+        fileId: 'f1',
+        fileName: 'b.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 6
+      }], '10.0.0.12')
+      handleWebUploadProgress('web-multi-wait-1', 'f0', 4, 4)
+      handleWebUploadDone('web-multi-wait-1', 'f0', '/storage/Download/a.bin')
+      let before = getSession(multiId)
+      expect(before !== undefined).assertTrue()
+      if (before !== undefined) {
+        expect(before.files[0].stage).assertEqual(SessionFileStage.completed)
+      }
+      await new Promise<void>((resolve: (value: void) => void) => {
+        setTimeout(() => {
+          resolve()
+        }, 3200)
+      })
+      let single = getSession(singleId)
+      expect(single !== undefined).assertTrue()
+      if (single !== undefined) {
+        expect(single.stage).assertEqual(SessionStage.active)
+      }
+      let multi = getSession(multiId)
+      expect(multi !== undefined).assertTrue()
+      if (multi !== undefined) {
+        expect(multi.stage).assertEqual(SessionStage.active)
+        expect(multi.files[0].path).assertEqual('/storage/Download/a.bin')
+      }
+      // 迟到的 UploadDone 到达后，声明清单全部完成才成功收口。
+      handleWebUploadDone('web-late-done-1', 'f0', '/storage/Download/single.bin')
+      let singleDone = getSession(singleId)
+      expect(singleDone !== undefined).assertTrue()
+      if (singleDone !== undefined) {
+        expect(singleDone.stage).assertEqual(SessionStage.succeeded)
+        expect(singleDone.files[0].path).assertEqual('/storage/Download/single.bin')
+      }
+      handleWebUploadDone('web-multi-wait-1', 'f1', '/storage/Download/b.bin')
+      let multiDone = getSession(multiId)
+      expect(multiDone !== undefined).assertTrue()
+      if (multiDone !== undefined) {
+        expect(multiDone.stage).assertEqual(SessionStage.succeeded)
+      }
+      resetRegistry()
+      done()
+    })
+
+    it('web_upload_partialDoneWithoutFinalProgressMapsPartiallyFailed', 0, () => {
+      resetRegistry()
+      let id = beginWebUploadBurst('web-partial-no-progress-1', false, [{
+        fileId: 'f0',
+        fileName: 'a.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 10
+      }, {
+        fileId: 'f1',
+        fileName: 'b.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 5
+      }], '10.0.0.12')
+      // 模拟大文件末尾进度事件被节流/丢弃：只有 UploadDone，没有 100% 进度事件。
+      handleWebUploadDone('web-partial-no-progress-1', 'f0', '/storage/Download/a.bin')
+      let mid = getSession(id)
+      expect(mid !== undefined).assertTrue()
+      if (mid !== undefined) {
+        expect(mid.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(mid.files[0].bytesSent).assertEqual(10)
+      }
+      // 服务端会话提前结束：应按已落盘文件数判定为部分失败，而不是整单取消。
+      handleWebUploadFinished('web-partial-no-progress-1')
+      let done = getSession(id)
+      expect(done !== undefined).assertTrue()
+      if (done !== undefined) {
+        expect(done.stage).assertEqual(SessionStage.partiallyFailed)
+        expect(done.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(done.files[0].path).assertEqual('/storage/Download/a.bin')
+        expect(done.files[1].stage).assertEqual(SessionFileStage.failed)
+      }
+      resetRegistry()
+    })
+
+    it('web_upload_zeroByteFileDoneMarksCompletedAndSucceeds', 0, () => {
+      resetRegistry()
+      let id = beginWebUploadBurst('web-zero-file-1', false, [{
+        fileId: 'f0',
+        fileName: 'empty.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 0
+      }], '10.0.0.12')
+      handleWebUploadDone('web-zero-file-1', 'f0', '/storage/Download/empty.bin')
+      let session = getSession(id)
+      expect(session !== undefined).assertTrue()
+      if (session !== undefined) {
+        expect(session.stage).assertEqual(SessionStage.succeeded)
+        expect(session.files[0].stage).assertEqual(SessionFileStage.completed)
+        expect(session.files[0].path).assertEqual('/storage/Download/empty.bin')
+      }
+      resetRegistry()
+    })
+
+    it('web_upload_idleTimeoutNotifiesNativeAndTerminatesSession', 0, () => {
+      resetRegistry()
+      let expiredTokens: Array<string> = []
+      let expiredReasons: Array<string> = []
+      setWebUploadInvokers(
+        (_token: string): void => {
+        },
+        (_token: string): void => {
+        },
+        (token: string, reason: string): void => {
+          expiredTokens.push(token)
+          expiredReasons.push(reason)
+        }
+      )
+      // 待确认超时：取消并通知原生 expire。
+      let pendingId = beginWebUploadBurst('web-timeout-pending-1', true, [{
+        fileId: 'f0',
+        fileName: 'a.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 3
+      }], '10.0.0.12')
+      handleWebUploadIdleTimeout('web-timeout-pending-1')
+      let pending = getSession(pendingId)
+      expect(pending !== undefined).assertTrue()
+      if (pending !== undefined) {
+        expect(pending.stage).assertEqual(SessionStage.cancelled)
+        expect(pending.errorCode).assertEqual('pending_timeout')
+      }
+      // 已接受但对方未开始上传：取消并通知原生 expire。
+      let notStartedId = beginWebUploadBurst('web-timeout-not-started-1', false, [{
+        fileId: 'f0',
+        fileName: 'a.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 3
+      }], '10.0.0.12')
+      handleWebUploadIdleTimeout('web-timeout-not-started-1')
+      let notStarted = getSession(notStartedId)
+      expect(notStarted !== undefined).assertTrue()
+      if (notStarted !== undefined) {
+        expect(notStarted.stage).assertEqual(SessionStage.cancelled)
+        expect(notStarted.errorCode).assertEqual('peer_no_upload')
+      }
+      // 传输中长时无数据：失败并通知原生 expire 释放卡死会话/临时文件。
+      let idleId = beginWebUploadBurst('web-timeout-idle-1', false, [{
+        fileId: 'f0',
+        fileName: 'a.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 10
+      }], '10.0.0.12')
+      handleWebUploadProgress('web-timeout-idle-1', 'f0', 4, 10)
+      handleWebUploadIdleTimeout('web-timeout-idle-1')
+      let idle = getSession(idleId)
+      expect(idle !== undefined).assertTrue()
+      if (idle !== undefined) {
+        expect(idle.stage).assertEqual(SessionStage.failed)
+        expect(idle.errorCode).assertEqual('peer_idle')
+      }
+      expect(expiredTokens.length).assertEqual(3)
+      expect(expiredReasons.length).assertEqual(3)
+      expect(expiredReasons[0]).assertEqual('pending_timeout')
+      expect(expiredReasons[1]).assertEqual('peer_no_upload')
+      expect(expiredReasons[2]).assertEqual('peer_idle')
+      // 已超时终态的 token 再触发收口不应重复通知原生。
+      handleWebUploadIdleTimeout('web-timeout-idle-1')
+      expect(expiredTokens.length).assertEqual(3)
+      // 还原为无副作用的默认回调，避免影响同进程其他用例。
+      setWebUploadInvokers(
+        (_token: string): void => {
+        },
+        (_token: string): void => {
+        },
+        (_token: string, _reason: string): void => {
+        }
+      )
       resetRegistry()
     })
   })

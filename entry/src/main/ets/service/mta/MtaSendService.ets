@@ -621,7 +621,8 @@ export class MtaSendService {
     this.state.groupCreated = false;
     this.state.serverRunning = false;
     this.state.progress = new MtaSendProgress();
-    // 文本发送：把文本写入发送文本目录（filesDir/text_send/）的 sharedText.txt，作为唯一 ZIP 条目（1/sharedText.txt）
+    // 文本发送：把文本写入发送文本目录（filesDir/text_send/）下以任务 ID 命名的 sharedText_<taskId>.txt，
+    // 对外 ZIP 条目名保持 MTA_SHARED_TEXT_FILE_NAME（1/sharedText.txt）
     let effectiveFiles = files;
     if (textValue.length > 0) {
       try {
@@ -700,6 +701,9 @@ export class MtaSendService {
       if (rescanAttempted) {
         let fresh = await this.ble.resolveFreshAddress(device.senderIdHex,
           MtaConstants.GATT_ADDRESS_RESCAN_TIMEOUT_MS);
+        if (await this.checkSessionAborted()) {
+          return;
+        }
         if (fresh !== null) {
           address = fresh;
           rescanned = true;
@@ -1231,7 +1235,7 @@ export class MtaSendService {
    */
   private async attachSendThumbnail(config: NativeMtaServerConfig, files: Array<MtaSendFile>,
     mimeTypes: Array<string>): Promise<void> {
-    if (files.length === 0) {
+    if (files.length === 0 || !this.sessionActive) {
       return;
     }
     for (let i = 0; i < mimeTypes.length; i++) {
@@ -1252,7 +1256,22 @@ export class MtaSendService {
       let size: ThumbnailSize | undefined = await writeSendThumbnail(files[0].uri, isVideo(mimeTypes[0]),
         targetPath, MtaConstants.SEND_THUMBNAIL_MAX_WIDTH, MtaConstants.SEND_THUMBNAIL_MAX_HEIGHT);
       if (size === undefined) {
+        try {
+          if (fs.accessSync(targetPath)) {
+            fs.unlinkSync(targetPath);
+          }
+        } catch (_cleanupError) {
+        }
         this.appendLog('缩略图', '生成失败，本次不提供预览缩略图', LogLevels.WARN);
+        return;
+      }
+      if (!this.sessionActive) {
+        // 会话在缩略图生成期间结束：删除刚生成的暂存文件，不登记到已终结的会话
+        try {
+          fs.unlinkSync(targetPath);
+        } catch (_e) {
+        }
+        this.appendLog('缩略图', '会话已结束，已清理迟到的预览缩略图', LogLevels.DEBUG);
         return;
       }
       config.thumbnailPath = targetPath;
@@ -1262,6 +1281,12 @@ export class MtaSendService {
       this.appendLog('缩略图',
         `已生成 ${size.width}x${size.height} 预览缩略图 耗时=${Date.now() - startMs}ms`, LogLevels.DEBUG);
     } catch (e) {
+      try {
+        if (fs.accessSync(targetPath)) {
+          fs.unlinkSync(targetPath);
+        }
+      } catch (_cleanupError) {
+      }
       this.appendLog('缩略图', '生成异常，本次不提供预览缩略图：' + String(e), LogLevels.WARN);
     }
   }
@@ -1674,6 +1699,8 @@ export class MtaSendService {
       return;
     }
     this.resourcesReleased = true;
+    // 兜底结算在途地址短扫（幂等）：正常完成路径为空操作，异常/失败提前释放时清理并停止本次扫描
+    this.ble.cancelFreshAddress();
     this.clearWaitingWsTimeout();
     this.clearPeerAcceptTimeout();
     this.clearTransferStallWatchdog();
@@ -1727,6 +1754,8 @@ export class MtaSendService {
       this.appendLog('服务', '已在等待通知对方取消，忽略重复取消', LogLevels.DEBUG);
       return;
     }
+    // 取消即结算在途地址重扫：旧短扫不等待服务延迟销毁，避免迟到定时器/监听残留
+    this.ble.cancelFreshAddress();
     let cancelStartMs = Date.now();
     this.appendLog('服务', '用户取消发送', LogLevels.INFO);
     this.cancelledThisSession = true;
@@ -1873,7 +1902,7 @@ export class MtaSendService {
   /**
    * 武装"等待对端开始接收"窗口：在已发出 sendRequest 且对端尚未开始下载时生效。
    * 对端既未开始下载、也未回送状态、也未断开时，窗口到期即判定对方未接收并结束本次发送，
-   * 避免一直停留在「等待对方确认」干等到 Rust 侧 180s 状态等待超时（届时用户毫无反馈）。
+   * 避免一直停留在「等待对方确认」干等到 Rust 侧 180s 无进展超时（届时用户毫无反馈）。
    */
   private startPeerAcceptTimeout(): void {
     this.clearPeerAcceptTimeout();
@@ -1904,7 +1933,8 @@ export class MtaSendService {
   /**
    * 武装/重置传输阶段看门狗：进入传输后持续无进展超过阈值即判定对端静默中止。
    * 正常传输会持续上报进度（每次进度都会重置），故不会误伤慢速大文件；
-   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形兜底，不缩短全局状态等待超时。
+   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形兜底；Rust 侧为 180s 无进展超时
+   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短兜底。
    */
   private resetTransferStallWatchdog(): void {
     this.clearTransferStallWatchdog();

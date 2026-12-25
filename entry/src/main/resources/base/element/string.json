@@ -69,10 +69,6 @@
       "value": "Text"
     },
     {
-      "name": "nearby_devices_subtitle",
-      "value": "Please make sure the target is connected to the same Wi-Fi network"
-    },
-    {
       "name": "auto_confirm_title",
       "value": "Auto confirm requests"
     },
@@ -138,7 +134,11 @@
     },
     {
       "name": "restore_defaults_confirm",
-      "value": "Are you sure you want to restore all settings to their defaults? This cannot be undone"
+      "value": "Are you sure you want to restore all settings to their defaults?"
+    },
+    {
+      "name": "restore_defaults_confirm_interrupt",
+      "value": "There are ongoing transfers. Restoring default settings may interrupt them. Do you want to continue?"
     },
     {
       "name": "cache_label",
@@ -285,10 +285,6 @@
       "value": "If you find it useful, rate HandySend on AppGallery to help the project grow"
     },
     {
-      "name": "rate_hint",
-      "value": "Your review keeps the developer going"
-    },
-    {
       "name": "rate_go",
       "value": "Rate Now"
     },
@@ -330,15 +326,15 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "Require the sender to enter a PIN when sending files to you. Leave empty to disable"
+      "value": "Requires the sender to enter a PIN when sending files to you"
+    },
+    {
+      "name": "receive_pin_placeholder",
+      "value": "Leave empty to disable"
     },
     {
       "name": "receive_directory_label",
       "value": "File save location"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "Received files are saved in \"Download/HandySend\" by default"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -370,23 +366,15 @@
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "Prompt to save to gallery when received files contain images"
+      "value": "When this option is off, received images can be saved to the gallery from the file actions menu in task details"
     },
     {
       "name": "send_original_label",
       "value": "Send original"
     },
     {
-      "name": "send_original_desc",
-      "value": "When off, images may be converted to compatible formats"
-    },
-    {
-      "name": "send_original_help",
-      "value": "Details"
-    },
-    {
       "name": "send_original_help_body",
-      "value": "On: keep the original format and resolution when picking from Gallery.\nOff: images may be converted to compatible formats (JPEG); Live Photos may be sent as still images.\nNotes:\n1. To send the original HEIC, switch Format to “Current” in the Gallery picker.\n2. Live Photos in the staged list show the still-image size without video; the final size is shown in the task details.\n3. High-resolution originals require HarmonyOS 6.1.1 (API 24) or later; preserving the original HEIC format requires HarmonyOS 7.0.0 (API 26) or later.\n4. Applies only to files picked afterwards; already staged files are unchanged."
+      "value": "On: keep the original format and resolution.\n\nOff: the system converts formats as needed (e.g. HEIC to JPEG) and uses standard resolution.\n\nSending HEIC images requires HarmonyOS 7.0.0 (API 26) or later\nSending high-resolution photos requires HarmonyOS 6.1.1 (API 24) or later\n\nFiles already in the staged list are not affected by this setting."
     },
     {
       "name": "live_photo_tag_short",
@@ -398,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "Open the task detail page automatically after sending to a device"
+      "value": "Automatically open the task detail page after starting a send to a device"
     },
     {
       "name": "advanced_settings_label",
@@ -413,6 +401,10 @@
       "value": "Non-default port may not be compatible with other LocalSend devices"
     },
     {
+      "name": "port_invalid",
+      "value": "Enter a port between 1 and 65535"
+    },
+    {
       "name": "multicast_group_label",
       "value": "Multicast address"
     },
@@ -421,8 +413,16 @@
       "value": "Non-default multicast address may not discover other LocalSend devices"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "Enter a valid multicast address (224.0.0.0–239.255.255.255)"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "Discovery timeout (ms)"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "Enter an integer greater than 0 (ms)"
     },
     {
       "name": "restart_server",
@@ -437,10 +437,6 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "Turning it off disables file transfer with LocalSend."
-    },
-    {
       "name": "server_status_running",
       "value": "Server running"
     },
@@ -449,12 +445,12 @@
       "value": "Server offline"
     },
     {
-      "name": "server_status_disabled",
-      "value": "Server disabled"
-    },
-    {
       "name": "start_server",
       "value": "Start service"
+    },
+    {
+      "name": "start_server_short",
+      "value": "Start"
     },
     {
       "name": "stop_server",
@@ -722,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "Not connected to a LAN. LocalSend devices may not discover this device."
+      "value": "Not connected to a LAN"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend devices may not discover this device"
     },
     {
       "name": "diagnostic_logs_title",
@@ -735,6 +735,10 @@
     {
       "name": "security_info_title",
       "value": "Security Info"
+    },
+    {
+      "name": "security_info_desc",
+      "value": "Shared by LocalSend and encrypted web transfer"
     },
     {
       "name": "certificate_label",
@@ -750,7 +754,7 @@
     },
     {
       "name": "reset_cert_confirm_content",
-      "value": "A new TLS certificate and key will be generated, and transfers in progress may be interrupted. Reset anyway?"
+      "value": "Resetting generates a new TLS certificate and key. The LocalSend device fingerprint changes, so previously verified devices must verify again; encrypted web transfer uses the new certificate and refreshes the access code. Cannot reset while transfer tasks are running. Continue?"
     },
     {
       "name": "reset_cert_success",
@@ -790,7 +794,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "Calculate SHA-256 hash before sending and verify file integrity on receiving"
+      "value": "Create a checksum for files when sending"
     },
     {
       "name": "appearance_settings",
@@ -845,16 +849,16 @@
       "value": "Auto-accepting all file transfer requests. Note that this allows anyone on this network to send you files"
     },
     {
-      "name": "pin_set_label",
-      "value": "Set"
-    },
-    {
       "name": "send_file_count_total",
       "value": "%d file(s), %s"
     },
     {
       "name": "send_staged_folder_summary",
       "value": "%d folder(s), %d file(s), %s"
+    },
+    {
+      "name": "send_folder_item_name",
+      "value": "%s (%d files)"
     },
     {
       "name": "send_preparing_files",
@@ -865,16 +869,44 @@
       "value": "Add"
     },
     {
+      "name": "send_content_section_title",
+      "value": "Content to send"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "Clear"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "Tap here to add more files"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "Drag files here, or tap to add"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "View all %d files ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "All files"
+    },
+    {
       "name": "send_no_source_title",
-      "value": "No nearby devices yet"
+      "value": "No devices found"
     },
     {
       "name": "send_no_source_subtitle",
-      "value": "Make sure network and Bluetooth are on"
+      "value": "Turn on Bluetooth and WLAN on this device\nInstall LocalSend and use the same network\nKeep MTA devices nearby with sharing on"
+    },
+    {
+      "name": "send_no_source_disabled_hint",
+      "value": "Turn on LocalSend or MTA\nto discover nearby devices"
     },
     {
       "name": "server_offline_warning",
-      "value": "LocalSend service is not running"
+      "value": "LocalSend is not running"
     },
     {
       "name": "verify_button",
@@ -970,7 +1002,7 @@
     },
     {
       "name": "send_error_too_many",
-      "value": "Too many attempts, try later"
+      "value": "Too many wrong PIN attempts. Restart the receiving app or switch networks and try again"
     },
     {
       "name": "send_error_connection",
@@ -1089,16 +1121,20 @@
       "value": "Refresh"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "Prefer HTTPS, and confirm before sending in plain text if the receiver has encryption disabled"
+      "name": "web_share_https_title",
+      "value": "Encrypted connection may be blocked"
     },
     {
       "name": "web_share_https_hint",
-      "value": "The encrypted connection uses a self-signed certificate and may be blocked by browsers or ad blockers. If downloads fail, turn off encrypted transfer or disable related extensions and try again."
+      "value": "Uses a self-signed certificate. If downloads fail, turn off encrypted transfer or disable related extensions and try again"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "All network interfaces are off. LocalSend cannot work. Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces."
+      "value": "All network interfaces are off"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "Enable one in Settings > LocalSend > Advanced Settings > Network Interfaces"
     },
     {
       "name": "network_interface_desc",
@@ -1134,7 +1170,7 @@
     },
     {
       "name": "no_devices_found",
-      "value": "No devices found. Make sure the target device has LocalSend installed and open."
+      "value": "No LocalSend devices found"
     },
     {
       "name": "web_access_auto_accept_upload_label",
@@ -1277,16 +1313,8 @@
       "value": "Notifications"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "Used for background transfers and temporary keep-alive."
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "Device discovery and connection"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "Find nearby devices for file sharing"
     },
     {
       "name": "permission_status_granted",
@@ -1309,20 +1337,8 @@
       "value": "Allow receiving"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "Allow nearby MTA devices to send files to you."
-    },
-    {
       "name": "mta_enabled_label",
       "value": "MTA"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "Turning it off disables file transfer with nearby MTA devices."
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "Turn on the MTA switch above to receive over MTA"
     },
     {
       "name": "mta_settings",
@@ -1334,7 +1350,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "Pretend to be the selected brand when transferring files; only effective for some vendors."
+      "value": "Pretend to be the selected brand when transferring files; only effective for some devices"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1390,7 +1406,7 @@
     },
     {
       "name": "mta_devices_empty",
-      "value": "No MTA devices found. Make sure Bluetooth and Wi-Fi (no connection needed) are on."
+      "value": "No MTA devices found"
     },
     {
       "name": "mta_bluetooth_off",
@@ -1398,27 +1414,47 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "Bluetooth is off. MTA cannot be used. Turn on Bluetooth."
+      "value": "Bluetooth is off"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "MTA cannot be used. Turn on Bluetooth"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN is off. LocalSend and MTA cannot be used. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend and MTA cannot be used. Turn on WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN is off. MTA cannot be used. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "MTA cannot be used. Turn on WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN is off. MTA devices can be discovered but cannot transfer. Turn on WLAN."
+      "value": "WLAN is off"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "MTA devices can be discovered but cannot transfer. Turn on WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "Bluetooth and WLAN are both off. MTA cannot be used. Turn them on and try again."
+      "value": "Bluetooth and WLAN are both off"
     },
     {
-      "name": "nearby_devices_subtitle_mta",
-      "value": "Make sure the target device is nearby and sharing is enabled."
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "MTA cannot be used. Turn them on and try again"
+    },
+    {
+      "name": "mta_devices_empty_hint",
+      "value": "Turn on Bluetooth and WLAN on this device\n(no network connection needed)\nEnable sharing on a nearby MTA device"
     },
     {
       "name": "brand_name_xiaomi",
@@ -1501,16 +1537,24 @@
       "value": "Exit"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s is off"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s is disabled. Related devices and entries will not be shown."
+      "value": "Related devices and entries are hidden"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "All transfer methods off"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "All transfer methods are off. The app cannot be used. Enable at least one transfer method in Settings."
+      "value": "Enable one method to continue"
     },
     {
       "name": "send_protocol_hint_settings",
-      "value": "Go to Settings"
+      "value": "Settings"
     },
     {
       "name": "protocol_disable_confirm_title",
@@ -1809,10 +1853,6 @@
       "value": "Favorite List"
     },
     {
-      "name": "settings_group_general",
-      "value": "General"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "This device"
     },
@@ -1834,19 +1874,11 @@
     },
     {
       "name": "discovery_empty_hint_localsend",
-      "value": "Make sure devices are on the same network"
-    },
-    {
-      "name": "localsend_client_install_hint",
-      "value": "If devices on other systems need a client, install LocalSend"
+      "value": "Open LocalSend on the target device\nKeep both devices on the same network"
     },
     {
       "name": "localsend_download_address",
-      "value": "Download address"
-    },
-    {
-      "name": "send_no_source_links_hint",
-      "value": "If the target phone supports MTA (Mutual Transfer Alliance), turn on its share feature\n\nIf devices on other systems need a client, install LocalSend"
+      "value": "Download LocalSend"
     },
     {
       "name": "settings_source_localsend",
@@ -1858,7 +1890,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "Clear the selected file list automatically after the transfer completes"
+      "value": "Automatically clear the selected file list after sending completes"
     },
     {
       "name": "stub_source_label",
@@ -1881,20 +1913,12 @@
       "value": "Fingerprint"
     },
     {
-      "name": "local_device_type",
-      "value": "Device type"
-    },
-    {
       "name": "local_device_model",
       "value": "Device model"
     },
     {
       "name": "local_device_port",
       "value": "Port"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "Broadcast name"
     },
     {
       "name": "local_device_mta_device_id",
@@ -1961,6 +1985,14 @@
       "value": "Text"
     },
     {
+      "name": "transfer_center_file_progress",
+      "value": "%d / %d"
+    },
+    {
+      "name": "transfer_center_eta",
+      "value": "Remaining %s"
+    },
+    {
       "name": "session_meta_performance_title",
       "value": "Transfer details"
     },
@@ -1989,12 +2021,80 @@
       "value": "Peak speed"
     },
     {
-      "name": "session_meta_error_code_label",
-      "value": "Error code"
+      "name": "session_meta_error_reason_label",
+      "value": "Failure reason"
     },
     {
-      "name": "session_meta_error_message_label",
-      "value": "Error"
+      "name": "session_error_reason_timeout",
+      "value": "Device did not respond. Make sure it is online and try again"
+    },
+    {
+      "name": "session_error_reason_busy",
+      "value": "The other device is busy. Try again later"
+    },
+    {
+      "name": "session_error_reason_too_many_attempts",
+      "value": "Too many wrong PIN attempts. Restart the receiving app or switch networks and try again"
+    },
+    {
+      "name": "session_error_reason_pin_required",
+      "value": "The receiver requires a PIN"
+    },
+    {
+      "name": "session_error_reason_finished_with_errors",
+      "value": "Some files failed to send"
+    },
+    {
+      "name": "session_error_reason_declined",
+      "value": "The receiver declined the transfer"
+    },
+    {
+      "name": "session_error_reason_app_killed",
+      "value": "The app was closed and the transfer was interrupted"
+    },
+    {
+      "name": "session_error_reason_app_killed_before_start",
+      "value": "The app was closed before the transfer started"
+    },
+    {
+      "name": "session_error_reason_pending_timeout",
+      "value": "Timed out waiting for confirmation"
+    },
+    {
+      "name": "session_error_reason_text_save_timeout",
+      "value": "Timed out saving the text"
+    },
+    {
+      "name": "session_error_reason_request_lost",
+      "value": "The receive request is no longer valid"
+    },
+    {
+      "name": "session_error_reason_peer_idle",
+      "value": "The other device sent no data for too long"
+    },
+    {
+      "name": "session_error_reason_peer_no_upload",
+      "value": "The other device did not upload any files"
+    },
+    {
+      "name": "session_error_reason_partial",
+      "value": "Some files were not completed"
+    },
+    {
+      "name": "session_error_reason_failed",
+      "value": "Transfer failed. Try again"
+    },
+    {
+      "name": "session_error_reason_no_progress",
+      "value": "No progress for too long. The transfer was interrupted"
+    },
+    {
+      "name": "session_error_reason_transfer_interrupted",
+      "value": "The transfer was interrupted and unfinished files were cleaned up"
+    },
+    {
+      "name": "session_error_reason_upload_session_ended",
+      "value": "The web page was closed. Some files were uploaded"
     },
     {
       "name": "session_meta_local_network_label",
@@ -2165,10 +2265,6 @@
       "value": "No file selected to send."
     },
     {
-      "name": "web_send_desc",
-      "value": "Turning it off disables file transfer over the web."
-    },
-    {
       "name": "web_receive_desc",
       "value": "Others can send files to this device from the web page."
     },
@@ -2191,10 +2287,6 @@
     {
       "name": "web_https_label",
       "value": "Encrypted transfer"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "Use HTTPS to encrypt file transfers"
     },
     {
       "name": "web_access_code_label",
@@ -2222,7 +2314,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "Default 53310; a temporary port is used when it is occupied"
+      "value": "Automatically uses a temporary port when the port is occupied"
     },
     {
       "name": "web_port_invalid",
@@ -2233,8 +2325,12 @@
       "value": "The port must differ from the LocalSend port"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "Port %d is in use"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "Port %d is in use; using %d instead. You can change it in Web settings."
+      "value": "Using %d instead. Change it in Web settings"
     },
     {
       "name": "web_port_fallback_value",
@@ -2287,10 +2383,6 @@
     {
       "name": "background_receive_label",
       "value": "Allow background receiving"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "Without a transfer, the app keeps running in the background for 5 minutes to receive web or LocalSend requests."
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2582,7 +2674,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend nickname applies after restart"
+      "value": "Takes effect after restart"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2682,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend settings take effect after restart"
+      "value": "Takes effect after restart"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "LocalSend transfers will be interrupted"
+      "value": "Interrupts active transfers"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2714,215 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "External sharing supports up to %d files or folders; %d were not imported"
+      "value": "Up to %d items; %d were skipped"
+    },
+    {
+      "name": "share_text_truncated_message",
+      "value": "Up to %d texts or %d characters; %d were skipped"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "This device"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "Transfer methods"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "Receive & send"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "Without an active transfer, keeps running in the background for 5 minutes to receive web and LocalSend requests"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "Random name"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "System name"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "Not set"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "App version"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "Not enabled"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d enabled"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "Send to %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "Add %s to favorites"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "Remove %s from favorites"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "Device details for %s"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "Refresh device list"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "Scanning devices, tap to refresh"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "Remove %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "Edit text message"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "Copy access code %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "Copy manual address %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "Current address %s, switch web address"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "Copy current address"
+    },
+    {
+      "name": "a11y_key_value_separator",
+      "value": ", "
+    },
+    {
+      "name": "auto_confirm_unavailable",
+      "value": "This confirmation is no longer valid."
+    },
+    {
+      "name": "a11y_web_qr_code",
+      "value": "QR code for web transfer, scan to open"
+    },
+    {
+      "name": "a11y_opening_permission_settings",
+      "value": "Opening permission settings"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "Site actions for %s"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "More actions for %s"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "%s %s, view full fingerprint"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "File actions for %s"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "Select"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "Expanded"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "Collapsed"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "Loading"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "On"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "Off"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "Text message"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP address"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "%s wants to send files, awaiting your confirmation"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "More transfer methods"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "This device cannot be favorited because its identifier is unavailable"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "View full value"
+    },
+    {
+      "name": "a11y_device_renamed",
+      "value": "Renamed to %s"
+    },
+    {
+      "name": "a11y_favorites_removed",
+      "value": "Removed from favorites"
+    },
+    {
+      "name": "a11y_history_deleted",
+      "value": "Record deleted"
+    },
+    {
+      "name": "a11y_multi_select_entered",
+      "value": "Multi-select mode entered"
+    },
+    {
+      "name": "a11y_multi_select_exited",
+      "value": "Multi-select mode exited"
+    },
+    {
+      "name": "a11y_default_alias_restored",
+      "value": "Default name restored"
+    },
+    {
+      "name": "a11y_transfer_terminal",
+      "value": "%s: %s"
+    },
+    {
+      "name": "a11y_sentence_separator",
+      "value": ". "
     }
   ]
 }

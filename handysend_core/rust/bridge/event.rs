@@ -5,9 +5,13 @@
 //!
 //! 事件分类：
 //! - **关键事件**：`send().await` 发送并带 1 秒超时防护（PrepareUpload、SessionEnd、
-//!   DeviceFound、DeviceLost、ServerStarted/Stopped、WebSend*、Error 等）
-//! - **可丢弃事件**：用 `try_send` 发送，channel 满则丢弃（UploadProgress——
-//!   进度是瞬态值，用户只关心最新值）
+//!   DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess、WebDownloadStarted、
+//!   WebDownloadFileDone、WebDownloadEnded、WebUploadPrepare、WebUploadDone、
+//!   WebSendSessionEnd、Error 等）
+//! - **可丢弃事件**：非终值进度用 `try_send` 发送，channel 满则丢弃（UploadProgress、
+//!   WebDownloadProgress、WebUploadProgress、ChecksumProgress、MtaSendProgress、
+//!   MtaReceiveProgress——进度是瞬态值，用户只关心最新值）；其中可判定终值
+//!   （100%，见 `BridgeEvent::is_terminal_progress`）的进度按关键事件送达
 
 use serde::Serialize;
 
@@ -58,6 +62,13 @@ pub enum BridgeEvent {
     CancelReceived { ip: String, session_id: String },
 
     // ── 传输（UploadProgress 可丢弃 try_send，其余关键）──
+    /// 发送端 prepare-upload 已获对端确认（返回接收方会话标识与文件令牌），即将开始上传。
+    /// `send_key` 为 ArkTS 侧会话专属发送键（归属本会话），`session_id` 为接收方协议会话标识。
+    SendPrepareAccepted {
+        send_key: String,
+        session_id: String,
+    },
+
     /// 上传进度（高频瞬态事件，channel 满时丢弃）。
     /// `direction` 为 "recv"（接收）或 "send"（发送）。
     UploadProgress {
@@ -374,6 +385,7 @@ pub const EVENT_PAYLOAD_CONTRACT: &[EventContractEntry] = &[
     ),
     ("prepareUploadAborted", Some(&["sessionId"])),
     ("cancelReceived", Some(&["ip", "sessionId"])),
+    ("sendPrepareAccepted", Some(&["sendKey", "sessionId"])),
     (
         "uploadProgress",
         Some(&["sessionId", "fileId", "direction", "progress", "speed"]),
@@ -499,6 +511,10 @@ mod tests {
             },
             BridgeEvent::CancelReceived {
                 ip: "192.168.1.5".into(),
+                session_id: "s".into(),
+            },
+            BridgeEvent::SendPrepareAccepted {
+                send_key: "sk".into(),
                 session_id: "s".into(),
             },
             BridgeEvent::SessionEnd {
@@ -741,6 +757,10 @@ mod tests {
             },
             BridgeEvent::CancelReceived {
                 ip: "192.168.1.5".into(),
+                session_id: "s".into(),
+            },
+            BridgeEvent::SendPrepareAccepted {
+                send_key: "sk".into(),
                 session_id: "s".into(),
             },
             BridgeEvent::UploadProgress {

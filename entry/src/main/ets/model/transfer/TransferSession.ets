@@ -264,6 +264,9 @@ export class TransferSession {
   @Trace prepTotalBytes: number = 0
   // 离散阶段口径的文案（无字节进度的协议使用；以资源承载以便随语言切换）
   @Trace stageText: ResourceStr = ''
+  // 对端已确认接收（发送侧 prepare-upload 成功返回，或协议阶段进入实际传输）：
+  // 用于展示状态在首个字节进度之前即从待确认切换为传输中；仅内存态，不随历史归档持久化
+  @Trace peerAccepted: boolean = false
   @Trace errorMessage: string = ''
   // 协议/链路错误码（无法取得时为空串）
   @Trace errorCode: string = ''
@@ -398,4 +401,30 @@ export function resolveSessionActions(stage: SessionStage,
     canDecline: awaiting,
     canCancel: !isTerminalStage(stage) && capabilities.canCancel
   };
+}
+
+/**
+ * 展示用状态（纯函数）：本地发起的外发会话在尚未获得对端确认、无任何传输进度时
+ * （`peerAccepted` 为假且 `transferStartedAt` / `bytesSent` 均为 0），按「待确认」展示；
+ * 其余情况返回会话实际阶段。
+ * - 对端确认由发送侧 prepare-upload 成功事件写入 `peerAccepted`（确认瞬间即切换为传输中）；
+ *   字节进度作为兜底，不依赖事件必达；
+ * - 准备态（校验和计算）不属于等待对端确认，按实际阶段展示；
+ * - 仅影响展示口径，不改变动作判定（取消仍按 active + canCancel 分发）。
+ */
+export function displayStageOf(session: TransferSession): SessionStage {
+  if (session.stage !== SessionStage.active) {
+    return session.stage;
+  }
+  if (session.dataFlow !== SessionDataFlow.outbound ||
+    session.initiatedBy !== SessionInitiator.local) {
+    return session.stage;
+  }
+  if (isPreparing(session)) {
+    return session.stage;
+  }
+  if (session.peerAccepted || session.transferStartedAt > 0 || session.bytesSent > 0) {
+    return session.stage;
+  }
+  return SessionStage.awaitingConfirmation;
 }

@@ -1,6 +1,6 @@
 //! 服务器 / 传输决策 NAPI 入口（设备对设备 v2；网页走独立 `web` 服务）。
 //!
-//! 保持与旧 napi_entry.rs 相同的函数签名（ArkTS 侧调用不变）。
+//! NAPI 导出签名与 ArkTS 侧 `NativeBridge` 调用约定保持一致。
 
 use crate::bridge::lock;
 use napi_derive_ohos::napi;
@@ -58,7 +58,7 @@ pub fn respond_transfer(
     Ok(())
 }
 
-/// 预注册接收文件的直写目标 fd（ArkTS 在 respondTransfer 前逐文件调用）。
+/// 预注册接收目标（fd 或路径；ArkTS 在 respondTransfer 前逐文件调用）。
 #[napi]
 pub fn register_recv_file_fd(
     session_id: String,
@@ -72,7 +72,7 @@ pub fn register_recv_file_fd(
     Ok(())
 }
 
-/// 丢弃某会话已注册但未开始上传的直写 fd（respond 失败/回滚时调用，关闭 fd）。
+/// 丢弃某会话已注册但未开始上传的接收目标 fd（respond 失败/回滚时调用，关闭 fd）。
 #[napi]
 pub fn discard_recv_file_fds(session_id: String) -> Result<()> {
     let state = NapiEnv::global().state;

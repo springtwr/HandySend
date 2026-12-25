@@ -2,7 +2,7 @@
 //!
 //! 覆盖：
 //! - 应用层消息构造/解析、sendRequest JSON、status 分类（纯函数）；
-//! - 发送端流式写出 ZIP（Stored、fd 直读（path 回退））→ 接收端流式解析/落盘的往返与条目元数据；
+//! - 发送端流式写出 ZIP（Deflated、fd 直读（path 回退））→ 接收端流式解析/落盘的往返与条目元数据；
 //! - 接收端 Rust 主导下载（HTTPS + 跳过证书校验）端到端往返；
 //! - 服务器生命周期（`start_server` 绑定端口、不预打包，`stop_server` 清理）；起服失败路径 fd 收尾；
 //! - 发送端 WS 会话终止：以**连接终止**结束会话（不发 WebSocket 关闭帧）、结束类指示在终止前
@@ -602,6 +602,7 @@ async fn peer_download_abort_terminates_sender_ws() {
         peer_frames: std::sync::atomic::AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     });
 
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
@@ -697,6 +698,7 @@ fn close_test_context(
         peer_frames: std::sync::atomic::AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     });
     (ctx, phase_tx)
 }

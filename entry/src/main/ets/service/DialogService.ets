@@ -19,11 +19,23 @@ import { ComponentContent, PromptAction, promptAction } from '@kit.ArkUI';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
+import { DIALOG_WIDTH_COMPACT_VP, DIALOG_WIDTH_STANDARD_VP } from '../common/PopupLayout';
+import { announceForAccessibility, announceResource } from '../utils/AccessibilityUtil';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:DialogService', '弹窗');
 
 export class DialogService {
   private static ctx: UIContext | null = null;
+  // PIN 错误提示延后播报定时器：弹窗取消/关闭/重开时清理，避免播报过期错误
+  private static pinErrorTimer: number = -1;
+
+  private static clearPinErrorTimer(): void {
+    if (DialogService.pinErrorTimer >= 0) {
+      clearTimeout(DialogService.pinErrorTimer);
+      DialogService.pinErrorTimer = -1;
+    }
+  }
 
   static init(uiContext: UIContext): void {
     DialogService.ctx = uiContext;
@@ -62,12 +74,14 @@ export class DialogService {
   // 取消语义：取消按钮回调空串；同时注册 onWillDismiss——用户点击弹窗外空白/系统返回键等
   // 交互式关闭时也回调空串再关闭，保证发送流程的 PIN 等待方始终能收到结果，不会挂起。
   static showPinDialog(deviceName: string, errorHint: string, callback: (pin: string) => void): void {
+    DialogService.clearPinErrorTimer();
     let settled: boolean = false;
     let settleOnce = (pin: string): void => {
       if (settled) {
         return;
       }
       settled = true;
+      DialogService.clearPinErrorTimer();
       callback(pin);
     };
     let params = new PinParams(deviceName, errorHint, settleOnce);
@@ -83,6 +97,14 @@ export class DialogService {
     // 打开失败（UIContext 未就绪）时按取消语义回调，保证 PIN 等待方不挂起
     if (!opened) {
       settleOnce('');
+    } else if (errorHint.length > 0) {
+      // 延后播报，避免与标题/输入框默认焦点朗读抢占；输入框同时以 accessibilityDescription 携带错误原因
+      DialogService.pinErrorTimer = setTimeout(() => {
+        DialogService.pinErrorTimer = -1;
+        if (!settled) {
+          announceForAccessibility(errorHint);
+        }
+      }, 350);
     }
   }
 
@@ -207,6 +229,9 @@ export class DialogService {
       return;
     }
     promptAction.showToast({ message: message, duration: duration, alignment: Alignment.Center });
+    if (DialogService.ctx !== null) {
+      announceResource(DialogService.ctx, message);
+    }
   }
 
   // ── 通用关闭方法: 使用存储在 params 中的 contentNode 关闭弹窗 ──
@@ -282,28 +307,32 @@ class ProtocolDisableConfirmParams extends DialogBaseParams {
 function buildPinDialog(params: PinParams) {
   Column() {
     Text($r('app.string.pin_dialog_title'))
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.sm })
+      .accessibilityDefaultFocus(true)
       .id('pin_dialog_title')
     Text(params.deviceName)
-      .fontSize(DesignTokens.font.subtitleM)
+      .fontSize(DesignTokens.regularFont.subtitleM)
       .fontColor($r('app.color.text_secondary'))
-      .maxLines(1)
+      .maxLines(2)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .margin({ bottom: DesignTokens.space.md })
       .id('pin_dialog_device')
     if (params.errorHint.length > 0) {
       Text(params.errorHint)
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.danger_red'))
+        .fontSize(DesignTokens.regularFont.bodyS)
+        .fontColor($r('app.color.danger_text'))
         .margin({ bottom: DesignTokens.space.sm })
         .id('pin_dialog_error_hint')
     }
     TextInput({ placeholder: $r('app.string.pin_dialog_placeholder') })
       .type(InputType.Password)
       .borderRadius(DesignTokens.radius.max)
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
       .margin({ bottom: DesignTokens.space.md })
+      .accessibilityText($r('app.string.a11y_input_pin'))
+      .accessibilityDescription(params.errorHint.length > 0 ? params.errorHint : '')
       .id('pin_input')
       .defaultFocus(true)
       .enableKeyboardOnFocus(true)
@@ -314,7 +343,9 @@ function buildPinDialog(params: PinParams) {
       // 次要操作按钮采用无填充样式（ButtonStyleMode.NORMAL），底色即所在卡片背景
       Button($r('app.string.dialog_cancel'))
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
         .buttonStyle(ButtonStyleMode.NORMAL)
@@ -326,7 +357,9 @@ function buildPinDialog(params: PinParams) {
         .id('pin_dialog_cancel_btn')
       Button($r('app.string.dialog_confirm'))
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .onClick(() => {
@@ -341,8 +374,8 @@ function buildPinDialog(params: PinParams) {
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽 < 480vp 不受影响）
-  .constraintSize({ maxWidth: 480 })
+  // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽不受影响）
+  .constraintSize({ maxWidth: DIALOG_WIDTH_STANDARD_VP })
 }
 
 // ── 关闭二次确认弹窗（PC/2in1 有进行中传输时） ──
@@ -352,15 +385,18 @@ function buildPinDialog(params: PinParams) {
 function buildCloseConfirmDialog(params: CloseConfirmParams) {
   Column() {
     Text($r('app.string.close_confirm_title'))
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.lg })
+      .accessibilityDefaultFocus(true)
       .id('close_confirm_title')
     Row({ space: DesignTokens.space.sm }) {
       // 次要操作按钮采用无填充样式（ButtonStyleMode.NORMAL），底色即所在卡片背景
       Button($r('app.string.close_confirm_exit'))
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
         .buttonStyle(ButtonStyleMode.NORMAL)
@@ -371,7 +407,9 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
         .id('close_confirm_exit_btn')
       Button($r('app.string.close_confirm_continue'))
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .onClick(() => {
@@ -386,7 +424,7 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  .constraintSize({ maxWidth: 480 })
+  .constraintSize({ maxWidth: DIALOG_WIDTH_COMPACT_VP })
 }
 
 // ── 协议总开关关闭二次确认弹窗 ──
@@ -396,12 +434,13 @@ function buildCloseConfirmDialog(params: CloseConfirmParams) {
 function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams) {
   Column() {
     Text(params.titleText)
-      .fontSize(DesignTokens.font.subtitleL)
+      .fontSize(DesignTokens.regularFont.subtitleL)
       .fontWeight(FontWeight.Bold)
       .margin({ bottom: DesignTokens.space.md })
+      .accessibilityDefaultFocus(true)
       .id('protocol_disable_confirm_title')
     Text(params.messageText)
-      .fontSize(DesignTokens.font.bodyM)
+      .fontSize(DesignTokens.regularFont.bodyM)
       .fontColor($r('app.color.text_secondary'))
       .margin({ bottom: DesignTokens.space.lg })
       .id('protocol_disable_confirm_message')
@@ -409,7 +448,9 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
       // 次要操作按钮采用无填充样式（ButtonStyleMode.NORMAL），底色即所在卡片背景
       Button(params.cancelLabel)
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .fontColor($r('app.color.text_primary'))
         .buttonStyle(ButtonStyleMode.NORMAL)
@@ -420,7 +461,9 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
         .id('protocol_disable_confirm_cancel_btn')
       Button(params.confirmLabel)
         .layoutWeight(1)
-        .height(DesignTokens.size.thumbSm)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+        .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
         .borderRadius(DesignTokens.radius.max)
         .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .onClick(() => {
@@ -435,5 +478,5 @@ function buildProtocolDisableConfirmDialog(params: ProtocolDisableConfirmParams)
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  .constraintSize({ maxWidth: 480 })
+  .constraintSize({ maxWidth: DIALOG_WIDTH_COMPACT_VP })
 }

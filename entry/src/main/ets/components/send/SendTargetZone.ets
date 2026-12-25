@@ -9,6 +9,7 @@
 import { TabSegmentButtonV2, SegmentButtonV2Items, SegmentButtonV2ItemOptions } from '@kit.ArkUI';
 import { Want } from '@kit.AbilityKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { LogDomains } from '../../common/LogDomains';
 import { EmptyState } from '../EmptyState';
 import { DeviceSourceDescriptor } from '../../model/transfer/Registries';
@@ -17,16 +18,28 @@ import { filterEnabledDeviceSources, listSources } from '../../service/transfer/
 import { LOCALSEND_DOWNLOAD_LINKS } from '../../service/transfer/DefaultRegistrations';
 import { getAppContext } from '../../service/repository/AppCore';
 import { getLogger } from '../../utils/Logger';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 import { SendViewModel } from '../../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../../viewmodel/DeviceItemViewModel';
 import { DeviceListItem } from '../../views/DeviceListItem';
 import { SendMethodZone } from './SendMethodZone';
+import { deviceGridColumnCount } from '../../model/SendPageLayout';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendTargetZone', '发送目标');
 
 @ComponentV2
 export struct SendTargetZone {
   @Require @Param viewModel: SendViewModel
+  // 宽屏两栏工作台右栏形态：区标题外置、设备区固定单列并在栏内独立滚动
+  @Param wideLayout: boolean = false
+  // 宽屏 0 文件落地形态：占满内容宽度、设备网格多列、空态按内容收高
+  @Param wideLanding: boolean = false
+  // 内容区实际可用宽度（vp）：设备网格按内容宽度与最小卡片宽计算列数
+  @Param contentWidthVp: number = 0
   @Event onSend: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
   }
   @Event onInfo: (device: DiscoveredDevice) => void = (_device: DiscoveredDevice) => {
@@ -49,7 +62,7 @@ export struct SendTargetZone {
   // 已构建选项对应的来源键签名（变化时才重建集合）
   private sourceKeySignature: string = ''
   // 当前可见来源集合（响应式镜像）：来源键集合变化时整体替换。
-  // 副标题、空态文案与标签栏显隐都按可见来源派生；若每次渲染都读协议开关的实时值，
+  // 空态文案与标签栏显隐都按可见来源派生；若每次渲染都读协议开关的实时值，
   // ArkUI 无法感知开关变化，开关重开后仍可能保留上一来源的文案。
   @Local private visibleSourcesValue: Array<DeviceSourceDescriptor> = []
 
@@ -77,7 +90,7 @@ export struct SendTargetZone {
       return;
     }
     this.sourceKeySignature = signature;
-    // 先替换可见来源镜像，使副标题/空态文案在开关变化后随新集合重新求值
+    // 先替换可见来源镜像，使空态文案在开关变化后随新集合重新求值
     this.visibleSourcesValue = sources;
     let options: Array<SegmentButtonV2ItemOptions> = [];
     for (let i = 0; i < sources.length; i++) {
@@ -172,23 +185,13 @@ export struct SendTargetZone {
     return sources.length === 0 || (sources.length >= 2 && !this.hasAnyDevice());
   }
 
-  /** 副标题：有设备时随当前来源切换；回退总空态时用总空态文案。 */
-  private currentSubtitle(): ResourceStr {
-    if (this.showCombinedEmptyState()) {
-      return $r('app.string.send_no_source_subtitle');
-    }
-    let descriptor = this.currentSource();
-    return descriptor !== undefined ? descriptor.subtitle : $r('app.string.send_no_source_subtitle');
-  }
-
-  /** 空态文案：来源描述符提供，缺失时回退默认空态。 */
+  /** 空态主文案：来源描述符提供，缺失时回退默认空态。 */
   private emptyText(): ResourceStr {
     let descriptor = this.currentSource();
     if (descriptor === undefined) {
       return $r('app.string.no_devices_found');
     }
-    return descriptor.emptyState.dynamicText !== undefined ? descriptor.emptyState.dynamicText() :
-      descriptor.emptyState.text;
+    return descriptor.emptyState.text;
   }
 
   /** 空态条件化引导是否展示。 */
@@ -199,23 +202,24 @@ export struct SendTargetZone {
 
   private emptyHint(): ResourceStr {
     let descriptor = this.currentSource();
-    return descriptor !== undefined ? descriptor.emptyState.hint : '';
+    if (descriptor === undefined) {
+      return '';
+    }
+    return descriptor.emptyState.dynamicHint !== undefined ?
+      descriptor.emptyState.dynamicHint() : descriptor.emptyState.hint;
   }
 
-  /** 空态附带的地址入口：总空态固定给 LocalSend 下载地址，来源空态取描述符配置。 */
+  /** 空态附带的地址入口：总空态仅在已启用设备来源（多来源全空）时给 LocalSend 下载；来源空态取描述符配置。 */
   private emptyLinks(): Array<EmptyStateLink> | undefined {
     if (this.showCombinedEmptyState()) {
-      return LOCALSEND_DOWNLOAD_LINKS;
+      return this.visibleSources().length > 0 ? LOCALSEND_DOWNLOAD_LINKS : undefined;
     }
     let descriptor = this.currentSource();
     return descriptor !== undefined ? descriptor.emptyState.links : undefined;
   }
 
-  /** 地址区上方的说明文案（与 emptyLinks 同口径）：总空态先提示互传联盟，再提示安装 LocalSend。 */
+  /** 地址区上方的说明文案：来源描述符提供。 */
   private emptyLinksHint(): ResourceStr | undefined {
-    if (this.showCombinedEmptyState()) {
-      return $r('app.string.send_no_source_links_hint');
-    }
     let descriptor = this.currentSource();
     return descriptor !== undefined ? descriptor.emptyState.linksHint : undefined;
   }
@@ -256,18 +260,27 @@ export struct SendTargetZone {
       .id('send_source_tabs')
   }
 
+  /** 设备网格列数：工作台右栏固定单列；其余按内容宽度与最小卡片宽计算（宽度未测得时按单列兜底）。 */
+  private deviceColumns(): number {
+    if (this.wideLayout && !this.wideLanding) {
+      return 1;
+    }
+    let columns: number = deviceGridColumnCount(this.contentWidthVp);
+    return columns > 0 ? columns : 1;
+  }
+
   @Builder
   deviceGrid() {
     GridRow({
+      // 宽屏工作台右栏固定单列通栏卡片；窄屏与宽屏落地页按内容宽度取 1 / 2 / 3 列
       columns: {
-        xs: 1,
-        sm: 1,
-        md: 1,
-        lg: 2,
-        xl: 3
+        xs: this.deviceColumns(),
+        sm: this.deviceColumns(),
+        md: this.deviceColumns(),
+        lg: this.deviceColumns(),
+        xl: this.deviceColumns()
       },
       gutter: { x: DesignTokens.space.inner, y: DesignTokens.space.inner },
-      // 列数按窗口宽度（默认参照）决定：单栏内容区宽度随窗口变化，按容器尺寸判定会低估列数
       breakpoints: {
         value: ['320vp', '600vp', '840vp', '1440vp']
       }
@@ -306,13 +319,16 @@ export struct SendTargetZone {
       // 网页传输不依赖设备发现，始终给出入口——总开关关闭时进入页面即可开启
       EmptyState({
         mainText: $r('app.string.send_no_source_title'),
+        // 已启用设备来源全空：列出本机与两类设备的可能原因；
+        // 无任何已启用设备来源：仅指引开启 LocalSend 或互传联盟，与顶部禁用提示同义/互补
+        hintText: this.visibleSources().length > 0 ?
+          $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
         actionText: $r('app.string.discovery_source_web'),
         actionIcon: $r('sys.symbol.worldclock'),
         onAction: () => {
           this.onOpenWeb();
         },
         links: this.emptyLinks(),
-        linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
           this.openEmptyStateLink(url);
         },
@@ -320,11 +336,9 @@ export struct SendTargetZone {
       })
         .id('send_no_source')
     } else {
-      // 条件引导提示沿用警示语义色
       EmptyState({
         mainText: this.emptyText(),
         hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
-        hintColor: $r('app.color.warning_orange'),
         links: this.emptyLinks(),
         linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
@@ -336,6 +350,59 @@ export struct SendTargetZone {
     }
   }
 
+  /**
+   * 宽屏设备区空态：整栏用同款卡片表面承接并垂直居中，避免右栏出现大片无边界空白。
+   * 卡片外壳由本组件绘制，EmptyState 关闭自身卡片（useCard:false）并占满高度居中。
+   */
+  @Builder
+  wideEmptyCard() {
+    Column() {
+      if (this.showCombinedEmptyState()) {
+        EmptyState({
+          mainText: $r('app.string.send_no_source_title'),
+          hintText: this.visibleSources().length > 0 ?
+            $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
+          actionText: $r('app.string.discovery_source_web'),
+          actionIcon: $r('sys.symbol.worldclock'),
+          onAction: () => {
+            this.onOpenWeb();
+          },
+          links: this.emptyLinks(),
+          onLinkClick: (url: string) => {
+            this.openEmptyStateLink(url);
+          },
+          useCard: false,
+          fillHeight: true
+        })
+          .id('send_no_source_wide')
+      } else {
+        EmptyState({
+          mainText: this.emptyText(),
+          hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
+          links: this.emptyLinks(),
+          linksHint: this.emptyLinksHint(),
+          onLinkClick: (url: string) => {
+            this.openEmptyStateLink(url);
+          },
+          useCard: false,
+          fillHeight: true
+        })
+          .id('send_no_devices_wide')
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: DesignTokens.space.md,
+      right: DesignTokens.space.md,
+      top: DesignTokens.space.lg,
+      bottom: DesignTokens.space.lg
+    })
+    .borderRadius(DesignTokens.radius.lg)
+    .backgroundColor($r('app.color.card_background'))
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+  }
+
   @Builder
   deviceSection() {
     if (this.showCombinedEmptyState() || this.currentDeviceItems().length === 0) {
@@ -345,6 +412,10 @@ export struct SendTargetZone {
     }
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       // ── 目标区标题行（自定义区标题 + 方式区图标菜单 + 刷新） ──
@@ -354,10 +425,6 @@ export struct SendTargetZone {
             .fontSize(DesignTokens.font.titleS)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text(this.currentSubtitle())
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .margin({ top: DesignTokens.space.tiny })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -377,21 +444,31 @@ export struct SendTargetZone {
           LoadingProgress()
             .width(24)
             .height(24)
-            .color($r('app.color.accent_blue'))
+            .color($r('app.color.brand_solid'))
             .responseRegion({
               x: -12,
               y: -12,
               width: 48,
               height: 48
             })
-            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText($r('app.string.a11y_scanning_refresh'))
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_refresh_loading', (): void => {
+                this.onRefresh();
+              });
+            })
             .onClick(() => {
               this.onRefresh();
             })
+            .focusable(true)
             .id('send_refresh_loading')
         } else {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-            .fontSize(DesignTokens.font.titleM)
+            .fontSize(DesignTokens.size.iconSm)
+            .minFontScale(1)
+            .maxFontScale(1)
             .fontColor([$r('app.color.text_primary')])
             .rotate({ angle: this.viewModel.refreshAngle })
             .responseRegion({
@@ -400,10 +477,18 @@ export struct SendTargetZone {
               width: 48,
               height: 48
             })
-            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText($r('app.string.a11y_refresh_devices'))
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_refresh_btn', (): void => {
+                this.onRefresh();
+              });
+            })
             .onClick(() => {
               this.onRefresh();
             })
+            .focusable(true)
             .id('send_refresh_btn')
         }
       }
@@ -416,16 +501,42 @@ export struct SendTargetZone {
         this.sourceTabs()
       }
 
-      // ── 设备列表：条目自身为独立卡片，外层不再套大卡片；与上方标题/标签留出间距 ──
-      Column() {
-        this.deviceSection()
+      // ── 设备区：窄屏随页面滚动；宽屏工作台右栏独立滚动（整栏空态卡）；宽屏落地页随页面滚动、设备多列 ──
+      if (this.wideLayout && !this.wideLanding) {
+        Column() {
+          if (this.showCombinedEmptyState() || this.currentDeviceItems().length === 0) {
+            this.wideEmptyCard()
+          } else {
+            Scroll() {
+              Column() {
+                this.deviceGrid()
+              }
+              .width('100%')
+              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.md })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .align(Alignment.Top)
+            .scrollable(ScrollDirection.Vertical)
+            .scrollBar(getPageScrollBarState())
+            .edgeEffect(EdgeEffect.Spring)
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .margin({ top: DesignTokens.space.sm })
+      } else {
+        Column() {
+          this.deviceSection()
+        }
+        .width('100%')
+        .margin({ top: DesignTokens.space.sm })
       }
-      .width('100%')
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
+    .height(this.wideLayout && !this.wideLanding ? '100%' : 'auto')
     .alignItems(HorizontalAlign.Start)
-    .margin({ top: DesignTokens.space.lg })
+    .margin({ top: this.wideLayout && !this.wideLanding ? 0 : DesignTokens.space.lg })
     .id('send_target_zone')
   }
 }

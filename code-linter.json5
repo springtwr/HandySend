@@ -41,6 +41,36 @@
     "@security/no-unsafe-rsa-key": "error",
     "@security/no-unsafe-dsa-key": "error",
     "@security/no-unsafe-dh-key": "error",
-    "@security/no-unsafe-3des": "error"
-  }
+    "@security/no-unsafe-3des": "error",
+    // 无障碍语义、重复焦点与类型冗余检查：先用 warn 暴露问题，逐条修复或登记豁免
+    "@correctness/accessibility-label-check": "warn",
+    "@correctness/accessibility-focus-redundancy-check": "warn",
+    "@correctness/accessibility-type-redundancy-check": "warn"
+  },
+  // 以下文件对对应规则的告警均属场景树重复归属、bindSheet 内容归属或有意嵌套操作，
+  // 仅对这些文件定向关闭对应规则；其它文件及源组件新增问题仍由规则检查
+  // 文件级 override 对应关系如下，以下文件出现同类无障碍问题时 lint 不自动报告，
+  // 修改对应文件时需人工复查，待工具修复场景树归属后再收紧：
+  // - SendContent.ets、MainTabFloating.ets：关闭 @correctness/accessibility-label-check
+  // - PortalPage.ets、NetworkSettingsSection.ets：关闭 @correctness/accessibility-focus-redundancy-check
+  "overrides": [
+    {
+      "files": [
+        "entry/src/main/ets/components/SendContent.ets",
+        "entry/src/main/ets/pages/MainTabFloating.ets"
+      ],
+      "rules": {
+        "@correctness/accessibility-label-check": "off"
+      }
+    },
+    {
+      "files": [
+        "entry/src/main/ets/pages/PortalPage.ets",
+        "entry/src/main/ets/views/settings/NetworkSettingsSection.ets"
+      ],
+      "rules": {
+        "@correctness/accessibility-focus-redundancy-check": "off"
+      }
+    }
+  ]
 }

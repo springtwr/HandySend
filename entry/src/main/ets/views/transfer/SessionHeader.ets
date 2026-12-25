@@ -7,14 +7,23 @@
  * 设备指纹默认单行缩略，点击后弹出完整指纹。
  */
 
-import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction } from '@kit.ArkUI';
+import { AdvancedDialogV2Button, CustomContentDialogV2, promptAction, uiObserver, window } from '@kit.ArkUI';
 import { DesignTokens } from '../../common/DesignTokens';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../../common/PopupLayout';
 import { SessionDisplayDescriptor, SessionStage } from '../../model/transfer/TransferSession';
 import { getPeerDeviceIconResource } from '../../utils/DeviceIconUtil';
 import { hasDisplayText } from '../../service/transfer/adapters/SessionAdapter';
 import { abbreviateMiddle } from '../../utils/FormatUtil';
 import { SessionStatusBadge } from './SessionStatusBadge';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { getStringSync } from '../../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  a11yVerticalTouchRegion,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 
 // 指纹缩略保留的首/尾字符数（中间以省略号连接，避免仅末尾截断丢失尾段信息）
 const FINGERPRINT_HEAD_LEN: number = 11;
@@ -22,6 +31,8 @@ const FINGERPRINT_TAIL_LEN: number = 8;
 
 @ComponentV2
 export struct SessionHeader {
+  @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param display: SessionDisplayDescriptor
   @Require @Param stage: SessionStage
   @Param stageText: ResourceStr = ''
@@ -31,10 +42,13 @@ export struct SessionHeader {
   @Param peerFingerprint: string = ''
   // 指纹弹窗内容区可用宽度（vp，由内容文本 onAreaChange 获取，用于判定单行/多行对齐）
   @Local fingerprintContentWidth: number = 0
+  // 指纹行实测高度（vp）：热区借助上下留白对称扩展
+  @Local private fingerprintRowHeight: number = 0
   private fingerprintDialogId: number = -1
   // 新传输直达详情前的弹层收起：关闭本组件打开的指纹弹窗
   private overlayCloseCallback: () => void = (): void => {
     this.closeFingerprintDialog();
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -42,6 +56,7 @@ export struct SessionHeader {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
   }
 
@@ -49,9 +64,9 @@ export struct SessionHeader {
   @Builder
   badge(text: ResourceStr) {
     Text(text)
-      .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.ip_blue_text'))
-      .backgroundColor($r('app.color.accent_blue_bg'))
+      .fontSize(DesignTokens.regularFont.bodyS)
+      .fontColor($r('app.color.brand_text'))
+      .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,
@@ -98,6 +113,21 @@ export struct SessionHeader {
       $r('app.string.device_fingerprint_label');
   }
 
+  /** 指纹行无障碍名称：标识类型 + 缩略指纹值 + 查看完整指纹动作。 */
+  private fingerprintRowLabel(): string {
+    let abbrev: string = abbreviateMiddle(this.peerFingerprint, FINGERPRINT_HEAD_LEN, FINGERPRINT_TAIL_LEN);
+    let label: ResourceStr = this.identifierLabel();
+    let labelText: string = '';
+    if (typeof label === 'string') {
+      labelText = label;
+    } else {
+      labelText = getStringSync(this.getUIContext(), label);
+    }
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_fingerprint_row'))
+      .replace('%s', labelText)
+      .replace('%s', abbrev);
+  }
+
   /** 完整设备指纹弹窗（自定义内容区，文本可长按自由选择复制）。 */
   @Builder
   fingerprintDialog() {
@@ -115,7 +145,10 @@ export struct SessionHeader {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 完整设备指纹弹窗内容区：长按可选中的完整指纹文本（单行居中、多行左对齐）。 */
@@ -123,7 +156,7 @@ export struct SessionHeader {
   fingerprintDialogContent() {
     Text(this.peerFingerprint)
       .width('100%')
-      .fontSize(DesignTokens.font.bodyM)
+      .fontSize(DesignTokens.regularFont.bodyM)
       .fontColor($r('app.color.text_primary'))
       .textAlign(this.fingerprintDialogTextAlign())
       .wordBreak(WordBreak.BREAK_ALL)
@@ -143,7 +176,7 @@ export struct SessionHeader {
     }
     let singleLineWidthPx: number = this.getUIContext().getMeasureUtils().measureText({
       textContent: this.peerFingerprint,
-      fontSize: DesignTokens.font.bodyM
+      fontSize: DesignTokens.regularFont.bodyM
     });
     let availableWidthPx: number = this.getUIContext().vp2px(this.fingerprintContentWidth);
     return singleLineWidthPx <= availableWidthPx ? TextAlign.Center : TextAlign.Start;
@@ -152,13 +185,14 @@ export struct SessionHeader {
   build() {
     Row({ space: DesignTokens.space.sm }) {
       Image(getPeerDeviceIconResource(this.display.deviceType, this.display.mtaBrandId))
+        .accessibilityLevel('no')
         .width(DesignTokens.size.iconLg)
         .height(DesignTokens.size.iconLg)
         .fillColor($r('app.color.text_primary'))
 
       Column() {
         Text(hasDisplayText(this.display.peerTitle) ? this.display.peerTitle : '--')
-          .fontSize(DesignTokens.font.subtitleM)
+          .fontSize(DesignTokens.regularFont.subtitleM)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
@@ -181,10 +215,10 @@ export struct SessionHeader {
         if (this.peerFingerprint.length > 0) {
           Row({ space: DesignTokens.space.tiny }) {
             Text(this.identifierLabel())
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_tertiary'))
             Text(abbreviateMiddle(this.peerFingerprint, FINGERPRINT_HEAD_LEN, FINGERPRINT_TAIL_LEN))
-              .fontSize(DesignTokens.font.captionM)
+              .fontSize(DesignTokens.regularFont.captionM)
               .fontColor($r('app.color.text_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -193,10 +227,25 @@ export struct SessionHeader {
           .width('100%')
           .margin({ top: DesignTokens.space.tiny })
           .alignItems(VerticalAlign.Center)
+          .responseRegion(a11yVerticalTouchRegion(this.fingerprintRowHeight, 36))
+          .onAreaChange((_oldValue: Area, newValue: Area) => {
+            if (typeof newValue.height === 'number' && this.fingerprintRowHeight !== newValue.height) {
+              this.fingerprintRowHeight = newValue.height;
+            }
+          })
           .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.fingerprintRowLabel())
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'session_detail_header', (): void => {
+              this.showFullFingerprint();
+            });
+          })
           .onClick(() => {
             this.showFullFingerprint();
           })
+          .focusable(true)
         }
       }
       .layoutWeight(1)

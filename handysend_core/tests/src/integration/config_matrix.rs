@@ -1,5 +1,6 @@
-//! 配置矩阵测试——验证设置开关（HTTPS/PIN/校验和）与发送模式（多接收者/
-//! Web Share）下的传输成败，覆盖 happy path 之外的参数化行为。
+//! 配置矩阵测试——验证设置开关（HTTPS/PIN/校验和）与发送模式下的传输成败，
+//! 覆盖多接收者/多文件、失败回退、文本消息仅预览（204）、进度、取消、
+//! 协议安全边界等 happy path 之外的参数化行为。
 //!
 //! 与 server_flow.rs（链路畅通）互补：本文件专注"开关打开/关闭后成败语义"。
 
@@ -149,8 +150,9 @@ async fn prepare_in_background_and_accept(
     file_id: &str,
     files: &[FileDto],
     pin: Option<&str>,
+    target_dir: Option<&std::path::Path>,
 ) -> (LsHttpClientV2, String, String) {
-    let (cert, key, _fp) = identity_materials(state);
+    let (cert, key, fp) = identity_materials(state);
     let client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10)))
         .expect("客户端创建失败");
     let prepare_client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10)))
@@ -158,15 +160,21 @@ async fn prepare_in_background_and_accept(
     // 克隆进后台 task（spawn 要求 'static）
     let files_owned: Vec<FileDto> = files.to_vec();
     let pin_owned: Option<String> = pin.map(|s| s.to_string());
+    let is_https = protocol == ProtocolType::Https;
 
     let prepare_task = tokio::spawn(async move {
+        let mut request = prepare_upload_request(&files_owned);
+        // TLS 下声明的指纹必须与客户端证书一致
+        if is_https {
+            request.info.fingerprint = fp;
+        }
         prepare_client
             .prepare_upload(
                 protocol,
                 "127.0.0.1",
                 port,
                 None,
-                prepare_upload_request(&files_owned),
+                request,
                 pin_owned.as_deref(),
                 tokio_util::sync::CancellationToken::new(),
             )
@@ -180,6 +188,11 @@ async fn prepare_in_background_and_accept(
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    if let Some(dir) = target_dir {
+        for file in files {
+            super::register_recv_target(state, &session_id, &file.id, &dir.join(&file.file_name));
+        }
+    }
     server::accept_transfer(state, &session_id, &[file_id.to_string()])
         .expect("accept_transfer 失败");
 
@@ -235,6 +248,7 @@ async fn test_https_transfer_succeeds() {
         "f-https",
         &files,
         None,
+        Some(std::path::Path::new(&save_dir)),
     )
     .await;
 
@@ -249,6 +263,12 @@ async fn test_https_transfer_succeeds() {
     )
     .await
     .expect("HTTPS 上传应成功");
+
+    let saved_path = std::path::Path::new(&save_dir).join("https.txt");
+    assert_eq!(
+        std::fs::read(&saved_path).expect("HTTPS 上传文件应落盘"),
+        content
+    );
 
     let end = wait_for_event(&mut event_rx, |e| {
         matches!(e, BridgeEvent::SessionEnd { .. })
@@ -327,6 +347,7 @@ async fn test_pin_matrix() {
         "f-pin",
         &files,
         Some("1234"),
+        None,
     )
     .await;
     drop(client_ok);
@@ -344,6 +365,7 @@ async fn run_transfer(
     file_name: &str,
     content: &[u8],
     sha256: Option<String>,
+    save_dir: &std::path::Path,
 ) -> Result<(), ClientError> {
     let files = vec![file_dto(file_id, file_name, content.len() as u64, sha256)];
     let (client, session_id, token) = prepare_in_background_and_accept(
@@ -354,6 +376,7 @@ async fn run_transfer(
         file_id,
         &files,
         None,
+        Some(save_dir),
     )
     .await;
     upload_content(
@@ -380,15 +403,10 @@ async fn test_verify_checksums_matrix() {
     // 1) verifyChecksums=true + sha256 与内容一致 → 成功
     let (state1, mut rx1) = new_state_with_event_tx();
     init_identity(&state1, "cs-on");
-    {
-        let mut s = state1.lock().unwrap();
-        s.save_dir = format!("{}/handysend-cs-on/", std::env::temp_dir().display());
-    }
-    std::fs::create_dir_all(format!(
-        "{}/handysend-cs-on/",
-        std::env::temp_dir().display()
-    ))
-    .unwrap();
+    let save_dir1 = format!("{}/handysend-cs-on/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir1);
+    std::fs::create_dir_all(&save_dir1).unwrap();
+    state1.lock().unwrap().save_dir = save_dir1.clone();
     let port1 = server::start_server(state1.clone(), 0, false, true, None, None)
         .await
         .expect("服务器启动失败");
@@ -400,23 +418,24 @@ async fn test_verify_checksums_matrix() {
         "ok.txt",
         &content,
         Some(real_sha.clone()),
+        std::path::Path::new(&save_dir1),
     )
     .await;
     assert!(ok.is_ok(), "开启校验且 sha256 一致时应成功: {:?}", ok.err());
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&save_dir1).join("ok.txt")).unwrap(),
+        content
+    );
     server::stop_server(&state1);
+    let _ = std::fs::remove_dir_all(&save_dir1);
 
     // 2) verifyChecksums=true + sha256 与内容不一致 → 失败（422 Checksum mismatch）
     let (state2, mut rx2) = new_state_with_event_tx();
     init_identity(&state2, "cs-bad");
-    {
-        let mut s = state2.lock().unwrap();
-        s.save_dir = format!("{}/handysend-cs-bad/", std::env::temp_dir().display());
-    }
-    std::fs::create_dir_all(format!(
-        "{}/handysend-cs-bad/",
-        std::env::temp_dir().display()
-    ))
-    .unwrap();
+    let save_dir2 = format!("{}/handysend-cs-bad/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir2);
+    std::fs::create_dir_all(&save_dir2).unwrap();
+    state2.lock().unwrap().save_dir = save_dir2.clone();
     let port2 = server::start_server(state2.clone(), 0, false, true, None, None)
         .await
         .expect("服务器启动失败");
@@ -428,32 +447,249 @@ async fn test_verify_checksums_matrix() {
         "bad.txt",
         &content,
         Some("deadbeef".to_string()),
+        std::path::Path::new(&save_dir2),
     )
     .await;
     assert!(bad.is_err(), "开启校验且 sha256 不一致时应失败: {:?}", bad);
+    assert!(
+        !std::path::Path::new(&save_dir2).join("bad.txt").exists(),
+        "校验和不匹配不得提交最终文件"
+    );
     server::stop_server(&state2);
+    let _ = std::fs::remove_dir_all(&save_dir2);
 
     // 3) verifyChecksums=false + 无 sha256 → 成功
     let (state3, mut rx3) = new_state_with_event_tx();
     init_identity(&state3, "cs-off");
-    {
-        let mut s = state3.lock().unwrap();
-        s.save_dir = format!("{}/handysend-cs-off/", std::env::temp_dir().display());
-    }
-    std::fs::create_dir_all(format!(
-        "{}/handysend-cs-off/",
-        std::env::temp_dir().display()
-    ))
-    .unwrap();
+    let save_dir3 = format!("{}/handysend-cs-off/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir3);
+    std::fs::create_dir_all(&save_dir3).unwrap();
+    state3.lock().unwrap().save_dir = save_dir3.clone();
     let port3 = server::start_server(state3.clone(), 0, false, false, None, None)
         .await
         .expect("服务器启动失败");
     let off = run_transfer(
-        &state3, &mut rx3, port3, "f-cs-off", "off.txt", &content, None,
+        &state3,
+        &mut rx3,
+        port3,
+        "f-cs-off",
+        "off.txt",
+        &content,
+        None,
+        std::path::Path::new(&save_dir3),
     )
     .await;
     assert!(off.is_ok(), "关闭校验且无 sha256 时应成功: {:?}", off.err());
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&save_dir3).join("off.txt")).unwrap(),
+        content
+    );
     server::stop_server(&state3);
+    let _ = std::fs::remove_dir_all(&save_dir3);
+
+    // 4) verifyChecksums=true + 空文件 + 空内容 SHA-256 → 成功
+    let (state4, mut rx4) = new_state_with_event_tx();
+    init_identity(&state4, "cs-empty");
+    let save_dir4 = format!("{}/handysend-cs-empty/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir4);
+    std::fs::create_dir_all(&save_dir4).unwrap();
+    state4.lock().unwrap().save_dir = save_dir4.clone();
+    let port4 = server::start_server(state4.clone(), 0, false, true, None, None)
+        .await
+        .expect("服务器启动失败");
+    let empty_sha = Sha256::digest(b"")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let empty = run_transfer(
+        &state4,
+        &mut rx4,
+        port4,
+        "f-cs-empty",
+        "empty.txt",
+        b"",
+        Some(empty_sha),
+        std::path::Path::new(&save_dir4),
+    )
+    .await;
+    assert!(empty.is_ok(), "空文件校验应成功: {:?}", empty.err());
+    assert_eq!(
+        std::fs::metadata(std::path::Path::new(&save_dir4).join("empty.txt"))
+            .unwrap()
+            .len(),
+        0
+    );
+    server::stop_server(&state4);
+    let _ = std::fs::remove_dir_all(&save_dir4);
+}
+
+// ── 提交（rename）失败：发送方不得收到成功，接收方不得上报 100% ──
+
+#[tokio::test]
+async fn test_rename_failure_reports_error_and_no_completion() {
+    let (state, mut event_rx) = new_state_with_event_tx();
+    init_identity(&state, "rename-fail");
+    let save_dir = format!("{}/handysend-rename-fail/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir);
+    std::fs::create_dir_all(&save_dir).unwrap();
+    state.lock().unwrap().save_dir = save_dir.clone();
+    let port = server::start_server(state.clone(), 0, false, true, None, None)
+        .await
+        .expect("服务器启动失败");
+
+    let content = b"rename failure e2e".to_vec();
+    let files = vec![file_dto("f-ren", "rename.txt", content.len() as u64, None)];
+    let (cert, key, _fp) = identity_materials(&state);
+    let prepare_client =
+        LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10))).unwrap();
+    let files_for_prepare = files.clone();
+    let prepare_task = tokio::spawn(async move {
+        prepare_client
+            .prepare_upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                prepare_upload_request(&files_for_prepare),
+                None,
+                tokio_util::sync::CancellationToken::new(),
+            )
+            .await
+    });
+    let prepare_event = wait_for_event(&mut event_rx, |e| {
+        matches!(e, BridgeEvent::PrepareUpload { .. })
+    })
+    .await;
+    let session_id = match &prepare_event {
+        BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
+        _ => unreachable!(),
+    };
+    let final_path = std::path::Path::new(&save_dir).join("rename.txt");
+    super::register_recv_target(&state, &session_id, "f-ren", &final_path);
+    // 最终路径被非空目录占用：提交 rename 必须失败
+    std::fs::create_dir(&final_path).unwrap();
+    std::fs::write(final_path.join("occupied"), b"x").unwrap();
+    server::accept_transfer(&state, &session_id, &["f-ren".to_string()]).unwrap();
+
+    let result = prepare_task
+        .await
+        .expect("prepare 异常")
+        .expect("prepare 失败");
+    let session_id = result.response.as_ref().unwrap().session_id.clone();
+    let token = result.response.as_ref().unwrap().files["f-ren"].clone();
+    let client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10))).unwrap();
+    let upload_result = upload_content(
+        &client,
+        port,
+        ProtocolType::Http,
+        &session_id,
+        "f-ren",
+        &token,
+        &content,
+    )
+    .await;
+    assert!(
+        upload_result.is_err(),
+        "提交失败时发送方不得收到成功响应: {upload_result:?}"
+    );
+    // 接收方事件流中不得出现 100% 完成事件
+    let mut progressed = Vec::new();
+    while let Ok(event) = event_rx.try_recv() {
+        if let BridgeEvent::UploadProgress { progress, .. } = event {
+            progressed.push(progress);
+        }
+    }
+    assert!(
+        progressed.iter().all(|p| *p < 1.0),
+        "提交失败不得上报 100%: {progressed:?}"
+    );
+    assert!(final_path.is_dir(), "最终路径原目录不应被覆盖");
+    assert_eq!(std::fs::read(final_path.join("occupied")).unwrap(), b"x");
+    let temp_path = handysend_core::bridge::temp_workspace::temp_path_for(
+        &final_path,
+        handysend_core::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+    );
+    assert_eq!(
+        std::fs::read(&temp_path).unwrap(),
+        content,
+        "提交失败时临时文件保留完整内容供上层清理"
+    );
+
+    server::stop_server(&state);
+    let _ = std::fs::remove_dir_all(&save_dir);
+}
+
+// ── 文件元数据时间戳：经 prepare-upload 传递到接收落盘文件 ─────────
+
+#[tokio::test]
+async fn test_receive_preserves_metadata_timestamps() {
+    use localsend::model::transfer::FileMetadata;
+    let (state, mut event_rx) = new_state_with_event_tx();
+    init_identity(&state, "meta-time");
+    let save_dir = format!("{}/handysend-meta-time/", std::env::temp_dir().display());
+    let _ = std::fs::remove_dir_all(&save_dir);
+    std::fs::create_dir_all(&save_dir).unwrap();
+    state.lock().unwrap().save_dir = save_dir.clone();
+    let port = server::start_server(state.clone(), 0, false, true, None, None)
+        .await
+        .expect("服务器启动失败");
+
+    let content = b"metadata payload".to_vec();
+    let mut file = file_dto("f-time", "time.txt", content.len() as u64, None);
+    file.metadata = Some(FileMetadata {
+        modified: Some("2020-09-13T12:26:40Z".to_string()),
+        accessed: Some("2022-04-15T05:20:00Z".to_string()),
+    });
+    let files = vec![file];
+    let (client, session_id, token) = prepare_in_background_and_accept(
+        &state,
+        &mut event_rx,
+        port,
+        ProtocolType::Http,
+        "f-time",
+        &files,
+        None,
+        Some(std::path::Path::new(&save_dir)),
+    )
+    .await;
+    upload_content(
+        &client,
+        port,
+        ProtocolType::Http,
+        &session_id,
+        "f-time",
+        &token,
+        &content,
+    )
+    .await
+    .expect("上传失败");
+    let _ = wait_for_event(&mut event_rx, |e| {
+        matches!(e, BridgeEvent::SessionEnd { .. })
+    })
+    .await;
+
+    let final_path = std::path::Path::new(&save_dir).join("time.txt");
+    let metadata = std::fs::metadata(&final_path).unwrap();
+    let expected_modified = std::time::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    let expected_accessed = std::time::UNIX_EPOCH + Duration::from_secs(1_650_000_000);
+    let diff = |a: std::time::SystemTime, b: std::time::SystemTime| match a.duration_since(b) {
+        Ok(d) => d,
+        Err(e) => e.duration(),
+    };
+    assert!(
+        diff(metadata.modified().unwrap(), expected_modified) <= Duration::from_secs(1),
+        "修改时间应保留: {:?}",
+        metadata.modified()
+    );
+    assert!(
+        diff(metadata.accessed().unwrap(), expected_accessed) <= Duration::from_secs(1),
+        "访问时间应保留: {:?}",
+        metadata.accessed()
+    );
+    assert_eq!(std::fs::read(&final_path).unwrap(), content);
+
+    server::stop_server(&state);
+    let _ = std::fs::remove_dir_all(&save_dir);
 }
 
 // ── 多个接收者模式：并发向多台接收服务器发送，各自验证落盘 ──────
@@ -518,6 +754,8 @@ async fn test_multi_receiver_parallel_send() {
                 BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
                 _ => unreachable!(),
             };
+            let final_path = std::path::Path::new(&save_dir).join(&file_name);
+            super::register_recv_target(&state, &session_id, &file_id, &final_path);
             server::accept_transfer(&state, &session_id, std::slice::from_ref(&file_id)).unwrap();
 
             let result = prepare_task
@@ -604,7 +842,7 @@ async fn test_bridge_send_files_to_multi_receivers() {
         .unwrap();
 
     // 发送方身份（独立 state）
-    let sender = new_state_with_event_tx().0;
+    let (sender, mut sender_rx) = new_state_with_event_tx();
     init_identity(&sender, "bridge-sender");
 
     // 发送文件（真实临时文件）
@@ -662,7 +900,28 @@ async fn test_bridge_send_files_to_multi_receivers() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    super::register_recv_target(
+        &recv_a,
+        &session_a,
+        "bm-1",
+        &std::path::Path::new(&dir_a).join("bridge_multi.txt"),
+    );
     server::accept_transfer(&recv_a, &session_a, &["bm-1".to_string()]).unwrap();
+    // 对端确认后桥接层在首个上传进度之前发出 sendPrepareAccepted（供 ArkTS 立即切换状态）
+    let accepted_a = wait_for_event(&mut sender_rx, |e| {
+        matches!(e, BridgeEvent::SendPrepareAccepted { .. })
+    })
+    .await;
+    match accepted_a {
+        BridgeEvent::SendPrepareAccepted {
+            send_key,
+            session_id,
+        } => {
+            assert_eq!(send_key, "send_target_a");
+            assert_eq!(session_id, session_a);
+        }
+        _ => unreachable!(),
+    }
     let res_a = send_task_a.await.unwrap().unwrap();
     let val_a: serde_json::Value = serde_json::from_str(&res_a).unwrap();
     assert_eq!(val_a["success"], true, "发送给 A 应成功: {res_a}");
@@ -703,7 +962,27 @@ async fn test_bridge_send_files_to_multi_receivers() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    super::register_recv_target(
+        &recv_b,
+        &session_b,
+        "bm-1",
+        &std::path::Path::new(&dir_b).join("bridge_multi.txt"),
+    );
     server::accept_transfer(&recv_b, &session_b, &["bm-1".to_string()]).unwrap();
+    let accepted_b = wait_for_event(&mut sender_rx, |e| {
+        matches!(e, BridgeEvent::SendPrepareAccepted { .. })
+    })
+    .await;
+    match accepted_b {
+        BridgeEvent::SendPrepareAccepted {
+            send_key,
+            session_id,
+        } => {
+            assert_eq!(send_key, "send_target_b");
+            assert_eq!(session_id, session_b);
+        }
+        _ => unreachable!(),
+    }
     let res_b = send_task_b.await.unwrap().unwrap();
     let val_b: serde_json::Value = serde_json::from_str(&res_b).unwrap();
     assert_eq!(val_b["success"], true, "发送给 B 应成功: {res_b}");
@@ -798,7 +1077,7 @@ async fn test_bridge_send_receiver_save_failure_not_retryable() {
         std::process::id()
     );
     let _ = std::fs::remove_dir_all(&missing_dir);
-    recv.lock().unwrap().save_dir = missing_dir;
+    recv.lock().unwrap().save_dir = missing_dir.clone();
     let port = server::start_server(recv.clone(), 0, false, true, None, None)
         .await
         .unwrap();
@@ -839,6 +1118,15 @@ async fn test_bridge_send_receiver_save_failure_not_retryable() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    // 注册一个父目录不存在的路径目标：上传到达时打开临时文件失败 → HTTP 500
+    server::register_recv_file_fd(
+        &recv,
+        &session_id,
+        "sf-1",
+        -1,
+        &format!("{missing_dir}bridge_save_fail.txt"),
+    )
+    .unwrap();
     server::accept_transfer(&recv, &session_id, &["sf-1".to_string()]).unwrap();
 
     let res = send_task.await.unwrap().unwrap();
@@ -919,6 +1207,12 @@ async fn test_bridge_send_missing_source_marks_retryable() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    super::register_recv_target(
+        &recv,
+        &session_id,
+        "ms-1",
+        &std::path::Path::new(&save_dir).join("bridge_missing_source.txt"),
+    );
     server::accept_transfer(&recv, &session_id, &["ms-1".to_string()]).unwrap();
 
     let res = send_task.await.unwrap().unwrap();
@@ -996,6 +1290,14 @@ async fn test_multi_file_transfer_succeeds() {
         _ => unreachable!(),
     };
     let all_ids: Vec<String> = specs.iter().map(|(id, _, _)| id.to_string()).collect();
+    for file in &files {
+        super::register_recv_target(
+            &state,
+            &session_id,
+            &file.id,
+            &std::path::Path::new(&save_dir).join(&file.file_name),
+        );
+    }
     server::accept_transfer(&state, &session_id, &all_ids).unwrap();
 
     let result = prepare_task
@@ -1162,6 +1464,12 @@ async fn test_upload_progress_sequence() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id.clone(),
         _ => unreachable!(),
     };
+    super::register_recv_target(
+        &state,
+        &session_id,
+        "f-p",
+        &std::path::Path::new(&save_dir).join("p.bin"),
+    );
     server::accept_transfer(&state, &session_id, &["f-p".to_string()]).unwrap();
 
     let result = prepare_task
@@ -1223,10 +1531,21 @@ async fn test_upload_progress_sequence() {
         "应存在中间进度事件，实际: {:?}",
         progresses
     );
+    assert_eq!(
+        progresses.last().copied(),
+        Some(1.0),
+        "100% 应为最后一个进度并先于 SessionEnd 到达，实际: {:?}",
+        progresses
+    );
     // 单调不减（try_send 可能丢弃部分事件，但保留的应单调不减）
     for w in progresses.windows(2) {
         assert!(w[1] >= w[0], "进度应单调不减: {} -> {}", w[0], w[1]);
     }
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&save_dir).join("p.bin")).unwrap(),
+        content,
+        "接收文件应已提交且内容一致"
+    );
 
     server::stop_server(&state);
     let _ = std::fs::remove_dir_all(&save_dir);
@@ -1284,6 +1603,12 @@ async fn test_bridge_send_cancel_by_receiver_session_alias() {
         BridgeEvent::PrepareUpload { session_id, .. } => session_id,
         _ => unreachable!(),
     };
+    super::register_recv_target(
+        &recv,
+        &session_id,
+        "alias-1",
+        &std::path::Path::new(&recv_dir).join("alias-big.bin"),
+    );
     server::accept_transfer(&recv, &session_id, &["alias-1".to_string()]).unwrap();
 
     // prepare 成功后发送方以接收方会话标识登记同一取消令牌的别名；

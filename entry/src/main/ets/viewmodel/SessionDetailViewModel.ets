@@ -24,6 +24,7 @@ import {
   displayFileCount,
   isPreparing,
   isTerminalStage,
+  displayStageOf,
   resolveSessionActions
 } from '../model/transfer/TransferSession';
 import {
@@ -64,7 +65,7 @@ import {
   decideTextPreview
 } from '../utils/FilePreviewPolicy';
 import { MediaFileInfo } from '../model/Types';
-import { SpeedEstimator } from '../utils/SpeedEstimator';
+import { SPEED_STALE_MS, SpeedEstimator } from '../utils/SpeedEstimator';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 
@@ -329,9 +330,8 @@ function historyFileToSessionFile(entry: SessionHistoryFileEntry): SessionFile {
   return file;
 }
 
-// 速度显示同步间隔与过期阈值（毫秒）
+// 速度显示同步间隔（毫秒）
 const DISPLAY_SYNC_INTERVAL: number = 1000;
-const SPEED_STALE_MS: number = 3000;
 // 详情页走时刷新间隔（毫秒）：任务/传输耗时随墙钟增长，等待确认等无事件阶段也须自行走时
 const LIVE_TIMING_TICK_MS: number = 1000;
 
@@ -466,8 +466,14 @@ export class SessionDetailViewModel {
       return;
     }
     // 走时刷新固定 1 秒一次，与平均速度的显示节奏一致，同时推进该节奏的时间基准
-    this.lastAverageSpeedSyncMs = Date.now();
+    let now: number = Date.now();
+    this.lastAverageSpeedSyncMs = now;
     applyLiveMeta(this.meta, session, true);
+    // 进度停滞超过过期阈值时清空瞬时速度与预计剩余时间，避免沿用陈旧值
+    if (this.speedEstimator.isStale(now, SPEED_STALE_MS)) {
+      this.speed = 0;
+      this.etaSeconds = -1;
+    }
   }
 
   /** 会话（实时或历史摘要）是否已加载。 */
@@ -480,9 +486,9 @@ export class SessionDetailViewModel {
     return this.historyEntry !== undefined;
   }
 
-  /** 当前统一状态（实时会话实时读取，历史条目取结果映射）。 */
+  /** 当前统一状态（实时会话取展示口径，历史条目取结果映射）。 */
   currentStage(): SessionStage {
-    return this.session !== undefined ? this.session.stage : this.historyStage();
+    return this.session !== undefined ? displayStageOf(this.session) : this.historyStage();
   }
 
   /** 是否为发送方向（实时会话取数据流向；历史条目取归档的数据流向）。 */
@@ -496,6 +502,30 @@ export class SessionDetailViewModel {
   /** 当前展示的逐文件清单（实时会话或历史条目）。 */
   detailFiles(): Array<SessionFile> {
     return this.session !== undefined ? this.files : this.historyFiles;
+  }
+
+  /** 统计逐文件清单中位于指定文件夹前缀下、处于指定阶段的文件数。 */
+  private countFilesByStageUnderPrefix(prefix: string, stage: SessionFileStage): number {
+    let files: Array<SessionFile> = this.detailFiles();
+    let count: number = 0;
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].fileName.startsWith(prefix) && files[i].stage === stage) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** 构建逐文件清单中位于指定文件夹前缀下的失败文件名单。 */
+  private failedFilesUnderPrefix(prefix: string, reason: string): Array<SessionHistoryFailure> {
+    let result: Array<SessionHistoryFailure> = [];
+    let files: Array<SessionFile> = this.detailFiles();
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].fileName.startsWith(prefix) && files[i].stage === SessionFileStage.failed) {
+        result.push({ fileName: files[i].fileName, reason: reason });
+      }
+    }
+    return result;
   }
 
   /** 当前展示的文件数：历史摘要条目以归档的 fileCount 为准（files 可能为空）。 */
@@ -668,8 +698,24 @@ export class SessionDetailViewModel {
         sent = rootStats.sent;
       }
     } else if (this.historyEntry !== undefined) {
-      completed = root.completedCount ?? 0;
-      failed = root.failedCount ?? 0;
+      // 旧条目缺根级 v6 归档计数时回退逐文件清单；显式存在的 0 仍优先
+      let prefix: string = root.name + '/';
+      completed = root.completedCount ??
+        this.countFilesByStageUnderPrefix(prefix, SessionFileStage.completed);
+      if (root.failedCount !== undefined) {
+        failed = root.failedCount;
+      } else if (this.historyEntry.failedFiles !== undefined) {
+        let archivedFailed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles;
+        let archivedCount: number = 0;
+        for (let i = 0; i < archivedFailed.length; i++) {
+          if (archivedFailed[i].fileName.startsWith(prefix)) {
+            archivedCount++;
+          }
+        }
+        failed = archivedCount;
+      } else {
+        failed = this.countFilesByStageUnderPrefix(prefix, SessionFileStage.failed);
+      }
       sent = root.fileCount > 0 ? (root.totalBytes * completed) / root.fileCount : 0;
       if (this.historyEntry.outcome === SessionHistoryOutcome.succeeded) {
         sent = root.totalBytes;
@@ -730,8 +776,9 @@ export class SessionDetailViewModel {
       return this.historyEntry.completedCount;
     }
     let count: number = 0;
-    for (let i = 0; i < this.files.length; i++) {
-      if (this.files[i].stage === SessionFileStage.completed) {
+    let files: Array<SessionFile> = this.detailFiles();
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].stage === SessionFileStage.completed) {
         count++;
       }
     }
@@ -743,8 +790,9 @@ export class SessionDetailViewModel {
       return this.historyEntry.failedCount;
     }
     let count: number = 0;
-    for (let i = 0; i < this.files.length; i++) {
-      if (this.files[i].stage === SessionFileStage.failed) {
+    let files: Array<SessionFile> = this.detailFiles();
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].stage === SessionFileStage.failed) {
         count++;
       }
     }
@@ -755,12 +803,18 @@ export class SessionDetailViewModel {
     if (this.historyEntry !== undefined && this.historyEntry.failedFiles !== undefined) {
       return this.historyEntry.failedFiles;
     }
-    // 实时会话：按逐文件失败状态构建，原因取会话级错误信息
+    // 按逐文件失败状态构建，原因取当前会话或历史条目的错误信息
     let result: Array<SessionHistoryFailure> = [];
-    let reason: string = this.session !== undefined ? this.session.errorMessage : '';
-    for (let i = 0; i < this.files.length; i++) {
-      if (this.files[i].stage === SessionFileStage.failed) {
-        result.push({ fileName: this.files[i].fileName, reason: reason });
+    let reason: string = '';
+    if (this.session !== undefined) {
+      reason = this.session.errorMessage;
+    } else if (this.historyEntry !== undefined) {
+      reason = this.historyEntry.errorMessage;
+    }
+    let files: Array<SessionFile> = this.detailFiles();
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].stage === SessionFileStage.failed) {
+        result.push({ fileName: files[i].fileName, reason: reason });
       }
     }
     return result;
@@ -778,14 +832,7 @@ export class SessionDetailViewModel {
     }
     if (this.session !== undefined) {
       let prefix: string = file.fileName + '/';
-      let count: number = 0;
-      for (let i = 0; i < this.files.length; i++) {
-        if (this.files[i].fileName.startsWith(prefix) &&
-          this.files[i].stage === SessionFileStage.failed) {
-          count++;
-        }
-      }
-      return count;
+      return this.countFilesByStageUnderPrefix(prefix, SessionFileStage.failed);
     }
     if (this.historyEntry !== undefined) {
       for (let i = 0; i < info.roots.length; i++) {
@@ -794,14 +841,18 @@ export class SessionDetailViewModel {
           return info.roots[i].failedCount ?? 0;
         }
       }
-      let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles ?? [];
-      let count: number = 0;
-      for (let i = 0; i < failed.length; i++) {
-        if (failed[i].fileName.startsWith(file.fileName + '/')) {
-          count++;
+      let prefix: string = file.fileName + '/';
+      if (this.historyEntry.failedFiles !== undefined) {
+        let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles;
+        let count: number = 0;
+        for (let i = 0; i < failed.length; i++) {
+          if (failed[i].fileName.startsWith(prefix)) {
+            count++;
+          }
         }
+        return count;
       }
-      return count;
+      return this.countFilesByStageUnderPrefix(prefix, SessionFileStage.failed);
     }
     return 0;
   }
@@ -816,21 +867,27 @@ export class SessionDetailViewModel {
     let prefix: string = file.fileName + '/';
     if (this.session !== undefined) {
       let reason: string = this.session.errorMessage;
-      for (let i = 0; i < this.files.length; i++) {
-        if (this.files[i].fileName.startsWith(prefix) &&
-          this.files[i].stage === SessionFileStage.failed) {
-          result.push({ fileName: this.files[i].fileName, reason: reason });
+      let files: Array<SessionFile> = this.detailFiles();
+      for (let i = 0; i < files.length; i++) {
+        if (files[i].fileName.startsWith(prefix) &&
+          files[i].stage === SessionFileStage.failed) {
+          result.push({ fileName: files[i].fileName, reason: reason });
         }
       }
       return result;
     }
-    if (this.historyEntry !== undefined && this.historyEntry.failedFiles !== undefined) {
-      let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles;
-      for (let i = 0; i < failed.length; i++) {
-        if (failed[i].fileName.startsWith(prefix)) {
-          result.push(failed[i]);
+    if (this.historyEntry !== undefined) {
+      if (this.historyEntry.failedFiles !== undefined) {
+        let failed: Array<SessionHistoryFailure> = this.historyEntry.failedFiles;
+        for (let i = 0; i < failed.length; i++) {
+          if (failed[i].fileName.startsWith(prefix)) {
+            result.push(failed[i]);
+          }
         }
+        return result;
       }
+      // 旧条目缺顶层失败名单时回退逐文件清单，原因取历史条目错误信息
+      return this.failedFilesUnderPrefix(prefix, this.historyEntry.errorMessage);
     }
     return result;
   }

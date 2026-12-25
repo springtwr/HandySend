@@ -50,9 +50,8 @@ impl NapiEnv {
     /// 确保事件通道存在（幂等）。
     ///
     /// 事件流是桥接层的核心不变量——`state.event_tx` 必须存在，否则
-    /// `send_event` 会静默丢弃所有 BridgeEvent。本函数在任何事件入口
-    /// （init / create_server / start_server / start_discovery / send_files /
-    /// register_event_listener）调用，保证不依赖调用顺序。
+    /// `send_event` 会静默丢弃所有 BridgeEvent。本函数在各事件入口调用
+    /// （初始化、服务器、发现、客户端、Web、MTA 与事件监听注册），保证不依赖调用顺序。
     ///
     /// 幂等性：`state.event_tx` 已存在（init 或先前入口已创建）时直接返回，
     /// 不重建通道（否则会丢失已启动的 forwarder 持有的旧 receiver）。

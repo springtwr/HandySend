@@ -24,6 +24,7 @@ pub mod zip_stream;
 use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Instant;
 
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -143,6 +144,8 @@ pub struct MtaContext {
     pub reject_pending: AtomicBool,
     /// 唤醒正在等待的 WS 状态机，使其立即响应取消意图
     pub reject_notify: tokio::sync::Notify,
+    /// 最近一次传输进展时刻（下载开始、源读取与出网字节），供 WS 按活动超时续期
+    pub last_activity: Arc<StdMutex<Instant>>,
 }
 
 impl MtaContext {
@@ -163,6 +166,16 @@ impl MtaContext {
     /// 是否已登记「向对端回送取消」意图。
     pub fn is_reject_pending(&self) -> bool {
         self.reject_pending.load(Ordering::SeqCst)
+    }
+
+    /// 刷新最近传输进展时刻。
+    pub fn touch_activity(&self) {
+        *crate::bridge::lock(self.last_activity.as_ref()) = Instant::now();
+    }
+
+    /// 读取最近传输进展时刻。
+    pub fn last_activity(&self) -> Instant {
+        *crate::bridge::lock(self.last_activity.as_ref())
     }
 }
 
@@ -217,9 +230,10 @@ pub fn is_running() -> bool {
 ///
 /// fd 所有权：config 解析成功起，清单内全部 fd（fd_send）的所有权即移交
 /// Rust——无论启动成败均由其负责关闭。失败路径在任一退出点前关闭全部未消费
-/// fd（见 `close_unconsumed_fds`）；成功路径把未消费 fd_send 的跟踪登记进
-/// `MtaContext.fds_consumed`，由下载消费或 `stop_server` 收尾。ArkTS 侧移交后
-/// 不再触碰任何 fd。
+/// fd：配置/端口等前置失败经 `start_server` 内的 `close_all`，起服期间收到停止
+/// 而放弃登记时经 `close_unconsumed_send_fds`；成功路径把未消费 fd_send 的跟踪
+/// 登记进 `MtaContext.fds_consumed`，由下载消费或 `stop_server` 收尾。ArkTS 侧
+/// 移交后不再触碰任何 fd。
 pub async fn start_server(
     state: &Arc<StdMutex<BridgeState>>,
     config_json: &str,
@@ -358,6 +372,7 @@ pub async fn start_server(
         peer_frames: AtomicUsize::new(0),
         reject_pending: AtomicBool::new(false),
         reject_notify: tokio::sync::Notify::new(),
+        last_activity: Arc::new(StdMutex::new(Instant::now())),
     });
 
     let accept_ctx = Arc::clone(&ctx);
@@ -375,7 +390,7 @@ pub async fn start_server(
         if STOP_GEN.load(Ordering::SeqCst) != my_gen {
             handle.abort();
             cancel.cancel();
-            close_all(&ctx.files);
+            close_unconsumed_send_fds(&ctx);
             return Err(anyhow::anyhow!("起服期间收到停止请求，已放弃登记"));
         }
         *guard = Some(RunningServer {
@@ -476,7 +491,8 @@ fn close_unconsumed_send_fds(ctx: &MtaContext) {
 }
 
 /// fd 收尾语义测试直接调用 [`close_unconsumed_send_fds`]（生产调用点为
-/// [`stop_server`]）：未移交下载消费的 fd_send 一律关闭，已消费的防双关。
+/// [`start_server`] 的放弃登记分支与 [`stop_server`]）：未移交下载消费的 fd_send
+/// 一律关闭，已消费的防双关。
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,6 +587,7 @@ mod tests {
             peer_frames: AtomicUsize::new(0),
             reject_pending: AtomicBool::new(false),
             reject_notify: tokio::sync::Notify::new(),
+            last_activity: Arc::new(StdMutex::new(Instant::now())),
         };
 
         close_unconsumed_send_fds(&ctx);

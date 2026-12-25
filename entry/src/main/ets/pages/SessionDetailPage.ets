@@ -13,7 +13,8 @@ import {
   promptAction,
   CustomContentDialogV2,
   AdvancedDialogV2Button,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import {
@@ -24,17 +25,36 @@ import {
 } from '@kit.UIDesignKit';
 import { buildImmersiveTitleBar } from '../common/ImmersiveTitleBar';
 import { DesignTokens } from '../common/DesignTokens';
-import { getPageContentMaxWidth, getPageMargin } from '../common/Breakpoints';
+import { buttonLabelStyle } from '../common/Typography';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
+import { getPageMargin, PageTitlePadding } from '../common/Breakpoints';
+import {
+  getSubPageContentMaxWidth,
+  getSubPageSidebarInsetVp,
+  getSubPageTitlePaddingVp
+} from '../common/PageLayout';
+import { DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import { SessionDetailParams, SessionDetailViewModel } from '../viewmodel/SessionDetailViewModel';
 import { SessionHeader } from '../views/transfer/SessionHeader';
-import { SessionFileList } from '../views/transfer/SessionFileList';
+import { SessionFileList, sessionFileEntryNodeId } from '../views/transfer/SessionFileList';
 import { SessionActions } from '../views/transfer/SessionActions';
 import { SessionMetaSection } from '../views/transfer/SessionMetaSection';
 import { SessionTimeline } from '../views/transfer/SessionTimeline';
+import {
+  normalizeSessionErrorReasonText,
+  resolveSessionErrorReason,
+  SessionErrorReasonView
+} from '../views/transfer/SessionErrorReason';
 import { SingleValueDialogContent } from '../components/SingleValueDialogContent';
+import { FileEntryThumb } from '../components/FileEntryThumb';
 import { buildGallerySaveDialog, GallerySaveDialogParams } from '../views/SaveToGalleryDialog';
+import {
+  sessionFileStageBgColor,
+  sessionFileStageColor,
+  sessionFileStageLabel
+} from '../views/transfer/SessionStatusBadge';
 import { GallerySaveResult, MediaFileInfo, VerifyPageParams } from '../model/Types';
-import { SessionFile } from '../model/transfer/TransferSession';
+import { SessionFile, SessionFileStage } from '../model/transfer/TransferSession';
 import { hasDisplayText } from '../service/transfer/adapters/SessionAdapter';
 import { getServerFingerprint, saveMediaToGallery } from '../service/AppService';
 import { formatSizeDetailed, formatSpeed, formatDuration } from '../utils/FormatUtil';
@@ -44,6 +64,12 @@ import { isUrl } from '../utils/IPValidator';
 import { copyText } from '../utils/ClipboardUtil';
 import { readTextOfLocation, TEXT_READ_MAX_BYTES } from '../utils/FileTextUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  requestFocusAfterLayout
+} from '../utils/AccessibilityUtil';
 import {
   FileOpenResult,
   isFileMissing,
@@ -67,6 +93,8 @@ const ACTION_AREA_CLEARANCE: number = 96;
 export struct SessionDetailPage {
   // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Param pageParam: Object = new Object()
   @Local viewModel: SessionDetailViewModel = new SessionDetailViewModel()
   private pathStack: NavPathStack = new NavPathStack()
@@ -90,6 +118,8 @@ export struct SessionDetailPage {
   private fullNameDialogId: number = -1
   // 单文件保存到相册弹窗节点（ComponentContent 方式自带 customStyle=true，避免系统背板叠加成两层弹窗）
   private galleryContentNode: ComponentContent<GallerySaveDialogParams> | null = null
+  // 相册保存弹窗关闭后焦点回归的文件条目节点 id
+  private galleryReturnFocusId: string = ''
   // 本页是否已登记到会话详情栈（避免重复 aboutToAppear 造成重复记录）
   private detailMarkedOpen: boolean = false
   // 新传输直达详情前的弹层收起：关闭本页自己打开的文件预览/校验和/失败文件/完整文件名/相册保存弹窗
@@ -98,7 +128,10 @@ export struct SessionDetailPage {
     this.closeChecksumDialog();
     this.closeFailedFilesDialog();
     this.closeFullNameDialog();
+    // 新详情即将接焦：不回归本页条目焦点
+    this.galleryReturnFocusId = '';
     this.closeGallerySaveDialog();
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -113,6 +146,9 @@ export struct SessionDetailPage {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+    this.galleryReturnFocusId = '';
+    this.closeGallerySaveDialog();
     unsubscribeOverlayClose(this.overlayCloseCallback);
     let params: SessionDetailParams = this.pageParam as SessionDetailParams;
     if (this.detailMarkedOpen) {
@@ -124,10 +160,11 @@ export struct SessionDetailPage {
 
   // ── 多文件条目操作菜单的三项执行与提示 ──
 
-  /** 统一提示文案 toast（展示失败不影响流程）。 */
+  /** 统一提示文案 toast（展示失败不影响流程），同步做屏幕朗读播报。 */
   private showToast(message: ResourceStr): void {
     try {
       this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+      announceResource(this.getUIContext(), message);
     } catch (_e) {
       // toast 展示失败不影响流程
     }
@@ -205,6 +242,7 @@ export struct SessionDetailPage {
     let params = new GallerySaveDialogParams();
     params.mediaFiles = [mediaFile];
     params.mediaCountText = this.buildGalleryMediaCountText(1);
+    this.galleryReturnFocusId = sessionFileEntryNodeId(file);
     params.onPerformSave = (files: Array<MediaFileInfo>): Promise<GallerySaveResult> => {
       let hostContext = this.context;
       if (hostContext === undefined) {
@@ -220,9 +258,14 @@ export struct SessionDetailPage {
         // 回写接收历史：接收历史页的文件级条目据此显示相册图标并置灰保存项
         this.viewModel.markSavedToGallery(file);
       }
+      // 弹窗已随保存完成关闭时才回归焦点；授权失败弹窗保持打开时焦点留在弹窗内
+      if (this.galleryContentNode === null) {
+        this.requestGalleryFocusReturn();
+      }
     };
     params.onDismiss = (): void => {
       this.galleryContentNode = null;
+      this.requestGalleryFocusReturn();
     };
     params.onCloseDialog = (): void => {
       this.closeGallerySaveDialog();
@@ -233,10 +276,19 @@ export struct SessionDetailPage {
       .getPromptAction()
       .openCustomDialog(contentNode, {
         autoCancel: true,
-        alignment: DialogAlignment.Center
+        alignment: DialogAlignment.Center,
+        onDidDisappear: (): void => {
+          if (this.galleryContentNode === null || this.galleryContentNode === contentNode) {
+            this.galleryContentNode = null;
+            this.requestGalleryFocusReturn();
+          }
+        }
       })
       .catch(() => {
-        this.galleryContentNode = null;
+        if (this.galleryContentNode === contentNode) {
+          this.galleryContentNode = null;
+          this.galleryReturnFocusId = '';
+        }
       });
   }
 
@@ -246,10 +298,25 @@ export struct SessionDetailPage {
       .replace('%d', String(count));
   }
 
+  /** 相册保存弹窗关闭后回归触发条目的焦点（每次打开仅执行一次）。 */
+  private requestGalleryFocusReturn(): void {
+    let focusId: string = this.galleryReturnFocusId;
+    if (focusId.length === 0) {
+      return;
+    }
+    this.galleryReturnFocusId = '';
+    requestFocusAfterLayout(this, focusId);
+  }
+
   private closeGallerySaveDialog(): void {
-    if (this.galleryContentNode !== null) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.galleryContentNode);
-      this.galleryContentNode = null;
+    let contentNode: ComponentContent<GallerySaveDialogParams> | null = this.galleryContentNode;
+    this.galleryContentNode = null;
+    if (contentNode !== null) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(contentNode).catch(() => {
+        });
+      } catch (_e) {
+      }
     }
   }
 
@@ -287,6 +354,7 @@ export struct SessionDetailPage {
         this.filePreviewDialog();
       },
       onDidDisappear: () => {
+        this.filePreviewDialogId = -1;
         this.filePreviewText = '';
         this.filePreviewUnavailable = false;
         this.filePreviewTruncated = false;
@@ -304,9 +372,13 @@ export struct SessionDetailPage {
   }
 
   private closeFilePreviewDialog(): void {
-    if (this.filePreviewDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.filePreviewDialogId);
-      this.filePreviewDialogId = -1;
+    let dialogId: number = this.filePreviewDialogId;
+    this.filePreviewDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.filePreviewText = '';
     this.filePreviewUnavailable = false;
@@ -340,11 +412,28 @@ export struct SessionDetailPage {
   }
 
   private closeChecksumDialog(): void {
-    if (this.checksumDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.checksumDialogId);
-      this.checksumDialogId = -1;
+    let dialogId: number = this.checksumDialogId;
+    this.checksumDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.checksumDialogValue = '';
+  }
+
+  /** 失败原因本地化文本（仅失败/部分失败阶段有值；用于失败文件名单等卡外出口）。 */
+  private failureReasonText(): string {
+    let view: SessionErrorReasonView = resolveSessionErrorReason(this.viewModel.currentStage(),
+      this.viewModel.meta.errorCode, this.viewModel.meta.errorMessage);
+    if (!view.show) {
+      return '';
+    }
+    if (typeof view.text === 'string') {
+      return normalizeSessionErrorReasonText(view.text);
+    }
+    return normalizeSessionErrorReasonText(getStringSync(this.getUIContext(), view.text));
   }
 
   private openFailedFilesDialog(file: SessionFile | undefined): void {
@@ -355,9 +444,14 @@ export struct SessionDetailPage {
     let total: number = file !== undefined ? this.viewModel.failedCountForFolder(file) :
       this.viewModel.failedCount();
     let shown: number = Math.min(failed.length, MAX_FAILED_SHOWN);
+    let localizedReason: string = this.failureReasonText();
     for (let i = 0; i < shown; i++) {
-      names.push(failed[i].reason.length > 0 ?
-        failed[i].fileName + '：' + failed[i].reason : failed[i].fileName);
+      // 实时会话的逐文件失败原因同源于会话级错误，统一走错误码本地化映射；
+      // 历史条目若自带归档原因则保留（展示时同样去除句末标点），缺省回退当前本地化失败原因
+      let archivedReason: string = normalizeSessionErrorReasonText(failed[i].reason);
+      let reason: string = this.viewModel.session !== undefined ? localizedReason :
+        (archivedReason.length > 0 ? archivedReason : localizedReason);
+      names.push(reason.length > 0 ? failed[i].fileName + '：' + reason : failed[i].fileName);
     }
     // 历史摘要的名单有归档上限，实际失败数可能更多：按失败总数而非名单长度提示剩余
     if (total > shown) {
@@ -416,17 +510,25 @@ export struct SessionDetailPage {
   }
 
   private closeFailedFilesDialog(): void {
-    if (this.failedFilesDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.failedFilesDialogId);
-      this.failedFilesDialogId = -1;
+    let dialogId: number = this.failedFilesDialogId;
+    this.failedFilesDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.failedFilesDialogValue = '';
   }
 
   private closeFullNameDialog(): void {
-    if (this.fullNameDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.fullNameDialogId);
-      this.fullNameDialogId = -1;
+    let dialogId: number = this.fullNameDialogId;
+    this.fullNameDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
     this.fullNameDialogValue = '';
   }
@@ -453,7 +555,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -472,7 +577,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */
@@ -497,7 +605,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   /** 弹窗内容区：组件实例必须在 @Builder 上下文中创建（不能在普通回调里直接调用）。 */
@@ -522,7 +633,10 @@ export struct SessionDetailPage {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
@@ -530,7 +644,7 @@ export struct SessionDetailPage {
     if (this.filePreviewUnavailable) {
       Text($r('app.string.session_file_preview_unavailable'))
         .width('100%')
-        .fontSize(DesignTokens.font.bodyM)
+        .fontSize(DesignTokens.regularFont.bodyM)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
     } else {
@@ -539,13 +653,13 @@ export struct SessionDetailPage {
         if (this.filePreviewTruncated) {
           Text($r('app.string.session_file_preview_over_limit'))
             .width('100%')
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.warning_orange'))
+            .fontSize(DesignTokens.regularFont.bodyS)
+            .fontColor($r('app.color.warning_text'))
         }
         Scroll() {
           Text(this.filePreviewText)
             .width('100%')
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .textAlign(this.filePreviewTextAlign())
             .wordBreak(WordBreak.BREAK_ALL)
@@ -559,7 +673,7 @@ export struct SessionDetailPage {
         }
         .width('100%')
         .constraintSize({ maxHeight: 320 })
-        .scrollBar(BarState.Auto)
+        .scrollBar(getPageScrollBarState())
       }
       .width('100%')
     }
@@ -568,26 +682,7 @@ export struct SessionDetailPage {
   /** 预览弹窗文本对齐：单行居中、多行左对齐（按单行测量宽度与内容区可用宽度比较判定）。 */
   private filePreviewTextAlign(): TextAlign {
     return resolveSingleLineTextAlign(this.getUIContext(), this.filePreviewText,
-      DesignTokens.font.bodyM, this.filePreviewContentWidth);
-  }
-
-  /** 内联预览但内容不可用：明确提示（不空白无响应）。 */
-  @Builder
-  previewUnavailableCard() {
-    Column() {
-      Text($r('app.string.session_file_preview_unavailable'))
-        .fontSize(DesignTokens.font.bodyM)
-        .fontColor($r('app.color.text_secondary'))
-        .textAlign(TextAlign.Center)
-        .width('100%')
-        .id('session_detail_preview_unavailable')
-    }
-    .width('100%')
-    .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.card_background'))
-    .borderRadius(DesignTokens.radius.lg)
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-    .alignItems(HorizontalAlign.Center)
+      DesignTokens.regularFont.bodyM, this.filePreviewContentWidth);
   }
 
   /** 内联预览文件（会话仅一个文本类文件时用于两条出口）。 */
@@ -610,54 +705,6 @@ export struct SessionDetailPage {
     }
   }
 
-  /**
-   * 内联预览文件超过预览阈值：截断预览前 128KB 并挂截断说明（避免误当全文）；
-   * 沙箱文本仅「打开所在位置」无意义（私有目录无可导航位置），「用其他应用打开」走应用文件分享机制保留。
-   */
-  @Builder
-  previewOverLimitCard() {
-    Column({ space: DesignTokens.space.md }) {
-      Text($r('app.string.session_file_preview_over_limit'))
-        .fontSize(DesignTokens.font.bodyS)
-        .fontColor($r('app.color.warning_orange'))
-        .width('100%')
-        .id('session_detail_preview_over_limit')
-
-      this.previewScrollableText()
-
-      Row({ space: DesignTokens.space.sm }) {
-        // 沙箱私有目录无文件管理器可导航位置，该出口不渲染
-        if (!this.isInlineFileSandboxText()) {
-          Button($r('app.string.history_open_directory'))
-            .layoutWeight(1)
-            .height(DesignTokens.size.thumbSm)
-            .backgroundColor($r('app.color.page_background'))
-            .fontColor($r('app.color.text_primary'))
-            .borderRadius(DesignTokens.radius.max)
-            .onClick(() => {
-              this.openInlineFileLocation();
-            })
-        }
-        Button($r('app.string.session_file_open_with_app'))
-          .layoutWeight(1)
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
-          .fontColor($r('app.color.text_on_color'))
-          .borderRadius(DesignTokens.radius.max)
-          .onClick(() => {
-            this.openInlineFileWithApp();
-          })
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.card_background'))
-    .borderRadius(DesignTokens.radius.lg)
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-    .alignItems(HorizontalAlign.Center)
-  }
-
   /** 内联预览文件是否为应用私有文本（沙箱落盘，仅目录出口无意义）。 */
   private isInlineFileSandboxText(): boolean {
     let file = this.inlinePreviewFile();
@@ -672,9 +719,7 @@ export struct SessionDetailPage {
       return;
     }
     if (!copyText(result.text)) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.copy_failed'), duration: 2000 });
+      this.showToast($r('app.string.copy_failed'));
       return;
     }
     // 协议收尾：文本消息会话经适配器 confirm 回接受 ack，不进入下载流程
@@ -685,9 +730,7 @@ export struct SessionDetailPage {
       this.showToast(hint);
       return;
     }
-    this.getUIContext()
-      .getPromptAction()
-      .showToast({ message: $r('app.string.copy_success'), duration: 2000 });
+    this.showToast($r('app.string.copy_success'));
   }
 
   /** 指纹验证：跳转验证页（本地指纹 ↔ 对端指纹）。 */
@@ -724,11 +767,11 @@ export struct SessionDetailPage {
 
   /**
    * 是否存在可展示的底部动作：无动作时不占位（终态返回由系统手势/标题栏承担）。
-   * 文本消息会话仅在待确认（canConfirm）时占用底部操作区，其余阶段不占位。
+   * 文本消息会话在待确认或进行中可取消时占用底部操作区，其余阶段不占位。
    */
   private hasActions(): boolean {
     if (this.viewModel.isTextMessageSession()) {
-      return this.viewModel.canConfirm();
+      return this.viewModel.canConfirm() || this.viewModel.canCancel();
     }
     return this.viewModel.canConfirm() || this.viewModel.canDecline() || this.viewModel.canCancel();
   }
@@ -810,14 +853,14 @@ export struct SessionDetailPage {
         Row({ space: DesignTokens.space.sm }) {
           Text($r('app.string.send_file_count_total', this.viewModel.fileCount(),
             formatSizeDetailed(this.viewModel.session?.totalBytes ?? 0)))
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
           Text(Math.round(this.viewModel.percent()) + '%')
-            .fontSize(DesignTokens.font.subtitleM)
+            .fontSize(DesignTokens.regularFont.subtitleM)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.accent_blue'))
+            .fontColor($r('app.color.brand_text'))
             .id('session_detail_overall_percent')
         }
         .width('100%')
@@ -827,16 +870,16 @@ export struct SessionDetailPage {
         // 其余进行中会话展示实时速度 + 预计剩余时间（不可用时占位符）
         if (this.viewModel.isPreparingState()) {
           Text(this.stageTextOf())
-            .fontSize(DesignTokens.font.bodyS)
+            .fontSize(DesignTokens.regularFont.bodyS)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
         } else {
           Row({ space: DesignTokens.space.md }) {
             Text(getStringSync(this.getUIContext(), $r('app.string.session_detail_speed')) + ' ' + this.speedText())
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
             Text(getStringSync(this.getUIContext(), $r('app.string.session_detail_eta')) + ' ' + this.etaText())
-              .fontSize(DesignTokens.font.bodyS)
+              .fontSize(DesignTokens.regularFont.bodyS)
               .fontColor($r('app.color.text_secondary'))
           }
           .width('100%')
@@ -844,78 +887,171 @@ export struct SessionDetailPage {
         }
       }
       .width('100%')
+      .accessibilityGroup(true)
     } else if (this.hasStageText()) {
       Text(this.stageTextOf())
-        .fontSize(DesignTokens.font.bodyS)
+        .fontSize(DesignTokens.regularFont.bodyS)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
     }
   }
 
-  /** 分区标题（三区块共用样式：沿用既有 subtitleS 灰色标题风格）。 */
+  /** 分区标题（三区块共用；与设置页分组标题同款，左右缩进对齐卡片内文字）。 */
   @Builder
   sectionTitle(title: ResourceStr) {
     Text(title)
-      .fontSize(DesignTokens.font.subtitleS)
+      .fontSize(DesignTokens.regularFont.subtitleS)
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
   }
 
   /**
-   * 内联文本内容块（文本预览卡与超限截断卡共用）：内容超出时可滚动查看（不再限制显示行数）。
-   * 两卡互斥渲染，同一时刻只挂载一份节点。
+   * 文本消息正文区：沿用有界高度的内层垂直滚动，内容超出时可上下滑动查看；
+   * 由外层文本消息卡提供卡片容器，此处不再单独套卡片。
    */
   @Builder
   previewScrollableText() {
     Column() {
       Scroll() {
         Text(this.viewModel.textPreview())
-          .fontSize(DesignTokens.font.bodyM)
+          .fontSize(DesignTokens.regularFont.bodyM)
           .fontColor($r('app.color.text_primary'))
-          .lineHeight(20)
           .width('100%')
           // 内联文本预览支持长按自由选择复制（排版与不可用降级不变）
           .copyOption(CopyOptions.LocalDevice)
           .id('session_detail_text_content')
       }
       .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Auto)
+      .scrollBar(getPageScrollBarState())
       .edgeEffect(EdgeEffect.Spring)
       .align(Alignment.Top)
       .width('100%')
       .constraintSize({ maxHeight: 240 })
     }
     .width('100%')
-    .padding(DesignTokens.space.md)
-    .backgroundColor($r('app.color.card_background'))
-    .borderRadius(DesignTokens.radius.lg)
-    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+  }
+
+  /** 内联文本消息对应的逐文件阶段（状态徽标与文件条目同源）。 */
+  private textFileStage(): SessionFileStage {
+    let file = this.inlinePreviewFile();
+    return file !== undefined ? file.stage : SessionFileStage.waiting;
   }
 
   /**
-   * 文本消息预览卡片（文本会话不展示文件清单与字节进度）：
-   * 可滚动文本区 + 内容为 URL 时的「打开链接」入口。
+   * 文本消息卡：与文件条目同款卡片结构。
+   * 卡头为消息图标 + 方向标题 + 状态徽标，分隔线下为正文；
+   * 正常/超限/不可用三种状态共用同一张卡，超限截断提示、操作按钮与 URL 入口均收在卡内。
    */
   @Builder
-  textPreviewCard() {
-    Column({ space: DesignTokens.space.md }) {
-      Text(this.viewModel.isOutbound() ?
-        $r('app.string.session_detail_text_to_device', this.peerTitleText()) :
-        $r('app.string.session_detail_text_from_device', this.peerTitleText()))
-        .fontSize(DesignTokens.font.subtitleM)
-        .fontColor($r('app.color.clipboard_text'))
+  textMessageCard() {
+    Column() {
+      Row({ space: DesignTokens.space.sm }) {
+        FileEntryThumb({
+          path: '',
+          fileType: 'text/plain',
+          fileName: '',
+          isMessage: true
+        })
+
+        Text(this.viewModel.isOutbound() ?
+          $r('app.string.session_detail_text_to_device', this.peerTitleText()) :
+          $r('app.string.session_detail_text_from_device', this.peerTitleText()))
+          .fontSize(DesignTokens.regularFont.bodyM)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .wordBreak(WordBreak.BREAK_ALL)
+          .layoutWeight(1)
+          .id('session_detail_text_title')
+
+        Text(sessionFileStageLabel(this.textFileStage()))
+          .fontSize(DesignTokens.regularFont.captionM)
+          .fontColor(sessionFileStageColor(this.textFileStage()))
+          .backgroundColor(sessionFileStageBgColor(this.textFileStage()))
+          .padding({
+            left: DesignTokens.space.tiny,
+            right: DesignTokens.space.tiny,
+            top: DesignTokens.space.mini,
+            bottom: DesignTokens.space.mini
+          })
+          .borderRadius(DesignTokens.radius.sm)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+      .alignItems(VerticalAlign.Center)
+
+      Divider()
+        .color($r('app.color.border_light'))
+        .strokeWidth(DesignTokens.component.borderSlim)
+        .margin({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+
+      if (this.viewModel.previewOverLimit) {
+        Text($r('app.string.session_file_preview_over_limit'))
+          .fontSize(DesignTokens.regularFont.bodyS)
+          .fontColor($r('app.color.warning_text'))
+          .width('100%')
+          .margin({ bottom: DesignTokens.space.sm })
+          .id('session_detail_preview_over_limit')
+      }
+
+      if (this.viewModel.previewUnavailable) {
+        // 内联预览但内容不可用：卡内明确提示（不空白无响应）
+        Text($r('app.string.session_file_preview_unavailable'))
+          .fontSize(DesignTokens.regularFont.bodyM)
+          .fontColor($r('app.color.text_secondary'))
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .padding({ top: DesignTokens.space.lg, bottom: DesignTokens.space.lg })
+          .id('session_detail_preview_unavailable')
+      } else {
+        // 正文：内容超出时卡内垂直滚动查看，不再限制显示行数
+        this.previewScrollableText()
+      }
+
+      if (this.viewModel.previewOverLimit) {
+        // 超限截断：保留「打开所在位置」与「用其他应用打开」出口；沙箱文本仅目录出口无意义不渲染
+        Row({ space: DesignTokens.space.sm }) {
+          if (!this.isInlineFileSandboxText()) {
+            Button($r('app.string.history_open_directory'))
+              .layoutWeight(1)
+              .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+              .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+              .accessibilityText($r('app.string.history_open_directory'))
+              .backgroundColor($r('app.color.bg_inset'))
+              .fontColor($r('app.color.text_primary'))
+              .borderRadius(DesignTokens.radius.max)
+              .onClick(() => {
+                this.openInlineFileLocation();
+              })
+          }
+          Button($r('app.string.session_file_open_with_app'))
+            .layoutWeight(1)
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+            .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+            .accessibilityText($r('app.string.session_file_open_with_app'))
+            .backgroundColor($r('app.color.brand_solid'))
+            .fontColor($r('app.color.text_on_color'))
+            .borderRadius(DesignTokens.radius.max)
+            .onClick(() => {
+              this.openInlineFileWithApp();
+            })
+        }
         .width('100%')
-        .id('session_detail_text_title')
-
-      // 文本卡片：内容超出时可滚动查看（不再限制显示行数）
-      this.previewScrollableText()
-
-      if (isUrl(this.viewModel.textPreview())) {
+        .margin({ top: DesignTokens.space.sm })
+      } else if (!this.viewModel.previewUnavailable && isUrl(this.viewModel.textPreview())) {
+        // 内容为 URL 时的「打开链接」入口（与正文同卡）
         Button($r('app.string.open_link'))
           .width('100%')
-          .height(DesignTokens.size.thumbSm)
-          .backgroundColor($r('app.color.accent_blue'))
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .accessibilityText($r('app.string.open_link'))
+          .margin({ top: DesignTokens.space.sm })
+          .backgroundColor($r('app.color.brand_solid'))
           .fontColor($r('app.color.text_on_color'))
           .borderRadius(DesignTokens.radius.max)
           .onClick(() => {
@@ -925,6 +1061,10 @@ export struct SessionDetailPage {
       }
     }
     .width('100%')
+    .padding(DesignTokens.space.md)
+    .backgroundColor($r('app.color.card_background'))
+    .borderRadius(DesignTokens.radius.lg)
+    .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -968,10 +1108,22 @@ export struct SessionDetailPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 内容最大宽度：按断点取值；平板竖屏收紧至 800；窄屏返回 '100%' 全宽
+  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
-    return getPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
+    return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
+  private getSidebarInsetVp(): number {
+    return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
+  }
+
+  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
+  private getTitlePadding(): PageTitlePadding {
+    return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
   }
 
   // 页面左右页边距：按断点取值（窄屏 16vp，与改造前一致）
@@ -989,10 +1141,11 @@ export struct SessionDetailPage {
             // ── 方向说明（实时会话与历史只读摘要共用；由展示描述符驱动，风格与分区标题一致） ──
             if (this.viewModel.isLoaded() && hasDisplayText(this.viewModel.display.directionLabel)) {
               Text(this.viewModel.display.directionLabel)
-                .fontSize(DesignTokens.font.subtitleS)
+                .fontSize(DesignTokens.regularFont.subtitleS)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
+                .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
                 .id('session_detail_direction')
             }
 
@@ -1009,8 +1162,8 @@ export struct SessionDetailPage {
               // ── 大文件提示：待确认且达到阈值时展示风险提示（纯展示，不拦截确认） ──
               if (this.viewModel.needsLargeFileHint()) {
                 Text($r('app.string.large_file_receive_hint'))
-                  .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.warning_orange'))
+                  .fontSize(DesignTokens.regularFont.bodyS)
+                  .fontColor($r('app.color.warning_text'))
                   .width('100%')
                   .padding(DesignTokens.space.sm)
                   .backgroundColor($r('app.color.warning_bg'))
@@ -1019,16 +1172,10 @@ export struct SessionDetailPage {
               }
 
               if (this.viewModel.isInlinePreview()) {
-                // ── 会话仅一个文本类文件：内联预览卡片（不渲染文件清单与字节进度）；
-                //    内容不可用时明确提示 ──
+                // ── 会话仅一个文本类文件：文本消息卡（与文件条目同款卡片结构，不渲染逐文件清单与字节进度）；
+                //    正常/超限/不可用共用同一张卡 ──
                 this.sectionTitle($r('app.string.session_detail_files'))
-                if (this.viewModel.previewOverLimit) {
-                  this.previewOverLimitCard()
-                } else if (this.viewModel.previewUnavailable) {
-                  this.previewUnavailableCard()
-                } else {
-                  this.textPreviewCard()
-                }
+                this.textMessageCard()
               } else {
                 // ── 总进度与速度/剩余时间：独立平铺于文件区块上方（历史条目无实时进度时不渲染） ──
                 this.progressBlock()
@@ -1056,7 +1203,7 @@ export struct SessionDetailPage {
             } else {
               // 会话不存在（无效会话标识）：展示明确提示而非空白占位
               Text($r('app.string.session_detail_unavailable'))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_secondary'))
                 .margin({ top: DesignTokens.space.xl })
                 .width('100%')
@@ -1078,7 +1225,7 @@ export struct SessionDetailPage {
         // 宽屏限宽：内容限制在断点最大宽度内，由外层 Stack 的水平居中语义居中（页面背景仍铺满窗口）
         .constraintSize({ maxWidth: this.getContentMaxWidth() })
         .align(Alignment.Top)
-        .scrollBar(BarState.Off)
+        .scrollBar(getPageScrollBarState())
         .edgeEffect(EdgeEffect.Spring)
         // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
         .clip(false)
@@ -1121,6 +1268,7 @@ export struct SessionDetailPage {
       }
       .width('100%')
       .height('100%')
+      .padding({ left: this.getSidebarInsetVp() })
       .backgroundColor($r('app.color.page_background'))
       // 延伸安全区至屏幕最底：全面屏手势导航下系统导航条处不留白色小条（与验证/设备详情页一致）
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -1130,7 +1278,9 @@ export struct SessionDetailPage {
     .titleBar(buildImmersiveTitleBar({
       title: $r('app.string.session_detail_title'),
       // 指纹验证与保存到相册移入标题栏菜单（次级入口，不占用底部动作区）
-      menu: this.buildTitleMenu()
+      menu: this.buildTitleMenu(),
+      startPaddingVp: this.getTitlePadding().start,
+      endPaddingVp: this.getTitlePadding().end
     }))
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .bindToScrollable([this.scroller])

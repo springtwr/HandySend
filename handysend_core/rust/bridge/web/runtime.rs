@@ -3,11 +3,13 @@
 //! - 全局单例（`OnceLock`）：服务状态 + 服务任务 + 转发任务句柄；
 //! - `start` 按配置建表并起服（0.0.0.0 监听全部网卡，优先配置端口、
 //!   被占用时回退随机端口，与 LocalSend 服务端口独立），`stop` 幂等收尾；
-//! - 转发任务把 `ProgressEvent` 译为 `BridgeEvent` 经统一事件通道
-//!   推送（下载复用既有 `WebSend*` 变体，`sessionId` 即 token；
-//!   上传用新增 `WebUpload*` 变体）。
+//! - 转发任务把 `ProgressEvent` 译为 `BridgeEvent` 经统一事件通道推送：
+//!   网页访问（仅新建 token）映射为 `WebAccess`，下载映射为 `WebDownload*`
+//!   （批次/文件进度，字段见 `bridge::event`），上传映射为 `WebUpload*`，
+//!   上传终结映射为 `WebSendSessionEnd`（`session_id` 为 token）。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rustls::pki_types::pem::PemObject;
@@ -22,7 +24,7 @@ use crate::bridge::state::bridge;
 use crate::bridge::web::caps::ShareState;
 use crate::bridge::web::server::{FileTableChange, ProgressEvent, ShutdownSignal, WebServiceState};
 use crate::bridge::web::session::{FileSource, SharedFile, SharedFileTable};
-use crate::bridge::web::upload::UploadStore;
+use crate::bridge::web::upload::{UploadEndReason, UploadStore};
 
 /// 服务配置（ArkTS 传 JSON，由调用方按 camelCase 组装）。
 #[derive(Debug, serde::Deserialize)]
@@ -98,7 +100,14 @@ struct WebRuntime {
     forward_task: Option<tokio::task::JoinHandle<()>>,
     // 周期惰性打扫：无新请求时也要终结过期会话并清临时文件
     sweep_task: Option<tokio::task::JoinHandle<()>>,
+    /// 同步 stop 中已 abort、等待下次 start 在绑定前回收的任务句柄
+    retired_tasks: Vec<tokio::task::JoinHandle<()>>,
 }
+
+/// 启动互斥：`start` 全程持锁，避免并发起服相互覆盖运行态。
+static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// 停止代际：每次同步 [`stop`] 递增，`start` 登记前复核以识别起服期间收到的停止请求。
+static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn runtime() -> &'static Mutex<WebRuntime> {
     static RUNTIME: OnceLock<Mutex<WebRuntime>> = OnceLock::new();
@@ -108,6 +117,7 @@ fn runtime() -> &'static Mutex<WebRuntime> {
             server_task: None,
             forward_task: None,
             sweep_task: None,
+            retired_tasks: Vec::new(),
         })
     })
 }
@@ -169,6 +179,10 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
     if let Some(pin) = config.pin.as_deref() {
         validate_pin(pin)?;
     }
+    // 起服全程互斥：并发 start 交错会覆盖先登记者且不停止其任务。
+    let _start_guard = START_LOCK.lock().await;
+    // 在启动处理期间收到同步 stop 时，代际变化会让本次起服在登记前放弃。
+    let my_gen = STOP_GEN.load(Ordering::SeqCst);
     let mut files: HashMap<String, SharedFile> = HashMap::new();
     let mut file_order: Vec<String> = Vec::new();
     for entry in config.files.iter() {
@@ -248,6 +262,9 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
         session_events: Some(session_events),
         pending_batches: Arc::new(Mutex::new(HashMap::new())),
         active_batches: Arc::new(Mutex::new(HashMap::new())),
+        zip_batches: Arc::new(Mutex::new(HashMap::new())),
+        single_downloads: Arc::new(Mutex::new(HashMap::new())),
+        cancelled_single: Arc::new(Mutex::new(HashMap::new())),
         closing: Arc::new(Mutex::new(HashMap::new())),
         caps_events: Some(caps_events),
         shutdown: Arc::new(ShutdownSignal::default()),
@@ -284,11 +301,34 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
             sweep_state.sweep_all(std::time::Instant::now()).await;
         }
     });
-    let mut runtime = lock(runtime());
-    runtime.state = Some(state);
-    runtime.server_task = Some(server_task);
-    runtime.forward_task = Some(forward_task);
-    runtime.sweep_task = Some(sweep_task);
+    let mut server_task = Some(server_task);
+    let mut forward_task = Some(forward_task);
+    let mut sweep_task = Some(sweep_task);
+    let stale = {
+        let mut runtime = lock(runtime());
+        if STOP_GEN.load(Ordering::SeqCst) != my_gen {
+            true
+        } else {
+            runtime.state = Some(Arc::clone(&state));
+            runtime.server_task = server_task.take();
+            runtime.forward_task = forward_task.take();
+            runtime.sweep_task = sweep_task.take();
+            false
+        }
+    };
+    if stale {
+        // 起服期间已收到停止请求：不登记新实例，回收本次已创建的任务与状态。
+        state.mark_stopped();
+        state.shutdown.trigger();
+        for task in [server_task.take(), forward_task.take(), sweep_task.take()]
+            .into_iter()
+            .flatten()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+        return Err(anyhow::anyhow!("起服期间收到停止请求，已放弃登记"));
+    }
     log::info!("网页服务已启动");
     log::debug!(
         "网页服务参数 port={port} https={use_https} files={file_count} upload={upload_enabled} 访问码={}",
@@ -316,14 +356,19 @@ pub fn stop() {
 /// 停止旧实例并等待任务真正退出，确保监听套接字已释放。
 /// 仅用于 `start` 的同端口重建；同步 `stop` 保持非阻塞语义。
 async fn stop_internal_async() {
-    let (state, server_task, forward_task, sweep_task) = {
+    let (state, tasks) = {
         let mut runtime = lock(runtime());
-        (
-            runtime.state.take(),
-            runtime.server_task.take(),
-            runtime.forward_task.take(),
-            runtime.sweep_task.take(),
-        )
+        let mut tasks = std::mem::take(&mut runtime.retired_tasks);
+        if let Some(task) = runtime.server_task.take() {
+            tasks.push(task);
+        }
+        if let Some(task) = runtime.forward_task.take() {
+            tasks.push(task);
+        }
+        if let Some(task) = runtime.sweep_task.take() {
+            tasks.push(task);
+        }
+        (runtime.state.take(), tasks)
     };
     // 先关闭所有已建立连接：浏览器复用旧 keep-alive 连接时会落到新服务上，
     // 不会继续读到旧（停止态）快照。
@@ -331,46 +376,45 @@ async fn stop_internal_async() {
         log::info!("服务已停止");
     }
     if let Some(state) = state {
+        // 直接停止/重建路径也必须先收口批次与临时文件，避免绕过 ArkTS mark_stopped 时遗留资源；
+        // mark_stopped 内含同步清理与事件入队，放到阻塞线程避免占用异步工作线程。
+        let cleanup_state = std::sync::Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || cleanup_state.mark_stopped()).await;
         state.shutdown.trigger();
     }
-    if let Some(task) = server_task {
+    for task in &tasks {
         task.abort();
-        let _ = task.await;
     }
-    if let Some(task) = forward_task {
-        task.abort();
-        let _ = task.await;
-    }
-    if let Some(task) = sweep_task {
-        task.abort();
+    for task in tasks {
         let _ = task.await;
     }
 }
 
 fn stop_internal() {
-    let (state, server_task, forward_task, sweep_task) = {
+    STOP_GEN.fetch_add(1, Ordering::SeqCst);
+    let state = {
         let mut runtime = lock(runtime());
-        (
-            runtime.state.take(),
-            runtime.server_task.take(),
-            runtime.forward_task.take(),
-            runtime.sweep_task.take(),
-        )
+        if let Some(task) = runtime.server_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        if let Some(task) = runtime.forward_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        if let Some(task) = runtime.sweep_task.take() {
+            task.abort();
+            runtime.retired_tasks.push(task);
+        }
+        runtime.state.take()
     };
     if state.is_some() {
         log::info!("服务已停止");
     }
     if let Some(state) = state {
+        // 同步硬停止前先清理批次/上传临时文件并取消活动流。
+        state.mark_stopped();
         state.shutdown.trigger();
-    }
-    if let Some(task) = server_task {
-        task.abort();
-    }
-    if let Some(task) = forward_task {
-        task.abort();
-    }
-    if let Some(task) = sweep_task {
-        task.abort();
     }
 }
 
@@ -467,20 +511,24 @@ pub fn decline(token: &str) -> anyhow::Result<()> {
     match removed {
         Some(session) => {
             crate::bridge::web::server::remove_tmp_files(&session);
+            state.broadcast_session_end(token, UploadEndReason::Declined);
             Ok(())
         }
         None => Err(anyhow::anyhow!("上传会话不存在或已过期: {token}")),
     }
 }
 
-/// 令待确认上传会话过期（浏览器收 408）。
-pub fn expire(token: &str) -> anyhow::Result<()> {
+/// 令待确认/进行中的上传会话过期（应用确认超时或主动结束任务）。
+/// `reason` 为页面提示用的终结原因码；缺省或未知时按会话当前阶段推断。
+pub fn expire(token: &str, reason: Option<&str>) -> anyhow::Result<()> {
     let state = current_state().ok_or_else(|| anyhow::anyhow!("网页服务未运行"))?;
-    if lock(&state.uploads).expire(token) {
-        state.broadcast_session_end(token);
-        return Ok(());
-    }
-    Err(anyhow::anyhow!("上传会话不存在或已过期: {token}"))
+    let explicit: Option<UploadEndReason> = reason.and_then(UploadEndReason::from_code);
+    let expired = { lock(&state.uploads).expire(token, explicit) };
+    let Some(actual) = expired else {
+        return Err(anyhow::anyhow!("上传会话不存在或已过期: {token}"));
+    };
+    state.broadcast_session_end(token, actual);
+    Ok(())
 }
 
 /// 设置浏览器上传的落盘目标（确认前调用；返回实际生效条目数）。
@@ -501,16 +549,10 @@ pub fn set_upload_targets(token: &str, targets_json: &str) -> anyhow::Result<u32
     Ok(applied as u32)
 }
 
-/// 取消指定下载批次：设置取消标志，写循环在下个读块停止。
+/// 取消指定下载批次/任务：交由服务状态置位共享取消标志并阻止同批次/旧尝试重试。
 pub fn cancel_download(batch_id: &str) -> anyhow::Result<()> {
     let state = current_state().ok_or_else(|| anyhow::anyhow!("网页服务未运行"))?;
-    let flag = lock(&state.active_batches)
-        .get(batch_id)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("下载批次不存在或已结束: {batch_id}"))?;
-    flag.store(true, std::sync::atomic::Ordering::Relaxed);
-    log::debug!("下载批次已取消 batch={batch_id}");
-    Ok(())
+    state.cancel_download_batch(batch_id)
 }
 
 /// 触发全量惰性打扫（供 ArkTS 侧超时驱动调用）。
@@ -520,7 +562,8 @@ pub async fn sweep() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 进度事件 → 桥接事件转发（下载用批次事件，上传沿用既有 `WebUpload*`）。
+/// 进度事件 → 桥接事件转发（网页访问用 `WebAccess`，下载用 `WebDownload*` 批次事件，
+/// 上传用 `WebUpload*` 与 `WebSendSessionEnd`）。
 async fn forward_events(mut progress_rx: mpsc::Receiver<ProgressEvent>) {
     let event_tx = clone_event_tx(bridge());
     while let Some(event) = progress_rx.recv().await {
@@ -617,6 +660,9 @@ async fn forward_events(mut progress_rx: mpsc::Receiver<ProgressEvent>) {
 mod tests {
     use super::{bind_listener, start, stop, WebServiceConfig};
 
+    /// 触及全局运行态的用例串行执行，避免并发相互停止/覆盖。
+    static RUNTIME_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn bind_listener_uses_preferred_port_when_free() {
         let probe = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -663,6 +709,7 @@ mod tests {
 
     #[tokio::test]
     async fn restart_reuses_preferred_port() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
         // 模拟“开启网页服务后选择文件”触发的同端口重建：
         // 旧实例仍监听首选端口，重建必须等旧任务退出后继续使用同一端口，
         // 而不是被自己占住后回退到临时端口
@@ -670,9 +717,105 @@ mod tests {
             .await
             .expect("首次启动失败");
         assert!(first > 0);
+        let first_state = super::current_state().expect("首次启动后应有运行态");
+        // 模拟直接重启时仍有活跃上传会话与半成品临时文件，必须被停止收口清理。
+        let temp_root =
+            std::env::temp_dir().join(format!("handysend-runtime-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let final_path = temp_root.join("pending.bin").to_string_lossy().into_owned();
+        let part_path = crate::bridge::web::upload::part_path(&final_path);
+        std::fs::create_dir_all(part_path.parent().unwrap()).unwrap();
+        std::fs::write(&part_path, b"half").unwrap();
+        let now = std::time::Instant::now();
+        crate::bridge::lock(&first_state.uploads).insert_pending(
+            crate::bridge::web::upload::UploadSession {
+                token: "runtime-stop-token".to_string(),
+                client_id: "client".to_string(),
+                batch_key: "batch".to_string(),
+                share_id: "share".to_string(),
+                peer_ip: "127.0.0.1".to_string(),
+                user_agent: None,
+                created_at: now,
+                last_activity: now,
+                state: crate::bridge::web::upload::UploadState::Pending { decision_tx: None },
+                files: std::collections::HashMap::from([(
+                    "f1".to_string(),
+                    crate::bridge::web::upload::UploadFile {
+                        file_id: "f1".to_string(),
+                        file_name: "pending.bin".to_string(),
+                        file_type: "application/octet-stream".to_string(),
+                        preview: None,
+                        size: 4,
+                        received: 0,
+                        path: final_path,
+                        done: false,
+                        uploading: false,
+                    },
+                )]),
+                declared_files: 1,
+                download_started: false,
+            },
+        );
         let config = format!(r#"{{"port":{first},"uploadDir":""}}"#);
         let second = start(&config).await.expect("同端口重启失败");
         assert_eq!(second, first);
+        // 同端口重建前必须收口旧实例状态（清空会话/文件/上传临时文件并进入 stopped 态）。
+        assert_eq!(
+            crate::bridge::lock(&first_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
+        assert!(crate::bridge::lock(&first_state.sessions)
+            .sessions
+            .is_empty());
+        assert!(crate::bridge::lock(&first_state.uploads)
+            .sessions
+            .is_empty());
+        assert!(!part_path.exists(), "停止收口必须清理上传半成品临时文件");
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let second_state = super::current_state().expect("重启后应有运行态");
         stop();
+        // 同步硬停止同样执行收口语义。
+        assert_eq!(
+            crate::bridge::lock(&second_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_stop_then_start_reuses_preferred_port() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
+        let first = start(r#"{"port":0,"uploadDir":""}"#)
+            .await
+            .expect("首次启动失败");
+        let first_state = super::current_state().expect("首次启动后应有运行态");
+        stop();
+        let config = format!(r#"{{"port":{first},"uploadDir":""}}"#);
+        let second = start(&config).await.expect("同步停止后立即重启失败");
+        assert_eq!(
+            second, first,
+            "同步 stop 后立即 start 应等待旧 listener 释放并复用首选端口"
+        );
+        assert_eq!(
+            crate::bridge::lock(&first_state.caps).share_state,
+            crate::bridge::web::caps::ShareState::Stopped
+        );
+        stop();
+    }
+
+    #[tokio::test]
+    async fn concurrent_starts_serialize_without_leaking_server() {
+        let _test_guard = RUNTIME_TEST_LOCK.lock().await;
+        let probe = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("探测端口绑定失败");
+        let preferred = probe.local_addr().expect("读取探测端口失败").port();
+        drop(probe);
+        let config = format!(r#"{{"port":{preferred},"uploadDir":""}}"#);
+        let (first, second) = tokio::join!(start(&config), start(&config));
+        assert_eq!(first.expect("首次起服失败"), preferred);
+        assert_eq!(second.expect("并发第二次起服失败"), preferred);
+        assert!(super::current_state().is_some());
+        stop();
+        assert!(super::current_state().is_none());
     }
 }

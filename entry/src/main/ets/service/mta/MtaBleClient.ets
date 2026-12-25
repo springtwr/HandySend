@@ -106,6 +106,10 @@ function decodeNameField(bytes: Uint8Array): string {
 export class MtaBleClient {
   /** 事件回调集合（服务注入） */
   private handlers: MtaBleClientEventHandlers | null = null;
+  /** 是否已销毁：销毁后拒绝迟到的连接与重扫，并结算在途重扫 */
+  private destroyed: boolean = false;
+  /** 在途 resolveFreshAddress 的取消结算函数（销毁时调用，避免悬挂与残留扫描） */
+  private activeResolveCancel: (() => void) | null = null;
   // ── 扫描 ──
   /** 是否扫描中 */
   private scanning: boolean = false;
@@ -371,6 +375,10 @@ export class MtaBleClient {
   /** 连接对端 GATT Server：创建 Client → 订阅连接状态事件 → connect */
   connectGattClient(deviceId: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      if (this.destroyed) {
+        reject('BLE 客户端已销毁');
+        return;
+      }
       if (this.gattClient !== null) {
         reject('已存在 GATT Client 连接，请先断开');
         return;
@@ -385,6 +393,9 @@ export class MtaBleClient {
         this.negotiatedMtu = 0;
         this.lastDeviceInfoRawText = '';
         c.on('BLEConnectionStateChange', (state: ble.BLEConnectionChangeState) => {
+          if (this.destroyed) {
+            return;
+          }
           if (state.state === constant.ProfileConnectionState.STATE_CONNECTED) {
             this.gattClientConnected = true;
           } else if (state.state === constant.ProfileConnectionState.STATE_DISCONNECTED) {
@@ -395,6 +406,9 @@ export class MtaBleClient {
           }
         });
         c.on('BLEMtuChange', (mtu: number) => {
+          if (this.destroyed) {
+            return;
+          }
           this.negotiatedMtu = mtu;
           if (this.handlers !== null) {
             this.handlers.onMtuChange(mtu);
@@ -423,21 +437,30 @@ export class MtaBleClient {
 
   /** 等待 GATT 连接就绪：先立即检查，随后轮询兜底，超时返回 false */
   async waitGattConnected(timeoutMs: number): Promise<boolean> {
+    if (this.destroyed) {
+      return false;
+    }
     if (this.gattClientConnected) {
       return true;
     }
     let waited = 0;
-    while (waited < timeoutMs) {
+    while (!this.destroyed && waited < timeoutMs) {
       await this.sleepMs(MtaConstants.GATT_CONNECT_POLL_MS);
+      if (this.destroyed) {
+        return false;
+      }
       waited += MtaConstants.GATT_CONNECT_POLL_MS;
       if (this.gattClientConnected) {
         return true;
       }
     }
+    if (this.destroyed) {
+      return false;
+    }
     // 超时边界补一次判定：连接事件常恰好在超时附近到达，直接返回 false 会让上层拆掉刚建立的
     // 链路，反而触发一次完整重连（实测第 1 次判定超时后约 40ms 即连上）
     await this.sleepMs(MtaConstants.GATT_CONNECT_FINAL_GRACE_MS);
-    return this.gattClientConnected;
+    return !this.destroyed && this.gattClientConnected;
   }
 
   /**
@@ -449,43 +472,72 @@ export class MtaBleClient {
   resolveFreshAddress(senderIdHex: string, timeoutMs: number): Promise<string | null> {
     return new Promise<string | null>((resolve: (value: string | null) => void) => {
       let target = senderIdHex.trim().toLowerCase();
-      if (target.length === 0) {
+      if (this.destroyed || target.length === 0) {
         resolve(null);
         return;
       }
+      // 同一实例已有在途短扫时先取消旧短扫，避免旧监听/定时器残留
+      let previousCancel = this.activeResolveCancel;
+      if (previousCancel !== null) {
+        this.activeResolveCancel = null;
+        previousCancel();
+      }
       let settled = false;
       let timerId = -1;
-      // 结算：停扫、反注册并返回结果（幂等）
-      let settle = (address: string | null): void => {
+      let scanStarted = false;
+      let settle: ((address: string | null) => void) | null = null;
+      let cancel: (() => void) | null = null;
+      let finder = (results: Array<ble.ScanResult>): void => {
+        if (this.destroyed) {
+          if (settle !== null) {
+            settle(null);
+          }
+          return;
+        }
+        for (let i = 0; i < results.length; i++) {
+          let parsed = this.parseScanResult(results[i]);
+          if (parsed.device.senderIdHex.trim().toLowerCase() === target) {
+            if (settle !== null) {
+              settle(parsed.device.bleAddress);
+            }
+            return;
+          }
+        }
+      };
+      cancel = (): void => {
+        if (settle !== null) {
+          settle(null);
+        }
+      };
+      settle = (address: string | null): void => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timerId);
+        if (cancel !== null && this.activeResolveCancel === cancel) {
+          this.activeResolveCancel = null;
+        }
         try {
-          // 发送期间仅本处扫描，移除该事件全部监听即可
-          ble.off('BLEDeviceFind');
+          // 仅移除本实例注册的监听，避免影响其他实例或后续重扫
+          ble.off('BLEDeviceFind', finder);
         } catch (e) {
           logger.warn('重扫反注册失败：' + errorText(e));
         }
-        try {
-          ble.stopBLEScan();
-        } catch (e) {
-          // 未在扫描时停止会抛错，忽略
+        if (scanStarted) {
+          scanStarted = false;
+          try {
+            ble.stopBLEScan();
+          } catch (e) {
+            // 未在扫描时停止会抛错，忽略
+          }
         }
         resolve(address);
       };
-      let finder = (results: Array<ble.ScanResult>): void => {
-        for (let i = 0; i < results.length; i++) {
-          let parsed = this.parseScanResult(results[i]);
-          if (parsed.device.senderIdHex.trim().toLowerCase() === target) {
-            settle(parsed.device.bleAddress);
-            return;
-          }
-        }
-      };
+      this.activeResolveCancel = cancel;
+      let finish: (address: string | null) => void = settle;
       timerId = setTimeout((): void => {
-        settle(null);
+        finish(null);
       }, timeoutMs);
       try {
         let filter: ble.ScanFilter = { serviceUuid: MtaConstants.ADV_SERVICE_UUID };
@@ -495,11 +547,21 @@ export class MtaBleClient {
         };
         ble.on('BLEDeviceFind', finder);
         ble.startBLEScan([filter], options);
+        scanStarted = true;
       } catch (e) {
         logger.warn('重扫启动失败：' + errorText(e));
-        settle(null);
+        finish(null);
       }
     });
+  }
+
+  /** 取消在途地址短扫并结算为 null（取消发送时调用，清理定时器/监听并停止本次扫描） */
+  cancelFreshAddress(): void {
+    let cancelResolve = this.activeResolveCancel;
+    this.activeResolveCancel = null;
+    if (cancelResolve !== null) {
+      cancelResolve();
+    }
   }
 
   /** 请求协商 MTU（需已连接）；协商结果经 BLEMtuChange 事件回填 */
@@ -745,6 +807,8 @@ export class MtaBleClient {
 
   /** 页面退出时释放全部资源（扫描/GATT Client/事件） */
   destroy(): void {
+    this.destroyed = true;
+    this.cancelFreshAddress();
     this.stopScan().catch((): void => {
     });
     this.disconnectGattClient().catch((): void => {

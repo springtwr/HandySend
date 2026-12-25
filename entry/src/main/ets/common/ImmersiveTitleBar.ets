@@ -4,8 +4,8 @@
  * 全应用统一的顶部表现：标题栏层叠于内容之上、设为组件级安全区（内容区自动避让标题栏，
  * 同时允许内容从标题栏下方穿过）。
  *
- * 安全区与起始端内边距按形态参数化：宽屏主界面关闭自动避让并右移标题栏内容，
- * 使侧边栏品牌区与内容区标题栏同处一个高度带且互不重叠；子页面与窄屏沿用默认配置。
+ * 安全区按形态参数化：宽屏主界面关闭自动避让，由内容区与侧边栏自行预留顶部避让；
+ * 子页面与窄屏沿用默认配置。
  *
  * 通透悬浮的观感来自**系统沉浸光感材质**（组件级开启，见 systemMaterialEffect）：材质生效时
  * 其优先级高于组件自身设置的背景色/模糊/阴影/边框，标题栏交互区域由材质呈现。
@@ -21,6 +21,7 @@ import {
   HdsNavigationTitleBarOptions,
   HdsNavigationTitleBarStyle,
   HdsTitleBarContentStyle,
+  PaddingOptions,
   hdsMaterial,
   ScrollEffectType,
   TitleBarContentOptions,
@@ -36,19 +37,14 @@ const logger = getLogger(LogDomains.GENERAL, 'HandySend:ImmersiveTitleBar', '沉
 const BLUR_START_OFFSET_VP: number = 0;
 const BLUR_END_OFFSET_VP: number = 56;
 
-// 非宽屏形态默认传入的背板标记值：非 0 即表示用回 HDS 默认终点背板，取值本身不再决定实际半径
-// （见 immersiveTitleBarStyle）。模糊半径字段仅渐变模糊与沉浸式渐变模糊生效（取值 0.0~128.0，
-// 起始 6.1.0(23)，与本工程兼容下限一致）；通用模糊取不到该半径，故模糊类型必须采用渐变模糊。
-const BLUR_RADIUS: number = 16.0;
-
 /**
  * 标题栏配置入参：标题文案 + 可选的结束端菜单内容 + 按形态参数化的可选覆盖项。
  *
- * 标题恒为必填：标题栏配置按字段合并、省略字段会让组件沿用上一次的值，故「不显示页签名」的形态
- * 须显式下发空标题，而不是省略该字段。宽屏主界面另需关闭内容区对标题栏的自动避让（改由内容区自行预留顶部避让）。
+ * 标题恒为必填：标题栏配置按字段合并、省略字段会让组件沿用上一次的值，故各形态须显式下发当前标题，
+ * 而不是省略该字段。宽屏主界面另需关闭内容区对标题栏的自动避让（改由内容区与侧边栏自行预留顶部避让）。
  */
 export interface ImmersiveTitleBarParams {
-  /** 标题文案；宽屏主界面下发空字符串，表示该形态不显示页签名（页签识别由侧边栏选中高亮项承担）。 */
+  /** 标题文案；主页面传当前页签名或多选状态标题，宽屏形态同样显示。 */
   title: ResourceStr
   /** 可选的副标题（如浏览页的只读域名），不传时不设置。 */
   subTitle?: ResourceStr
@@ -57,9 +53,10 @@ export interface ImmersiveTitleBarParams {
   backIcon?: HdsNavigationIconOptions
   /** 标题栏是否作为组件级安全区（内容区据此自动避让标题栏）；不传时为 true。 */
   enableComponentSafeArea?: boolean
-  /** 滚动终点背板形态标记：0 = 不显背板（宽屏形态，显式下发透明背板并把模糊半径置 0）；非 0 = 用回 HDS
-   * 默认背板（不配置背板字段），取值本身不再决定半径；不传时取 BLUR_RADIUS。 */
-  scrollBlurRadius?: number
+  /** 标题栏起始端内间距（vp）；主页面与子页面统一按触摸贴边 / 指针跟随内容偏移的口径下发，不传时沿用组件默认值。 */
+  startPaddingVp?: number
+  /** 标题栏结束端内间距（vp）；与起始端同一口径，不传时沿用组件默认值。 */
+  endPaddingVp?: number
   /** 标题栏底部自定义区域内容；不传时该区域不设置（保持组件默认表现）。 */
   bottomBuilder?: CustomBuilder
 }
@@ -126,13 +123,13 @@ function resolveMaterialLevel(): hdsMaterial.MaterialLevel {
  *   `sys.color.comp_background_gray`（随深浅色适配）。系统在快速滚动时会暂停背板模糊的采样与渲染
  *   （模糊需实时采样背后内容，动态内容上开销大），此时默认背板承担"遮挡兜底"，避免背后内容清晰透出；
  *   若把该背板显式覆盖为透明，快速滚动时会出现"毛玻璃消失"、背后内容清晰透出。
- * - 例外：不显背板的形态（宽屏，`scrollBlurRadius === 0`）仍显式下发透明背板并把模糊半径置 0，
- *   保持"宽屏不显背板"的原设计。
+ * - 宽窄形态共用同一套模糊与背板样式（宽屏主界面同样保留滚动渐显模糊，内容滚动经过标题栏下方时
+ *   由背板与模糊与标题区隔开，不再出现内容与标题直接重叠）。
  * - 两态的内容区样式取同一份：菜单 / 返回按钮的背板取页面卡片背景色（作为材质与模糊均不可用时的兜底），
  *   图标色显式取页面主文字色，避免图标与材质背板或自设背板同色而不可辨；
  *   标题色显式固定为页面主/次文字色，避免滚动前后标题在"文字色 ↔ 反差色"之间发生色系突变。
  */
-function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions {
+function immersiveTitleBarStyle(): TitleBarStyleOptions {
   let contentStyle: HdsTitleBarContentStyle = {
     // 标题色两态同值：滚动前后保持同一色系，不随动态样式切换为反差色
     titleStyle: {
@@ -151,15 +148,8 @@ function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions 
       iconColor: $r('app.color.text_primary')
     }
   };
-  // 滚动终点态样式：默认只配内容区样式，背板不配置、沿用组件默认值（见上方背景与文字色处理说明）；
-  // 不显背板的宽屏形态例外：显式下发透明背板并把模糊半径置 0
+  // 滚动终点态样式：只配内容区样式，背板不配置、沿用组件默认值（见上方背景与文字色处理说明）
   let scrollEffectStyle: HdsNavigationTitleBarStyle = { contentStyle: contentStyle };
-  if (scrollBlurRadius === 0) {
-    scrollEffectStyle.backgroundStyle = {
-      blurRadius: 0,
-      backgroundColor: Color.Transparent
-    };
-  }
   return {
     // 系统沉浸光感材质（组件级开启）：材质类型取自适应，档位按设备材质能力探测结果决定
     systemMaterialEffect: {
@@ -175,7 +165,7 @@ function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions 
     blurStrategy: BlurStrategy.ENABLE,
     // 未滚动（过渡起始）态：仅内容区样式，蒙层保持组件默认透明
     originalStyle: { contentStyle: contentStyle },
-    // 滚动终点态：内容区样式同值 + 背板按形态取值（默认背板 / 宽屏透明）
+    // 滚动终点态：内容区样式同值，背板沿用组件默认
     scrollEffectStyle: scrollEffectStyle
   };
 }
@@ -185,13 +175,13 @@ function immersiveTitleBarStyle(scrollBlurRadius: number): TitleBarStyleOptions 
  *
  * 组件级安全区让内容区自动按实际标题栏高度避让（首条内容不被标题栏遮挡），
  * 同时不影响内容延伸绘制到标题栏下方，是内容穿透与安全区扩展同时成立的前提。
- * 宽屏主界面关闭该避让（内容区因此上延到标题栏所在高度带），改由内容区自行预留顶部避让。
+ * 宽屏主界面关闭该避让（内容区因此上延到标题栏所在高度带），改由内容区与侧边栏自行预留顶部避让。
  * 标题与菜单均须恒定下发（见下方注释）：组件按字段合并配置，省略字段会沿用上一次的值。
  */
 export function buildImmersiveTitleBar(params: ImmersiveTitleBarParams): HdsNavigationTitleBarOptions {
   let content: TitleBarContentOptions = {};
-  // 标题字段须恒定下发：省略该字段会让组件保留上一次设置的标题——平板由竖屏（有页签名）转为横屏
-  // （宽屏侧边栏形态）时，页签名会被带过去压在侧边栏区域上方；故不显示页签名的形态显式下发空标题。
+  // 标题字段须恒定下发：省略该字段会让组件保留上一次设置的标题——平板在竖屏与横屏（宽屏侧边栏形态）
+  // 之间切换时，标题会滞留为上一形态的值。
   content.title = { mainTitle: params.title };
   if (params.subTitle !== undefined) {
     content.title.subTitle = params.subTitle;
@@ -211,9 +201,21 @@ export function buildImmersiveTitleBar(params: ImmersiveTitleBarParams): HdsNavi
   if (params.bottomBuilder !== undefined) {
     content.bottomBuilder = { builder: params.bottomBuilder };
   }
-  return {
+  let options: HdsNavigationTitleBarOptions = {
     enableComponentSafeArea: params.enableComponentSafeArea ?? true,
-    style: immersiveTitleBarStyle(params.scrollBlurRadius ?? BLUR_RADIUS),
+    style: immersiveTitleBarStyle(),
     content: content
   };
+  // 标题栏内边距按需下发：主页面与子页面据此让出侧边栏并随触摸 / 指针形态与内容对齐
+  if (params.startPaddingVp !== undefined || params.endPaddingVp !== undefined) {
+    let padding: PaddingOptions = {};
+    if (params.startPaddingVp !== undefined) {
+      padding.start = LengthMetrics.vp(params.startPaddingVp);
+    }
+    if (params.endPaddingVp !== undefined) {
+      padding.end = LengthMetrics.vp(params.endPaddingVp);
+    }
+    options.padding = padding;
+  }
+  return options;
 }

@@ -135,7 +135,7 @@ export struct DemoScenarioSheet {
           Text(option.label)
             .fontSize(DesignTokens.font.bodyL)
             .fontColor(
-              getLocale() === option.value ? $r('app.color.accent_blue') : $r('app.color.text_primary'))
+              getLocale() === option.value ? $r('app.color.brand_text') : $r('app.color.text_primary'))
             .fontWeight(getLocale() === option.value ? FontWeight.Bold : FontWeight.Normal)
             .layoutWeight(1)
             .id(`demo_scenario_language_${option.value}`)

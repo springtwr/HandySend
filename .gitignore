@@ -14,7 +14,10 @@ dist/
 .deveco/
 .trae/
 .qoder/
-.opencode/
+.opencode/*
+!.opencode/commands/
+.opencode/commands/*
+!.opencode/commands/handysend-release.md
 .codebuddy/
 .workbuddy/
 .codegenie/
@@ -57,9 +60,9 @@ codegraph.json
 # temp file
 temp/
 
-# 预览图生成工具（screenshot-gen）
-tools/screenshot-gen/node_modules/
-tools/screenshot-gen/raw/
-tools/screenshot-gen/raw-test/
-tools/screenshot-gen/raw-smoke/
-tools/screenshot-gen/output/
+# 应用市场发布工具（agc-publish）
+tools/agc-publish/node_modules/
+tools/agc-publish/raw/
+tools/agc-publish/raw-test/
+tools/agc-publish/raw-smoke/
+tools/agc-publish/output/

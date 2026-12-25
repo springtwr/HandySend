@@ -10,6 +10,7 @@ import {
   SessionInitiator,
   SessionStage,
   defaultCapabilities,
+  displayStageOf,
   emptyPeer,
   resolveSessionActions
 } from '../../../../main/ets/model/transfer/TransferSession'
@@ -21,7 +22,9 @@ import {
   getHistory,
   getHistoryRevision,
   getSession,
+  markPeerAccepted,
   resetRegistry,
+  setPrepProgress,
   setSessionFiles,
   setStage,
   updateFileProgress
@@ -48,12 +51,22 @@ import {
   ROW_SESSION,
   rowAwaitingConfirm,
   rowActions,
+  rowCurrentFileInfo,
   rowDeletable,
+  rowDisplayStage,
   rowHasByteProgress,
+  rowIsActive,
+  rowIsAwaitingDisplay,
+  rowIsExpanded,
   rowIsTerminal,
+  rowIsTextMessage,
   rowIsTextSession,
   rowNeedsLargeHint,
   rowStage,
+  rowStageText,
+  rowTextCurrentLine,
+  rowTotalBytes,
+  rowTotalSizeText,
   sessionSourceKey,
   sourceLabelForSession,
   SessionRowModel,
@@ -734,6 +747,338 @@ export default function TransferCenterTest() {
       vm.stop()
       resetRegistry()
       resetSessionHistoryCache()
+    })
+
+    it('rowTotalSizeText_fileSizeTextMessageExcluded', 0, () => {
+      resetSessionDomain()
+      let sizeInput = input('localsend-send', 'size-files')
+      sizeInput.files = [{
+        fileId: 'z1',
+        fileName: 'a.bin',
+        fileType: '',
+        totalBytes: 100
+      }, {
+        fileId: 'z2',
+        fileName: 'b.bin',
+        fileType: '',
+        totalBytes: 200
+      }]
+      let sizeSession = createSession(sizeInput)
+      expect(rowTotalBytes(liveSessionRow(sizeSession))).assertEqual(300)
+      expect(rowTotalSizeText(liveSessionRow(sizeSession))).assertEqual('300 B')
+      // 历史条目取归档总大小
+      let sizeHist = historyEntry('size-hist', Date.now())
+      sizeHist.totalBytes = 1000
+      expect(rowTotalBytes(historyEntryRow(sizeHist))).assertEqual(1000)
+      expect(rowTotalSizeText(historyEntryRow(sizeHist))).assertEqual('1.0 KB')
+      // 文本消息会话不展示大小（实时与历史同口径）
+      let textInput = input('localsend-send', 'size-text')
+      textInput.textMessage = true
+      textInput.files = [{
+        fileId: 'zt',
+        fileName: 'message.txt',
+        fileType: 'text/plain',
+        totalBytes: 30
+      }]
+      expect(rowTotalSizeText(liveSessionRow(createSession(textInput)))).assertEqual('')
+      let textHist = historyEntry('size-text-hist', Date.now())
+      textHist.textMessage = true
+      textHist.totalBytes = 30
+      expect(rowTotalSizeText(historyEntryRow(textHist))).assertEqual('')
+      // 大小未知（0）不展示
+      let zeroInput = input('localsend-send', 'size-zero')
+      expect(rowTotalSizeText(liveSessionRow(createSession(zeroInput)))).assertEqual('')
+      resetSessionDomain()
+    })
+
+    it('rowIsExpandedOnlyForLiveNonTerminal', 0, () => {
+      resetSessionDomain()
+      // 进行中：放大卡片且为进行中
+      let active = createSession(input('localsend-send', 'running'))
+      expect(rowIsExpanded(liveSessionRow(active))).assertTrue()
+      expect(rowIsActive(liveSessionRow(active))).assertTrue()
+      // 待确认：同为放大卡片，但不属于进行中
+      let pendingInput = input('localsend-receive', 'awaiting')
+      pendingInput.dataFlow = SessionDataFlow.inbound
+      pendingInput.stage = SessionStage.awaitingConfirmation
+      let pending = createSession(pendingInput)
+      expect(rowIsExpanded(liveSessionRow(pending))).assertTrue()
+      expect(rowIsActive(liveSessionRow(pending))).assertFalse()
+      // 终态与持久化历史：紧凑卡片
+      finish(active.id, SessionStage.succeeded)
+      expect(rowIsExpanded(liveSessionRow(active))).assertFalse()
+      expect(rowIsActive(liveSessionRow(active))).assertFalse()
+      expect(rowIsExpanded(historyEntryRow(historyEntry('hist-expanded', Date.now())))).assertFalse()
+      resetSessionDomain()
+    })
+
+    it('rowCurrentFileInfo_activeAndPendingFileRows', 0, () => {
+      resetSessionDomain()
+      let fileInput = input('localsend-send', 'active-files')
+      fileInput.files = [{
+        fileId: 'f1',
+        fileName: 'a.mp4',
+        fileType: 'video/mp4',
+        totalBytes: 100
+      }, {
+        fileId: 'f2',
+        fileName: 'b.jpg',
+        fileType: 'image/jpeg',
+        totalBytes: 100
+      }, {
+        fileId: 'f3',
+        fileName: 'c.pdf',
+        fileType: 'application/pdf',
+        totalBytes: 100
+      }]
+      let s = createSession(fileInput)
+      // 尚未产生进度：取首个等待中文件，多文件时右侧给 n / m 序号
+      let first = rowCurrentFileInfo(liveSessionRow(s))
+      expect(first !== undefined).assertTrue()
+      expect(first?.fileName).assertEqual('a.mp4')
+      expect(first?.fileType).assertEqual('video/mp4')
+      expect(first?.index).assertEqual(1)
+      expect(first?.total).assertEqual(3)
+      expect(first?.completed).assertEqual(0)
+      expect(resourceIdOf(first?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_progress', 0, 3).id)
+      // 第 1 个完成、第 2 个传输中：取正在传输的文件，完成计数只随已完成文件增长
+      updateFileProgress(s.id, 'f1', 100, 100)
+      updateFileProgress(s.id, 'f2', 50, 100)
+      let second = rowCurrentFileInfo(liveSessionRow(s))
+      expect(second !== undefined).assertTrue()
+      expect(second?.fileName).assertEqual('b.jpg')
+      expect(second?.fileType).assertEqual('image/jpeg')
+      expect(second?.index).assertEqual(2)
+      expect(second?.total).assertEqual(3)
+      expect(second?.completed).assertEqual(1)
+      expect(resourceIdOf(second?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_progress', 1, 3).id)
+      // 第 2 个完成、第 3 个等待中：取首个等待中文件，完成计数为 2
+      updateFileProgress(s.id, 'f2', 100, 100)
+      let third = rowCurrentFileInfo(liveSessionRow(s))
+      expect(third !== undefined).assertTrue()
+      expect(third?.fileName).assertEqual('c.pdf')
+      expect(third?.index).assertEqual(3)
+      expect(third?.completed).assertEqual(2)
+      expect(resourceIdOf(third?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_progress', 2, 3).id)
+      // 终态不展示当前文件
+      finish(s.id, SessionStage.succeeded)
+      expect(rowCurrentFileInfo(liveSessionRow(s)) === undefined).assertTrue()
+      // 单文件不展示计数文案
+      resetSessionDomain()
+      let singleInput = input('localsend-send', 'single-file')
+      singleInput.files = [{
+        fileId: 's1',
+        fileName: 'only.bin',
+        fileType: 'application/octet-stream',
+        totalBytes: 10
+      }]
+      let single = createSession(singleInput)
+      let singleInfo = rowCurrentFileInfo(liveSessionRow(single))
+      expect(singleInfo !== undefined).assertTrue()
+      expect(singleInfo?.countLabel === undefined).assertTrue()
+
+      // 待确认文件会话：展示首个文件，右侧为文件总数文案（非 n / m）
+      let pendingInput = input('localsend-receive', 'pending-file')
+      pendingInput.dataFlow = SessionDataFlow.inbound
+      pendingInput.stage = SessionStage.awaitingConfirmation
+      pendingInput.files = [{
+        fileId: 'p1',
+        fileName: 'p.bin',
+        fileType: '',
+        totalBytes: 10
+      }, {
+        fileId: 'p2',
+        fileName: 'q.bin',
+        fileType: '',
+        totalBytes: 20
+      }]
+      let pending = createSession(pendingInput)
+      let pendingInfo = rowCurrentFileInfo(liveSessionRow(pending))
+      expect(pendingInfo !== undefined).assertTrue()
+      expect(pendingInfo?.fileName).assertEqual('p.bin')
+      expect(pendingInfo?.index).assertEqual(1)
+      expect(pendingInfo?.total).assertEqual(2)
+      expect(resourceIdOf(pendingInfo?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_count', 2).id)
+
+      // 文本消息会话：不走文件信息（由当前文件行的文本分支展示）
+      let textInput = input('localsend-send', 'text-file')
+      textInput.textMessage = true
+      textInput.files = [{
+        fileId: 't1',
+        fileName: 'message.txt',
+        fileType: 'text/plain',
+        totalBytes: 10
+      }]
+      let textSession = createSession(textInput)
+      expect(rowCurrentFileInfo(liveSessionRow(textSession)) === undefined).assertTrue()
+      expect(rowIsTextMessage(liveSessionRow(textSession))).assertTrue()
+
+      // 声明文件总数与占位清单不一致（清单未回填）：仍展示占位文件，右侧为声明总数文案
+      let placeholderInput = input('mta-receive', 'placeholder')
+      placeholderInput.dataFlow = SessionDataFlow.inbound
+      placeholderInput.initiatedBy = SessionInitiator.remote
+      placeholderInput.files = [{
+        fileId: 'mta-main',
+        fileName: 'a.zip…',
+        fileType: 'application/zip',
+        totalBytes: 100
+      }]
+      placeholderInput.declaredFileCount = 3
+      let placeholder = createSession(placeholderInput)
+      let placeholderInfo = rowCurrentFileInfo(liveSessionRow(placeholder))
+      expect(placeholderInfo !== undefined).assertTrue()
+      expect(placeholderInfo?.fileName).assertEqual('a.zip…')
+      expect(resourceIdOf(placeholderInfo?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_count', 3).id)
+      // 清单回填（声明值清零）后恢复 n / m 序号
+      expect(setSessionFiles(placeholder.id, [{
+        fileId: 'mta-0',
+        fileName: 'a.txt',
+        fileType: 'text/plain',
+        totalBytes: 40
+      }, {
+        fileId: 'mta-1',
+        fileName: 'b.txt',
+        fileType: 'text/plain',
+        totalBytes: 60
+      }])).assertTrue()
+      let backfilled = rowCurrentFileInfo(liveSessionRow(placeholder))
+      expect(backfilled !== undefined).assertTrue()
+      expect(backfilled?.total).assertEqual(2)
+      expect(backfilled?.completed).assertEqual(0)
+      expect(resourceIdOf(backfilled?.countLabel ?? ''))
+        .assertEqual($r('app.string.transfer_center_file_progress', 0, 2).id)
+      resetSessionDomain()
+    })
+
+    it('displayStage_outboundAwaitingPeerConfirm', 0, () => {
+      resetSessionDomain()
+      // 本地发起的外发文件会话：尚未收到对端确认事件时展示为待确认
+      let sendInput = input('localsend-send', 'wait-send')
+      sendInput.files = [{
+        fileId: 'f',
+        fileName: 'a.bin',
+        fileType: '',
+        totalBytes: 100
+      }]
+      let send = createSession(sendInput)
+      expect(displayStageOf(send)).assertEqual(SessionStage.awaitingConfirmation)
+      expect(rowDisplayStage(liveSessionRow(send))).assertEqual(SessionStage.awaitingConfirmation)
+      expect(rowIsAwaitingDisplay(liveSessionRow(send))).assertTrue()
+      // 对端确认事件（prepare-upload 成功）到达即切为传输中，不等待首个字节进度
+      markPeerAccepted(send.id)
+      expect(displayStageOf(send)).assertEqual(SessionStage.active)
+      expect(rowDisplayStage(liveSessionRow(send))).assertEqual(SessionStage.active)
+      expect(rowIsAwaitingDisplay(liveSessionRow(send))).assertFalse()
+      // 后续字节进度仍为传输中
+      updateFileProgress(send.id, 'f', 10, 100)
+      expect(displayStageOf(send)).assertEqual(SessionStage.active)
+
+      // 未收到确认事件时，首个字节进度作为兜底同样切为传输中
+      resetSessionDomain()
+      let fallbackInput = input('localsend-send', 'fallback-send')
+      fallbackInput.files = [{
+        fileId: 'f2',
+        fileName: 'b.bin',
+        fileType: '',
+        totalBytes: 100
+      }]
+      let fallback = createSession(fallbackInput)
+      expect(displayStageOf(fallback)).assertEqual(SessionStage.awaitingConfirmation)
+      updateFileProgress(fallback.id, 'f2', 10, 100)
+      expect(displayStageOf(fallback)).assertEqual(SessionStage.active)
+
+      // 校验和准备态不属于等待对端确认
+      resetSessionDomain()
+      let prepInput = input('localsend-send', 'prep-send')
+      prepInput.files = [{
+        fileId: 'pf',
+        fileName: 'p.bin',
+        fileType: '',
+        totalBytes: 100
+      }]
+      let prep = createSession(prepInput)
+      setPrepProgress(prep.id, 10, 100)
+      expect(displayStageOf(prep)).assertEqual(SessionStage.active)
+      expect(rowIsAwaitingDisplay(liveSessionRow(prep))).assertFalse()
+
+      // 接收方向的进行中不按待确认展示
+      resetSessionDomain()
+      let recvInput = input('localsend-receive', 'recv-active')
+      recvInput.dataFlow = SessionDataFlow.inbound
+      let recv = createSession(recvInput)
+      expect(displayStageOf(recv)).assertEqual(SessionStage.active)
+      // 无字节进度能力的发送会话（如单条文本发送）：确认前待确认，确认后传输中
+      let textInput = input('localsend-send', 'text-send-noprogress')
+      textInput.capabilities = withByteProgress(false)
+      let textSend = createSession(textInput)
+      expect(displayStageOf(textSend)).assertEqual(SessionStage.awaitingConfirmation)
+      markPeerAccepted(textSend.id)
+      expect(displayStageOf(textSend)).assertEqual(SessionStage.active)
+      // 网页下载（远程发起的外发会话）不按待确认展示
+      let webInput = input('web-download', 'web-dl')
+      webInput.dataFlow = SessionDataFlow.outbound
+      webInput.initiatedBy = SessionInitiator.remote
+      let web = createSession(webInput)
+      expect(displayStageOf(web)).assertEqual(SessionStage.active)
+
+      // 真实待确认与终态不受展示口径影响
+      resetSessionDomain()
+      let pendingInput = input('localsend-receive', 'pending-stage')
+      pendingInput.dataFlow = SessionDataFlow.inbound
+      pendingInput.stage = SessionStage.awaitingConfirmation
+      let pending = createSession(pendingInput)
+      expect(displayStageOf(pending)).assertEqual(SessionStage.awaitingConfirmation)
+      finish(pending.id, SessionStage.declined)
+      expect(displayStageOf(pending)).assertEqual(SessionStage.declined)
+      // 历史行回退终态快照
+      expect(rowDisplayStage(historyEntryRow(historyEntry('hist-display', Date.now()))))
+        .assertEqual(SessionStage.succeeded)
+      resetSessionDomain()
+    })
+
+    it('textMessageRow_currentLineUsesPreviewOrLabel', 0, () => {
+      registerAdapter(textRowAdapter)
+      resetSessionDomain()
+      // 文本消息：当前文件行展示文本内容预览
+      let textInput = input(TEXT_ROW_KEY, 'text-line')
+      textInput.stage = SessionStage.awaitingConfirmation
+      let textRow = liveSessionRow(createSession(textInput))
+      expect(rowIsTextMessage(textRow)).assertTrue()
+      expect(rowCurrentFileInfo(textRow) === undefined).assertTrue()
+      let line: string = rowTextCurrentLine(textRow) as string
+      expect(line).assertEqual('文本内容')
+      // 无预览的文本标记会话：回退本地化「文本」标签
+      resetSessionDomain()
+      let markInput = input('localsend-send', 'text-mark')
+      markInput.textMessage = true
+      let markRow = liveSessionRow(createSession(markInput))
+      expect(rowIsTextMessage(markRow)).assertTrue()
+      expect(resourceIdOf(rowTextCurrentLine(markRow)))
+        .assertEqual($r('app.string.transfer_center_text_label').id)
+      // 普通文件会话不是文本消息
+      let fileRow = liveSessionRow(createSession(input('localsend-send', 'normal-line')))
+      expect(rowIsTextMessage(fileRow)).assertFalse()
+      resetSessionDomain()
+    })
+
+    it('liveSpeedAndEta_unavailableWithoutProgress', 0, () => {
+      resetSessionDomain()
+      let s = createSession(input('localsend-send', 'speed-empty'))
+      let vm = new TransferCenterViewModel()
+      vm.refresh()
+      // 未产生字节进度：不展示速度与剩余时间
+      expect(vm.liveSpeedText(liveSessionRow(s))).assertEqual('')
+      expect(vm.liveEtaText(liveSessionRow(s))).assertEqual('')
+      // 历史行不展示
+      expect(vm.liveSpeedText(historyEntryRow(historyEntry('hist-speed', Date.now())))).assertEqual('')
+      expect(vm.liveEtaText(historyEntryRow(historyEntry('hist-speed', Date.now())))).assertEqual('')
+      vm.stop()
+      resetSessionDomain()
     })
 
     it('rowDeletable_terminalAndHistory_deletable_activeAndPendingNot', 0, () => {

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use futures_util::StreamExt;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
@@ -163,7 +164,8 @@ pub fn extract_zip_to_dir_with<R: Read, F: FnMut(&ReceivedEntry)>(
 /// Rust 主导的接收下载：请求 `/download`、流式解压并写入 `target_dir`。
 ///
 /// 成功返回落盘元数据；失败（响应码异常、停滞、取消、解压/写盘失败）返回
-/// 可读错误，且本次已写入的目标文件已被清理。
+/// 可读错误，未提交临时文件已清理，已提交条目保留在 `target_dir` 并随
+/// `PartialExtractError`（及 [`receive_download_result`] 的 `entries`）返回。
 #[allow(clippy::too_many_arguments)]
 pub async fn receive_download(
     state: &Mutex<BridgeState>,
@@ -508,14 +510,29 @@ pub async fn fetch_thumbnail(
     connect_timeout: Duration,
     max_bytes: u64,
 ) -> anyhow::Result<String> {
-    let client = build_client(connect_timeout)?;
+    let timeouts = ReceiveTimeouts {
+        connect: connect_timeout,
+        ..ReceiveTimeouts::default()
+    };
+    fetch_thumbnail_with_timeouts(go_ip, port, task_id, target_dir, max_bytes, timeouts).await
+}
+
+/// 缩略图拉取主体：复用下载的响应头/停滞超时语义，并把响应体按块流式限长。
+async fn fetch_thumbnail_with_timeouts(
+    go_ip: &str,
+    port: u16,
+    task_id: &str,
+    target_dir: &str,
+    max_bytes: u64,
+    timeouts: ReceiveTimeouts,
+) -> anyhow::Result<String> {
+    let client = build_client(timeouts.connect)?;
     let mut url = reqwest::Url::parse(&format!("https://{go_ip}:{port}/thumbnail"))
         .map_err(|e| anyhow::anyhow!("缩略图 URL 非法: {e}"))?;
     url.query_pairs_mut().append_pair("taskId", task_id);
-    let response = client
-        .get(url)
-        .send()
+    let response = tokio::time::timeout(timeouts.header, client.get(url).send())
         .await
+        .map_err(|_| anyhow::anyhow!("等待缩略图响应头超时（{}ms）", timeouts.header.as_millis()))?
         .map_err(|e| anyhow::anyhow!("请求缩略图失败: {e}"))?;
     if !response.status().is_success() {
         anyhow::bail!("缩略图响应码异常: {}", response.status());
@@ -525,12 +542,23 @@ pub async fn fetch_thumbnail(
             anyhow::bail!("缩略图超出上限: {len} 字节");
         }
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| anyhow::anyhow!("读取缩略图失败: {e}"))?;
-    if bytes.len() as u64 > max_bytes {
-        anyhow::bail!("缩略图超出上限: {} 字节", bytes.len());
+    let mut stream = response.bytes_stream();
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        let next = tokio::time::timeout(timeouts.stall, stream.next())
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!("读取缩略图停滞超时（{}ms）", timeouts.stall.as_millis())
+            })?;
+        let Some(chunk) = next else {
+            break;
+        };
+        let chunk = chunk.map_err(|e| anyhow::anyhow!("读取缩略图失败: {e}"))?;
+        let next_len = (bytes.len() as u64).saturating_add(chunk.len() as u64);
+        if next_len > max_bytes {
+            anyhow::bail!("缩略图超出上限: {next_len} 字节");
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let extension = sniff_image_extension(&bytes);
     // 任务标识仅允许安全字符，防止路径穿越
@@ -1233,6 +1261,202 @@ mod tests {
         // 网页上传已在临时区预留同名文件，MTA 应选择带序号的名字
         fs::write(temp.join("photo.jpg"), b"half").unwrap();
         assert!(unique_target_path(&dir, "photo.jpg").ends_with("photo(1).jpg"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    type TestTlsStream = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+
+    async fn spawn_thumbnail_tls_server<F, Fut>(handler: F) -> (u16, tokio::task::JoinHandle<()>)
+    where
+        F: FnOnce(TestTlsStream) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let config = crate::bridge::mta::server::build_tls_config().expect("构造测试 TLS 配置失败");
+        let acceptor = tokio_rustls::TlsAcceptor::from(config);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定测试端口失败");
+        let port = listener.local_addr().expect("读取测试端口失败").port();
+        let task = tokio::spawn(async move {
+            if let Ok((stream, _)) = listener.accept().await {
+                if let Ok(tls) = acceptor.accept(stream).await {
+                    handler(tls).await;
+                }
+            }
+        });
+        (port, task)
+    }
+
+    async fn read_http_request(tls: &mut TestTlsStream) {
+        use tokio::io::AsyncReadExt;
+        let mut buf = [0u8; 1024];
+        let mut received = Vec::new();
+        loop {
+            match tls.read(&mut buf).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    received.extend_from_slice(&buf[..n]);
+                    if received.windows(4).any(|window| window == b"\r\n\r\n") {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn spawn_thumbnail_tls_response(payload: Vec<u8>) -> (u16, tokio::task::JoinHandle<()>) {
+        spawn_thumbnail_tls_server(move |mut tls| async move {
+            use tokio::io::AsyncWriteExt;
+            read_http_request(&mut tls).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                payload.len()
+            );
+            let _ = tls.write_all(head.as_bytes()).await;
+            let _ = tls.write_all(&payload).await;
+            let _ = tls.flush().await;
+        })
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fetch_thumbnail_header_timeout_is_bounded() {
+        let (port, task) = spawn_thumbnail_tls_server(|tls| async move {
+            let _keep = tls;
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        })
+        .await;
+        let dir = temp_dir("thumb_header_timeout");
+        let timeouts = ReceiveTimeouts {
+            connect: Duration::from_millis(500),
+            header: Duration::from_millis(120),
+            stall: Duration::from_millis(200),
+        };
+        let result = fetch_thumbnail_with_timeouts(
+            "127.0.0.1",
+            port,
+            "task-thumb-timeout",
+            dir.to_str().unwrap(),
+            1024 * 1024,
+            timeouts,
+        )
+        .await;
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("响应头超时"), "{message}");
+        task.abort();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fetch_thumbnail_stream_limit_aborts_large_chunked_body() {
+        let (port, task) = spawn_thumbnail_tls_server(|mut tls| async move {
+            use tokio::io::AsyncWriteExt;
+            read_http_request(&mut tls).await;
+            let head =
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nTransfer-Encoding: chunked\r\n\r\n";
+            if tls.write_all(head.as_bytes()).await.is_err() {
+                return;
+            }
+            let chunk = vec![b'a'; 512];
+            for _ in 0..8 {
+                let frame = format!("{:x}\r\n", chunk.len());
+                if tls.write_all(frame.as_bytes()).await.is_err()
+                    || tls.write_all(&chunk).await.is_err()
+                    || tls.write_all(b"\r\n").await.is_err()
+                {
+                    return;
+                }
+            }
+            let _ = tls.write_all(b"0\r\n\r\n").await;
+            let _ = tls.flush().await;
+        })
+        .await;
+        let dir = temp_dir("thumb_limit");
+        let timeouts = ReceiveTimeouts {
+            connect: Duration::from_millis(500),
+            header: Duration::from_millis(500),
+            stall: Duration::from_millis(500),
+        };
+        let result = fetch_thumbnail_with_timeouts(
+            "127.0.0.1",
+            port,
+            "task-thumb-limit",
+            dir.to_str().unwrap(),
+            1024,
+            timeouts,
+        )
+        .await;
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("超出上限"), "{message}");
+        assert!(
+            fs::read_dir(&dir).unwrap().next().is_none(),
+            "超限失败不应落盘缩略图"
+        );
+        task.abort();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fetch_thumbnail_stall_timeout_is_bounded() {
+        let (port, task) = spawn_thumbnail_tls_server(|mut tls| async move {
+            use tokio::io::AsyncWriteExt;
+            read_http_request(&mut tls).await;
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx";
+            let _ = tls.write_all(head.as_bytes()).await;
+            let _ = tls.flush().await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        })
+        .await;
+        let dir = temp_dir("thumb_stall");
+        let timeouts = ReceiveTimeouts {
+            connect: Duration::from_millis(500),
+            header: Duration::from_millis(500),
+            stall: Duration::from_millis(120),
+        };
+        let result = fetch_thumbnail_with_timeouts(
+            "127.0.0.1",
+            port,
+            "task-thumb-stall",
+            dir.to_str().unwrap(),
+            1024,
+            timeouts,
+        )
+        .await;
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("停滞超时"), "{message}");
+        task.abort();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fetch_thumbnail_saves_jpeg_and_png_by_magic() {
+        let dir = temp_dir("thumb_ok");
+        let cases: Vec<(Vec<u8>, &str)> = vec![
+            (vec![0xFF, 0xD8, 0xFF, 0xD9], "jpg"),
+            (b"\x89PNG\r\n\x1a\n\x00\x00\x00\x00".to_vec(), "png"),
+        ];
+        for (index, (payload, expected_ext)) in cases.into_iter().enumerate() {
+            let (port, task) = spawn_thumbnail_tls_response(payload.clone()).await;
+            let task_id = format!("task-thumb-{index}");
+            let timeouts = ReceiveTimeouts {
+                connect: Duration::from_millis(500),
+                header: Duration::from_millis(500),
+                stall: Duration::from_millis(500),
+            };
+            let path = fetch_thumbnail_with_timeouts(
+                "127.0.0.1",
+                port,
+                &task_id,
+                dir.to_str().unwrap(),
+                1024 * 1024,
+                timeouts,
+            )
+            .await
+            .expect("正常缩略图应落盘成功");
+            assert!(path.ends_with(&format!("mta_thumb_{task_id}.{expected_ext}")));
+            assert_eq!(fs::read(&path).unwrap(), payload);
+            task.abort();
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

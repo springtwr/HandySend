@@ -18,22 +18,23 @@
 /* ========== HarmonyOS 设计 Token（页面内联兜底，深色模式由 data-theme 切换） ========== */
 :root {
   color-scheme: light;
+  /* 主题色与 App 共用同一套官方色：与 color.json 同名角色取值一致 */
   --harmony-brand: rgba(10, 89, 247, 1);
-  --harmony-warning: rgba(232, 64, 38, 1);
-  --harmony-warning-bg: rgba(232, 64, 38, 0.08);
+  --harmony-brand-text: rgba(10, 89, 247, 1);
+  --harmony-brand-soft-bg: rgba(231, 238, 254, 1);
+  --harmony-warning: rgba(168, 67, 0, 1);
+  --harmony-warning-bg: rgba(252, 233, 222, 1);
   --harmony-font-primary: rgba(0, 0, 0, 0.9);
   --harmony-font-secondary: rgba(0, 0, 0, 0.6);
-  --harmony-font-tertiary: rgba(0, 0, 0, 0.4);
+  --harmony-font-tertiary: rgba(107, 107, 107, 1);
   --harmony-font-on-primary: rgba(255, 255, 255, 1);
   --harmony-background-secondary: rgba(241, 243, 245, 1);
   --harmony-comp-background-primary: rgba(255, 255, 255, 1);
   --harmony-comp-background-secondary: rgba(0, 0, 0, 0.06);
   --harmony-comp-background-tertiary: rgba(0, 0, 0, 0.04);
   --harmony-comp-background-emphasize: rgba(10, 89, 247, 1);
-  --harmony-comp-emphasize-secondary: rgba(10, 89, 247, 0.16);
-  --harmony-comp-emphasize-tertiary: rgba(10, 89, 247, 0.08);
   --harmony-comp-divider: rgba(0, 0, 0, 0.12);
-  --harmony-warning-bg-hover: rgba(232, 64, 38, 0.14);
+  --harmony-warning-bg-hover: rgba(251, 226, 211, 1);
   /* 页面节奏（mobile-scale 档位：16 / 12 / 16） */
   --page-pad: 16px;
   --page-max: 640px;
@@ -71,21 +72,21 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-    --harmony-brand: rgba(49, 122, 247, 1);
-    --harmony-warning: rgba(217, 72, 56, 1);
-    --harmony-warning-bg: rgba(217, 72, 56, 0.16);
+    --harmony-brand: rgba(43, 111, 224, 1);
+    --harmony-brand-text: rgba(110, 168, 255, 1);
+    --harmony-brand-soft-bg: rgba(35, 52, 78, 1);
+    --harmony-warning: rgba(244, 124, 52, 1);
+    --harmony-warning-bg: rgba(51, 41, 39, 1);
     --harmony-font-primary: rgba(255, 255, 255, 0.9);
     --harmony-font-secondary: rgba(255, 255, 255, 0.6);
-    --harmony-font-tertiary: rgba(255, 255, 255, 0.4);
+    --harmony-font-tertiary: rgba(159, 159, 159, 1);
     --harmony-background-secondary: rgba(25, 26, 28, 1);
     --harmony-comp-background-primary: rgba(32, 34, 36, 1);
     --harmony-comp-background-secondary: rgba(255, 255, 255, 0.08);
     --harmony-comp-background-tertiary: rgba(255, 255, 255, 0.05);
-    --harmony-comp-background-emphasize: rgba(49, 122, 247, 1);
-    --harmony-comp-emphasize-secondary: rgba(49, 122, 247, 0.24);
-    --harmony-comp-emphasize-tertiary: rgba(49, 122, 247, 0.12);
+    --harmony-comp-background-emphasize: rgba(43, 111, 224, 1);
     --harmony-comp-divider: rgba(255, 255, 255, 0.12);
-    --harmony-warning-bg-hover: rgba(217, 72, 56, 0.22);
+    --harmony-warning-bg-hover: rgba(53, 42, 39, 1);
     --icon-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
     --segment-track-bg: rgba(255, 255, 255, 0.06);
     --segment-thumb-bg: rgba(255, 255, 255, 0.16);
@@ -316,7 +317,7 @@ body {
 }
 
 .app-menu__check {
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-weight: 700;
   visibility: hidden;
 }
@@ -366,7 +367,8 @@ body {
 
 /* 警告语义：请求失败、网络错误、发送失败/中断、确认超时等 */
 .status-banner[data-tone="warning"] {
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
+  border: 1px solid var(--harmony-warning);
   color: var(--harmony-warning);
 }
 
@@ -469,8 +471,8 @@ button.status-retry {
 }
 
 .segment__item[aria-selected="true"] .segment__count {
-  background: var(--harmony-comp-emphasize-tertiary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 /* ========== 面板容器 ========== */
@@ -515,8 +517,8 @@ button.status-retry {
 }
 
 .btn--tonal {
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 .btn--quiet {
@@ -581,8 +583,8 @@ button.status-retry {
 }
 
 .select-all-pill[aria-pressed="true"] {
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
 }
 
 .download-selected-pill {
@@ -629,8 +631,9 @@ button.status-retry {
 .hint-banner {
   margin: 0 0 12px;
   padding: 12px 16px;
+  border: 1px solid var(--harmony-warning);
   border-radius: 16px;
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
   color: var(--harmony-warning);
   font-size: 14px;
   line-height: 20px;
@@ -641,8 +644,9 @@ button.status-retry {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid var(--harmony-warning);
   border-radius: 16px;
-  background: var(--harmony-warning-bg);
+  background: var(--harmony-comp-background-primary);
   color: var(--harmony-warning);
 }
 
@@ -673,7 +677,7 @@ button.status-retry {
   min-height: 44px;
   padding: 0 16px;
   border: 0;
-  border-top: 0.5px solid var(--harmony-warning-bg-hover);
+  border-top: 0.5px solid var(--harmony-comp-divider);
   border-radius: 0;
   background: transparent;
   color: var(--harmony-warning);
@@ -804,8 +808,8 @@ button.status-retry {
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: var(--harmony-comp-emphasize-tertiary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
@@ -884,7 +888,7 @@ button.status-retry {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -894,7 +898,7 @@ button.status-retry {
 }
 
 .text-preview-action:hover {
-  background: var(--harmony-comp-emphasize-tertiary);
+  background: var(--harmony-brand-soft-bg);
 }
 
 .text-preview-action:active {
@@ -972,8 +976,8 @@ button.status-retry {
   height: 40px;
   padding: 0 20px;
   border-radius: var(--radius-control);
-  background: var(--harmony-comp-emphasize-secondary);
-  color: var(--harmony-brand);
+  background: var(--harmony-brand-soft-bg);
+  color: var(--harmony-brand-text);
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
@@ -1158,7 +1162,7 @@ button.status-retry {
   border: 2px dashed var(--harmony-brand);
   border-radius: var(--radius-card);
   background: var(--harmony-comp-background-primary);
-  color: var(--harmony-brand);
+  color: var(--harmony-brand-text);
   font-size: 16px;
   font-weight: 500;
   line-height: 24px;
@@ -1588,6 +1592,7 @@ html[data-auth="open"] #gate {
   var uploadRetryTimer = -1;
   var uploadRetryCount = 0;
   var uploadPreparing = false;
+  var MAX_UPLOAD_FILES = 64;
   // 建会话请求会挂起等待对方确认：延迟展示等待提示，避免免确认快速应答时一闪而过
   // 刷新后恢复上传会话状态：恢复期间保持发送入口禁用，直到旧会话结束
   var restoringUpload = false;
@@ -1668,7 +1673,7 @@ html[data-auth="open"] #gate {
     startReceive: '开启接收',
     pickFirst: '先去选文件',
     waitingConfirm: '等待对方确认中…（请让对方打开应用确认）',
-    rejected: '对方已拒绝请求。',
+    rejected: '对方拒绝接收。',
     confirmTimeoutRetry: '对方未及时确认，请让对方打开应用后刷新页面重试。',
     shareEndedRetry: '分享已结束，请刷新页面重试。',
     requestFailedRetry: '请求失败，请刷新页面重试。',
@@ -1677,6 +1682,11 @@ html[data-auth="open"] #gate {
     uploadDone: '发送完成。',
     uploadFailedRetry: '发送失败，请重试。',
     uploadInterrupted: '网络错误，发送已中断。',
+    uploadPeerIdle: '长时间无数据，发送已中断。',
+    uploadCancelled: '对方已取消接收。',
+    uploadSaveFailed: '接收端保存文件失败，请检查存储空间后重试。',
+    uploadSizeMismatch: '文件大小与声明不一致，请重新选择文件后重试。',
+    tooManyFiles: '一次最多发送 64 个文件，请减少文件后重试。',
     uploadInProgress: '上次发送仍在进行中…',
     restoreInterrupted: '上次发送已中断，请重新发送。',
     pinTitle: '请输入访问码',
@@ -2423,7 +2433,14 @@ html[data-auth="open"] #gate {
   }
 
   function applyCaps(caps) {
+    var previousShareId = capsShareId;
     capsShareId = caps.shareId || '';
+    // 服务热重启后分享标识变化：旧下载会话与版本基线全部失效，
+    // 首次 caps（旧值为空）保留 sessionStorage 中可能用于恢复的 token。
+    if (previousShareId && capsShareId && capsShareId !== previousShareId) {
+      setDownloadToken('');
+      resetDownloadList();
+    }
     // 分享已停止/更换（含恢复期间服务重启）：旧上传 token 直接丢弃，不进入恢复态
     if (restoringUpload &&
       (caps.shareState !== 'active' ||
@@ -2665,21 +2682,39 @@ html[data-auth="open"] #gate {
     scheduleListReload();
   }
 
-  /** 上传会话结束：结束本次发送并恢复可重试入口；下载已改用批次 ended 事件。 */
-  function handleSessionEnd(token) {
-    if (!token || token !== ulToken) {
+  /** 解析 SSE session-end 数据：新格式为 {token, reason}，兼容旧格式纯 token。 */
+  function parseSessionEnd(raw) {
+    try {
+      var data = JSON.parse(raw);
+      if (data && typeof data.token === 'string') {
+        return {
+          token: data.token,
+          reason: typeof data.reason === 'string' ? data.reason : ''
+        };
+      }
+    } catch (_e) {
+    }
+    return { token: raw || '', reason: '' };
+  }
+
+  /** 上传会话结束：按服务端给出的终结原因结束本次发送并恢复可重试入口；下载已改用批次 ended 事件。 */
+  function handleSessionEnd(raw) {
+    var end = parseSessionEnd(raw);
+    if (!end.token || end.token !== ulToken) {
       return;
     }
+    var reasonKey = uploadEndKey(end.reason);
     // 刷新后恢复中：旧会话结束即恢复正常发送入口
     if (restoringUpload) {
-      endRestoredUpload();
+      endRestoredUpload(reasonKey || 'uploadFailedRetry');
       return;
     }
     clearUploadRetry();
     clearUploadStatusTimer();
+    resetUploadProgress();
     setUploading(false);
     pendingUpload = null;
-    setSegmentStatus('upload', t('restoreInterrupted'), 'warning');
+    setSegmentStatus('upload', t(reasonKey || 'restoreInterrupted'), 'warning');
     setUploadToken('');
   }
 
@@ -2694,9 +2729,16 @@ html[data-auth="open"] #gate {
 
   // ========== 下载 ==========
 
-  function downloadUrl(token, fileId) {
+  function newDownloadAttemptId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function downloadUrl(token, fileId, attempt) {
+    // 每次触发下载带独立尝试标识：应用取消后旧 URL 的自动重试被服务端拒绝，
+    // 用户重新点击下载会生成新标识正常开始。
     return BASE + '/web/download?token=' + encodeURIComponent(token) +
-      '&fileId=' + encodeURIComponent(fileId);
+      '&fileId=' + encodeURIComponent(fileId) +
+      '&dl=' + encodeURIComponent(attempt || newDownloadAttemptId());
   }
 
   // 下载列表：prepare 复用/刷新会话快照并下发当前文件表。
@@ -3501,6 +3543,56 @@ html[data-auth="open"] #gate {
 
   // ========== 上传（发送） ==========
 
+  // 上传失败/终结原因码 → 页面提示文案键（与 Rust UploadEndReason 原因码保持一致）。
+  var UPLOAD_END_TEXT = {
+    declined: 'rejected',
+    pending_timeout: 'confirmTimeoutRetry',
+    peer_no_upload: 'restoreInterrupted',
+    peer_idle: 'uploadPeerIdle',
+    user_cancelled: 'uploadCancelled',
+    page_closed: 'restoreInterrupted',
+    share_ended: 'shareEndedRetry',
+    upload_disabled: 'uploadOffHint',
+    save_failed: 'uploadSaveFailed',
+    size_mismatch: 'uploadSizeMismatch',
+    too_many_files: 'tooManyFiles',
+    interrupted: 'uploadInterrupted'
+  };
+
+  function uploadEndKey(reason) {
+    if (reason && Object.prototype.hasOwnProperty.call(UPLOAD_END_TEXT, reason)) {
+      return UPLOAD_END_TEXT[reason];
+    }
+    return '';
+  }
+
+  // 失败响应可能携带原因码 JSON；非 JSON 或无原因时返回空串，由调用方回退通用提示。
+  function readUploadReason(response) {
+    return response.text().then(function (text) {
+      try {
+        var data = JSON.parse(text);
+        if (data && typeof data.reason === 'string') {
+          return data.reason;
+        }
+      } catch (_e) {
+      }
+      return '';
+    }).catch(function () {
+      return '';
+    });
+  }
+
+  function readXhrUploadReason(xhr) {
+    try {
+      var data = JSON.parse(xhr.responseText || '');
+      if (data && typeof data.reason === 'string') {
+        return data.reason;
+      }
+    } catch (_e) {
+    }
+    return '';
+  }
+
   var selectedFiles = [];
 
   // 选择结果与清除入口：文件选择后显示数量与清空按钮。
@@ -3535,12 +3627,20 @@ html[data-auth="open"] #gate {
     for (var i = 0; i < selectedFiles.length; i++) {
       seen[fileKey(selectedFiles[i])] = true;
     }
+    var overflow = false;
     for (var j = 0; j < picked.length; j++) {
       var key = fileKey(picked[j]);
       if (!seen[key]) {
+        if (selectedFiles.length >= MAX_UPLOAD_FILES) {
+          overflow = true;
+          continue;
+        }
         seen[key] = true;
         selectedFiles.push(picked[j]);
       }
+    }
+    if (overflow) {
+      setSegmentStatus('upload', t('tooManyFiles'), 'warning');
     }
     updateSelectedUi();
     renderUploadProgress();
@@ -3673,6 +3773,14 @@ html[data-auth="open"] #gate {
     $('upload-progress').innerHTML = html;
   }
 
+  /** 保留已选文件，仅将各文件进度条宽度归零（失败/取消/重新发送时使用）。 */
+  function resetUploadProgress() {
+    var bars = document.querySelectorAll('#upload-progress .progress > div');
+    for (var i = 0; i < bars.length; i++) {
+      bars[i].style.width = '0%';
+    }
+  }
+
   // 单个发送动作：文件 + 文本一起提交。
   // 仅文本：单条 text/plain + preview → 接收端按文本消息处理；
   // 有文件与文本：文本作为 message.txt 随文件一起发送 → 接收端按文本文件处理。
@@ -3685,6 +3793,10 @@ html[data-auth="open"] #gate {
     var hasText = text.length > 0;
     if (!hasFiles && !hasText) {
       setSegmentStatus('upload', t('nothingToSend'), 'warning');
+      return;
+    }
+    if (selectedFiles.length + (hasText ? 1 : 0) > MAX_UPLOAD_FILES) {
+      setSegmentStatus('upload', t('tooManyFiles'), 'warning');
       return;
     }
     var files = selectedFiles.slice();
@@ -3753,6 +3865,7 @@ html[data-auth="open"] #gate {
 
   function startUpload(dtos, files) {
     setUploading(true);
+    resetUploadProgress();
     uploadRetryCount = 0;
     clearUploadStatusTimer();
     // 新一次发送开始：先清掉上一次遗留的错误/完成提示
@@ -3791,7 +3904,7 @@ html[data-auth="open"] #gate {
 
   function scheduleUploadRetry(dtos, files, maxAttempts) {
     if (uploadRetryTimer >= 0 || uploadRetryCount >= maxAttempts) {
-      failUpload('uploadFailedRetry');
+      failUpload('networkErrorRetry');
       return;
     }
     uploadRetryCount++;
@@ -3812,12 +3925,15 @@ html[data-auth="open"] #gate {
     uploadRetryCount = 0;
   }
 
-  // statusKey 为空时保留调用方已设置的具体状态（拒绝/超时/网络错误等）
+  // statusKey 为空时保留调用方已设置的具体状态（拒绝/超时/网络错误等）；
+  // 传入原因码时映射到对应提示，传入文案键时直接使用。
   function failUpload(statusKey) {
     clearUploadRetry();
     clearUploadStatusTimer();
+    resetUploadProgress();
     if (statusKey) {
-      setSegmentStatus('upload', t(statusKey), 'warning');
+      var key = uploadEndKey(statusKey) || statusKey;
+      setSegmentStatus('upload', t(key), 'warning');
     }
     // 放弃本次上传即结束服务端会话，避免下一次发送与旧会话并存
     finishUploadSession(ulToken);
@@ -3851,34 +3967,61 @@ html[data-auth="open"] #gate {
       });
     }
     if (response.status === 404) {
-      failUpload('shareEndedRetry');
-      return undefined;
+      return readUploadReason(response).then(function (reason) {
+        failUpload(uploadEndKey(reason) || 'shareEndedRetry');
+        return undefined;
+      });
     }
     if (!response.ok) {
-      setSegmentStatus('upload', t('requestFailedRetry') + '（' + response.status + '）', 'warning');
-      failUpload();
-      return undefined;
+      return readUploadReason(response).then(function (reason) {
+        var key = uploadEndKey(reason);
+        if (key) {
+          setSegmentStatus('upload', t(key), 'warning');
+        } else {
+          setSegmentStatus('upload', t('requestFailedRetry') + '（' + response.status + '）', 'warning');
+        }
+        failUpload();
+        return undefined;
+      });
     }
     return undefined;
   }
 
   /** 建会话已返回 202：轮询等待应用确认，确认后开始逐文件上传。 */
   function waitForUploadAccept(dtos, files, token) {
-    pendingUpload = {
+    // 401 门禁会清除当前上传 token：登录后恢复轮询时重新登记，后续进度与终态才能按 token 匹配。
+    if (!ulToken) {
+      setUploadToken(token);
+    }
+    // 本次轮询的待恢复状态：会话结束/被新发送替换/登录后重建后，旧响应一律忽略。
+    var waitState = {
       resume: function () {
         waitForUploadAccept(dtos, files, token);
       }
     };
+    pendingUpload = waitState;
     request(BASE + '/web/upload-status?token=' + encodeURIComponent(token), { cache: 'no-store' })
       .then(function (response) {
-        if (response.status === 403 || response.status === 404) {
-          failUpload('uploadFailedRetry');
+        if (!uploading || pendingUpload !== waitState) {
           return undefined;
+        }
+        if (response.status === 403 || response.status === 404) {
+          return readUploadReason(response).then(function (reason) {
+            if (!uploading || pendingUpload !== waitState) {
+              return undefined;
+            }
+            failUpload(uploadEndKey(reason) || 'uploadFailedRetry');
+            return undefined;
+          });
         }
         if (!response.ok) {
           throw new Error('status ' + response.status);
         }
         return response.json().then(function (data) {
+          // 等待期间会话已由 SSE 或其他路径结束：不再恢复轮询或开始上传。
+          if (!uploading || pendingUpload !== waitState) {
+            return;
+          }
           if (data.state === 'accepted') {
             pendingUpload = null;
             clearUploadRetry();
@@ -3897,6 +4040,9 @@ html[data-auth="open"] #gate {
           // 登录后由 submitGate 恢复
           return;
         }
+        if (!uploading || pendingUpload !== waitState) {
+          return;
+        }
         uploadStatusTimer = setTimeout(function () {
           waitForUploadAccept(dtos, files, token);
         }, 2000);
@@ -3910,7 +4056,12 @@ html[data-auth="open"] #gate {
     return status === 0 || status === 400;
   }
 
-  function uploadNext(index, ids, files, token, attempt) {
+  function uploadNext(index, ids, files, token, attempt, conflictRetries) {
+    // 会话已终结或被新一次发送替换：旧请求及延迟重试不再推进进度或影响新会话。
+    if (!uploading || token !== ulToken) {
+      return;
+    }
+    conflictRetries = conflictRetries || 0;
     if (index >= ids.length) {
       completeUpload(token);
       return;
@@ -3928,6 +4079,7 @@ html[data-auth="open"] #gate {
     xhr.open('POST', BASE + '/web/upload?token=' + encodeURIComponent(token) +
       '&fileId=' + encodeURIComponent(fileId));
     xhr.upload.onprogress = function (e) {
+      if (!uploading || token !== ulToken) { return; }
       if (e.lengthComputable) {
         var bar = document.getElementById('up-bar-' + index);
         if (bar) { bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; }
@@ -3936,7 +4088,9 @@ html[data-auth="open"] #gate {
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4 || settled) { return; }
       settled = true;
+      if (!uploading || token !== ulToken) { return; }
       if (xhr.status === 200) {
+        if (conflictRetries > 0) { setSegmentStatus('upload', ''); }
         var bar = document.getElementById('up-bar-' + index);
         if (bar) { bar.style.width = '100%'; }
         uploadNext(index + 1, ids, files, token, 0);
@@ -3945,15 +4099,40 @@ html[data-auth="open"] #gate {
       if (xhr.status === 401) {
         pendingUpload = {
           resume: function () {
+            // 登录后恢复同一上传会话：重新登记 token，旧请求回调和延迟重试才能按当前 token 正确过滤。
+            setUploadToken(token);
             uploadNext(index, ids, files, token, attempt);
           }
         };
         showGate('');
         return;
       }
+      if (xhr.status === 403) {
+        // 会话已被拒绝/取消/超时回收：按服务端原因提示；无原因时回退通用失败。
+        var endKey = uploadEndKey(readXhrUploadReason(xhr));
+        if (endKey) {
+          failUpload(endKey);
+        } else {
+          setSegmentStatus('upload', t('uploadFailedRetry'), 'warning');
+          failUpload();
+        }
+        return;
+      }
       if (xhr.status === 413) {
-        setSegmentStatus('upload', t('uploadFailedRetry') + '（413）', 'warning');
-        failUpload();
+        failUpload('size_mismatch');
+        return;
+      }
+      if (xhr.status === 409) {
+        // 服务端对已完成文件已幂等返回 200；409 表示同文件仍有请求在写入，
+        // 延迟后重查，避免把短暂并发冲突判为整批失败。
+        if (conflictRetries < 3) {
+          setSegmentStatus('upload', t('uploadInProgress'), 'warning');
+          setTimeout(function () {
+            uploadNext(index, ids, files, token, attempt, conflictRetries + 1);
+          }, 1500);
+          return;
+        }
+        failUpload('uploadFailedRetry');
         return;
       }
       // 单文件失败仅在可恢复时原地重试一次，避免整批重新建会话
@@ -3964,12 +4143,26 @@ html[data-auth="open"] #gate {
         }, 1500);
         return;
       }
-      setSegmentStatus('upload', t('uploadFailedRetry') + '（' + xhr.status + '）', 'warning');
-      failUpload();
+      if (xhr.status === 0 || xhr.status === 400) {
+        failUpload('uploadInterrupted');
+        return;
+      }
+      if (xhr.status === 500) {
+        failUpload('save_failed');
+        return;
+      }
+      var failureKey = uploadEndKey(readXhrUploadReason(xhr));
+      if (failureKey) {
+        failUpload(failureKey);
+      } else {
+        setSegmentStatus('upload', t('uploadFailedRetry') + '（' + xhr.status + '）', 'warning');
+        failUpload();
+      }
     };
     xhr.onerror = function () {
       if (settled) { return; }
       settled = true;
+      if (!uploading || token !== ulToken) { return; }
       if (attempt < 1) {
         setSegmentStatus('upload', t('uploadInterrupted'), 'warning');
         setTimeout(function () {
@@ -4031,8 +4224,10 @@ html[data-auth="open"] #gate {
     request(BASE + '/web/upload-status?token=' + encodeURIComponent(ulToken), { cache: 'no-store' })
       .then(function (response) {
         if (response.status === 403 || response.status === 404) {
-          endRestoredUpload();
-          return undefined;
+          return readUploadReason(response).then(function (reason) {
+            endRestoredUpload(uploadEndKey(reason) || 'uploadFailedRetry');
+            return undefined;
+          });
         }
         if (!response.ok) {
           throw new Error('status ' + response.status);
@@ -4122,14 +4317,14 @@ html[data-auth="open"] #gate {
     }
   }
 
-  /** 旧会话已结束：恢复正常发送入口，等待用户重新选择文件发送。 */
-  function endRestoredUpload() {
+  /** 旧会话已结束：按传入提示文案键展示结束原因并恢复正常发送入口。 */
+  function endRestoredUpload(statusKey) {
     if (!restoringUpload) {
       return;
     }
     clearUploadStatusTimer();
     restoringUpload = false;
-    setSegmentStatus('upload', t('uploadFailedRetry'), 'warning');
+    setSegmentStatus('upload', t(statusKey || 'uploadFailedRetry'), 'warning');
     setUploadToken('');
     setUploading(false);
     $('upload-progress').innerHTML = '';

@@ -11,8 +11,8 @@ import { DiscoveredDevice, EmptyStateLink } from '../Types';
 /** 来源空态描述（含条件化引导，如蓝牙/WLAN 未开时引导开启）。 */
 export interface SourceEmptyStateDescriptor {
   text: ResourceStr
-  // 动态空态文案（可选）：设置后优先于 text（如互传蓝牙关闭时切换为开启蓝牙提示）
-  dynamicText?: () => ResourceStr
+  // 动态副提示（可选）：设置后优先于 hint（如互传蓝牙关闭时切换为开启蓝牙提示）
+  dynamicHint?: () => ResourceStr
   hint: ResourceStr
   // 引导是否展示（条件化：如蓝牙未开启时才提示）
   hintVisible: () => boolean
@@ -26,8 +26,6 @@ export interface SourceEmptyStateDescriptor {
 export interface DeviceSourceDescriptor {
   key: string
   label: ResourceStr
-  // 该来源设备列表的副标题引导文案（随选中的来源标签切换）
-  subtitle: ResourceStr
   icon: Resource
   // 排序值越小越靠前
   order: number
@@ -64,6 +62,13 @@ export interface TransferMethodDescriptor {
 
 // ── 设置分组注册表 ──
 
+/** 设置分组可见性判断所需的协议总开关快照（由设置页按响应式 ViewModel 状态提供）。 */
+export interface SettingsGroupVisibilityState {
+  localSendEnabled: boolean
+  mtaEnabled: boolean
+  webSendAllowed: boolean
+}
+
 /** 设置分组描述符（通用组固定 + 协议组动态）。 */
 export interface SettingGroupDescriptor {
   key: string
@@ -77,4 +82,6 @@ export interface SettingGroupDescriptor {
   // 是否渲染该分组的分组标题：缺省（未设置）视为渲染；
   // 置假用于"首张卡片直接作为内容区首元素"的分组（不渲染标题）
   showTitle?: boolean
+  // 可选：按协议总开关决定分组是否显示（缺省始终显示），用于关闭某传输方式时隐藏对应设置分组
+  visible?: (state: SettingsGroupVisibilityState) => boolean
 }

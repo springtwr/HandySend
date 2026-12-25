@@ -254,13 +254,24 @@ function isRustBuildUpToDate(handysendCoreDir: string, packageDir: string, archs
   
   // Check Rust source directories
   const rustSrcDir = path.join(handysendCoreDir, 'rust');
-  const cargoToml = path.join(handysendCoreDir, 'Cargo.toml');
   const thirdPartyDir = path.join(handysendCoreDir, 'third_party', 'localsend', 'packages', 'core', 'src');
   
   const rustSrcMtime = getLatestMtime(rustSrcDir);
-  const cargoTomlMtime = fs.existsSync(cargoToml) ? fs.statSync(cargoToml).mtimeMs : 0;
   const thirdPartyMtime = getLatestMtime(thirdPartyDir);
-  const latestSourceMtime = Math.max(rustSrcMtime, cargoTomlMtime, thirdPartyMtime);
+  // 影响产物构建输入一并纳入增量判断：Cargo.toml/锁文件、构建脚本、cargo 配置与构建脚本自身
+  const buildInputFiles = [
+    path.join(handysendCoreDir, 'Cargo.toml'),
+    path.join(handysendCoreDir, 'Cargo.lock'),
+    path.join(handysendCoreDir, 'build.rs'),
+    path.join(handysendCoreDir, '.cargo', 'config.toml'),
+    path.join(packageDir, 'hvigorfile.ts'),
+  ];
+  let latestSourceMtime = Math.max(rustSrcMtime, thirdPartyMtime);
+  for (const inputFile of buildInputFiles) {
+    if (fs.existsSync(inputFile)) {
+      latestSourceMtime = Math.max(latestSourceMtime, fs.statSync(inputFile).mtimeMs);
+    }
+  }
   
   if (oldestSoMtime <= latestSourceMtime) {
     return false;

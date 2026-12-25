@@ -1,7 +1,14 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { DesignTokens } from '../common/DesignTokens';
 import { SendViewModel } from '../viewmodel/SendViewModel';
 import { DeviceItemViewModel } from '../viewmodel/DeviceItemViewModel';
 import { getDeviceIconResource } from '../utils/DeviceIconUtil';
+import { getStringSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 import { canFavoriteDevice, favoriteKeyOf } from '../model/DeviceIdentity';
 
 // 徽标统一样式（IP 短码 / 型号 / MTA 来源 / 品牌四个徽标共用，保证样式与 DesignToken 完全一致）。
@@ -14,8 +21,8 @@ struct DeviceBadge {
   build() {
     Text(this.text)
       .fontSize(DesignTokens.font.bodyS)
-      .fontColor($r('app.color.ip_blue_text'))
-      .backgroundColor($r('app.color.accent_blue_bg'))
+      .fontColor($r('app.color.brand_text'))
+      .backgroundColor($r('app.color.brand_soft_bg'))
       .padding({
         left: DesignTokens.space.tiny,
         right: DesignTokens.space.tiny,
@@ -23,6 +30,9 @@ struct DeviceBadge {
         bottom: DesignTokens.space.mini
       })
       .borderRadius(DesignTokens.radius.sm)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .constraintSize({ maxWidth: '100%' })
   }
 }
 
@@ -63,17 +73,44 @@ export struct DeviceListItem {
     return canFavoriteDevice(this.device.item);
   }
 
+  /** 整卡发送按钮的无障碍名称，包含设备名便于区分多个卡片。 */
+  private sendToLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_send_to_device'))
+      .replace('%s', this.device.alias);
+  }
+
+  /** 收藏按钮随收藏状态切换动作名称。 */
+  private favoriteLabel(): string {
+    let resource: Resource = this.isDeviceFavorite() ?
+      $r('app.string.a11y_unfavorite_device_named') : $r('app.string.a11y_favorite_device_named');
+    return getStringSync(this.getUIContext(), resource).replace('%s', this.device.alias);
+  }
+
+  /** 信息按钮的无障碍名称，包含设备名。 */
+  private deviceDetailsLabel(): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_device_details_named'))
+      .replace('%s', this.device.alias);
+  }
+
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
+    // 卡片发送入口与收藏/信息按钮动作不同，需保留独立焦点
+    // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
     Column() {
       Row({ space: DesignTokens.space.sm }) {
         if (this.device.isMta) {
           // MTA 设备：对端手机品牌彩色图标，保持原图形色彩（不套 fillColor）
           Image(this.device.mtaPhoneBrandIcon)
             .width(DesignTokens.size.iconLg).height(DesignTokens.size.iconLg)
+            .accessibilityLevel('no')
         } else {
           Image(getDeviceIconResource(this.device.deviceType))
             .width(DesignTokens.size.iconLg).height(DesignTokens.size.iconLg)
             .fillColor($r('app.color.text_primary'))
+            .accessibilityLevel('no')
         }
 
         Column() {
@@ -81,10 +118,19 @@ export struct DeviceListItem {
             .fontSize(DesignTokens.font.subtitleM)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
             .id('send_device_alias')
 
-          Row({ space: DesignTokens.space.tiny }) {
+          // 徽标行允许换行且单徽标单行省略，窄屏/大字体下保持完整
+          Flex({
+            wrap: FlexWrap.Wrap,
+            space: {
+              main: LengthMetrics.vp(DesignTokens.space.tiny),
+              cross: LengthMetrics.vp(DesignTokens.space.xxs)
+            }
+          }) {
             if (this.device.isMta) {
               // MTA 设备：本地化来源徽标 + 品牌徽标（无 IP；品牌未知时回退 Android）
               DeviceBadge({ text: $r('app.string.mta_source_badge') })
@@ -94,45 +140,61 @@ export struct DeviceListItem {
               DeviceBadge({ text: this.device.deviceModel })
             }
           }
+          .width('100%')
           .margin({ top: DesignTokens.space.tiny })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        // 心形图标：LocalSend 与具备稳定身份（发送者 ID）的 MTA 设备均可收藏
-        if (this.canFavorite()) {
-          SymbolGlyph(
-            this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+        // 图标直接参与布局；热区以图标为中心对称扩展，中心距 36vp 时保留 2vp 间隔
+        Row({ space: DesignTokens.space.sm }) {
+          if (this.canFavorite()) {
+            SymbolGlyph(
+              this.isDeviceFavorite() ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+              .fontSize(DesignTokens.size.iconSm)
+              .minFontScale(1)
+              .maxFontScale(1)
+              .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_text') :
+                $r('app.color.text_secondary')])
+              .responseRegion({ x: -5, y: -12, width: 34, height: DesignTokens.size.thumbSm })
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText(this.favoriteLabel())
+              .accessibilityLevel('yes')
+              .focusBox(a11yFocusBoxStyle())
+              .onKeyEvent((event: KeyEvent): void => {
+                handleKeyboardActivation(event, this, 'send_device_favorite', (): void => {
+                  this.viewModel.toggleFavorite(this.device.item);
+                });
+              })
+              .onClick(() => {
+                this.viewModel.toggleFavorite(this.device.item);
+              })
+              .focusable(true)
+              .id('send_device_favorite')
+          }
+
+          SymbolGlyph($r('sys.symbol.info_circle'))
             .fontSize(DesignTokens.size.iconSm)
-            .fontColor([this.isDeviceFavorite() ? $r('app.color.danger_red') :
-              $r('app.color.text_secondary')])
-            .responseRegion({
-              x: -13,
-              y: -13,
-              width: 48,
-              height: 48
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+            .responseRegion({ x: -5, y: -12, width: 34, height: DesignTokens.size.thumbSm })
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText(this.deviceDetailsLabel())
+            .accessibilityLevel('yes')
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'send_device_info', (): void => {
+                this.onInfo(this.device);
+              });
             })
             .onClick(() => {
-              this.viewModel.toggleFavorite(this.device.item);
+              this.onInfo(this.device);
             })
-            .id('send_device_favorite')
+            .focusable(true)
+            .id('send_device_info')
         }
-
-        // 信息按钮响应区域→48vp（MTA 设备同样可查看详情）
-        SymbolGlyph($r('sys.symbol.info_circle'))
-          .fontSize(DesignTokens.size.iconSm)
-          .fontColor([$r('app.color.text_secondary')])
-          .margin({ left: DesignTokens.space.xxs })
-          .responseRegion({
-            x: -8,
-            y: -8,
-            width: 48,
-            height: 48
-          })
-          .onClick(() => {
-            this.onInfo(this.device);
-          })
-          .id('send_device_info')
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -143,9 +205,20 @@ export struct DeviceListItem {
     .backgroundColor($r('app.color.card_background'))
     .borderRadius(DesignTokens.radius.lg)
     .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
+    .focusBox(a11yFocusBoxStyle())
+    .onKeyEvent((event: KeyEvent): void => {
+      handleKeyboardActivation(event, this, 'send_device_item', (): void => {
+        this.onSend(this.device);
+      }, false);
+    })
     .onClick(() => {
       this.onSend(this.device);
     })
+    .focusable(true)
+    .tabStop(true)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(this.sendToLabel())
     .id('send_device_item')
   }
 }

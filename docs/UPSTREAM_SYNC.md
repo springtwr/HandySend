@@ -8,12 +8,13 @@
 
 - 基线标签：`v1.18.1`
 - 原生库版本：`1.18.2`（`handysend_core/Cargo.toml`；core 已合入 v1.18.2 及之后的上游修补，跳过项见后文表格）
-- 上次评估上游提交：`92e133aa`（2026-10-30）
-- 上次同步日期：2026-11-03
-- 游标分支：`localsend-synced`（指向 `92e133aa`，需 push 到 origin 才能团队可见）
+- 上次评估上游提交：`c9c3e3fc`（2026-12-14）
+- 上次同步日期：2026-12-15
+- 游标分支：`localsend-synced`（指向 `c9c3e3fc`）
 - 定制分支：`main`
 
-评估范围是 `v1.18.1..92e133aa` 中触及 `packages/core` 的提交。其余提交属于 Flutter 应用、Dart isolates、CLI、CI、文档或各平台打包，不进入 HandySend 构建，未列入下表。
+评估范围是 `v1.18.1..c9c3e3fc` 中触及 `packages/core` 的提交。
+其余提交属于 Flutter 应用、Dart isolates、CLI、CI、文档或各平台打包，不进入 HandySend 构建，未列入下表。
 
 ## 挑拣原则
 
@@ -34,7 +35,23 @@
 | `5db88c63` | `2373f56a` | 读取失败中止上传，不再发送空 body | core 上传 body（Path 路径） |
 | `e768240d` | `de7b6e11` | 清理不可读文件上传测试 | core tests |
 | `82abda32` | `9fad79b0` | PIN 特殊字符正确 URL 编码 | 所有 query 参数 |
+| `58955fd5` | `ec6430a8` | 文件名 NFC 归一化 | core filename/server：macOS NFD 文件名 |
+| `84b17d4b` | `9a7c2eb2` | 取消可中断读取 prepare-upload 与 upload 响应 | core client v2/v3 |
+| `541689d1` | `296902a0` | pinned HTTP 客户端连接建立限时 5 秒 | core client：失效地址快速失败 |
+| `7360699a` | `87dd3ebc` | 缺少 SO_REUSEPORT 时继续组播发现 | core multicast socket |
+| `d73532df` | `37b7f750` | HTTP 服务端限制 JSON 请求体大小 | core server：防内存耗尽 |
+| `0d9060ee` | `0c253d64` | 证书指纹校验与已验证设备仅接受 HTTPS 观测（GHSA-hxmj-fjxh-v795） | core server/discovery：接收方指纹校验与设备通道防冒充 |
 
+> `58955fd5` 与 `541689d1` 的上游提交附带 isolates/Flutter 改动，不进入 HandySend 构建，挑拣时仅取 `packages/core` 与根 `Cargo.lock` 的变更；
+> `58955fd5` 的 NFC 测试按当前基线 `start_with_port` 的 `Option<WebConfig>` 参数形态调整为 `None`。
+>
+> `0d9060ee` 为最小适配移植：保留 `ServerEventV2::PrepareUpload.cert_fingerprint` 字段语义（仅表示 TLS 客户端证书指纹，未改为上游的 `sender_fingerprint`）；
+> 发现层旧 store 保留 `ChannelStatus` 接口，新增 `verified` 与出站/入站来源区分；桥接层事件契约与 ArkTS 无需改动。
+> 旧 store 无通道方向与回连探测模型，入站 register 回写通道按对端自报协议建档（ArkTS 取 `info.protocol`）：
+> 已验证设备仍可能被声称 HTTPS 的入站注册改写地址，但发送时证书 pin 会失败，明文 HTTP 通道已被忽略。
+> 保留 `cert_fingerprint` 字段契约依赖当前 core server 不启用网页服务（`web_config = None`，强制 mTLS），不存在匿名 TLS 发送方；
+> 若未来启用 core 网页，需改用上游 `sender_fingerprint: Option` 语义以区分匿名来源。
+>
 > `e10e6250` 与 `5db88c63` 只覆盖 core 的 `FileContent::Path`。鸿蒙发送主路径由
 > `handysend_core/rust/bridge/client.rs` 的 `fd_pread_content` 自行实现，其预读量与
 > 读取失败处理已由本地提交 `3e84a62` 补齐。
@@ -49,6 +66,8 @@
 | `d84fcb2b` | 网页翻译加载错误提示；同上 |
 | `89303dcf` | listener/组播失效上报；需桥接层与 ArkTS 联动，且鸿蒙挂起后 socket 失效场景未确认 |
 | `612aeef2` | 单 IP 连接限制；依赖 `89303dcf` 的 accept 循环改造，当前无明确痛点 |
+| `a6ee93b5` | 仅调整 IPv6 选路排序，项目不支持 IPv6，无适用场景 |
+| `ef257891` | 发现层通道方向可达性与回连探测；需桥接层大改，IPv4 单协议场景收益有限 |
 
 ## 复核命令
 

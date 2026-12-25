@@ -44,14 +44,29 @@ pub struct PendingFile {
 
 /// 接收文件预注册的写入目标（ArkTS 侧在 accept 前登记）。
 ///
-/// - `fd >= 0`：ArkTS 已打开临时文件的写描述符；交由 Rust 消费（写入完成后关闭）。
+/// - `fd >= 0`：ArkTS 已打开临时文件的写描述符；Rust 接收上传分块时接管该句柄，
+///   写入完成后在任务内关闭。
 /// - `fd = -1`：路径目标模式；Rust 在上传到达时打开 `path` 对应的临时路径
 ///   （`temp_path_for(path)`），不预持有句柄。
-/// - `path`：目标文件最终真实路径（供写入成功后 rename 与 ArkTS 记账）。
+/// - `path`：目标文件最终真实路径（供写入成功后 rename 提交与 ArkTS 记账）。
 #[derive(Clone, Debug)]
 pub struct RecvTargetFd {
     pub fd: i32,
     pub path: String,
+}
+
+/// 待处理上传携带的文件元数据（应用侧校验哈希与设置时间戳所需）。
+#[derive(Clone, Debug, Default)]
+pub struct PendingFileUploadMeta {
+    pub sha256: Option<String>,
+    pub modified: Option<std::time::SystemTime>,
+    pub accessed: Option<std::time::SystemTime>,
+}
+
+/// 待处理的文件上传目标：向上游应答目标的发送端与文件元数据。
+pub struct PendingFileUpload {
+    pub tx: oneshot::Sender<FileUploadTarget>,
+    pub meta: PendingFileUploadMeta,
 }
 
 // ── 桥接状态 ─────────────────────────────────────────────────────────────
@@ -98,16 +113,16 @@ pub struct BridgeState {
     /// 与 LocalSend 的 active_transfers 分开存放：停止/重启 LocalSend 服务器
     /// 只应中断 LocalSend 传输，不得取消 MTA 接收。
     pub mta_receive_transfers: HashMap<String, tokio_util::sync::CancellationToken>,
-    /// 以 UUID id 为键的取消令牌，用于对哈希/上传操作进行细粒度取消。
+    /// 以取消令牌 id 为键的取消令牌表，用于对哈希计算进行细粒度取消。
     pub cancel_tokens: HashMap<String, tokio_util::sync::CancellationToken>,
     pub pending_requests: Arc<Mutex<Vec<PendingRequest>>>,
     /// 会话对端信息：(ip, port, protocol)，用于接收方取消时向发送方发 /cancel。
     pub session_peers: HashMap<String, (String, u16, localsend::model::discovery::ProtocolType)>,
 
     // ── 待处理文件传输（v2 接收：内容源按需提供） ──
-    /// 待处理的文件上传目标：(session_id, file_id) → oneshot 发送端。
-    pub pending_file_uploads: HashMap<(String, String), oneshot::Sender<FileUploadTarget>>,
-    /// 接收文件预注册的直写目标：(session_id, file_id) → fd 与真实路径。
+    /// 待处理的文件上传目标：(session_id, file_id) → 应答发送端与文件元数据。
+    pub pending_file_uploads: HashMap<(String, String), PendingFileUpload>,
+    /// 接收文件预注册的写入目标：(session_id, file_id) → fd 与真实路径。
     /// ArkTS 在 respondTransfer 前逐文件注册；handle_file_upload 消费（取出即移除）。
     pub recv_target_fds: HashMap<(String, String), RecvTargetFd>,
 

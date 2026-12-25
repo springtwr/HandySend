@@ -15,6 +15,7 @@ import {
   NativePrepareUploadEvent,
   NativePrepareUploadAbortedEvent,
   NativeCancelReceivedEvent,
+  NativeSendPrepareAcceptedEvent,
   NativeProgressEvent,
   NativeSessionEndEvent,
   NativeFileUploadEvent,
@@ -210,6 +211,22 @@ export default function NativeEventParseTest() {
       expect(e.sessionId === 'session_001').assertTrue()
     })
 
+    // ── sendPrepareAccepted 事件（对端确认 prepare-upload，开始上传前）──
+
+    it('parse_send_prepare_accepted_event', 0, () => {
+      let json =
+        '{"type":"sendPrepareAccepted","payload":{"sendKey":"send_123","sessionId":"remote_session_1"}}'
+      let event: NativeEvent | undefined = parseNativeEvent(json)
+      expect(event !== undefined).assertTrue()
+      if (event === undefined) {
+        return
+      }
+      let e: NativeSendPrepareAcceptedEvent = event as NativeSendPrepareAcceptedEvent
+      expect(e.type === 'sendPrepareAccepted').assertTrue()
+      expect(e.sendKey === 'send_123').assertTrue()
+      expect(e.sessionId === 'remote_session_1').assertTrue()
+    })
+
     // ── uploadProgress 事件（新事件仅携带 progress/speed）──
 
     it('parse_upload_progress_event', 0, () => {
@@ -369,7 +386,7 @@ export default function NativeEventParseTest() {
 
     it('parse_web_download_started_event', 0, () => {
       let json =
-        '{"type":"webDownloadStarted","payload":{"batchId":"b1","ip":"192.168.1.200","userAgent":"Mozilla/5.0","files":[{"fileId":"f1","fileName":"a.txt","fileType":"text/plain","size":3}]}}'
+        '{"type":"webDownloadStarted","payload":{"batchId":"b1","ip":"192.168.1.200","userAgent":"Mozilla/5.0","files":[{"id":"f1","fileName":"a.txt","fileType":"text/plain","size":3}]}}'
       let event: NativeEvent | undefined = parseNativeEvent(json)
       expect(event !== undefined).assertTrue()
       if (event === undefined) {
@@ -379,12 +396,13 @@ export default function NativeEventParseTest() {
       expect(e.batchId === 'b1').assertTrue()
       expect(e.ip === '192.168.1.200').assertTrue()
       expect(e.files.length === 1).assertTrue()
+      expect(e.files[0].fileId === 'f1').assertTrue()
       expect(e.files[0].fileName === 'a.txt').assertTrue()
     })
 
     it('parse_web_download_started_null_user_agent', 0, () => {
       let json =
-        '{"type":"webDownloadStarted","payload":{"batchId":"b3","ip":"192.168.1.202","userAgent":null,"files":[{"fileId":"f1","fileName":"a.txt","fileType":"text/plain","size":3}]}}'
+        '{"type":"webDownloadStarted","payload":{"batchId":"b3","ip":"192.168.1.202","userAgent":null,"files":[{"id":"f1","fileName":"a.txt","fileType":"text/plain","size":3}]}}'
       let event: NativeEvent | undefined = parseNativeEvent(json)
       expect(event !== undefined).assertTrue()
       if (event === undefined) {
@@ -473,7 +491,7 @@ export default function NativeEventParseTest() {
 
     it('parse_web_upload_prepare_event', 0, () => {
       let json =
-        '{"type":"webUploadPrepare","payload":{"token":"t1","ip":"192.168.1.203","userAgent":"Mozilla/5.0","files":[{"fileId":"f1","fileName":"a.txt","fileType":"text/plain","size":3,"preview":null}]}}'
+        '{"type":"webUploadPrepare","payload":{"token":"t1","ip":"192.168.1.203","userAgent":"Mozilla/5.0","files":[{"id":"f1","fileName":"a.txt","fileType":"text/plain","size":3,"preview":null}]}}'
       let event: NativeEvent | undefined = parseNativeEvent(json)
       expect(event !== undefined).assertTrue()
       if (event === undefined) {
@@ -484,6 +502,7 @@ export default function NativeEventParseTest() {
       expect(e.ip === '192.168.1.203').assertTrue()
       expect(e.userAgent === 'Mozilla/5.0').assertTrue()
       expect(e.files.length === 1).assertTrue()
+      expect(e.files[0].fileId === 'f1').assertTrue()
       expect(e.files[0].preview === undefined).assertTrue()
     })
 
@@ -491,7 +510,7 @@ export default function NativeEventParseTest() {
       // User-Agent 是可选协议头，不得列为必需字段：条件为 null 时整条事件
       // 仍须保留并进入上传确认链路（否则浏览器上传等满 60s 后超时）
       let json =
-        '{"type":"webUploadPrepare","payload":{"token":"t2","ip":"192.168.1.204","userAgent":null,"files":[{"fileId":"f2","fileName":"b.txt","fileType":"text/plain","size":5}]}}'
+        '{"type":"webUploadPrepare","payload":{"token":"t2","ip":"192.168.1.204","userAgent":null,"files":[{"id":"f2","fileName":"b.txt","fileType":"text/plain","size":5}]}}'
       let event: NativeEvent | undefined = parseNativeEvent(json)
       expect(event !== undefined).assertTrue()
       if (event === undefined) {

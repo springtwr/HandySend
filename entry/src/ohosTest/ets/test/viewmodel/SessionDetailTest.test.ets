@@ -10,10 +10,17 @@ import {
   SessionFile,
   SessionFileDescriptor,
   SessionFileStage,
+  SessionHistoryOutcome,
   SessionInitiator,
   SessionStage,
   emptyPeer
 } from '../../../../main/ets/model/transfer/TransferSession'
+import {
+  SESSION_HISTORY_SCHEMA_VERSION,
+  SessionHistoryEntry,
+  SessionHistoryFailure,
+  SessionHistoryFileEntry
+} from '../../../../main/ets/model/transfer/SessionHistory'
 import {
   createSession,
   confirmSession,
@@ -29,7 +36,11 @@ import {
 import {
   SessionAdapter, registerAdapter
 } from '../../../../main/ets/service/transfer/adapters/SessionAdapter'
-import { resetSessionHistoryCache } from '../../../../main/ets/service/transfer/SessionHistoryStore'
+import {
+  removeSessionHistoryByIds,
+  resetSessionHistoryCache,
+  sessionHistoryStore
+} from '../../../../main/ets/service/transfer/SessionHistoryStore'
 import {
   SessionDetailViewModel,
   SessionPreviewMode,
@@ -164,6 +175,16 @@ function textInput(): SessionCreateInput {
     // 文本消息会话（区别于文件选择器选中的 .txt 文件）
     textMessage: true
   }
+}
+
+// 构造一条模拟 v6 前的旧历史条目并写入分段存储，随后失效内存缓存：
+// 后续加载经真实读路径（偏好分段读取 → sanitizeHistory）重新加载
+function seedLegacyHistoryEntry(entry: SessionHistoryEntry): void {
+  let existing: Array<SessionHistoryEntry> = sessionHistoryStore.load()
+  let next: Array<SessionHistoryEntry> = existing.slice()
+  next.push(entry)
+  sessionHistoryStore.persist(next)
+  resetSessionHistoryCache()
 }
 
 export default function SessionDetailTest() {
@@ -1354,6 +1375,165 @@ export default function SessionDetailTest() {
       expect(vm.failedFiles().length < vm.failedCount()).assertTrue()
       vm.unload()
       resetRegistry()
+      resetSessionHistoryCache()
+    })
+
+    it('legacyHistory_missingSummaryFields_fallsBackToDetailFiles', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let sessionId: string = 'legacy-history-batch-' + Date.now()
+      let files: Array<SessionHistoryFileEntry> = [
+        {
+          fileId: 'f1',
+          fileName: 'a.txt',
+          fileType: 'text/plain',
+          size: 10,
+          stage: SessionFileStage.completed,
+          checksum: ''
+        },
+        {
+          fileId: 'f2',
+          fileName: 'b.txt',
+          fileType: 'text/plain',
+          size: 20,
+          stage: SessionFileStage.failed,
+          checksum: ''
+        }
+      ]
+      // 旧条目缺少 v6 摘要计数与失败名单，仅保留全量逐文件清单
+      let entry: SessionHistoryEntry = {
+        sessionId: sessionId,
+        protocolKey: 'legacy-test',
+        protocolSessionId: 'p-legacy',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peerName: 'LegacyPeer',
+        peerFingerprint: '',
+        peerIp: '',
+        peerDeviceType: 'mobile',
+        peerDeviceModel: '',
+        files: files,
+        fileCount: files.length,
+        totalBytes: 30,
+        outcome: SessionHistoryOutcome.partiallyFailed,
+        errorMessage: '部分文件失败',
+        errorCode: '',
+        startedAt: 1000,
+        finishedAt: 2000,
+        durationMs: 1000,
+        averageSpeedBps: 0,
+        peakSpeedBps: 0,
+        timeline: [],
+        localAlias: '',
+        localIp: '',
+        localInterfaceName: '',
+        schemaVersion: SESSION_HISTORY_SCHEMA_VERSION - 1
+      }
+      seedLegacyHistoryEntry(entry)
+      let vm = new SessionDetailViewModel()
+      vm.load(sessionId)
+      expect(vm.isReadOnly()).assertTrue()
+      expect(vm.completedCount()).assertEqual(1)
+      expect(vm.failedCount()).assertEqual(1)
+      let failed: Array<SessionHistoryFailure> = vm.failedFiles()
+      expect(failed.length).assertEqual(1)
+      if (failed.length === 1) {
+        expect(failed[0].fileName).assertEqual('b.txt')
+        expect(failed[0].reason).assertEqual('部分文件失败')
+      }
+      vm.unload()
+      resetRegistry()
+      removeSessionHistoryByIds([sessionId])
+      resetSessionHistoryCache()
+    })
+
+    it('legacyHistory_folderMissingRootCounts_fallsBackToDetailFiles', 0, () => {
+      resetRegistry()
+      resetSessionHistoryCache()
+      let sessionId: string = 'legacy-history-folder-' + Date.now()
+      let files: Array<SessionHistoryFileEntry> = [
+        {
+          fileId: 'f1',
+          fileName: 'Photos/a.txt',
+          fileType: 'text/plain',
+          size: 10,
+          stage: SessionFileStage.completed,
+          checksum: ''
+        },
+        {
+          fileId: 'f2',
+          fileName: 'Photos/b.txt',
+          fileType: 'text/plain',
+          size: 20,
+          stage: SessionFileStage.failed,
+          checksum: ''
+        }
+      ]
+      // 旧文件夹条目：根摘要缺 completedCount/failedCount，顶层缺计数与失败名单
+      let folder: SessionFolderInfo = {
+        name: '',
+        path: '',
+        rootCount: 1,
+        fileCount: 2,
+        totalBytes: 30,
+        roots: [
+          {
+            name: 'Photos',
+            path: '/storage/Users/currentUser/Download/Photos',
+            fileCount: 2,
+            totalBytes: 30
+          }
+        ]
+      }
+      let entry: SessionHistoryEntry = {
+        sessionId: sessionId,
+        protocolKey: 'legacy-folder-test',
+        protocolSessionId: 'p-legacy-folder',
+        dataFlow: SessionDataFlow.outbound,
+        initiatedBy: SessionInitiator.local,
+        peerName: 'LegacyFolderPeer',
+        peerFingerprint: '',
+        peerIp: '',
+        peerDeviceType: 'mobile',
+        peerDeviceModel: '',
+        files: files,
+        fileCount: files.length,
+        totalBytes: 30,
+        contentKind: SessionContentKind.folder,
+        folder: folder,
+        outcome: SessionHistoryOutcome.partiallyFailed,
+        errorMessage: '部分文件失败',
+        errorCode: '',
+        startedAt: 1000,
+        finishedAt: 2000,
+        durationMs: 1000,
+        averageSpeedBps: 0,
+        peakSpeedBps: 0,
+        timeline: [],
+        localAlias: '',
+        localIp: '',
+        localInterfaceName: '',
+        schemaVersion: SESSION_HISTORY_SCHEMA_VERSION - 1
+      }
+      seedLegacyHistoryEntry(entry)
+      let vm = new SessionDetailViewModel()
+      vm.load(sessionId)
+      let rows: Array<SessionFile> = vm.detailFilesForDisplay()
+      expect(rows.length).assertEqual(1)
+      if (rows.length === 1) {
+        expect(rows[0].fileName).assertEqual('Photos')
+        expect(rows[0].stage).assertEqual(SessionFileStage.partiallyFailed)
+        expect(vm.failedCountForFolder(rows[0])).assertEqual(1)
+        let failedForFolder: Array<SessionHistoryFailure> = vm.failedFilesForFolder(rows[0])
+        expect(failedForFolder.length).assertEqual(1)
+        if (failedForFolder.length === 1) {
+          expect(failedForFolder[0].fileName).assertEqual('Photos/b.txt')
+          expect(failedForFolder[0].reason).assertEqual('部分文件失败')
+        }
+      }
+      vm.unload()
+      resetRegistry()
+      removeSessionHistoryByIds([sessionId])
       resetSessionHistoryCache()
     })
   })

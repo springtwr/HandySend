@@ -1,6 +1,6 @@
 //! 初始化 / 安全上下文 / 基础能力 NAPI 入口。
 //!
-//! 保持与旧 napi_entry.rs 相同的函数签名（ArkTS 侧调用不变）。
+//! NAPI 导出签名与 ArkTS 侧 `NativeBridge` 调用约定保持一致。
 
 use crate::bridge::lock;
 use napi_derive_ohos::napi;
@@ -130,7 +130,7 @@ pub fn cancel_hash(cancel_id: String) -> Result<()> {
         .map_err(|e| Error::from_reason(format!("Cancel hash failed: {e:#}")))
 }
 
-/// 创建一个 CancellationToken 并返回其 UUID id。
+/// 创建一个 CancellationToken 并返回唯一 id（时间戳-计数器）。
 #[napi]
 pub fn create_cancel_token() -> String {
     let state = NapiEnv::global().state;

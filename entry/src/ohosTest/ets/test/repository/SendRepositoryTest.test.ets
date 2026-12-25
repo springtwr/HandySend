@@ -14,14 +14,20 @@ import { fileIo as fs } from '@kit.CoreFileKit'
 // sendResultErrorMessage 依赖 getAppContext()，在无 UIAbilityContext 时回退到硬编码英文消息
 // 因此可以在 instrument test 环境下验证回退逻辑
 import {
+  addPendingSharedTextTruncatedCount,
+  addPendingSharedTruncatedCount,
   clearAllSendSessions,
+  consumePendingSharedTextTruncatedCount,
+  consumePendingSharedTruncatedCount,
   createSendSession,
+  handleSendPrepareAcceptedTyped,
   prepareSendFiles,
   sendResultErrorMessage,
   sendToDevice,
   updateSendSessionStatus
 } from '../../../../main/ets/service/repository/SendRepository'
-import { cancel, resetRegistry } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
+import { cancel, getSession, resetRegistry } from '../../../../main/ets/service/transfer/TransferSessionRegistry'
+import { getLocalSendNativeKey } from '../../../../main/ets/service/transfer/adapters/LocalSendSendAdapter'
 import { NativeHttpError } from '../../../../main/ets/model/NativeTypes'
 import { DiscoveredDevice, SendFileItem, SendSessionStatus } from '../../../../main/ets/model/Types'
 import { writeTestFileToSandbox } from '../helper/TestHelper'
@@ -62,7 +68,8 @@ export default function SendRepositoryTest() {
     it('sendResultErrorMessage_429_returns_too_many_message', 0, () => {
       let err: NativeHttpError = makeError('statusCode', 429)
       let msg: string = sendResultErrorMessage(err)
-      expect(msg).assertEqual('Too many attempts, try later')
+      expect(msg).assertEqual(
+        'Too many wrong PIN attempts. Restart the receiving app or switch networks and try again')
     })
 
     it('sendResultErrorMessage_409_returns_busy_message', 0, () => {
@@ -108,6 +115,15 @@ export default function SendRepositoryTest() {
       let err: NativeHttpError = makeError('cancelled', undefined, 'cancelled by user')
       let msg: string = sendResultErrorMessage(err)
       expect(msg).assertEqual('Transfer cancelled by receiver')
+      // 取消是稳定结局语义：无底层 message 时同样映射本地化文案
+      let silentCancel: NativeHttpError = makeError('cancelled')
+      expect(sendResultErrorMessage(silentCancel)).assertEqual('Transfer cancelled by receiver')
+    })
+
+    it('sendResultErrorMessage_partialFailure_mapped', 0, () => {
+      let err: NativeHttpError = makeError('partialFailure', undefined, '2 of 3 files failed')
+      // 部分失败不直接展示底层英文拼接消息，统一映射本地化文案
+      expect(sendResultErrorMessage(err)).assertEqual('Some files failed to send')
     })
 
     // ── sendResultErrorMessage：边界 ──
@@ -198,6 +214,58 @@ export default function SendRepositoryTest() {
       clearAllSendSessions()
       resetRegistry()
       done()
+    })
+
+    // ── 对端确认事件：按发送键定位会话并标记已确认、回填协议会话标识 ──
+
+    // ── 分享截断待展示计数：文件项与文本各自累计、消费互不串扰 ──
+
+    it('pendingSharedTruncatedCount_separatesItemsAndTexts', 0, () => {
+      // 清理可能残留的计数，避免其他用例影响
+      consumePendingSharedTruncatedCount()
+      consumePendingSharedTextTruncatedCount()
+      addPendingSharedTruncatedCount(2)
+      addPendingSharedTextTruncatedCount(3)
+      addPendingSharedTruncatedCount(1)
+      addPendingSharedTextTruncatedCount(4)
+      expect(consumePendingSharedTruncatedCount()).assertEqual(3)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(7)
+      // 消费后清空，重复消费为 0
+      expect(consumePendingSharedTruncatedCount()).assertEqual(0)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(0)
+      // 非正数不计入
+      addPendingSharedTruncatedCount(0)
+      addPendingSharedTruncatedCount(-1)
+      addPendingSharedTextTruncatedCount(0)
+      addPendingSharedTextTruncatedCount(-2)
+      expect(consumePendingSharedTruncatedCount()).assertEqual(0)
+      expect(consumePendingSharedTextTruncatedCount()).assertEqual(0)
+    })
+
+    it('handleSendPrepareAccepted_marksPeerAcceptedAndProtocolId', 0, () => {
+      clearAllSendSessions()
+      resetRegistry()
+      let unifiedId: string = createSendSession('prep_accept_case', '127.0.0.1', 'Peer', [])
+      let nativeKey: string = getLocalSendNativeKey(unifiedId)
+      expect(nativeKey.length > 0).assertTrue()
+      handleSendPrepareAcceptedTyped({
+        type: 'sendPrepareAccepted',
+        sendKey: nativeKey,
+        sessionId: 'remote-session-1'
+      })
+      let session = getSession(unifiedId)
+      expect(session !== undefined).assertTrue()
+      expect(session?.peerAccepted).assertTrue()
+      expect(session?.protocolSessionId).assertEqual('remote-session-1')
+      // 未知发送键：忽略且不改动已有会话
+      handleSendPrepareAcceptedTyped({
+        type: 'sendPrepareAccepted',
+        sendKey: 'unknown-key',
+        sessionId: 'remote-session-x'
+      })
+      expect(session?.protocolSessionId).assertEqual('remote-session-1')
+      clearAllSendSessions()
+      resetRegistry()
     })
   })
 }

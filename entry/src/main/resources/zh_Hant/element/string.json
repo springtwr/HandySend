@@ -69,10 +69,6 @@
       "value": "文字"
     },
     {
-      "name": "nearby_devices_subtitle",
-      "value": "請確保與目標連線到同一個 Wi-Fi 網路"
-    },
-    {
       "name": "auto_confirm_title",
       "value": "自動確認請求"
     },
@@ -138,7 +134,11 @@
     },
     {
       "name": "restore_defaults_confirm",
-      "value": "確定要將所有設定恢復為預設值嗎？此操作不可撤銷"
+      "value": "確定要將所有設定恢復為預設值嗎？"
+    },
+    {
+      "name": "restore_defaults_confirm_interrupt",
+      "value": "目前有傳輸任務進行中，恢復預設設定可能會中斷傳輸。確定要繼續嗎？"
     },
     {
       "name": "cache_label",
@@ -285,10 +285,6 @@
       "value": "覺得好用的話可以到應用市場為便捷快傳評分，助力專案更好發展"
     },
     {
-      "name": "rate_hint",
-      "value": "你的好評就是開發者前進的動力"
-    },
-    {
       "name": "rate_go",
       "value": "去評分"
     },
@@ -330,15 +326,15 @@
     },
     {
       "name": "receive_pin_desc",
-      "value": "向你傳送檔案時要求對方輸入 PIN 碼，留空則停用"
+      "value": "向你傳送檔案時要求對方輸入 PIN 碼"
+    },
+    {
+      "name": "receive_pin_placeholder",
+      "value": "留空則停用"
     },
     {
       "name": "receive_directory_label",
       "value": "檔案儲存目錄"
-    },
-    {
-      "name": "receive_directory_desc",
-      "value": "接收到的檔案預設儲存在「Download/便捷快傳」"
     },
     {
       "name": "receive_directory_huawei_share",
@@ -366,27 +362,19 @@
     },
     {
       "name": "save_to_gallery_label",
-      "value": "儲存到相簿"
+      "value": "儲存到圖庫"
     },
     {
       "name": "save_to_gallery_desc",
-      "value": "接收的檔案包含圖片時會提示儲存到相簿"
+      "value": "未開啟此選項時可透過任務詳情的檔案擴充選單將接收到的圖片儲存到圖庫"
     },
     {
       "name": "send_original_label",
       "value": "傳送原圖"
     },
     {
-      "name": "send_original_desc",
-      "value": "關閉後圖片可能會被轉換為相容格式"
-    },
-    {
-      "name": "send_original_help",
-      "value": "詳情"
-    },
-    {
       "name": "send_original_help_body",
-      "value": "開啟：從圖庫選擇時優先保留原始格式與解析度。\n關閉：系統可能將圖片轉換為相容格式（JPEG），動態照片可能以靜態圖片傳送。\n注意：\n1. 如需傳送 HEIC 原圖，請手動在圖庫選擇器中把格式切換為「目前格式」。\n2. 檔案暫存列表中的動態照片顯示主圖大小（不含影片），實際傳送大小以任務詳情為準。\n3. 僅鴻蒙 6.1.1(API 24)及以上版本支援高解析度照片原圖；保留 HEIC 等原始格式需鴻蒙 7.0.0(API 26)及以上。\n4. 僅影響之後從圖庫選擇的檔案，已暫存檔案不變。"
+      "value": "開啟：保留原始格式與解析度。\n\n關閉：由系統按需轉換（如 HEIC 轉 JPEG）並使用標準解析度。\n\n傳送 HEIC 格式圖片需鴻蒙 7.0.0(API 26)及以上\n傳送高解析度照片需鴻蒙 6.1.1(API 24)及以上\n\n已在暫存列表中的檔案不受此設定影響。"
     },
     {
       "name": "live_photo_tag_short",
@@ -398,7 +386,7 @@
     },
     {
       "name": "auto_open_session_detail_desc",
-      "value": "點擊裝置傳送後自動進入該任務的詳情頁"
+      "value": "點擊裝置開始傳送任務後自動進入任務詳情"
     },
     {
       "name": "advanced_settings_label",
@@ -413,6 +401,10 @@
       "value": "非預設連接埠可能與其他 LocalSend 裝置不相容"
     },
     {
+      "name": "port_invalid",
+      "value": "請輸入 1–65535 之間的連接埠"
+    },
+    {
       "name": "multicast_group_label",
       "value": "群播位址"
     },
@@ -421,8 +413,16 @@
       "value": "非預設群播位址可能無法探索其他 LocalSend 裝置"
     },
     {
+      "name": "multicast_group_invalid",
+      "value": "請輸入有效的群播位址（224.0.0.0–239.255.255.255）"
+    },
+    {
       "name": "discovery_timeout_label",
       "value": "探索逾時（毫秒）"
+    },
+    {
+      "name": "discovery_timeout_invalid",
+      "value": "請輸入大於 0 的整數（毫秒）"
     },
     {
       "name": "restart_server",
@@ -437,10 +437,6 @@
       "value": "LocalSend"
     },
     {
-      "name": "localsend_enabled_desc",
-      "value": "關閉後將無法與 LocalSend 互傳檔案"
-    },
-    {
       "name": "server_status_running",
       "value": "伺服器執行中"
     },
@@ -449,12 +445,12 @@
       "value": "伺服器離線"
     },
     {
-      "name": "server_status_disabled",
-      "value": "伺服器已停用"
-    },
-    {
       "name": "start_server",
       "value": "啟動服務"
+    },
+    {
+      "name": "start_server_short",
+      "value": "啟動"
     },
     {
       "name": "stop_server",
@@ -722,7 +718,11 @@
     },
     {
       "name": "no_wifi_warning",
-      "value": "未連接區域網，LocalSend 裝置可能無法發現本機"
+      "value": "未連接區域網"
+    },
+    {
+      "name": "no_wifi_warning_desc",
+      "value": "LocalSend 裝置可能無法發現本機"
     },
     {
       "name": "diagnostic_logs_title",
@@ -735,6 +735,10 @@
     {
       "name": "security_info_title",
       "value": "安全資訊"
+    },
+    {
+      "name": "security_info_desc",
+      "value": "LocalSend 與網頁加密傳輸共用"
     },
     {
       "name": "certificate_label",
@@ -750,7 +754,7 @@
     },
     {
       "name": "reset_cert_confirm_content",
-      "value": "重設後將產生新的TLS憑證與金鑰，傳輸中的檔案可能被中斷。確定要重設嗎？"
+      "value": "重設後將產生新的 TLS 憑證與金鑰，LocalSend 裝置指紋會變化，之前驗證過的裝置需重新確認；網頁加密傳輸會換用新憑證並更新存取碼。有傳輸任務時無法重設，確定要繼續嗎？"
     },
     {
       "name": "reset_cert_success",
@@ -790,7 +794,7 @@
     },
     {
       "name": "checksum_create_desc",
-      "value": "傳送前計算 SHA-256 雜湊值，接收時驗證檔案完整性"
+      "value": "傳送檔案時為檔案建立校驗碼"
     },
     {
       "name": "appearance_settings",
@@ -845,16 +849,16 @@
       "value": "自動接受所有檔案傳輸請求。請注意，這會讓此網路中的所有人都可以向你傳送檔案"
     },
     {
-      "name": "pin_set_label",
-      "value": "設定"
-    },
-    {
       "name": "send_file_count_total",
       "value": "共%d個檔案，%s"
     },
     {
       "name": "send_staged_folder_summary",
       "value": "%d個資料夾，%d個檔案，%s"
+    },
+    {
+      "name": "send_folder_item_name",
+      "value": "%s（%d 個檔案）"
     },
     {
       "name": "send_preparing_files",
@@ -865,12 +869,40 @@
       "value": "新增檔案"
     },
     {
+      "name": "send_content_section_title",
+      "value": "要傳送的內容"
+    },
+    {
+      "name": "send_clear_files",
+      "value": "清空"
+    },
+    {
+      "name": "send_continue_add_hint_touch",
+      "value": "點擊這裡也可以新增檔案"
+    },
+    {
+      "name": "send_continue_add_hint_drop",
+      "value": "把檔案拖到這裡，或點擊新增"
+    },
+    {
+      "name": "send_view_all_files",
+      "value": "查看全部 %d 個檔案 ›"
+    },
+    {
+      "name": "send_all_files_title",
+      "value": "全部檔案"
+    },
+    {
       "name": "send_no_source_title",
-      "value": "暫未發現附近裝置"
+      "value": "未發現裝置"
     },
     {
       "name": "send_no_source_subtitle",
-      "value": "請確認網路與藍牙已開啟"
+      "value": "請確認本機藍牙與 WLAN 已開啟\n目標裝置已開啟 LocalSend 並處於同一網路\n互傳裝置需在附近並已開啟分享功能"
+    },
+    {
+      "name": "send_no_source_disabled_hint",
+      "value": "請開啟 LocalSend 或互傳聯盟以發現附近裝置"
     },
     {
       "name": "server_offline_warning",
@@ -970,7 +1002,7 @@
     },
     {
       "name": "send_error_too_many",
-      "value": "嘗試次數過多，請稍後再試"
+      "value": "PIN 錯誤次數過多，請在接收端重新啟動應用程式或更換網路後重試"
     },
     {
       "name": "send_error_connection",
@@ -1089,16 +1121,20 @@
       "value": "重新整理"
     },
     {
-      "name": "encrypted_transfer_desc",
-      "value": "優先使用 HTTPS 加密傳輸，對端未啟用時需確認後以明文傳送"
+      "name": "web_share_https_title",
+      "value": "加密連線可能被瀏覽器攔截"
     },
     {
       "name": "web_share_https_hint",
-      "value": "加密連線使用自簽憑證，可能被瀏覽器或廣告攔截擴充功能攔截，若下載失敗，請關閉加密傳輸或停用相關擴充功能後重試"
+      "value": "使用自簽憑證，下載失敗時可關閉加密傳輸或停用相關擴充功能後重試"
     },
     {
       "name": "all_interfaces_disabled_warning",
-      "value": "所有網路介面均已關閉，LocalSend 無法使用，請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟"
+      "value": "所有網路介面均已關閉"
+    },
+    {
+      "name": "all_interfaces_disabled_warning_desc",
+      "value": "請到 設定 > LocalSend > 進階設定 > 網路介面 中開啟"
     },
     {
       "name": "network_interface_desc",
@@ -1134,7 +1170,7 @@
     },
     {
       "name": "no_devices_found",
-      "value": "未發現裝置，請確認目標裝置已安裝並開啟 LocalSend"
+      "value": "未發現 LocalSend 裝置"
     },
     {
       "name": "web_access_auto_accept_upload_label",
@@ -1277,16 +1313,8 @@
       "value": "通知權限"
     },
     {
-      "name": "permission_notification_desc",
-      "value": "用於背景傳輸和臨時保活"
-    },
-    {
       "name": "permission_bluetooth_label",
       "value": "裝置探索與連接"
-    },
-    {
-      "name": "permission_bluetooth_check_desc",
-      "value": "用於發現附近可互傳檔案的裝置"
     },
     {
       "name": "permission_status_granted",
@@ -1309,20 +1337,8 @@
       "value": "允許接收"
     },
     {
-      "name": "mta_receive_enabled_desc",
-      "value": "允許附近的互傳聯盟成員裝置向你傳送檔案"
-    },
-    {
       "name": "mta_enabled_label",
       "value": "互傳聯盟"
-    },
-    {
-      "name": "mta_enabled_desc",
-      "value": "關閉後將無法與附近的互傳聯盟成員裝置互傳檔案"
-    },
-    {
-      "name": "mta_receive_disabled_desc",
-      "value": "開啟上方的互傳聯盟開關後可接收"
     },
     {
       "name": "mta_settings",
@@ -1334,7 +1350,7 @@
     },
     {
       "name": "mta_simulated_brand_desc",
-      "value": "偽裝成指定品牌的裝置傳輸檔案，僅對部分廠商生效"
+      "value": "偽裝成指定品牌的裝置傳輸檔案，僅對部分裝置有效"
     },
     {
       "name": "mta_connection_warnings_label",
@@ -1390,7 +1406,7 @@
     },
     {
       "name": "mta_devices_empty",
-      "value": "未發現互傳裝置，請確認本機已開啟藍牙和 WLAN（無需連線網路）"
+      "value": "未發現互傳裝置"
     },
     {
       "name": "mta_bluetooth_off",
@@ -1398,27 +1414,47 @@
     },
     {
       "name": "mta_bluetooth_off_warning",
-      "value": "藍牙未開啟，互傳無法使用，請開啟藍牙"
+      "value": "藍牙未開啟"
+    },
+    {
+      "name": "mta_bluetooth_off_warning_desc",
+      "value": "互傳無法使用，請開啟藍牙"
     },
     {
       "name": "wifi_off_lan_and_mta_warning",
-      "value": "WLAN 未開啟，LocalSend 與互傳無法使用，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "wifi_off_lan_and_mta_warning_desc",
+      "value": "LocalSend 與互傳無法使用，請開啟 WLAN"
     },
     {
       "name": "mta_wifi_off_standalone_warning",
-      "value": "WLAN 未開啟，互傳無法使用，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "mta_wifi_off_standalone_warning_desc",
+      "value": "互傳無法使用，請開啟 WLAN"
     },
     {
       "name": "mta_wifi_off_lan_ok_warning",
-      "value": "WLAN 未開啟，互傳裝置可被發現但無法傳輸，請開啟 WLAN"
+      "value": "WLAN 未開啟"
+    },
+    {
+      "name": "mta_wifi_off_lan_ok_warning_desc",
+      "value": "互傳裝置可被發現但無法傳輸，請開啟 WLAN"
     },
     {
       "name": "mta_bt_wifi_off_warning",
-      "value": "藍牙與 WLAN 均未開啟，互傳無法使用，請開啟後重試"
+      "value": "藍牙與 WLAN 均未開啟"
     },
     {
-      "name": "nearby_devices_subtitle_mta",
-      "value": "請確認目標裝置在附近並已開啟分享功能"
+      "name": "mta_bt_wifi_off_warning_desc",
+      "value": "互傳無法使用，請開啟後重試"
+    },
+    {
+      "name": "mta_devices_empty_hint",
+      "value": "請確保本機已開啟藍牙和 WLAN（無需連線網路）\n目標裝置需在附近並已開啟分享功能"
     },
     {
       "name": "brand_name_xiaomi",
@@ -1501,12 +1537,20 @@
       "value": "退出"
     },
     {
+      "name": "send_partial_protocols_disabled_title",
+      "value": "%s 已關閉"
+    },
+    {
       "name": "send_partial_protocols_disabled_hint",
-      "value": "%s 已關閉，相關裝置與入口將不會顯示"
+      "value": "相關裝置與入口不再顯示"
+    },
+    {
+      "name": "send_all_protocols_disabled_title",
+      "value": "所有傳輸方式均已關閉"
     },
     {
       "name": "send_all_protocols_disabled_hint",
-      "value": "所有傳輸方式均已關閉，應用程式無法使用，請至設定中開啟至少一種傳輸方式"
+      "value": "開啟一種傳輸方式即可使用"
     },
     {
       "name": "send_protocol_hint_settings",
@@ -1809,10 +1853,6 @@
       "value": "收藏列表"
     },
     {
-      "name": "settings_group_general",
-      "value": "一般"
-    },
-    {
       "name": "settings_group_local_device",
       "value": "本機資訊"
     },
@@ -1834,19 +1874,11 @@
     },
     {
       "name": "discovery_empty_hint_localsend",
-      "value": "請確認裝置位於同一網路"
-    },
-    {
-      "name": "localsend_client_install_hint",
-      "value": "其他系統裝置如需使用用戶端，可安裝 LocalSend"
+      "value": "請確保目標裝置已安裝並開啟 LocalSend，\n且與本機位於同一網路"
     },
     {
       "name": "localsend_download_address",
-      "value": "下載位址"
-    },
-    {
-      "name": "send_no_source_links_hint",
-      "value": "若目標手機支援互傳聯盟，可開啟手機的互傳功能\n\n其他系統裝置如需使用用戶端，可安裝 LocalSend"
+      "value": "下載 LocalSend"
     },
     {
       "name": "settings_source_localsend",
@@ -1858,7 +1890,7 @@
     },
     {
       "name": "auto_clear_staged_desc",
-      "value": "傳送完成後自動清空選取檔案清單"
+      "value": "傳送完成後自動清空選取的檔案列表"
     },
     {
       "name": "stub_source_label",
@@ -1881,20 +1913,12 @@
       "value": "裝置指紋"
     },
     {
-      "name": "local_device_type",
-      "value": "裝置類型"
-    },
-    {
       "name": "local_device_model",
       "value": "裝置型號"
     },
     {
       "name": "local_device_port",
       "value": "連接埠"
-    },
-    {
-      "name": "local_device_broadcast_name",
-      "value": "廣播名稱"
     },
     {
       "name": "local_device_mta_device_id",
@@ -1961,6 +1985,14 @@
       "value": "文本"
     },
     {
+      "name": "transfer_center_file_progress",
+      "value": "%d / %d"
+    },
+    {
+      "name": "transfer_center_eta",
+      "value": "剩餘 %s"
+    },
+    {
       "name": "session_meta_performance_title",
       "value": "傳輸詳情"
     },
@@ -1989,12 +2021,80 @@
       "value": "峰值速度"
     },
     {
-      "name": "session_meta_error_code_label",
-      "value": "錯誤碼"
+      "name": "session_meta_error_reason_label",
+      "value": "失敗原因"
     },
     {
-      "name": "session_meta_error_message_label",
-      "value": "錯誤訊息"
+      "name": "session_error_reason_timeout",
+      "value": "裝置未回應，請確認對方在線後重試"
+    },
+    {
+      "name": "session_error_reason_busy",
+      "value": "對方裝置正忙，請稍後重試"
+    },
+    {
+      "name": "session_error_reason_too_many_attempts",
+      "value": "PIN 錯誤次數過多，請重啟接收端應用或切換網路後重試"
+    },
+    {
+      "name": "session_error_reason_pin_required",
+      "value": "對方要求輸入 PIN 碼"
+    },
+    {
+      "name": "session_error_reason_finished_with_errors",
+      "value": "部分檔案傳送失敗"
+    },
+    {
+      "name": "session_error_reason_declined",
+      "value": "對方拒絕接收"
+    },
+    {
+      "name": "session_error_reason_app_killed",
+      "value": "應用程式被關閉，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_app_killed_before_start",
+      "value": "應用程式在傳輸開始前被關閉"
+    },
+    {
+      "name": "session_error_reason_pending_timeout",
+      "value": "等待確認逾時"
+    },
+    {
+      "name": "session_error_reason_text_save_timeout",
+      "value": "文字儲存逾時"
+    },
+    {
+      "name": "session_error_reason_request_lost",
+      "value": "接收請求已失效"
+    },
+    {
+      "name": "session_error_reason_peer_idle",
+      "value": "對端長時間無資料，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_peer_no_upload",
+      "value": "對方未上傳任何檔案"
+    },
+    {
+      "name": "session_error_reason_partial",
+      "value": "部分檔案未完成"
+    },
+    {
+      "name": "session_error_reason_failed",
+      "value": "傳輸失敗，請重試"
+    },
+    {
+      "name": "session_error_reason_no_progress",
+      "value": "長時間無進展，傳輸已中斷"
+    },
+    {
+      "name": "session_error_reason_transfer_interrupted",
+      "value": "傳輸中斷，未完成的檔案已清理"
+    },
+    {
+      "name": "session_error_reason_upload_session_ended",
+      "value": "網頁已關閉，部分檔案已上傳"
     },
     {
       "name": "session_meta_local_network_label",
@@ -2165,10 +2265,6 @@
       "value": "尚未選擇要傳送的檔案"
     },
     {
-      "name": "web_send_desc",
-      "value": "關閉後將無法透過網頁傳輸檔案"
-    },
-    {
       "name": "web_receive_desc",
       "value": "其他人可以透過網頁向你傳送檔案"
     },
@@ -2191,10 +2287,6 @@
     {
       "name": "web_https_label",
       "value": "加密傳輸"
-    },
-    {
-      "name": "web_https_desc",
-      "value": "使用 HTTPS 加密傳輸檔案"
     },
     {
       "name": "web_access_code_label",
@@ -2222,7 +2314,7 @@
     },
     {
       "name": "web_port_desc",
-      "value": "預設 53310，被佔用時自動使用臨時連接埠"
+      "value": "被佔用時自動使用臨時連接埠"
     },
     {
       "name": "web_port_invalid",
@@ -2233,8 +2325,12 @@
       "value": "連接埠不能與 LocalSend 連接埠相同"
     },
     {
+      "name": "web_port_fallback_title",
+      "value": "連接埠 %d 被佔用"
+    },
+    {
       "name": "web_port_fallback_warning",
-      "value": "連接埠 %d 被佔用，已改用 %d，可在網頁設定中更換連接埠"
+      "value": "已改用 %d，可在網頁設定中更換連接埠"
     },
     {
       "name": "web_port_fallback_value",
@@ -2287,10 +2383,6 @@
     {
       "name": "background_receive_label",
       "value": "允許背景接收"
-    },
-    {
-      "name": "background_receive_desc",
-      "value": "沒有傳輸任務時，應用將在背景繼續執行5分鐘，期間可接收網頁或 LocalSend 的傳輸請求"
     },
     {
       "name": "background_receive_desc_notification_required",
@@ -2582,7 +2674,7 @@
     },
     {
       "name": "nickname_pending_effect",
-      "value": "LocalSend 暱稱將在服務重新啟動後生效"
+      "value": "重新啟動服務後生效"
     },
     {
       "name": "settings_pending_title",
@@ -2590,11 +2682,11 @@
     },
     {
       "name": "settings_pending_effect",
-      "value": "LocalSend 設定將在服務重新啟動後生效"
+      "value": "重新啟動服務後生效"
     },
     {
       "name": "settings_pending_interrupt_hint",
-      "value": "重新啟動將中斷進行中的 LocalSend 傳輸"
+      "value": "重新啟動將中斷進行中的傳輸"
     },
     {
       "name": "server_restart_confirm_title",
@@ -2622,7 +2714,215 @@
     },
     {
       "name": "share_truncated_message",
-      "value": "外部分享最多支援 %d 個檔案或資料夾，其中 %d 個未匯入"
+      "value": "最多支援 %d 個，已略過 %d 個"
+    },
+    {
+      "name": "share_text_truncated_message",
+      "value": "最多支援 %d 則文字或 %d 個字元，已略過 %d 則"
+    },
+    {
+      "name": "settings_group_base",
+      "value": "本機"
+    },
+    {
+      "name": "settings_group_transfer_modes",
+      "value": "傳輸方式"
+    },
+    {
+      "name": "settings_group_receive_send",
+      "value": "接收與傳送"
+    },
+    {
+      "name": "background_receive_desc_short",
+      "value": "沒有傳輸任務時在背景繼續執行 5 分鐘，期間可接收網頁和 LocalSend 的傳輸請求"
+    },
+    {
+      "name": "alias_random_action",
+      "value": "隨機名稱"
+    },
+    {
+      "name": "alias_system_action",
+      "value": "系統名稱"
+    },
+    {
+      "name": "pin_not_set_label",
+      "value": "未設定"
+    },
+    {
+      "name": "local_device_app_version",
+      "value": "應用程式版本"
+    },
+    {
+      "name": "service_status_disabled",
+      "value": "未啟用"
+    },
+    {
+      "name": "local_device_interfaces_enabled_count",
+      "value": "%d 個已啟用"
+    },
+    {
+      "name": "a11y_send_to_device",
+      "value": "傳送給 %s"
+    },
+    {
+      "name": "a11y_favorite_device_named",
+      "value": "新增 %s 至收藏"
+    },
+    {
+      "name": "a11y_unfavorite_device_named",
+      "value": "移除 %s 收藏"
+    },
+    {
+      "name": "a11y_device_details_named",
+      "value": "檢視 %s 的裝置詳情"
+    },
+    {
+      "name": "a11y_refresh_devices",
+      "value": "重新整理裝置列表"
+    },
+    {
+      "name": "a11y_scanning_refresh",
+      "value": "正在掃描裝置，點擊重新整理"
+    },
+    {
+      "name": "a11y_remove_file",
+      "value": "移除 %s"
+    },
+    {
+      "name": "a11y_edit_text_message",
+      "value": "編輯文字訊息"
+    },
+    {
+      "name": "a11y_copy_access_code",
+      "value": "複製存取碼 %s"
+    },
+    {
+      "name": "a11y_copy_manual_url",
+      "value": "複製手動位址 %s"
+    },
+    {
+      "name": "a11y_web_address_switch",
+      "value": "目前位址 %s，切換網頁位址"
+    },
+    {
+      "name": "a11y_copy_current_url",
+      "value": "複製目前位址"
+    },
+    {
+      "name": "a11y_key_value_separator",
+      "value": "，"
+    },
+    {
+      "name": "auto_confirm_unavailable",
+      "value": "此確認已失效。"
+    },
+    {
+      "name": "a11y_web_qr_code",
+      "value": "網頁傳輸 QR Code，可掃描開啟"
+    },
+    {
+      "name": "a11y_opening_permission_settings",
+      "value": "正在開啟權限設定"
+    },
+    {
+      "name": "a11y_site_actions",
+      "value": "%s 的站點操作選單"
+    },
+    {
+      "name": "a11y_more_actions",
+      "value": "%s 的更多操作"
+    },
+    {
+      "name": "a11y_fingerprint_row",
+      "value": "%s %s，檢視完整指紋"
+    },
+    {
+      "name": "a11y_file_actions",
+      "value": "%s 的檔案操作選單"
+    },
+    {
+      "name": "a11y_multi_select_enter",
+      "value": "多選"
+    },
+    {
+      "name": "a11y_expanded",
+      "value": "已展開"
+    },
+    {
+      "name": "a11y_collapsed",
+      "value": "已摺疊"
+    },
+    {
+      "name": "a11y_loading",
+      "value": "載入中"
+    },
+    {
+      "name": "a11y_state_on",
+      "value": "已開啟"
+    },
+    {
+      "name": "a11y_state_off",
+      "value": "已關閉"
+    },
+    {
+      "name": "a11y_input_text_message",
+      "value": "文字內容"
+    },
+    {
+      "name": "a11y_input_ip_address",
+      "value": "IP 位址"
+    },
+    {
+      "name": "a11y_input_pin",
+      "value": "PIN 碼"
+    },
+    {
+      "name": "a11y_transfer_awaiting",
+      "value": "來自 %s 的檔案等待確認"
+    },
+    {
+      "name": "a11y_more_methods",
+      "value": "更多傳輸方式"
+    },
+    {
+      "name": "a11y_favorite_unavailable",
+      "value": "此裝置缺少可用裝置識別碼，無法收藏"
+    },
+    {
+      "name": "a11y_view_full_value",
+      "value": "檢視完整值"
+    },
+    {
+      "name": "a11y_device_renamed",
+      "value": "已重新命名為 %s"
+    },
+    {
+      "name": "a11y_favorites_removed",
+      "value": "已移除收藏"
+    },
+    {
+      "name": "a11y_history_deleted",
+      "value": "已刪除記錄"
+    },
+    {
+      "name": "a11y_multi_select_entered",
+      "value": "已進入多選模式"
+    },
+    {
+      "name": "a11y_multi_select_exited",
+      "value": "已退出多選模式"
+    },
+    {
+      "name": "a11y_default_alias_restored",
+      "value": "已恢復預設名稱"
+    },
+    {
+      "name": "a11y_transfer_terminal",
+      "value": "%s：%s"
+    },
+    {
+      "name": "a11y_sentence_separator",
+      "value": "。"
     }
   ]
 }

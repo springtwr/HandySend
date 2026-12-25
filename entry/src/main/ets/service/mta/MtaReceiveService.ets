@@ -160,6 +160,16 @@ export class MtaReceiveService {
   private mtaBrandId: number = MTA_BRAND_ID_THIRD_PARTY;
   /** 是否有会话正在处理（防止重复触发连接） */
   private sessionActive: boolean = false;
+  /** 会话代次：新会话与停止服务时递增，异步流程据此丢弃过期结果 */
+  private sessionGeneration: number = 0;
+  /** 当前活跃会话代次（0 表示无活跃会话或已进入收尾/决策锁定） */
+  private activeSessionGeneration: number = 0;
+  /** 已进入收尾的会话代次（避免同一会话重复收尾） */
+  private endingGeneration: number = 0;
+  /** 待确认决策锁：接受、接受文本、拒绝与超时互斥 */
+  private decisionLocked: boolean = false;
+  /** 本次下载是否已发起 receiveToTarget（区分下载准备阶段与传输中） */
+  private downloadStarted: boolean = false;
   /** 版本协商后等待接收请求的超时定时器（WS 无心跳，对端静默失联时兜底退出） */
   private requestWaitTimerId: number = -1;
   /** 等待用户确认接收的超时定时器（到期自动拒绝，避免被发送端单方拆链） */
@@ -361,9 +371,76 @@ export class MtaReceiveService {
     logger.log(level, `${source}: ${content}`);
   }
 
+  /** 当前代次会话是否仍可继续推进（未被停止、未被新会话取代、未进入收尾/锁定） */
+  private isSessionCurrent(gen: number): boolean {
+    return gen !== 0 && gen === this.activeSessionGeneration && this.sessionActive;
+  }
+
+  /** 开始一次会话收尾（幂等）：校验代次、置结束标记并停掉超时定时器；不关闭资源 */
+  private claimTeardown(gen: number, requireActive: boolean): boolean {
+    if (gen === 0 || gen !== this.sessionGeneration) {
+      return false;
+    }
+    if (this.endingGeneration === gen) {
+      return false;
+    }
+    if (requireActive && gen !== this.activeSessionGeneration) {
+      return false;
+    }
+    this.endingGeneration = gen;
+    this.activeSessionGeneration = 0;
+    this.decisionLocked = false;
+    this.cancelRequestWaitTimeout();
+    this.cancelDecisionTimeout();
+    return true;
+  }
+
+  /** 锁定待确认决策为接受（保持当前会话活跃以继续下载），返回是否抢锁成功 */
+  private lockAcceptDecision(gen: number): boolean {
+    if (gen === 0 || !this.isSessionCurrent(gen) || this.decisionLocked) {
+      return false;
+    }
+    this.decisionLocked = true;
+    this.cancelDecisionTimeout();
+    return true;
+  }
+
+  /** 锁定待确认决策为拒绝/超时收尾（与接受互斥），返回是否抢锁成功 */
+  private lockEndingDecision(gen: number): boolean {
+    if (gen === 0 || !this.isSessionCurrent(gen) || this.decisionLocked) {
+      return false;
+    }
+    this.decisionLocked = true;
+    this.activeSessionGeneration = 0;
+    this.cancelDecisionTimeout();
+    return true;
+  }
+
+  /**
+   * 决策持锁阶段意外异常的统一兜底：当前代次仍有效时清锁并按失败收尾，
+   * 避免异常抛出后 decisionLocked 残留使后续决策全部失效。
+   */
+  private failDecisionException(gen: number, detail: string): void {
+    this.appendLog('服务', '接收决策处理异常：' + detail, LogLevels.ERROR);
+    if (this.sessionGeneration !== gen || !this.claimTeardown(gen, false)) {
+      return;
+    }
+    this.setError('接收决策处理异常');
+    this.setStage(ReceiverStage.FAILED);
+    this.appendLog('服务', '本次接收失败：接收决策处理异常，正在复位到等待状态', LogLevels.ERROR);
+    this.performTeardown(gen, () => this.ensureBleRunning(gen), '已回到等待连接状态')
+      .catch((e: Object): void => {
+        this.appendLog('服务', '复位异常：' + String(e), LogLevels.WARN);
+      });
+  }
+
   /** 清空本次会话的传输相关状态（保留服务运行与已保存文件） */
   private resetSessionState(): void {
     this.sessionActive = false;
+    this.activeSessionGeneration = 0;
+    this.decisionLocked = false;
+    this.downloadStarted = false;
+    this.userCancelledThisDownload = false;
     this.stopRustLogPolling();
     this.cancelRequestWaitTimeout();
     this.cancelDecisionTimeout();
@@ -392,13 +469,13 @@ export class MtaReceiveService {
    * 崩溃/网络静默断开时收不到 close 事件，接收端会无限期停在
    * NEGOTIATED；超时兜底复位到等待状态。
    */
-  private scheduleRequestWaitTimeout(): void {
+  private scheduleRequestWaitTimeout(gen: number): void {
     this.cancelRequestWaitTimeout();
     this.requestWaitTimerId = setTimeout(() => {
       this.requestWaitTimerId = -1;
-      if (this.state.stage === ReceiverStage.NEGOTIATED) {
+      if (this.isSessionCurrent(gen) && this.state.stage === ReceiverStage.NEGOTIATED) {
         this.setError('等待接收请求超时');
-        this.failAndReset('等待接收请求超时', LogLevels.WARN);
+        this.failAndReset('等待接收请求超时', LogLevels.WARN, gen);
       }
     }, MtaConstants.REQUEST_WAIT_TIMEOUT_MS);
   }
@@ -416,12 +493,13 @@ export class MtaReceiveService {
    * 发送端发出 sendRequest 后 35s 内未见任何结果即单方拆组停服，本端超时略短于该窗口，
    * 使双方得到一致且可归因的结果（对方拒绝），而不是被单方拆链后再失败。
    */
-  private scheduleDecisionTimeout(): void {
+  private scheduleDecisionTimeout(gen: number): void {
     this.cancelDecisionTimeout();
     this.decisionTimerId = setTimeout(() => {
       this.decisionTimerId = -1;
-      if (this.state.stage === ReceiverStage.REQUEST_RECEIVED) {
-        this.onDecisionTimeout().catch((e: Object): void => {
+      if (this.isSessionCurrent(gen) && !this.decisionLocked &&
+        this.state.stage === ReceiverStage.REQUEST_RECEIVED) {
+        this.onDecisionTimeout(gen).catch((e: Object): void => {
           this.appendLog('服务', '等待确认超时收尾异常：' + String(e), LogLevels.ERROR);
         });
       }
@@ -443,9 +521,16 @@ export class MtaReceiveService {
    * 为判据，若预取先于写入，则快路径（预算内取回）下守卫恒为假、路径被丢弃；
    * 命中预览的待确认详情页会直接带缩略图，未命中也不拖延展示（后台拉取仍继续，命中后经会话回填）。
    */
-  private async handleReceiveRequest(request: ReceiveRequest): Promise<void> {
+  private async handleReceiveRequest(request: ReceiveRequest, gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
+    if (this.state.receiveRequest !== undefined) {
+      this.appendLog('WS', '已有待处理接收请求，忽略重复 sendRequest', LogLevels.DEBUG);
+      return;
+    }
     this.cancelRequestWaitTimeout();
-    this.scheduleDecisionTimeout();
+    this.scheduleDecisionTimeout(gen);
     // 先持有请求：预取期间即以本请求作为写回缩略图路径的持有判据
     this.state.receiveRequest = request;
     // 自动确认判定先于缩略图预取：自动接收不需要确认阶段预览，也避免无谓等待。
@@ -464,6 +549,9 @@ export class MtaReceiveService {
         ` 结果=${autoAccepted ? '命中' : '未命中'} 任务=${request.taskId}`, LogLevels.DEBUG);
     if (!autoAccepted && request.thumbnail.length > 0) {
       await this.fetchThumbnailBounded(request);
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
     }
     this.setStage(ReceiverStage.REQUEST_RECEIVED);
     this.notifyState();
@@ -485,12 +573,15 @@ export class MtaReceiveService {
       this.appendLog('服务',
         `自动确认命中：发送者 ID=${request.senderId.length > 0 ? request.senderId : '(空)'}` +
           ` 任务=${request.taskId}`, LogLevels.INFO);
-      this.acceptAutomatically(request);
+      this.acceptAutomatically(request, gen);
     }
   }
 
   /** 自动确认命中后的接受入口：文本走文本收尾，其余进入下载流程 */
-  private acceptAutomatically(request: ReceiveRequest): void {
+  private acceptAutomatically(request: ReceiveRequest, gen: number): void {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     if (request.textContent.length > 0) {
       this.acceptTextRequest(true).catch((e: Object): void => {
         this.appendLog('服务', '自动接收文本异常：' + String(e), LogLevels.ERROR);
@@ -551,7 +642,23 @@ export class MtaReceiveService {
   /**
    * 等待用户确认超时：回送拒绝状态让发送端得到明确结果，留出收尾窗口后复位等待
    */
-  private async onDecisionTimeout(): Promise<void> {
+  private async onDecisionTimeout(gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen) || this.decisionLocked ||
+      this.state.stage !== ReceiverStage.REQUEST_RECEIVED) {
+      return;
+    }
+    if (!this.lockEndingDecision(gen)) {
+      return;
+    }
+    try {
+      await this.finishDecisionTimeout(gen);
+    } catch (e) {
+      this.failDecisionException(gen, String(e));
+    }
+  }
+
+  /** 超时拒绝的持锁收尾体（异常由 onDecisionTimeout 统一兜底清锁并复位） */
+  private async finishDecisionTimeout(gen: number): Promise<void> {
     this.appendLog('服务',
       `等待用户确认超过 ${MtaConstants.PEER_DECISION_TIMEOUT_MS}ms，自动拒绝本次接收`, LogLevels.WARN);
     this.setError('等待用户确认超时，已自动拒绝');
@@ -564,10 +671,16 @@ export class MtaReceiveService {
     } catch (e) {
       this.appendLog('WS', '回送拒绝状态失败：' + String(e), LogLevels.ERROR);
     }
+    if (this.sessionGeneration !== gen) {
+      return;
+    }
     if (request !== undefined) {
       this.removeReceiveDraft(request);
     }
-    await this.resetToWaiting();
+    if (!this.claimTeardown(gen, false)) {
+      return;
+    }
+    await this.performTeardown(gen, () => this.ensureBleRunning(gen), '已回到等待连接状态');
   }
 
   // ── Rust 日志轮询（接收侧三速率/块大小/汇总诊断） ──
@@ -674,14 +787,22 @@ export class MtaReceiveService {
       this.appendLog('WS', '连接已建立，等待版本协商', LogLevels.DEBUG);
     };
     this.transferHandlers.onVersionNegotiated = (version: number): void => {
+      let gen = this.activeSessionGeneration;
+      if (gen === 0 || !this.sessionActive) {
+        return;
+      }
       this.setStage(ReceiverStage.NEGOTIATED);
       this.linkTiming.mark('版本协商', Date.now());
-      this.scheduleRequestWaitTimeout();
+      this.scheduleRequestWaitTimeout(gen);
       this.appendLog('WS', '版本协商完成', LogLevels.DEBUG);
       this.appendLog('WS', `版本=${version} threadLimit=${MtaConstants.THREAD_LIMIT}`, LogLevels.DEBUG);
     };
     this.transferHandlers.onReceiveRequest = (request: ReceiveRequest): void => {
-      this.handleReceiveRequest(request).catch((e: Object): void => {
+      let gen = this.activeSessionGeneration;
+      if (gen === 0 || !this.sessionActive) {
+        return;
+      }
+      this.handleReceiveRequest(request, gen).catch((e: Object): void => {
         this.appendLog('服务', '处理接收请求异常：' + String(e), LogLevels.ERROR);
       });
     };
@@ -690,6 +811,10 @@ export class MtaReceiveService {
       this.handleWsClosed();
     };
     this.transferHandlers.onProgress = (progress: DownloadProgress): void => {
+      let gen = this.activeSessionGeneration;
+      if (gen === 0 || !this.sessionActive) {
+        return;
+      }
       this.state.progress = progress;
       this.notifyState();
       // 下载体收完即回送成功状态：发送方（如小米）发完文件后等待回执的窗口很短（实测约 0.2s），
@@ -709,14 +834,25 @@ export class MtaReceiveService {
     if (!this.sessionActive) {
       return;
     }
+    let gen = this.activeSessionGeneration;
+    if (gen === 0) {
+      // 会话已进入收尾或决策锁定（拒绝/超时等待中），忽略 WS 关闭
+      return;
+    }
     let stage = this.state.stage;
     if (stage === ReceiverStage.WS_CONNECTING || stage === ReceiverStage.NEGOTIATED ||
       stage === ReceiverStage.REQUEST_RECEIVED) {
       this.setError('WS 连接被对方关闭');
-      this.failAndReset('WS 连接被对方关闭', LogLevels.WARN);
+      this.failAndReset('WS 连接被对方关闭', LogLevels.WARN, gen);
       return;
     }
     if (stage === ReceiverStage.DOWNLOADING) {
+      if (!this.downloadStarted) {
+        // 已接受但尚未发起下载（准备目录/存储检查中）：直接按失败收口，避免继续启动下载
+        this.setError('WS 连接被对方关闭');
+        this.failAndReset('WS 连接被对方关闭', LogLevels.WARN, gen);
+        return;
+      }
       // 发送方 WS 断开即判传输失败（Rust 侧 fail_ws「对端关闭了连接」），
       // 接收端须同步失败：若继续下载即使成功，status 回执也无法送达，
       // 双方终态分裂（一端完成一端失败）。取消后由下载/保存流程的
@@ -732,12 +868,15 @@ export class MtaReceiveService {
    * 开始探测，失败即快速重试（超时随轮次递增至上限），在总窗口内持续尝试，
    * 一旦路径就绪即可命中；只有超窗未成功才判定失败。
    */
-  private async connectWs(): Promise<void> {
+  private async connectWs(gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     let goIp = this.state.goIpAddress;
     let port = this.state.transferPort;
     if (goIp.length === 0 || port <= 0) {
       this.setError('GO IP 或端口缺失，无法建立 WS');
-      this.failAndReset('GO IP 或端口缺失', LogLevels.WARN);
+      this.failAndReset('GO IP 或端口缺失', LogLevels.WARN, gen);
       return;
     }
     let url = `wss://${goIp}:${port}${MtaConstants.WS_PATH}`;
@@ -753,7 +892,8 @@ export class MtaReceiveService {
     let success = false;
     let attempt = 0;
     // 总窗口内持续重试：不做固定等待，也不限制固定尝试次数
-    while (!success && Date.now() - startMs < MtaConstants.WS_CONNECT_DEADLINE_MS) {
+    while (!success && this.isSessionCurrent(gen) &&
+      Date.now() - startMs < MtaConstants.WS_CONNECT_DEADLINE_MS) {
       attempt++;
       // 早期用短超时快速失败重试，随后逐步放宽至上限，兼顾探测密度与较慢握手
       let probeTimeoutMs = Math.min(
@@ -766,17 +906,24 @@ export class MtaReceiveService {
         await this.transfer.connect(url, probeTimeoutMs);
         success = true;
       } catch (e) {
+        // 失败/超时的本次探测连接已由 MtaTransferClient 按归属清理（含在途 connect 结算），
+        // 不在此关闭共享客户端，避免旧代次误关新会话的 WS
         this.appendLog('WS', `连接失败：${String(e)}`, LogLevels.DEBUG);
-        try {
-          await this.transfer.close();
-        } catch (e2) {
-          this.appendLog('WS', '复位 WS 失败：' + String(e2), LogLevels.WARN);
-        }
+      }
+      if (!this.isSessionCurrent(gen)) {
+        // 非当前代次：旧会话资源由其收尾路径负责，旧连接直接退出，不再操作共享 transfer
+        return;
       }
       if (success) {
         break;
       }
       await this.sleep(MtaConstants.WS_RETRY_DELAY_MS);
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
+    }
+    if (!this.isSessionCurrent(gen)) {
+      return;
     }
     handshake.success = success;
     handshake.totalMs = Date.now() - startMs;
@@ -788,7 +935,7 @@ export class MtaReceiveService {
     }
     if (!success) {
       this.setError('WS 连接失败');
-      this.failAndReset('WS 连接失败', LogLevels.WARN);
+      this.failAndReset('WS 连接失败', LogLevels.WARN, gen);
     }
   }
 
@@ -828,6 +975,11 @@ export class MtaReceiveService {
       `完整接收 P2pInfo 来自 ${deviceId} id=${info.id} ssid=${info.ssid} psk=${maskSecret(info.psk)}` +
         ` mac=${info.mac} port=${info.port} key长度=${info.key.length}`,
       LogLevels.DEBUG);
+    let gen: number = ++this.sessionGeneration;
+    this.activeSessionGeneration = gen;
+    this.decisionLocked = false;
+    this.downloadStarted = false;
+    this.userCancelledThisDownload = false;
     this.sessionActive = true;
     this.linkStartMs = Date.now();
     // 接收侧建链计时起点：收到对端完整凭据（P2pInfo）时刻
@@ -837,14 +989,17 @@ export class MtaReceiveService {
     this.startRustLogPolling();
     this.state.transferPort = info.port > 0 ? info.port : MtaConstants.DEFAULT_TRANSFER_PORT;
     this.setStage(ReceiverStage.P2P_INFO_RECEIVED);
-    this.decryptAndConnect(info).catch((e: Object): void => {
+    this.decryptAndConnect(info, gen).catch((e: Object): void => {
       this.appendLog('服务', '解密/连接编排异常：' + String(e), LogLevels.ERROR);
-      this.failAndReset('解密/连接编排异常');
+      this.failAndReset('解密/连接编排异常', LogLevels.ERROR, gen);
     });
   }
 
   /** 解密凭据并经 p2pConnect 加入发送方群组，成功后建立 WS 并完成版本协商 */
-  private async decryptAndConnect(info: P2pInfoJson): Promise<void> {
+  private async decryptAndConnect(info: P2pInfoJson, gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     // 1) 解密凭据（key 存在走 ECDH+AES-CTR，缺失按明文）
     let credentials: DecryptedCredentials;
     if (info.key.length > 0) {
@@ -857,9 +1012,15 @@ export class MtaReceiveService {
       credentials = await this.crypto.decryptCredentials(info);
       this.appendLog('计时', `凭据解密耗时=${Date.now() - decryptStartMs}ms`, LogLevels.DEBUG);
     } catch (e) {
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       this.appendLog('P2P', '凭据解密失败：' + String(e), LogLevels.ERROR);
       this.setError('凭据解密失败: ' + String(e));
-      this.failAndReset('凭据解密失败');
+      this.failAndReset('凭据解密失败', LogLevels.ERROR, gen);
+      return;
+    }
+    if (!this.isSessionCurrent(gen)) {
       return;
     }
     this.state.credentials = credentials;
@@ -873,11 +1034,14 @@ export class MtaReceiveService {
     // 2) p2pConnect 加入发送方 WiFi Direct 组（不影响已连 WiFi）
     this.setStage(ReceiverStage.P2P_CONNECTING);
     let result: P2pConnectResult = await this.connectP2p(credentials);
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     this.state.goIpAddress = result.goIp;
     this.notifyState();
     if (!result.connected) {
       this.setError(result.detail);
-      this.failAndReset(result.detail, LogLevels.WARN);
+      this.failAndReset(result.detail, LogLevels.WARN, gen);
       return;
     }
     this.setStage(ReceiverStage.P2P_CONNECTED);
@@ -886,7 +1050,7 @@ export class MtaReceiveService {
     this.appendLog('P2P', `直连组 GO IP=${result.goIp} 端口=${this.state.transferPort}`, LogLevels.DEBUG);
 
     // 3) 建立 WS 并完成版本协商
-    await this.connectWs();
+    await this.connectWs(gen);
   }
 
   /**
@@ -906,26 +1070,36 @@ export class MtaReceiveService {
   }
 
   /** 本次会话失败：记录阶段并复位到等待状态 */
-  private failAndReset(reason: string, level: string = LogLevels.ERROR): void {
+  private failAndReset(reason: string, level: string = LogLevels.ERROR, gen: number = 0): void {
+    let sessionGen: number = gen > 0 ? gen : this.activeSessionGeneration;
+    if (!this.claimTeardown(sessionGen, true)) {
+      return;
+    }
     this.setStage(ReceiverStage.FAILED);
     this.appendLog('服务', `本次接收失败：${reason}，正在复位到等待状态`, level);
-    this.resetToWaiting().catch((e: Object): void => {
-      this.appendLog('服务', '复位异常：' + String(e), LogLevels.WARN);
-    });
+    this.performTeardown(sessionGen, () => this.ensureBleRunning(sessionGen), '已回到等待连接状态')
+      .catch((e: Object): void => {
+        this.appendLog('服务', '复位异常：' + String(e), LogLevels.WARN);
+      });
   }
 
   /**
    * 会话收尾公共骨架：关 WS、断开 P2P、复位会话状态，再按当前服务态恢复 BLE。
+   * 调用方须先通过 claimTeardown 取得该代次的收尾权。
    * @param restore 恢复 BLE 的方式（等待态用 ensureBleRunning、完成后用 restartBleService）
    * @param restoredLog 恢复成功时的日志正文
    */
-  private async closeSessionAndRestoreBle(restore: () => Promise<boolean>,
+  private async performTeardown(gen: number, restore: () => Promise<boolean>,
     restoredLog: string): Promise<void> {
-    this.sessionActive = false;
+    // 关闭/断开期间保持 sessionActive=true，阻止新 P2pInfo 在本会话资源释放前进入
     try {
+      this.transfer.cancelDownload();
       await this.transfer.close();
     } catch (e) {
       this.appendLog('WS', '关闭 WS 失败：' + String(e), LogLevels.WARN);
+    }
+    if (this.sessionGeneration !== gen) {
+      return;
     }
     try {
       let detail = await this.p2p.disconnect();
@@ -933,30 +1107,67 @@ export class MtaReceiveService {
     } catch (e) {
       this.appendLog('P2P', '断开 P2P 失败：' + String(e), LogLevels.WARN);
     }
+    if (this.sessionGeneration !== gen) {
+      return;
+    }
     this.resetSessionState();
+    if (this.sessionGeneration !== gen) {
+      return;
+    }
     if (this.state.serviceRunning) {
       let recovered = await restore();
+      if (this.sessionGeneration !== gen) {
+        return;
+      }
       if (recovered) {
         this.setStage(ReceiverStage.SERVICE_RUNNING);
         this.appendLog('服务', restoredLog, LogLevels.INFO);
       } else {
-        // 广播/GATT 恢复失败：如实标记失败，避免假就绪状态误导用户
-        this.setStage(ReceiverStage.FAILED);
+        // 广播/GATT 恢复失败：如实标记失败并复位运行态，避免假就绪锁死自动恢复
+        if (this.state.serviceRunning || this.state.stage !== ReceiverStage.FAILED) {
+          let failureMessage: string = this.state.lastError.length > 0 ?
+            this.state.lastError : '恢复 BLE 服务失败';
+          await this.handleBleServiceFailure(failureMessage, gen);
+        }
       }
     } else {
       this.setStage(ReceiverStage.IDLE);
     }
   }
 
-  /** 复位到可再次接收的等待状态（关 WS、断开 P2P、确保 BLE 服务在运行） */
-  private async resetToWaiting(): Promise<void> {
-    await this.closeSessionAndRestoreBle(() => this.ensureBleRunning(), '已回到等待连接状态');
+  /** 一次接收完成后清理会话资源并恢复对外服务，支持连续接收 */
+  private async completeAndRestart(gen: number): Promise<void> {
+    if (!this.claimTeardown(gen, true)) {
+      return;
+    }
+    await this.performTeardown(gen, () => this.restoreReceiveServiceReuseFirst(gen),
+      '接收服务已恢复，可继续接收');
   }
 
-  /** 一次接收完成后清理会话资源并恢复对外服务，支持连续接收 */
-  private async completeAndRestart(): Promise<void> {
-    await this.closeSessionAndRestoreBle(() => this.restoreReceiveServiceReuseFirst(),
-      '接收服务已恢复，可继续接收');
+  /** BLE 恢复/重启失败：尽力停止残余广播与 GATT，按真实状态标记服务未运行并通知 */
+  private async handleBleServiceFailure(message: string, gen: number = 0): Promise<void> {
+    if (gen > 0 && this.sessionGeneration !== gen) {
+      return;
+    }
+    try {
+      await this.ble.stopGattServer();
+    } catch (e) {
+      this.appendLog('GATT', '停止 GATT 服务端失败：' + String(e), LogLevels.WARN);
+    }
+    try {
+      await this.ble.stopAdvertising();
+    } catch (e) {
+      this.appendLog('广播', '停止广播失败：' + String(e), LogLevels.WARN);
+    }
+    if (gen > 0 && this.sessionGeneration !== gen) {
+      return;
+    }
+    this.state.serviceRunning = false;
+    this.state.advertisingRunning = this.ble.isAdvertising();
+    this.state.gattRunning = this.ble.isGattRunning();
+    this.state.connectedPeerId = '';
+    this.state.lastError = message;
+    this.setStage(ReceiverStage.FAILED);
   }
 
   /**
@@ -964,39 +1175,63 @@ export class MtaReceiveService {
    * 对外身份（昵称/模拟品牌）未变且广播/GATT 仍完整时复用既有服务与密钥，避免连续接收固定重建开销；
    * 身份变化、服务缺失或复用失败则回退既有完整重建路径，保证功能不劣化。
    */
-  private async restoreReceiveServiceReuseFirst(): Promise<boolean> {
+  private async restoreReceiveServiceReuseFirst(gen: number): Promise<boolean> {
+    if (this.sessionGeneration !== gen) {
+      return false;
+    }
     let expectedToken = this.currentIdentityToken();
     let warm = this.getWarmState();
     if (!this.warmReuseSuppressed && isReceiveServiceReusable(warm, expectedToken)) {
-      let reused = await this.ensureBleRunning();
+      let reused = await this.ensureBleRunning(gen);
+      if (this.sessionGeneration !== gen) {
+        return false;
+      }
       if (reused) {
         this.appendLog('服务', '收尾复用既有广播/GATT 服务与密钥（对外身份未变）', LogLevels.DEBUG);
         return true;
       }
       this.appendLog('服务', '复用既有接收服务失败，回退完整重建', LogLevels.WARN);
     }
-    return await this.restartBleService();
+    if (this.sessionGeneration !== gen) {
+      return false;
+    }
+    return await this.restartBleService(gen);
   }
 
   /** 确保广播与 GATT Server 在运行（缺密钥时补生成，已运行则复用），返回是否恢复成功 */
-  private async ensureBleRunning(): Promise<boolean> {
+  private async ensureBleRunning(gen: number = 0): Promise<boolean> {
+    if (gen > 0 && this.sessionGeneration !== gen) {
+      return false;
+    }
     try {
       if (!this.crypto.hasKeyPair()) {
         let publicKey = await this.crypto.generateKeyPair();
+        if (gen > 0 && this.sessionGeneration !== gen) {
+          return false;
+        }
         this.state.ecdhPublicKey = publicKey;
       }
       let deviceInfoJson = this.buildDeviceInfoJson(this.crypto.getPublicKeyBase64());
       if (!this.ble.isAdvertising()) {
         await this.startAdvertisingWithCurrentBrand();
+        if (gen > 0 && this.sessionGeneration !== gen) {
+          return false;
+        }
       }
       if (!this.ble.isGattRunning()) {
         await this.ble.startGattServer(deviceInfoJson);
+        if (gen > 0 && this.sessionGeneration !== gen) {
+          return false;
+        }
       }
       this.state.advertisingRunning = this.ble.isAdvertising();
       this.state.gattRunning = this.ble.isGattRunning();
       this.notifyState();
       return true;
     } catch (e) {
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       this.appendLog('服务', '恢复 BLE 服务失败：' + String(e), LogLevels.WARN);
       this.setError('恢复 BLE 服务失败: ' + String(e));
       return false;
@@ -1010,22 +1245,44 @@ export class MtaReceiveService {
   }
 
   /** 强制重启广播与 GATT Server（生成新的会话密钥对），返回是否重启成功 */
-  private async restartBleService(): Promise<boolean> {
+  private async restartBleService(gen: number = 0): Promise<boolean> {
+    if (gen > 0 && this.sessionGeneration !== gen) {
+      return false;
+    }
     try {
       await this.ble.stopGattServer();
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       await this.ble.stopAdvertising();
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       let publicKey = await this.crypto.generateKeyPair();
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       this.state.ecdhPublicKey = publicKey;
       await this.startAdvertisingWithCurrentBrand();
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       await this.ble.startGattServer(this.buildDeviceInfoJson(publicKey));
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
       this.state.advertisingRunning = this.ble.isAdvertising();
       this.state.gattRunning = this.ble.isGattRunning();
       this.notifyState();
       this.appendLog('服务', '已重新启动广播与 GATT 服务端，可继续接收', LogLevels.INFO);
       return true;
     } catch (e) {
-      this.appendLog('服务', '自动恢复失败：' + String(e), LogLevels.WARN);
-      this.setError('自动恢复失败: ' + String(e));
+      if (gen > 0 && this.sessionGeneration !== gen) {
+        return false;
+      }
+      let message: string = '自动恢复失败: ' + String(e);
+      this.appendLog('服务', message, LogLevels.WARN);
+      await this.handleBleServiceFailure(message, gen);
       return false;
     }
   }
@@ -1129,6 +1386,10 @@ export class MtaReceiveService {
   /** 停止接收服务并释放会话资源 */
   async stopService(): Promise<void> {
     this.appendLog('服务', '停止接收服务', LogLevels.INFO);
+    // 停止服务即递增代次：在途会话编排、收尾与恢复流程据此失效，不再改动状态或资源
+    this.sessionGeneration++;
+    this.activeSessionGeneration = 0;
+    this.decisionLocked = false;
     this.sessionActive = false;
     // 显式停止即抑制复用：退后台/开关关闭后不保留对外服务，也不后台常驻
     this.warmReuseSuppressed = true;
@@ -1146,6 +1407,7 @@ export class MtaReceiveService {
       this.appendLog('GATT', '停止 GATT 服务端失败：' + String(e), LogLevels.WARN);
     }
     try {
+      this.transfer.cancelDownload();
       await this.transfer.close();
     } catch (e) {
       this.appendLog('WS', '关闭 WS 失败：' + String(e), LogLevels.WARN);
@@ -1166,13 +1428,26 @@ export class MtaReceiveService {
 
   /** 用户接受接收请求：回 ack 并进入下载流程 */
   async acceptRequest(automatic: boolean = false): Promise<void> {
-    if (this.state.stage !== ReceiverStage.REQUEST_RECEIVED || this.state.receiveRequest === undefined) {
+    let gen = this.activeSessionGeneration;
+    if (gen === 0 || !this.isSessionCurrent(gen) || this.decisionLocked ||
+      this.state.stage !== ReceiverStage.REQUEST_RECEIVED || this.state.receiveRequest === undefined) {
       this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
       return;
     }
-    // 用户已决策：撤销等待确认超时，避免确认后又被自动拒绝
-    this.cancelDecisionTimeout();
+    if (!this.lockAcceptDecision(gen)) {
+      this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
+      return;
+    }
     let request = this.state.receiveRequest;
+    try {
+      await this.acceptRequestLocked(automatic, request, gen);
+    } catch (e) {
+      this.failDecisionException(gen, String(e));
+    }
+  }
+
+  /** 接受请求的持锁处理体（异常由 acceptRequest 统一兜底清锁并复位） */
+  private async acceptRequestLocked(automatic: boolean, request: ReceiveRequest, gen: number): Promise<void> {
     this.appendLog('服务', automatic ? '自动确认已接受接收请求，开始下载' : '用户已接受接收请求，开始下载',
       LogLevels.INFO);
     this.appendLog('服务', `接收任务=${request.taskId}`, LogLevels.DEBUG);
@@ -1180,16 +1455,25 @@ export class MtaReceiveService {
     try {
       await this.transfer.acceptRequest();
     } catch (e) {
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       // 接受 ack 发送失败（WS 已断）：不进入下载，按失败复位，
       // 避免接收端独自从已判失败的发送方拉取数据
       this.appendLog('WS', '发送接受 ack 失败：' + String(e), LogLevels.ERROR);
       this.setError('发送接受确认失败');
-      this.failAndReset('发送接受确认失败');
+      this.failAndReset('发送接受确认失败', LogLevels.ERROR, gen);
       return;
     }
-    this.downloadAndSave(request).catch((e: Object): void => {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
+    this.downloadAndSave(request, gen).catch((e: Object): void => {
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       this.appendLog('下载', '下载编排异常：' + String(e), LogLevels.ERROR);
-      this.failAndReset('下载编排异常');
+      this.failAndReset('下载编排异常', LogLevels.ERROR, gen);
     });
   }
 
@@ -1200,7 +1484,9 @@ export class MtaReceiveService {
    * 用户侧不可逆，发送方将按超时收尾。
    */
   async acceptTextRequest(automatic: boolean = false): Promise<void> {
-    if (this.state.stage !== ReceiverStage.REQUEST_RECEIVED) {
+    let gen = this.activeSessionGeneration;
+    if (gen === 0 || !this.isSessionCurrent(gen) || this.decisionLocked ||
+      this.state.stage !== ReceiverStage.REQUEST_RECEIVED) {
       this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
       return;
     }
@@ -1209,22 +1495,36 @@ export class MtaReceiveService {
       this.appendLog('服务', '当前接收请求非文本消息，忽略文本接受收尾', LogLevels.DEBUG);
       return;
     }
-    // 用户已决策：撤销等待确认超时
-    this.cancelDecisionTimeout();
+    if (!this.lockAcceptDecision(gen)) {
+      this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
+      return;
+    }
+    try {
+      await this.acceptTextRequestLocked(automatic, request, gen);
+    } catch (e) {
+      this.failDecisionException(gen, String(e));
+    }
+  }
+
+  /** 文本接受的持锁处理体（异常由 acceptTextRequest 统一兜底清锁并复位） */
+  private async acceptTextRequestLocked(automatic: boolean, request: ReceiveRequest, gen: number): Promise<void> {
     // 文本即文件：接受时先把文本落盘到应用私有接收文本目录（filesDir/text_recv/），成功后再回执；
     // 落盘前同样执行存储预留检查，不足时按既有失败语义处理，不得谎报接收成功
     let textDir = this.recvTextSaveDir();
     if (textDir.length === 0) {
       this.appendLog('服务', '接收文本目录不可得', LogLevels.WARN);
       this.setError('文本落盘失败');
-      this.failAndReset('文本落盘失败');
+      this.failAndReset('文本落盘失败', LogLevels.ERROR, gen);
       return;
     }
     let storageError = await this.checkStorageFor(utf8ByteLength(request.textContent), textDir);
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     if (storageError.length > 0) {
       this.appendLog('服务', storageError, LogLevels.WARN);
       this.setError(storageError);
-      this.failAndReset(storageError, LogLevels.WARN);
+      this.failAndReset(storageError, LogLevels.WARN, gen);
       return;
     }
     let textPath: string = '';
@@ -1232,9 +1532,12 @@ export class MtaReceiveService {
     try {
       textPath = this.saveTextToDisk(request, textDir);
     } catch (e) {
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       this.appendLog('服务', '文本落盘失败：' + String(e), LogLevels.ERROR);
       this.setError('文本落盘失败');
-      this.failAndReset('文本落盘失败');
+      this.failAndReset('文本落盘失败', LogLevels.ERROR, gen);
       return;
     }
     this.completeTextDraft(request, textPath);
@@ -1250,6 +1553,9 @@ export class MtaReceiveService {
     } catch (e) {
       this.appendLog('WS', '发送接受 ack 失败：' + String(e), LogLevels.ERROR);
     }
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     // 以文本消息条目写接收历史（记真实路径，不写正文；遵循历史开关）
     this.recordTextHistory(request, textPath);
     this.removeReceiveDraft(request);
@@ -1259,10 +1565,16 @@ export class MtaReceiveService {
     } catch (e) {
       this.appendLog('WS', '回送成功状态失败：' + String(e), LogLevels.ERROR);
     }
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     // 等待发送方收到回执并完成收尾，避免过早断开导致发送方判定为中断
     await this.sleep(MtaConstants.STATUS_SETTLE_DELAY_MS);
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     // 断开 P2P、关闭 WS 并自动重启广播，支持连续接收
-    await this.completeAndRestart();
+    await this.completeAndRestart(gen);
   }
 
   /** 接收文本的落盘目录：与 LocalSend 接收文本共用同一路径来源（已去尾斜杠），避免路径出现重复分隔符。 */
@@ -1287,7 +1599,6 @@ export class MtaReceiveService {
     return path;
   }
 
-  /** Rust 主导接收：下载/解压/落盘一体完成，再写接收历史并按设置收集相册项 */
   /**
    * 下载体收完（仍在解压/落盘）时提前回送成功状态。
    * 发送方（如小米）在发完文件后等待回执的窗口很短，等到解压落盘结束再回送会赶不上；
@@ -1480,7 +1791,11 @@ export class MtaReceiveService {
   }
 
   /** 下载失败收口：已提交条目按部分完成写历史，其余按失败复位。 */
-  private async handleDownloadFailure(request: ReceiveRequest, result: DownloadResult): Promise<void> {
+  private async handleDownloadFailure(request: ReceiveRequest, result: DownloadResult,
+    gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     if (result.savedFiles.length > 0) {
       this.state.savedFiles = result.savedFiles;
       this.state.receivedFiles = result.files;
@@ -1493,11 +1808,14 @@ export class MtaReceiveService {
     }
     if (this.userCancelledThisDownload) {
       await this.sendUserCancelStatus(request.taskId);
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
     }
     let reason: string = result.errorMessage.length > 0 ? result.errorMessage : '下载/保存失败';
     this.appendLog('下载', '下载/保存失败：' + reason, LogLevels.ERROR);
     this.setError(reason);
-    this.failAndReset(reason);
+    this.failAndReset(reason, LogLevels.ERROR, gen);
   }
 
   private removeReceiveDraft(request: ReceiveRequest): void {
@@ -1505,13 +1823,45 @@ export class MtaReceiveService {
     removeSessionDraft(request.taskId);
   }
 
-  private async downloadAndSave(request: ReceiveRequest): Promise<void> {
+  /** 下载准备阶段用户已取消：回送取消状态并复位，返回是否已按取消收口 */
+  private async handleCancelBeforeDownload(request: ReceiveRequest, gen: number): Promise<boolean> {
+    if (!this.userCancelledThisDownload) {
+      return false;
+    }
+    // 收口即复位取消标志，避免残留影响后续会话
+    this.userCancelledThisDownload = false;
+    this.removeReceiveDraft(request);
+    await this.sendUserCancelStatus(request.taskId);
+    if (this.isSessionCurrent(gen)) {
+      this.failAndReset('用户取消下载', LogLevels.INFO, gen);
+    }
+    return true;
+  }
+
+  /** Rust 主导接收：下载/解压/落盘一体完成，再写接收历史并按设置收集相册项 */
+  private async downloadAndSave(request: ReceiveRequest, gen: number): Promise<void> {
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
+    // 进入下载流程先复位取消标志：必须早于后续任一准备期 await，使 cancelDownload()
+    // 在准备期能重新置真并被下方检查点捕获，同时避免上一会话的取消残留误判新下载
+    this.userCancelledThisDownload = false;
+    this.state.endedWithPartialFiles = false;
+    // 用户已接受并进入下载准备：立即推进阶段，避免等待目录/存储检查期间仍按待确认处理
+    this.setStage(ReceiverStage.DOWNLOADING);
+    this.downloadStarted = false;
     // 统一从 ReceiveDirectory 取目录：用户在设置页切换目录后，本次接收即使用最新目录
     this.downloadDir = await ensureReceiveDirectory();
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     if (this.downloadDir.length === 0) {
       this.appendLog('下载', '接收目录不可用', LogLevels.ERROR);
       this.setError('接收目录不可用');
-      this.failAndReset('接收目录不可用');
+      this.failAndReset('接收目录不可用', LogLevels.ERROR, gen);
+      return;
+    }
+    if (this.userCancelledThisDownload && await this.handleCancelBeforeDownload(request, gen)) {
       return;
     }
     // 自定义目录失效已回退默认目录：接收继续，但需提示用户保存位置已变化
@@ -1519,17 +1869,21 @@ export class MtaReceiveService {
       DialogService.showCenterToast($r('app.string.receive_directory_fallback_toast'), 3000);
     }
     this.appendLog('下载', `保存目录=${this.downloadDir}`, LogLevels.DEBUG);
-    this.state.endedWithPartialFiles = false;
-    this.setStage(ReceiverStage.DOWNLOADING);
     // 进入下载前写草稿：强杀后至少保留一条「已中断」任务记录，
     // 并记录目标目录供恢复时清理 MTA 临时区。
     this.writeReceiveDraft(request, SessionStage.active, this.downloadDir);
     // 进入下载编排前校验存储预留：可用空间不足时不进入下载，避免写坏文件与半成品残留
     let storageError = await this.checkStorageReserve(request);
+    if (!this.isSessionCurrent(gen)) {
+      return;
+    }
     if (storageError.length > 0) {
       this.appendLog('下载', storageError, LogLevels.WARN);
       this.setError(storageError);
-      this.failAndReset(storageError, LogLevels.WARN);
+      this.failAndReset(storageError, LogLevels.WARN, gen);
+      return;
+    }
+    if (this.userCancelledThisDownload && await this.handleCancelBeforeDownload(request, gen)) {
       return;
     }
     let goIp = this.state.goIpAddress;
@@ -1541,17 +1895,23 @@ export class MtaReceiveService {
     this.statusTaskId = request.taskId;
     this.successStatusSent = false;
     this.earlyStatusPromise = null;
-    this.userCancelledThisDownload = false;
     try {
       let committedIndex = 0;
+      this.downloadStarted = true;
       let result = await this.transfer.receiveToTarget(goIp, port, request.taskId,
         this.downloadDir, request.totalSize,
         (entry: ReceivedFileEntry, savedPath: string): void => {
+          if (!this.isSessionCurrent(gen)) {
+            return;
+          }
           this.updatePartialReceiveDraft(request, entry, savedPath, committedIndex);
           committedIndex++;
         });
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       if (!result.success) {
-        await this.handleDownloadFailure(request, result);
+        await this.handleDownloadFailure(request, result, gen);
         return;
       }
       this.appendLog('下载', '下载、解压与落盘完成', LogLevels.DEBUG);
@@ -1567,8 +1927,18 @@ export class MtaReceiveService {
       this.completeReceiveDraft(request, result);
       this.recordReceiveHistory(request, result);
       this.removeReceiveDraft(request);
-      // 按「保存到相册」设置收集媒体文件（仅图片/视频），供页面完成后的保存弹窗消费
-      this.state.pendingMediaFiles = await this.collectMediaFiles(result);
+      // 按「保存到相册」设置收集媒体文件（仅图片/视频），供页面完成后的保存弹窗消费。
+      // 相册收集属可选增强：任何异常只记日志降级，不影响已成功的接收终态。
+      let mediaFiles: Array<MediaFileInfo> = [];
+      try {
+        mediaFiles = await this.collectMediaFiles(result, gen);
+      } catch (e) {
+        this.appendLog('下载', '收集相册媒体失败（不影响接收结果）：' + String(e), LogLevels.WARN);
+      }
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
+      this.state.pendingMediaFiles = mediaFiles;
       if (this.state.pendingMediaFiles.length > 0) {
         this.appendLog('下载', `检测到 ${this.state.pendingMediaFiles.length} 个媒体文件待保存到相册`, LogLevels.INFO);
       }
@@ -1590,6 +1960,9 @@ export class MtaReceiveService {
       if (earlyStatus !== null) {
         await earlyStatus;
       }
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       if (this.successStatusSent) {
         this.appendLog('WS', '本次接收完成', LogLevels.DEBUG);
       } else {
@@ -1601,19 +1974,31 @@ export class MtaReceiveService {
           this.appendLog('WS', '回送成功状态失败：' + String(e), LogLevels.ERROR);
         }
       }
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       // 等待发送方收到回执并完成收尾，避免过早断开导致发送方判定为中断
       await this.sleep(MtaConstants.STATUS_SETTLE_DELAY_MS);
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       // 断开 P2P、关闭 WS 并自动重启广播，支持连续接收
-      await this.completeAndRestart();
+      await this.completeAndRestart(gen);
     } catch (e) {
+      if (!this.isSessionCurrent(gen)) {
+        return;
+      }
       // Rust 只清理未提交临时文件，已提交条目通过逐条目事件与结构化结果保留
       this.appendLog('下载', '下载/保存失败：' + String(e), LogLevels.ERROR);
       this.setError('下载/保存失败: ' + String(e));
       // 用户主动取消时回送 user refuse：让发送端得到明确结果，而非仅凭连接关闭推断
       if (this.userCancelledThisDownload) {
         await this.sendUserCancelStatus(request.taskId);
+        if (!this.isSessionCurrent(gen)) {
+          return;
+        }
       }
-      this.failAndReset('下载/保存失败');
+      this.failAndReset('下载/保存失败', LogLevels.ERROR, gen);
     }
   }
 
@@ -1683,7 +2068,7 @@ export class MtaReceiveService {
    * 按真实类型收集可保存到相册的媒体文件（图片/视频）。
    * 「保存到相册」关闭时返回空表；类型取落盘时解析的真实 MIME。
    */
-  private async collectMediaFiles(result: DownloadResult): Promise<Array<MediaFileInfo>> {
+  private async collectMediaFiles(result: DownloadResult, gen: number): Promise<Array<MediaFileInfo>> {
     let mediaFiles: Array<MediaFileInfo> = [];
     if (!isSaveToGallery()) {
       return mediaFiles;
@@ -1691,6 +2076,9 @@ export class MtaReceiveService {
     let context: common.Context | undefined = this.context;
     let liveDir: string = context !== undefined ? context.cacheDir + '/live_photo_inbox' : '';
     for (let i = 0; i < result.savedFiles.length; i++) {
+      if (!this.isSessionCurrent(gen)) {
+        break;
+      }
       let savedPath = result.savedFiles[i];
       if (savedPath.length === 0) {
         continue;
@@ -1703,24 +2091,32 @@ export class MtaReceiveService {
 
       // 单文件动态照片：拆成图片 + 视频，按一个 live 媒体项交给保存流程。
       if (liveDir.length > 0 && isImage(fileType)) {
-        let liveInfo: NativeLivePhotoInfo | undefined = inspectLivePhoto(savedPath);
-        if (liveInfo !== undefined) {
-          let split: NativeLivePhotoSplitResult | undefined =
-            await splitLivePhoto(savedPath, liveDir + '/' + Date.now() + '_' + i);
-          if (split !== undefined) {
-            let liveFileName: string = this.baseNameOf(split.imagePath);
-            let liveFileType: string = getMimeForFileName(liveFileName);
-            let live: MediaFileInfo = {
-              filePath: split.imagePath,
-              fileName: liveFileName,
-              fileType: liveFileType.length > 0 ? liveFileType : 'image/jpeg',
-              isImage: true,
-              liveVideoPath: split.videoPath,
-              liveStillTimeMs: liveInfo.stillTimeMs
-            };
-            mediaFiles.push(live);
-            continue;
+        try {
+          let liveInfo: NativeLivePhotoInfo | undefined = inspectLivePhoto(savedPath);
+          if (liveInfo !== undefined) {
+            let split: NativeLivePhotoSplitResult | undefined =
+              await splitLivePhoto(savedPath, liveDir + '/' + Date.now() + '_' + i);
+            if (!this.isSessionCurrent(gen)) {
+              break;
+            }
+            if (split !== undefined) {
+              let liveFileName: string = this.baseNameOf(split.imagePath);
+              let liveFileType: string = getMimeForFileName(liveFileName);
+              let live: MediaFileInfo = {
+                filePath: split.imagePath,
+                fileName: liveFileName,
+                fileType: liveFileType.length > 0 ? liveFileType : 'image/jpeg',
+                isImage: true,
+                liveVideoPath: split.videoPath,
+                liveStillTimeMs: liveInfo.stillTimeMs
+              };
+              mediaFiles.push(live);
+              continue;
+            }
           }
+        } catch (e) {
+          // 动态照片探测/拆分异常按普通媒体降级处理，不影响接收结果
+          this.appendLog('下载', `动态照片探测失败，按普通媒体处理 ${fileName}：` + String(e), LogLevels.WARN);
         }
       }
 
@@ -1754,12 +2150,25 @@ export class MtaReceiveService {
 
   /** 用户拒绝接收请求：回送拒绝状态 → 有界收尾等待 → 复位 */
   async rejectRequest(): Promise<void> {
-    if (this.state.stage !== ReceiverStage.REQUEST_RECEIVED) {
+    let gen = this.activeSessionGeneration;
+    if (gen === 0 || !this.isSessionCurrent(gen) || this.decisionLocked ||
+      this.state.stage !== ReceiverStage.REQUEST_RECEIVED) {
       this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
       return;
     }
-    // 用户已决策：撤销等待确认超时
-    this.cancelDecisionTimeout();
+    if (!this.lockEndingDecision(gen)) {
+      this.appendLog('服务', '当前无待确认的接收请求', LogLevels.DEBUG);
+      return;
+    }
+    try {
+      await this.rejectRequestLocked(gen);
+    } catch (e) {
+      this.failDecisionException(gen, String(e));
+    }
+  }
+
+  /** 拒绝接收的持锁处理体（异常由 rejectRequest 统一兜底清锁并复位） */
+  private async rejectRequestLocked(gen: number): Promise<void> {
     this.appendLog('服务', '用户已拒绝接收请求，回送拒绝状态', LogLevels.INFO);
     let request = this.state.receiveRequest;
     let taskId = request !== undefined ? request.taskId : '';
@@ -1770,10 +2179,16 @@ export class MtaReceiveService {
     } catch (e) {
       this.appendLog('WS', '回送拒绝状态异常：' + String(e), LogLevels.ERROR);
     }
+    if (this.sessionGeneration !== gen) {
+      return;
+    }
     if (request !== undefined) {
       this.removeReceiveDraft(request);
     }
-    await this.resetToWaiting();
+    if (!this.claimTeardown(gen, false)) {
+      return;
+    }
+    await this.performTeardown(gen, () => this.ensureBleRunning(gen), '已回到等待连接状态');
   }
 
   /** 取消当前下载 */

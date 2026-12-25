@@ -1,34 +1,61 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { DesignTokens } from '../../common/DesignTokens';
+import { buttonLabelStyle } from '../../common/Typography';
+import { getPageMargin } from '../../common/Breakpoints';
 import { SettingsViewModel } from '../../viewmodel/SettingsViewModel';
 import { WebPortError, isEligibleWebInterface } from '../../model/WebAddress';
+import { DEFAULT_WEB_PORT } from '../../model/SettingsDefaults';
 import { NetworkInterface, NetworkType } from '../../model/Types';
 import { networkTypeLabel, networkTypeSymbol } from '../../utils/NetworkPresentation';
 import { networkSettingsViewModel } from '../../viewmodel/NetworkSettingsViewModel';
-import { getSheetWidth, isWideWidth } from '../../common/Breakpoints';
+import {
+  DialogWidthKind,
+  getDialogMaxWidthVp,
+  getSheetLayout,
+  SheetLayout,
+  useFitContentSheetHeight
+} from '../../common/PopupLayout';
+import { isWidescreenSideBarActive } from '../../common/PageLayout';
 import { EmptyState } from '../../components/EmptyState';
 import {
   AdvancedDialogV2Button,
   CustomContentDialogV2,
   promptAction,
-  uiObserver
+  uiObserver,
+  window
 } from '@kit.ArkUI';
 import { getStringSync } from '../../utils/ResourceUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../../utils/OverlayCloseBus';
+import { OptionHelpIcon } from '../../components/settings/OptionHelpIcon';
+import {
+  a11yFocusBoxStyle,
+  announceForAccessibility,
+  announceResource,
+  handleKeyboardActivation,
+  requestFocusAfterLayout,
+  cancelFocusRequests,
+  clearComponentAccessibilityState
+} from '../../utils/AccessibilityUtil';
 
 /**
- * WebSettingsSection.ets — 网页传输设置分组：发送 / 接收两个允许开关，
- * 以及网页独立的加密传输、网络接口与端口；访问码在分享面板展示。
+ * WebSettingsSection.ets — 网页传输设置分组详情态：允许上传 + 高级设置折叠
+ * （网页独立的加密传输、端口与网络接口）；访问码在分享面板展示。
  *
- * 两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
+ * 网页传输总开关已迁至传输方式总览分组；两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
  * 加密/密码/端口变更需要重启网页服务，有活跃网页会话时先二次确认；
  * 接口筛选只影响地址展示，不重启服务。
  * 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
  */
+
 @ComponentV2
 export struct WebSettingsSection {
   @Require @Param viewModel: SettingsViewModel
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
+  @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local private isShowInterfaceSheet: boolean = false
+  // 网络接口半屏是否由 overlay 关闭触发：抑制其 onDisappear 的焦点回归
+  private suppressSheetFocusReturn: boolean = false
   @Local private sheetInterfaces: Array<NetworkInterface> = []
   // 弹窗内编辑的白/黑名单：黑名单优先，未列出的接口按类型取默认
   @Local private localWhitelist: Array<string> = []
@@ -36,13 +63,19 @@ export struct WebSettingsSection {
   // 高级设置展开状态（加密传输 / 端口 / 网络接口）
   @Local private isAdvancedExpanded: boolean = false
   @Local private pendingPort: string = ''
+  // 当前端口输入是否可提交（非空非法时禁用确定并显示行内错误）
+  @Local private portInputValid: boolean = true
+  // 非空非法时的行内错误文案
+  @Local private portErrorText: string = ''
   private activeDialogId: number = -1
   // 网络接口弹层退出确认是否在场：避免多条新请求连续触发时叠加确认框
   private interfaceClosePending: boolean = false
   // 新传输直达详情前的弹层收起：本组件只处理自己打开的弹层
   private overlayCloseCallback: () => void = (): void => {
+    this.suppressSheetFocusReturn = this.isShowInterfaceSheet;
     this.requestCloseInterfaceSheet();
-    this.closeActiveDialog();
+    this.closeActiveDialog(false);
+    cancelFocusRequests(this);
   }
 
   aboutToAppear(): void {
@@ -50,16 +83,27 @@ export struct WebSettingsSection {
   }
 
   aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
     unsubscribeOverlayClose(this.overlayCloseCallback);
+  }
+
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowSize.width,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
   }
 
   // ── 端口弹窗 ──
 
   private openPortDialog(): void {
     this.pendingPort = String(this.viewModel.webPort);
+    this.refreshPortValidity();
     let options: promptAction.CustomDialogOptions = {
       builder: () => {
         this.portDialog();
+      },
+      onDidDisappear: (): void => {
+        this.handleDialogDismissed();
       }
     };
     this.getUIContext()
@@ -76,10 +120,33 @@ export struct WebSettingsSection {
     let message: Resource = error === WebPortError.conflict ?
       $r('app.string.web_port_conflict') : $r('app.string.web_port_invalid');
     this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+    announceResource(this.getUIContext(), message);
+  }
+
+  private normalizePendingPort(): string {
+    let trimmed: string = this.pendingPort.trim();
+    return trimmed.length > 0 ? trimmed : DEFAULT_WEB_PORT.toString();
+  }
+
+  private refreshPortValidity(): void {
+    let previousError: string = this.portErrorText;
+    let error: WebPortError = this.viewModel.validateWebPortValue(this.normalizePendingPort());
+    this.portInputValid = error === WebPortError.none;
+    if (error === WebPortError.none) {
+      this.portErrorText = '';
+    } else if (error === WebPortError.conflict) {
+      this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_conflict'));
+    } else {
+      this.portErrorText = getStringSync(this.getUIContext(), $r('app.string.web_port_invalid'));
+    }
+    if (this.portErrorText.length > 0 && this.portErrorText !== previousError) {
+      announceForAccessibility(this.portErrorText);
+    }
   }
 
   @Builder
   portDialog() {
+    // 自带 buttons 点击后会自动关闭弹窗：非空非法时禁用确定并显示行内错误，保持弹窗打开
     CustomContentDialogV2({
       primaryTitle: $r('app.string.web_port_label'),
       contentBuilder: () => {
@@ -94,13 +161,9 @@ export struct WebSettingsSection {
         }),
         new AdvancedDialogV2Button({
           content: $r('app.string.dialog_confirm'),
+          enabled: this.portInputValid,
           action: () => {
-            let raw: string = this.pendingPort;
-            let error: WebPortError = this.viewModel.validateWebPortValue(raw);
-            if (error !== WebPortError.none) {
-              this.showPortError(error);
-              return;
-            }
+            let raw: string = this.normalizePendingPort();
             this.closeActiveDialog();
             if (!this.viewModel.setWebPortValue(raw)) {
               this.showPortError(WebPortError.invalid);
@@ -109,27 +172,54 @@ export struct WebSettingsSection {
         })
       ]
     })
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowSize.width)
+      })
   }
 
   @Builder
   portContent() {
-    Column({ space: DesignTokens.space.sm }) {
-      TextInput({ text: this.pendingPort })
+    Column({ space: DesignTokens.space.xxs }) {
+      TextInput({ placeholder: DEFAULT_WEB_PORT.toString(), text: this.pendingPort })
         .type(InputType.Number)
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .defaultFocus(true)
+        .accessibilityText($r('app.string.web_port_label'))
+        .accessibilityDescription(this.portErrorText.length > 0 ? this.portErrorText : '')
         .id('settings_web_port_input')
         .onChange((value: string) => {
           this.pendingPort = value;
+          this.refreshPortValidity();
         })
+
+      if (this.portErrorText.length > 0) {
+        Text(this.portErrorText)
+          .fontSize(DesignTokens.regularFont.bodyS)
+          .fontColor($r('app.color.danger_text'))
+          .width('100%')
+          .id('settings_web_port_error')
+      }
     }
     .width('100%')
   }
 
-  private closeActiveDialog(): void {
+  private handleDialogDismissed(): void {
     if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
       this.activeDialogId = -1;
+      requestFocusAfterLayout(this, 'settings_web_port_entry', 150);
+    }
+  }
+
+  private closeActiveDialog(restoreFocus: boolean = true): void {
+    if (this.activeDialogId >= 0) {
+      let dialogId: number = this.activeDialogId;
+      this.activeDialogId = -1;
+      this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      if (restoreFocus) {
+        requestFocusAfterLayout(this, 'settings_web_port_entry', 150);
+      }
     }
   }
 
@@ -148,6 +238,7 @@ export struct WebSettingsSection {
       this.isShowInterfaceSheet = false;
     }, (): void => {
       this.interfaceClosePending = false;
+      this.suppressSheetFocusReturn = false;
     });
   }
 
@@ -198,6 +289,7 @@ export struct WebSettingsSection {
   }
 
   private openInterfaceSheet(): void {
+    this.suppressSheetFocusReturn = false;
     // VPN/隧道接口变化不触发系统网络事件：打开前主动枚举一次
     this.viewModel.refreshLocalInterfaces();
     this.sheetInterfaces = this.buildSheetInterfaces();
@@ -272,32 +364,35 @@ export struct WebSettingsSection {
               Row({ space: DesignTokens.space.sm }) {
                 // 网络类型图标
                 SymbolGlyph(networkTypeSymbol(netIf.type))
+                  .accessibilityLevel('no')
                   .fontSize(DesignTokens.size.iconSm)
+                  .minFontScale(1)
+                  .maxFontScale(1)
                   .fontColor([$r('app.color.text_primary')])
 
                 // 接口名 + IP 地址 + 网络类型标签
                 Column({ space: 2 }) {
                   Text(netIf.name.length > 0 ? netIf.name : netIf.ip)
-                    .fontSize(DesignTokens.font.bodyM)
+                    .fontSize(DesignTokens.regularFont.bodyM)
                     .fontColor($r('app.color.text_primary'))
                     .fontWeight(FontWeight.Medium)
 
                   if (netIf.name.length > 0) {
                     Text(netIf.ip)
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_secondary'))
                   }
 
                   Row({ space: DesignTokens.space.xxs }) {
                     Text(networkTypeLabel(netIf.type))
-                      .fontSize(DesignTokens.font.captionM)
+                      .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_tertiary'))
 
                     // 默认网络徽标只对启用的接口展示，与开关状态保持同口径
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
-                        .fontSize(DesignTokens.font.captionM)
-                        .fontColor($r('app.color.accent_blue'))
+                        .fontSize(DesignTokens.regularFont.captionM)
+                        .fontColor($r('app.color.brand_text'))
                     }
                   }
                 }
@@ -305,20 +400,25 @@ export struct WebSettingsSection {
                 .layoutWeight(1)
 
                 Toggle({ type: ToggleType.Switch, isOn: this.isInterfaceEnabled(netIf.name, netIf.type) })
+                  .responseRegion({
+                    x: -8,
+                    y: -14,
+                    width: 52,
+                    height: DesignTokens.size.thumbSm
+                  })
                   .onChange((isOn: boolean) => {
                     this.setInterfaceEnabled(netIf.name, isOn);
                   })
-                  .id('settings_web_interface_toggle')
+                  .id('settings_web_interface_toggle_' + index)
               }
               .width('100%')
-              .padding({
-                left: DesignTokens.space.lg,
-                right: DesignTokens.space.lg,
-                top: DesignTokens.space.md,
-                bottom: DesignTokens.space.md
-              })
+              .padding({ top: DesignTokens.space.md, bottom: DesignTokens.space.md })
               .constraintSize({ minHeight: DesignTokens.size.thumbSm })
               .alignItems(VerticalAlign.Center)
+              .accessibilityGroup(true, {
+                stateControllerId: 'settings_web_interface_toggle_' + index,
+                actionControllerId: 'settings_web_interface_toggle_' + index
+              })
 
               if (index < this.sheetInterfaces.length - 1) {
                 Divider().color($r('app.color.border_light'))
@@ -328,49 +428,62 @@ export struct WebSettingsSection {
           }, (netIf: NetworkInterface) => netIf.name + netIf.ip)
         }
         .width('100%')
+        .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
         .backgroundColor($r('app.color.card_background'))
         .borderRadius(DesignTokens.radius.lg)
         .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
       }
 
-      // 刷新按钮（次要操作，与卡片风格一致）
-      Button($r('app.string.refresh'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.card_background'))
-        .fontColor($r('app.color.accent_blue_text'))
-        .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          this.refreshWebInterfaces();
-        })
-        .id('settings_web_interface_refresh_btn')
+      // 底部操作区：次要操作「刷新」与主操作「保存」并排胶囊按钮
+      Row({ space: DesignTokens.space.sm }) {
+        Button($r('app.string.refresh'))
+          .layoutWeight(1)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .type(ButtonType.Normal)
+          .accessibilityText($r('app.string.refresh'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor($r('app.color.brand_soft_bg'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            this.refreshWebInterfaces();
+          })
+          .id('settings_web_interface_refresh_btn')
 
-      Button($r('app.string.save'))
-        .width('100%')
-        .height(DesignTokens.size.thumbSm)
-        .type(ButtonType.Normal)
-        .backgroundColor($r('app.color.accent_blue'))
-        .fontColor($r('app.color.text_on_color'))
-        .borderRadius(DesignTokens.radius.md)
-        .margin({ top: DesignTokens.space.md })
-        .onClick(() => {
-          if (this.sheetInterfaces.length > 0 && this.enabledInterfaceCount() === 0) {
-            this.getUIContext().getPromptAction().showToast({
-              message: $r('app.string.web_interface_none'),
-              duration: 2000
-            });
-            return;
-          }
-          this.viewModel.setWebInterfacesValue(this.localWhitelist, this.localBlacklist);
-          this.isShowInterfaceSheet = false;
-        })
-        .id('settings_web_interface_save_btn')
+        Button($r('app.string.save'))
+          .layoutWeight(1)
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+          .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+          .type(ButtonType.Normal)
+          .accessibilityText($r('app.string.save'))
+          .backgroundColor($r('app.color.brand_solid'))
+          .fontColor($r('app.color.text_on_color'))
+          .borderRadius(DesignTokens.radius.max)
+          .onClick(() => {
+            if (this.sheetInterfaces.length > 0 && this.enabledInterfaceCount() === 0) {
+              this.getUIContext().getPromptAction().showToast({
+                message: $r('app.string.web_interface_none'),
+                duration: 2000
+              });
+              announceResource(this.getUIContext(), $r('app.string.web_interface_none'));
+              return;
+            }
+            this.viewModel.setWebInterfacesValue(this.localWhitelist, this.localBlacklist);
+            this.isShowInterfaceSheet = false;
+          })
+          .id('settings_web_interface_save_btn')
+      }
+      .width('100%')
+      .margin({ top: DesignTokens.space.md })
     }
     .width('100%')
-    .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.space.lg })
+    .padding({
+      left: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      right: getPageMargin(this.breakpointInfo.widthBreakpoint),
+      bottom: DesignTokens.space.lg
+    })
   }
 
   // ── 行内展示文案 ──
@@ -388,173 +501,218 @@ export struct WebSettingsSection {
     Column() {
       // 卡片（标题由设置分组统一渲染）
       Column() {
-        // 网页传输总开关：关闭时停止服务并撤下已挂载的分享文件（进行中会话先确认）
+        // 允许对方上传：网页传输分组仅在总开关开启时显示，开关无需再按总开关置灰
         Row() {
-          Text($r('app.string.web_send_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-
-          Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webSendAllowed })
-            .onChange((isOn: boolean) => {
-              this.viewModel.setWebSendAllowedValue(isOn);
-            })
-            .id('settings_web_send_toggle')
-        }
-        .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
-        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
-        .alignItems(VerticalAlign.Center)
-
-        Text($r('app.string.web_send_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
-
-        // 允许对方上传：仅在网页传输总开关开启时可用
-        Row() {
-          Text($r('app.string.web_receive_label'))
-            .fontSize(DesignTokens.font.bodyM)
-            .fontColor(this.viewModel.webSendAllowed ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
-            .layoutWeight(1)
+          Row({ space: DesignTokens.space.xxs }) {
+            Text($r('app.string.web_receive_label'))
+              .fontSize(DesignTokens.regularFont.bodyM)
+              .fontColor($r('app.color.text_primary'))
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
 
           Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webReceiveAllowed })
-            .enabled(this.viewModel.webSendAllowed)
+            .responseRegion({
+              x: -8,
+              y: -14,
+              width: 52,
+              height: DesignTokens.size.thumbSm
+            })
             .onChange((isOn: boolean) => {
               this.viewModel.setWebReceiveAllowedValue(isOn);
             })
             .id('settings_web_receive_toggle')
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true, {
+          stateControllerId: 'settings_web_receive_toggle',
+          actionControllerId: 'settings_web_receive_toggle'
+        })
 
-        Text($r('app.string.web_receive_desc'))
-          .fontSize(DesignTokens.font.bodyS)
-          .fontColor($r('app.color.text_secondary'))
-          .alignSelf(ItemAlign.Start)
-          .margin({ bottom: DesignTokens.space.tiny })
+        Divider().color($r('app.color.border_light'))
 
         // 高级设置（可展开列表：点击标题行展开/收起）
         Row() {
           Text($r('app.string.advanced_settings_label'))
-            .fontSize(DesignTokens.font.bodyM)
+            .fontSize(DesignTokens.regularFont.bodyM)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
 
-          SymbolGlyph(this.isAdvancedExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_forward'))
-            .fontSize(DesignTokens.font.subtitleL)
-            .fontColor([$r('app.color.text_tertiary')])
+          // 复用同一向右箭头并旋转 90°，避免不同符号字形大小不一致
+          SymbolGlyph($r('sys.symbol.chevron_forward'))
+            .accessibilityLevel('no')
+            .fontSize(DesignTokens.size.iconMd)
+            .minFontScale(1)
+            .maxFontScale(1)
+            .fontColor([$r('app.color.text_secondary')])
+            .rotate({ angle: this.isAdvancedExpanded ? 90 : 0 })
         }
         .width('100%')
-        .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+        .padding({ top: DesignTokens.space.tiny, bottom: DesignTokens.space.tiny })
         .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityStateDescription(this.isAdvancedExpanded ?
+          $r('app.string.a11y_expanded') : $r('app.string.a11y_collapsed'))
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'settings_web_advanced_entry', (): void => {
+            this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
+              this.isAdvancedExpanded = !this.isAdvancedExpanded;
+            });
+          });
+        })
         .onClick(() => {
           this.getUIContext().animateTo({ duration: 300, curve: Curve.FastOutSlowIn }, () => {
             this.isAdvancedExpanded = !this.isAdvancedExpanded;
           });
         })
+        .focusable(true)
         .id('settings_web_advanced_entry')
 
         if (this.isAdvancedExpanded) {
+          Divider().color($r('app.color.border_light'))
+
           // 加密传输：独立于 LocalSend 的加密传输
           Row() {
             Text($r('app.string.web_https_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 
             Toggle({ type: ToggleType.Switch, isOn: this.viewModel.webHttpsEnabled })
+              .responseRegion({
+                x: -8,
+                y: -14,
+                width: 52,
+                height: DesignTokens.size.thumbSm
+              })
               .onChange((isOn: boolean) => {
                 this.viewModel.setWebHttpsEnabledValue(isOn);
               })
               .id('settings_web_https_toggle')
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true, {
+            stateControllerId: 'settings_web_https_toggle',
+            actionControllerId: 'settings_web_https_toggle'
+          })
 
-          Text($r('app.string.web_https_desc'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
           // 端口：默认 53310，可自定义；被占用时回退临时端口并提示
+          // 整行入口与行内帮助图标动作不同，需保留独立焦点
+          // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
           Row() {
-            Text($r('app.string.web_port_label'))
-              .fontSize(DesignTokens.font.bodyM)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
+            Row({ space: DesignTokens.space.xxs }) {
+              Text($r('app.string.web_port_label'))
+                .fontSize(DesignTokens.regularFont.bodyM)
+                .fontColor($r('app.color.text_primary'))
+
+              OptionHelpIcon({ text: this.portDescText() })
+            }
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Center)
 
             Row({ space: DesignTokens.space.xxs }) {
               Text(String(this.viewModel.webPort))
-                .fontSize(DesignTokens.font.bodyM)
+                .fontSize(DesignTokens.regularFont.bodyM)
                 .fontColor($r('app.color.text_tertiary'))
               SymbolGlyph($r('sys.symbol.chevron_forward'))
-                .fontSize(DesignTokens.font.subtitleL)
+                .accessibilityLevel('no')
+                .fontSize(DesignTokens.size.iconMd)
+                .minFontScale(1)
+                .maxFontScale(1)
                 .fontColor([$r('app.color.text_secondary')])
             }
             .justifyContent(FlexAlign.End)
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_web_port_entry', (): void => {
+              this.openPortDialog();
+            }, false);
+          })
           .onClick(() => {
             this.openPortDialog();
           })
+          .focusable(true)
+          .tabStop(true)
           .id('settings_web_port_entry')
 
-          Text(this.portDescText())
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor(this.viewModel.webPortFallback ? $r('app.color.warning_orange') :
-              $r('app.color.text_secondary'))
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: DesignTokens.space.tiny })
+          Divider().color($r('app.color.border_light'))
 
-          // 网络接口：多选，只影响地址展示
+          // 网络接口：多选，只影响地址展示（说明在弹层标题副标题内展示）
           Row() {
             Text($r('app.string.web_interface_label'))
-              .fontSize(DesignTokens.font.bodyM)
+              .fontSize(DesignTokens.regularFont.bodyM)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
 
             SymbolGlyph($r('sys.symbol.chevron_forward'))
-              .fontSize(DesignTokens.font.subtitleL)
+              .accessibilityLevel('no')
+              .fontSize(DesignTokens.size.iconMd)
+              .minFontScale(1)
+              .maxFontScale(1)
               .fontColor([$r('app.color.text_secondary')])
           }
           .width('100%')
-          .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.tiny })
+          .padding({
+            left: DesignTokens.space.md,
+            top: DesignTokens.space.tiny,
+            bottom: DesignTokens.space.tiny
+          })
           .constraintSize({ minHeight: DesignTokens.size.thumbSm })
           .alignItems(VerticalAlign.Center)
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, 'settings_web_interface_entry', (): void => {
+              this.openInterfaceSheet();
+            });
+          })
           .onClick(() => {
             this.openInterfaceSheet();
           })
+          .focusable(true)
           .id('settings_web_interface_entry')
         }
       }
       .width('100%')
-      .padding({
-        left: DesignTokens.space.lg,
-        right: DesignTokens.space.lg,
-        top: DesignTokens.space.md,
-        bottom: DesignTokens.space.md
-      })
+      .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
       .backgroundColor($r('app.color.card_background'))
       .borderRadius(DesignTokens.radius.lg)
       .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-      .margin({ top: DesignTokens.space.sm })
     }
     .width('100%')
     .bindSheet($$this.isShowInterfaceSheet, this.interfaceSheetBuilder(), {
-      height: SheetSize.FIT_CONTENT,
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      // 居中/矮屏按内容自适应，底部非矮屏用 MEDIUM 避免内容少时弹层过矮
+      height: useFitContentSheetHeight(this.sheetLayout().preferCenter, this.windowSize.height) ?
+        SheetSize.FIT_CONTENT : SheetSize.MEDIUM,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
       title: {
         title: $r('app.string.web_interface_label'),
@@ -578,6 +736,13 @@ export struct WebSettingsSection {
         } else {
           dismissSheetAction.dismiss();
         }
+      },
+      onDisappear: (): void => {
+        if (this.suppressSheetFocusReturn) {
+          this.suppressSheetFocusReturn = false;
+          return;
+        }
+        requestFocusAfterLayout(this, 'settings_web_interface_entry', 150);
       }
     })
   }

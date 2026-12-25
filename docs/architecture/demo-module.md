@@ -2,7 +2,7 @@
 
 > 演示分支（`demo/virtual-devices`）专属的虚拟设备与模拟会话模块实现细节。
 >
-> 主文档 `docs/ARCHITECTURE.md` §4.11 保留概述；会话引擎与适配器命令分发机制见 `session-engine.md`。
+> 主文档 `docs/ARCHITECTURE.md` §4.12 保留概述；会话引擎与适配器命令分发机制见 `session-engine.md`。
 
 > **分支限定声明**：本模块仅存在于 `demo/virtual-devices` 分支，用于演示与截图场景（三语言应用商店素材）。
 > 不合入主干；主干上没有 `service/demo/`、`components/demo/` 目录与本文所述的各注入点改动。

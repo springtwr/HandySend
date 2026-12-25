@@ -10,14 +10,15 @@
 use crate::bridge::config;
 use crate::bridge::lock;
 use std::os::fd::FromRawFd;
-#[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
-use std::os::fd::IntoRawFd;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot};
 
+use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::internal::{InternalConfig, InternalEvent};
 use localsend::http::server::v2::ServerEventV2;
 use localsend::http::server::{self, ServerConfigV2, TlsConfig};
@@ -28,7 +29,7 @@ use crate::bridge::adapter::server::adapt_server_event;
 use crate::bridge::engine::apply_actions;
 use crate::bridge::event::{send_event, BridgeError, BridgeEvent};
 use crate::bridge::identity;
-use crate::bridge::state::{BridgeState, PendingRequest};
+use crate::bridge::state::{BridgeState, PendingFileUpload, PendingFileUploadMeta, PendingRequest};
 use crate::bridge::throttle::ProgressThrottle;
 
 /// 从 BridgeState 克隆 event_tx（注入 spawned task）。
@@ -182,8 +183,6 @@ pub async fn start_server(
         .map(|a| a.port())
         .unwrap_or(port);
 
-    let save_dir = lock(&state).save_dir.clone();
-
     // 服务器事件循环：收 ServerEventV2 → 适配 → apply 状态变更 → 发送桥接事件
     let state_for_spawn = state.clone();
     let event_loop = {
@@ -212,22 +211,21 @@ pub async fn start_server(
                     }
                 }
 
-                // FileUpload 自动保存应答（使用 state 中存储的 target_tx）
+                // FileUpload：取回待处理目标与元数据，改用 Stream 由自有任务写盘/校验/提交
                 if let Some(BridgeEvent::FileUpload {
                     session_id,
                     file_id,
-                    file_name,
                     size,
+                    ..
                 }) = &bridge_event
                 {
                     handle_file_upload(
                         &state_for_spawn,
                         session_id,
                         file_id,
-                        file_name,
                         *size,
-                        &save_dir,
                         &event_tx,
+                        verify_checksums,
                     )
                     .await;
                 }
@@ -274,12 +272,10 @@ pub async fn start_server(
     Ok(local_port)
 }
 
-/// 在上传到达时打开 ArkTS 预创建的临时文件（路径目标模式）。
+/// 在上传到达时打开 ArkTS 预创建的临时文件。
 ///
-/// 只用于 ohos/android：临时文件由 ArkTS 在 accept 前创建并关闭；这里用
-/// `O_NOFOLLOW` 复用同一个路径，拿到 fd 后仍交给 `FileUploadTarget::Fd`。
-/// 这样不预持有 N 个 fd，同时保留“写入目标绑定 inode”的边界。
-#[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
+/// 临时文件由 ArkTS 在 accept 前创建并关闭；这里用 `O_NOFOLLOW` 复用同一个路径
+/// 取得写句柄，随后由流式写任务写入、校验并提交到最终路径。
 fn open_recv_temp_path(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -290,28 +286,32 @@ fn open_recv_temp_path(path: &std::path::Path) -> std::io::Result<std::fs::File>
         .open(path)
 }
 
-/// 处理 FileUpload：取回存储的 target_tx，应答直写目标（预注册 fd 优先），跟踪进度。
+/// 处理 FileUpload：取回待处理目标与元数据，应答 `FileUploadTarget::Stream`，
+/// 由自有任务接收分块写入临时文件，校验与提交成功后才上报 100% 并向 HTTP 层回 Ok。
 ///
-/// 目标选择规则（无沙箱回退）：
-/// - ArkTS 注册了具体 fd → `Fd` 直写临时区；
+/// 目标选择（无沙箱路径回退）：
+/// - ArkTS 注册了具体 fd（`fd >= 0`）→ 接管句柄写入临时文件；
 /// - ArkTS 注册 `fd = -1`（路径目标模式）→ 本函数在上传到达时用 `O_NOFOLLOW`
-///   打开预创建的临时路径，再走 `Fd`；
-/// - 未注册（异常时序/目标准备失败被拒绝的会话残留）→ 丢弃 target_tx 使上传失败，不落沙箱。
+///   打开预创建的临时路径；
+/// - 未注册（异常时序/目标准备失败被拒绝的会话残留）→ 丢弃待处理目标使上传失败。
 async fn handle_file_upload(
     state: &Mutex<BridgeState>,
     session_id: &str,
     file_id: &str,
-    file_name: &str,
     size: u64,
-    save_dir: &str,
     event_tx: &Option<mpsc::Sender<BridgeEvent>>,
+    verify_checksums: bool,
 ) {
-    let target_tx = {
+    let pending = {
         let mut s = lock(state);
         s.pending_file_uploads
             .remove(&(session_id.to_string(), file_id.to_string()))
     };
-    let Some(target_tx) = target_tx else {
+    let Some(PendingFileUpload {
+        tx: target_tx,
+        meta,
+    }) = pending
+    else {
         log::warn!(
             "文件上传：会话无待处理目标 session={} file={}",
             session_id,
@@ -320,144 +320,212 @@ async fn handle_file_upload(
         return;
     };
 
-    let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
-    let (result_tx, result_rx) = oneshot::channel();
+    let Some(recv_fd) = ({
+        let mut s = lock(state);
+        s.recv_target_fds
+            .remove(&(session_id.to_string(), file_id.to_string()))
+    }) else {
+        log::warn!(
+            "文件上传：会话无已注册目标 session={} file={}，上传失败",
+            session_id,
+            file_id
+        );
+        // 丢弃 target_tx 使上游 target_rx 失败并回 500
+        return;
+    };
 
-    // ohos/android 生产路径：只消费预注册 fd 直写临时目标，无沙箱回退；
-    // 其他宿主（如桌面测试构建）不存在 Fd 变体，保留原沙箱 Path 行为以便编译与单测。
-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
-    let (target, final_path, temp_path) = {
-        // 消费预注册的直写目标（若存在）；未注册则丢弃 target_tx 让本次上传失败
-        let registered = lock(state)
-            .recv_target_fds
-            .remove(&(session_id.to_string(), file_id.to_string()));
-        match registered {
-            Some(recv_fd) => {
-                let final_path = recv_fd.path.clone();
-                let temp_path = crate::bridge::temp_workspace::temp_path_for(
-                    std::path::Path::new(&final_path),
-                    crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
-                );
-                // fd >= 0：沿用原直写句柄；fd = -1：路径目标模式，上传到达时打开预创建临时文件
-                let fd: i32 = if recv_fd.fd >= 0 {
-                    log::debug!(
-                        "接收：fd 直接保存 session={} file={} path={} temp={}",
-                        session_id,
-                        file_id,
-                        final_path,
-                        temp_path.display()
-                    );
-                    recv_fd.fd
-                } else {
-                    match open_recv_temp_path(&temp_path) {
-                        Ok(file) => {
-                            log::debug!(
-                                "接收：路径目标在上传时打开 session={} file={} path={} temp={}",
-                                session_id,
-                                file_id,
-                                final_path,
-                                temp_path.display()
-                            );
-                            file.into_raw_fd()
-                        }
-                        Err(e) => {
-                            log::error!(
-                                "接收：打开预创建临时文件失败 session={} file={} temp={}: {e}",
-                                session_id,
-                                file_id,
-                                temp_path.display()
-                            );
-                            drop(target_tx);
-                            return;
-                        }
-                    }
-                };
-                // fd 所有权随 from_raw_fd 移交，写入完成后关闭；提交 rename 由结果任务完成
-                (
-                    localsend::http::server::common::save::FileUploadTarget::Fd {
-                        fd,
-                        result_tx,
-                        progress_tx: Some(progress_tx),
-                    },
-                    final_path,
-                    temp_path.to_string_lossy().into_owned(),
-                )
-            }
-            None => {
-                log::warn!(
-                    "文件上传：会话无已注册目标 session={} file={}，上传失败（无沙箱回退）",
+    let final_path = std::path::PathBuf::from(&recv_fd.path);
+    let temp_path = crate::bridge::temp_workspace::temp_path_for(
+        &final_path,
+        crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+    );
+    let file = if recv_fd.fd >= 0 {
+        log::debug!(
+            "接收：fd 直接保存 session={} file={} path={} temp={}",
+            session_id,
+            file_id,
+            recv_fd.path,
+            temp_path.display()
+        );
+        // SAFETY: 注册时句柄所有权已移交 Rust，取出后由 File 接管并在写任务结束时关闭
+        unsafe { std::fs::File::from_raw_fd(recv_fd.fd) }
+    } else {
+        match open_recv_temp_path(&temp_path) {
+            Ok(file) => {
+                log::debug!(
+                    "接收：路径目标在上传时打开 session={} file={} path={} temp={}",
                     session_id,
-                    file_id
+                    file_id,
+                    recv_fd.path,
+                    temp_path.display()
                 );
-                drop(target_tx);
+                file
+            }
+            Err(e) => {
+                log::error!(
+                    "接收：打开预创建临时文件失败 session={} file={} temp={}: {e}",
+                    session_id,
+                    file_id,
+                    temp_path.display()
+                );
+                // 丢弃 target_tx 使上游 target_rx 失败并回 500
                 return;
             }
         }
     };
-    #[cfg(not(any(target_os = "android", all(target_os = "linux", target_env = "ohos"))))]
-    let (target, final_path, temp_path) = {
-        // 非 ohos/android 宿主：fallback 到沙箱路径写入（仅测试/桌面构建使用）；
-        // 文件名先消毒，避免路径穿越写出到保存目录之外
-        let safe_name = crate::bridge::identity::sanitize_file_name(file_name.to_string());
-        let save_path = format!("{}{}", save_dir, safe_name);
-        log::debug!("接收：save_path={}", save_path);
-        (
-            localsend::http::server::common::save::FileUploadTarget::Path {
-                path: std::path::PathBuf::from(&save_path),
-                result_tx,
-                progress_tx: Some(progress_tx),
-            },
-            save_path,
-            String::new(),
-        )
-    };
-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
-    if let Err(localsend::http::server::common::save::FileUploadTarget::Fd { fd, .. }) =
-        target_tx.send(target)
-    {
-        // 接收端已丢弃时关闭随目标退回的句柄，避免泄漏
-        let _ = unsafe { std::fs::File::from_raw_fd(fd) };
-    }
-    #[cfg(not(any(target_os = "android", all(target_os = "linux", target_env = "ohos"))))]
-    let _ = target_tx.send(target);
 
+    let (binary_tx, binary_rx) = mpsc::channel::<bytes::Bytes>(16);
+    let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
+    let target = FileUploadTarget::Stream {
+        binary_tx,
+        result_rx,
+    };
+    if target_tx.send(target).is_err() {
+        // 上游已放弃：句柄随 file drop 关闭，不落盘、不发 100%
+        log::warn!(
+            "文件上传：上游已放弃目标，丢弃接收 session={} file={}",
+            session_id,
+            file_id
+        );
+        return;
+    }
+
+    let event_tx = event_tx.clone();
     let sid = session_id.to_string();
     let fid = file_id.to_string();
-    let total = size;
-    // ohos 生产路径不使用 file_name/save_dir（非 ohos 宿主回退分支使用），
-    // 此处兜底避免未使用警告
-    let _ = file_name;
-    let _ = save_dir;
-
-    // 流式进度：钳制上报不超过 total-1，100% 仅由结果跟踪任务上报
-    let event_tx_progress = event_tx.clone();
-    let sid_progress = sid.clone();
-    let fid_progress = fid.clone();
     tokio::spawn(async move {
-        let mut last_reported: u64 = 0;
-        // 20ms 时间节流：距上次推送不足 20ms 的消息跳过；
-        // 100% 完成事件由下方结果跟踪任务发送，不受此节流限制
-        let mut throttle = ProgressThrottle::new();
-        while let Some(bytes_written) = progress_rx.recv().await {
-            let reported = if total > 0 {
-                bytes_written.min(total - 1)
-            } else {
-                0
-            };
-            last_reported = reported;
-            if !throttle.allow(std::time::Instant::now()) {
-                continue;
+        let outcome = write_and_verify_received_file(
+            file,
+            binary_rx,
+            size,
+            &meta,
+            verify_checksums,
+            &event_tx,
+            &sid,
+            &fid,
+        )
+        .await;
+        match outcome {
+            WriteOutcome::ReadyToCommit => {
+                // 上游已放弃（body 流错误/请求被丢弃/取消）时不再提交，也不发 100%
+                if result_tx.is_closed() {
+                    log::warn!("接收：上游已放弃，跳过提交 session={} file={}", sid, fid);
+                    return;
+                }
+                match crate::bridge::temp_workspace::commit(&temp_path, &final_path) {
+                    Ok(()) => {
+                        if let Some(dir) = final_path.parent() {
+                            crate::bridge::temp_workspace::remove_temp_dir_if_empty(
+                                dir,
+                                crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+                            );
+                        }
+                        send_event(
+                            &event_tx,
+                            BridgeEvent::UploadProgress {
+                                session_id: sid.clone(),
+                                file_id: fid.clone(),
+                                direction: "recv".to_string(),
+                                progress: 1.0,
+                                speed: 0.0,
+                            },
+                        )
+                        .await;
+                        let _ = result_tx.send(Ok(()));
+                        log::debug!(
+                            "接收：临时文件已提交 session={} file={} final={}",
+                            sid,
+                            fid,
+                            final_path.display()
+                        );
+                    }
+                    Err(e) => {
+                        log::error!(
+                            "接收：提交临时文件失败 session={} file={} temp={} final={}: {e}",
+                            sid,
+                            fid,
+                            temp_path.display(),
+                            final_path.display()
+                        );
+                        let _ = result_tx.send(Err(format!("提交文件失败: {e}")));
+                    }
+                }
             }
+            WriteOutcome::HashMismatch => {
+                // 校验和不匹配：不提交、不发 100%，向上游回 Ok 让其按自身哈希判定
+                // 422(HashMismatch) 并保留 Pending 重试语义
+                let _ = result_tx.send(Ok(()));
+            }
+            WriteOutcome::Failed(msg) => {
+                log::error!(
+                    "接收：文件保存失败 session={} file={} error={}",
+                    sid,
+                    fid,
+                    msg
+                );
+                let _ = result_tx.send(Err(msg));
+            }
+        }
+    });
+}
+
+/// 流式写盘结果。
+enum WriteOutcome {
+    /// 字节数一致，写入、flush、截断与校验完成，可提交到最终路径
+    ReadyToCommit,
+    /// 校验和不匹配（仅开启校验且带 sha256 时出现）
+    HashMismatch,
+    /// 写入/长度/flush 失败，向上游回 Err 使 HTTP 返回 500
+    Failed(String),
+}
+
+/// 接收上传分块写入临时文件，执行 flush、截断与时间戳设置，并按需校验 SHA-256。
+///
+/// 写盘顺序与上游 `write_file_from_receiver` 对齐（合并写缓冲 → flush → 截断 →
+/// 时间戳 best-effort）；成功路径在返回前关闭文件句柄，供调用方 rename 提交。
+#[allow(clippy::too_many_arguments)]
+async fn write_and_verify_received_file(
+    file: std::fs::File,
+    mut binary_rx: mpsc::Receiver<bytes::Bytes>,
+    total: u64,
+    meta: &PendingFileUploadMeta,
+    verify_checksums: bool,
+    event_tx: &Option<mpsc::Sender<BridgeEvent>>,
+    sid: &str,
+    fid: &str,
+) -> WriteOutcome {
+    let mut writer =
+        tokio::io::BufWriter::with_capacity(512 * 1024, tokio::fs::File::from_std(file));
+    let need_hash = verify_checksums && meta.sha256.is_some();
+    let mut hasher = need_hash.then(Sha256::new);
+    let mut written = 0u64;
+    let mut throttle = ProgressThrottle::new();
+
+    while let Some(chunk) = binary_rx.recv().await {
+        written = written.saturating_add(chunk.len() as u64);
+        if written > total {
+            return WriteOutcome::Failed(format!(
+                "Expected {total} bytes, received at least {written}"
+            ));
+        }
+        if let Err(e) = writer.write_all(&chunk).await {
+            return WriteOutcome::Failed(format!("Failed to write file: {e}"));
+        }
+        if let Some(hasher) = hasher.as_mut() {
+            hasher.update(&chunk);
+        }
+        if throttle.allow(std::time::Instant::now()) {
+            let reported = if total > 0 { written.min(total - 1) } else { 0 };
             let progress = if total > 0 {
                 reported as f64 / total as f64
             } else {
                 0.0
             };
             send_event(
-                &event_tx_progress,
+                event_tx,
                 BridgeEvent::UploadProgress {
-                    session_id: sid_progress.clone(),
-                    file_id: fid_progress.clone(),
+                    session_id: sid.to_string(),
+                    file_id: fid.to_string(),
                     direction: "recv".to_string(),
                     progress,
                     speed: 0.0,
@@ -465,74 +533,47 @@ async fn handle_file_upload(
             )
             .await;
         }
-        log::debug!(
-            "接收进度：流已结束 session={} file={} last={}/{}",
-            sid_progress,
-            fid_progress,
-            last_reported,
-            total
-        );
-    });
+    }
 
-    // 结果跟踪：临时文件提交成功后上报 100%
-    let event_tx_result = event_tx.clone();
-    tokio::spawn(async move {
-        match result_rx.await {
-            Ok(Ok(())) => {
-                let mut committed: bool = true;
-                if !temp_path.is_empty() {
-                    if let Err(e) = std::fs::rename(&temp_path, &final_path) {
-                        committed = false;
-                        log::error!(
-                            "接收：提交临时文件失败 session={} file={} temp={} final={}: {e}",
-                            sid,
-                            fid,
-                            temp_path,
-                            final_path
-                        );
-                    } else {
-                        if let Some(dir) = std::path::Path::new(&final_path).parent() {
-                            crate::bridge::temp_workspace::remove_temp_dir_if_empty(
-                                dir,
-                                crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
-                            );
-                        }
-                        log::debug!(
-                            "接收：临时文件已提交 session={} file={} final={}",
-                            sid,
-                            fid,
-                            final_path
-                        );
-                    }
-                }
-                if committed {
-                    send_event(
-                        &event_tx_result,
-                        BridgeEvent::UploadProgress {
-                            session_id: sid.clone(),
-                            file_id: fid.clone(),
-                            direction: "recv".to_string(),
-                            progress: 1.0,
-                            speed: 0.0,
-                        },
-                    )
-                    .await;
-                    log::debug!("接收进度：文件保存成功 session={} file={}", sid, fid);
-                }
-            }
-            Ok(Err(err)) => {
-                log::error!(
-                    "接收进度：文件保存失败 session={} file={} error={}",
-                    sid,
-                    fid,
-                    err
-                );
-            }
-            Err(_) => {
-                log::debug!("接收进度：文件上传已取消 session={} file={}", sid, fid);
+    if written != total {
+        return WriteOutcome::Failed(format!("Expected {total} bytes, received {written}"));
+    }
+    if let Err(e) = writer.flush().await {
+        return WriteOutcome::Failed(format!("Failed to flush file: {e}"));
+    }
+    let tokio_file = writer.into_inner();
+    if let Err(e) = tokio_file.set_len(written).await {
+        log::warn!("接收：截断临时文件失败（忽略）: {e}");
+    }
+    // 无时间戳时也先转为 std File，确保 rename 提交前句柄已关闭
+    if meta.modified.is_some() || meta.accessed.is_some() {
+        let mut times = std::fs::FileTimes::new();
+        if let Some(modified) = meta.modified {
+            times = times.set_modified(modified);
+        }
+        if let Some(accessed) = meta.accessed {
+            times = times.set_accessed(accessed);
+        }
+        let std_file = tokio_file.into_std().await;
+        let result = tokio::task::spawn_blocking(move || std_file.set_times(times)).await;
+        match result {
+            Ok(Err(e)) => log::warn!("接收：设置文件时间戳失败（忽略）: {e}"),
+            Err(e) => log::warn!("接收：设置文件时间戳任务异常: {e}"),
+            Ok(Ok(())) => {}
+        }
+    } else {
+        drop(tokio_file.into_std().await);
+    }
+    if let Some(hasher) = hasher {
+        let actual = hex::encode(hasher.finalize());
+        if let Some(expected) = meta.sha256.as_deref() {
+            if !actual.eq_ignore_ascii_case(expected) {
+                log::warn!("接收：校验和不匹配 expected={} actual={}", expected, actual);
+                return WriteOutcome::HashMismatch;
             }
         }
-    });
+    }
+    WriteOutcome::ReadyToCommit
 }
 
 /// 停止服务器（幂等，abort 事件循环 task）。
@@ -560,7 +601,7 @@ pub fn stop_server(state: &Mutex<BridgeState>) {
     lock(&s.pending_requests).clear();
     s.pending_decisions.clear();
     s.pending_file_uploads.clear();
-    // 服务器停止：关闭所有尚未消费的接收直写 fd（fd = -1 的路径目标无句柄可关）
+    // 服务器停止：关闭所有尚未消费的接收目标 fd（fd = -1 的路径目标无句柄可关）
     for (_key, recv_fd) in s.recv_target_fds.drain() {
         if recv_fd.fd >= 0 {
             let _ = unsafe { std::fs::File::from_raw_fd(recv_fd.fd) };
@@ -630,11 +671,13 @@ pub fn fail_file_upload(
     )))
 }
 
-/// 预注册接收文件的落盘目标（ArkTS 侧在 respondTransfer 前逐文件调用）。
+/// 预注册接收文件的落盘目标（ArkTS 侧在 accept 前逐文件调用）。
 ///
-/// - `fd >= 0`：ArkTS 已打开临时文件并移交写句柄，FileUpload 到达时直接消费；
+/// - `fd >= 0`：ArkTS 已打开临时文件并移交写句柄，上传到达后接管写入；
 /// - `fd = -1`：路径目标模式，ArkTS 只预创建空临时文件并关闭，Rust 在上传到达时
-///   用 `O_NOFOLLOW` 打开 `temp_path_for(path)`，拿到 fd 后仍走 Fd 分支。
+///   用 `O_NOFOLLOW` 打开 `temp_path_for(path)`；
+/// - 上传分块经 `FileUploadTarget::Stream` 由自有任务写入临时文件，校验通过并
+///   rename 提交成功后才上报 100% 并向 HTTP 层回 Ok。
 ///
 /// fd 所有权在注册时移交 Rust（路径目标模式没有句柄）；若该文件最终未上传，
 /// 由会话终态清理关闭（仅 fd 模式）。
@@ -692,7 +735,7 @@ pub fn close_unconsumed_recv_fds(state: &Mutex<BridgeState>, session_id: &str) {
     }
 }
 
-/// 丢弃某个会话已注册但尚未开始上传的直写目标（respond 失败/回滚时由 ArkTS 调用）。
+/// 丢弃某个会话已注册但尚未开始上传的接收目标（respond 失败/回滚时由 ArkTS 调用）。
 ///
 /// 与 [`close_unconsumed_recv_fds`] 等价，提供独立 NAPI 入口供回滚路径使用。
 pub fn discard_recv_file_fds(state: &Mutex<BridgeState>, session_id: &str) {
@@ -789,7 +832,7 @@ pub fn cancel_local_session(
         }
     }
 
-    // 取消会话：关闭该会话已注册但未消费的直写 fd
+    // 取消会话：关闭该会话已注册但未消费的接收目标 fd
     close_unconsumed_recv_fds(state, session_id);
 
     // 向发送方发送 /cancel 请求（尽力而为）
@@ -860,11 +903,10 @@ pub async fn create_server(
             s.device_model = device_model;
         }
         // 先设置 save_dir/verify_checksums 再启动服务器：
-        // 服务器事件循环在启动时捕获 state.save_dir（handle_file_upload
-        // 拼接保存路径），若在 start_server 之后才设置会捕获到空值，
-        // 导致接收文件写入错误路径。
-        // 空 saveDir 保持为空（不得补成 "/"，否则接收文件会写到根目录）；
-        // 非空时统一补尾斜杠，供 handle_file_upload 直接拼接文件名
+        // save_dir 供身份持久化等使用（接收落盘路径由 ArkTS 逐文件预注册），
+        // verify_checksums 同步记录到状态。
+        // 空 saveDir 保持为空（不得补成 "/"，否则身份持久化会写到根目录）；
+        // 非空时统一补尾斜杠
         if !save_dir.is_empty() && !save_dir.ends_with('/') {
             s.save_dir = save_dir + "/";
         } else {
@@ -900,16 +942,113 @@ pub async fn create_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::state::PendingFile;
-    // 该导入仅被 Android / OHOS 专属用例引用，需与用例 cfg 保持一致，避免其他平台报未使用导入
-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
-    use crate::bridge::state::RecvTargetFd;
+    use crate::bridge::state::{PendingFile, PendingFileUpload, PendingFileUploadMeta};
+    use bytes::Bytes;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     fn new_state_with_event_tx() -> (Arc<Mutex<BridgeState>>, mpsc::Receiver<BridgeEvent>) {
         let (event_tx, event_rx) = mpsc::channel::<BridgeEvent>(64);
         let state = Arc::new(Mutex::new(BridgeState::new()));
         lock(&state).event_tx = Some(event_tx);
         (state, event_rx)
+    }
+
+    fn test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "handysend-server-test-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 预注册路径目标（fd = -1）并按 ArkTS 约定创建空临时文件。
+    fn register_path_target(
+        state: &Mutex<BridgeState>,
+        session_id: &str,
+        file_id: &str,
+        final_path: &Path,
+    ) -> PathBuf {
+        let temp_path = crate::bridge::temp_workspace::temp_path_for(
+            final_path,
+            crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+        );
+        std::fs::create_dir_all(temp_path.parent().unwrap()).unwrap();
+        std::fs::File::create(&temp_path).unwrap();
+        register_recv_file_fd(state, session_id, file_id, -1, final_path.to_str().unwrap())
+            .unwrap();
+        temp_path
+    }
+
+    fn insert_pending_upload(
+        state: &Mutex<BridgeState>,
+        session_id: &str,
+        file_id: &str,
+        meta: PendingFileUploadMeta,
+    ) -> oneshot::Receiver<FileUploadTarget> {
+        let (target_tx, target_rx) = oneshot::channel();
+        lock(state).pending_file_uploads.insert(
+            (session_id.to_string(), file_id.to_string()),
+            PendingFileUpload {
+                tx: target_tx,
+                meta,
+            },
+        );
+        target_rx
+    }
+
+    async fn start_stream_upload(
+        state: &Mutex<BridgeState>,
+        session_id: &str,
+        file_id: &str,
+        size: u64,
+        meta: PendingFileUploadMeta,
+        verify_checksums: bool,
+    ) -> (mpsc::Sender<Bytes>, oneshot::Receiver<Result<(), String>>) {
+        let target_rx = insert_pending_upload(state, session_id, file_id, meta);
+        let event_tx = lock(state).event_tx.clone();
+        handle_file_upload(
+            state,
+            session_id,
+            file_id,
+            size,
+            &event_tx,
+            verify_checksums,
+        )
+        .await;
+        match target_rx.await.expect("应收到 FileUploadTarget") {
+            FileUploadTarget::Stream {
+                binary_tx,
+                result_rx,
+            } => (binary_tx, result_rx),
+            _ => panic!("应返回 Stream 目标"),
+        }
+    }
+
+    fn drain_progress(events: &mut mpsc::Receiver<BridgeEvent>) -> Vec<f64> {
+        let mut progresses = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let BridgeEvent::UploadProgress {
+                direction,
+                progress,
+                ..
+            } = event
+            {
+                if direction == "recv" {
+                    progresses.push(progress);
+                }
+            }
+        }
+        progresses
+    }
+
+    fn time_diff(a: SystemTime, b: SystemTime) -> Duration {
+        match a.duration_since(b) {
+            Ok(diff) => diff,
+            Err(e) => e.duration(),
+        }
     }
 
     #[test]
@@ -1146,12 +1285,16 @@ mod tests {
     #[test]
     fn test_fail_file_upload_drops_pending() {
         let state = Mutex::new(BridgeState::new());
-        let (tx, mut rx) =
-            oneshot::channel::<localsend::http::server::common::save::FileUploadTarget>();
+        let (tx, mut rx) = oneshot::channel::<FileUploadTarget>();
         {
             let mut s = state.lock().unwrap();
-            s.pending_file_uploads
-                .insert(("s-1".to_string(), "f-1".to_string()), tx);
+            s.pending_file_uploads.insert(
+                ("s-1".to_string(), "f-1".to_string()),
+                PendingFileUpload {
+                    tx,
+                    meta: PendingFileUploadMeta::default(),
+                },
+            );
         }
         fail_file_upload(&state, "s-1", "f-1").unwrap();
         assert!(rx.try_recv().is_err());
@@ -1178,92 +1321,516 @@ mod tests {
         assert!(!cancel.is_cancelled(), "单文件失败不应取消会话的活跃传输");
     }
 
-    // ── 接收进度节流测试 ──
-    // 纯节流逻辑测试见 bridge/throttle.rs；此处保留跨层集成测试
+    // ── 接收 Stream 写盘/校验/提交测试 ──
 
     #[test]
-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
     fn test_handle_file_upload_throttles_progress_but_not_completion() {
-        // 行为级验证（真实时钟）：高频进度消息下跨层中间进度事件数
-        // 远小于消息数；结果跟踪任务的 100% 完成事件不经过节流器、
-        // 必然送达
+        // 行为级验证（真实时钟）：高频分块下跨层中间进度事件数远小于分块数；
+        // 提交成功后发送的 100% 完成事件不经过节流器、先于结果回传送达
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let (state, mut event_rx) = new_state_with_event_tx();
-            let (target_tx, target_rx) = oneshot::channel();
-            {
-                let mut s = state.lock().unwrap();
-                s.pending_file_uploads
-                    .insert(("s-th".to_string(), "f-th".to_string()), target_tx);
-            }
+            let dir = test_dir("throttle");
+            let final_path = dir.join("th.bin");
+            let temp_path = register_path_target(&state, "s-th", "f-th", &final_path);
 
-            // 注册一个真实文件的写 fd（直写目标），驱动 handle_file_upload 走 Fd 分支
-            let tmp_path =
-                std::env::temp_dir().join(format!("handysend-throttle-{}.bin", std::process::id()));
-            let tmp_file = std::fs::File::create(&tmp_path).unwrap();
-            let raw_fd = std::os::fd::IntoRawFd::into_raw_fd(tmp_file);
-            {
-                let mut s = state.lock().unwrap();
-                s.recv_target_fds.insert(
-                    ("s-th".to_string(), "f-th".to_string()),
-                    RecvTargetFd {
-                        fd: raw_fd,
-                        path: tmp_path.display().to_string(),
-                    },
-                );
-            }
-
-            // 不解构 Fd 写盘，仅驱动 handle_file_upload 创建的
-            // progress/result 通道，模拟上游写盘行为
-            let save_dir = format!("{}/handysend-throttle/", std::env::temp_dir().display());
-            let event_tx = state.lock().unwrap().event_tx.clone();
-            handle_file_upload(
-                &state, "s-th", "f-th", "th.bin", 3_200_000, &save_dir, &event_tx,
+            const CHUNK_SIZE: usize = 16 * 1024;
+            const MSG_COUNT: usize = 200;
+            let total = (CHUNK_SIZE * MSG_COUNT) as u64;
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-th",
+                "f-th",
+                total,
+                PendingFileUploadMeta::default(),
+                true,
             )
             .await;
-
-            let target = target_rx.await.expect("应收到 FileUploadTarget");
-            let localsend::http::server::common::save::FileUploadTarget::Fd {
-                fd,
-                result_tx,
-                progress_tx,
-                ..
-            } = target
-            else {
-                panic!("应为 Fd 变体");
-            };
-            // 测试不再写盘：回收 fd（包装进 File 即关闭）并清理临时文件
-            let _ = unsafe { std::fs::File::from_raw_fd(fd) };
-            let _ = std::fs::remove_file(&tmp_path);
-            let progress_tx = progress_tx.expect("应携带进度通道");
-
-            // 高频进度消息（send().await 保证全部送达消费端）
-            const MSG_COUNT: u64 = 200;
-            for i in 1..=MSG_COUNT {
-                let bytes = i * 16 * 1024;
-                progress_tx.send(bytes).await.expect("进度消息应被消费");
+            let content = vec![0x5Au8; total as usize];
+            for chunk in content.chunks(CHUNK_SIZE) {
+                binary_tx
+                    .send(Bytes::copy_from_slice(chunk))
+                    .await
+                    .expect("分块应被接收任务消费");
             }
-            drop(progress_tx);
-            result_tx.send(Ok(())).expect("应报告写盘成功");
-
-            // 收集事件直到 100% 完成事件到达
-            let mut intermediate = 0usize;
-            let mut completion = false;
-            while let Some(ev) = event_rx.recv().await {
-                if let BridgeEvent::UploadProgress { progress, .. } = ev {
-                    if progress >= 1.0 {
-                        completion = true;
-                        break;
-                    } else {
-                        intermediate += 1;
-                    }
-                }
-            }
-            assert!(completion, "100% 完成事件必须不受节流限制、及时送达");
-            assert!(
-                intermediate * 10 < MSG_COUNT as usize,
-                "高频进度消息下推送的中间进度事件应远小于消息数，实际 {intermediate}/{MSG_COUNT}"
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let progresses = drain_progress(&mut event_rx);
+            assert_eq!(
+                progresses.last().copied(),
+                Some(1.0),
+                "100% 完成事件应在结果回传前送达且为最后一个进度: {progresses:?}"
             );
+            let intermediate = progresses.iter().filter(|p| **p < 1.0).count();
+            assert!(intermediate >= 1, "首条中间进度应送达: {progresses:?}");
+            assert!(
+                intermediate * 10 < MSG_COUNT,
+                "高频分块下推送的中间进度事件应远小于分块数，实际 {intermediate}/{MSG_COUNT}"
+            );
+            assert_eq!(std::fs::read(&final_path).unwrap(), content);
+            assert!(!temp_path.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_commits_with_matching_checksum() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("commit");
+            let final_path = dir.join("照片.txt");
+            let temp_path = register_path_target(&state, "s-ok", "f-ok", &final_path);
+            let content = b"hello stream upload".to_vec();
+            let sha = hex::encode(Sha256::digest(&content)).to_uppercase();
+            let meta = PendingFileUploadMeta {
+                sha256: Some(sha),
+                ..Default::default()
+            };
+            let (binary_tx, result_rx) =
+                start_stream_upload(&state, "s-ok", "f-ok", content.len() as u64, meta, true).await;
+            for chunk in content.chunks(5) {
+                binary_tx
+                    .send(Bytes::copy_from_slice(chunk))
+                    .await
+                    .expect("分块应被消费");
+            }
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let progresses = drain_progress(&mut event_rx);
+            assert_eq!(progresses.last().copied(), Some(1.0));
+            assert!(progresses.iter().all(|p| *p <= 1.0));
+            assert!(progresses.windows(2).all(|w| w[1] >= w[0]));
+            assert_eq!(std::fs::read(&final_path).unwrap(), content);
+            assert!(!temp_path.exists());
+            assert!(!dir
+                .join(crate::bridge::temp_workspace::TEMP_DIR_NAME)
+                .exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_hash_mismatch_does_not_commit() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("hash-mismatch");
+            let final_path = dir.join("bad.bin");
+            let temp_path = register_path_target(&state, "s-bad", "f-bad", &final_path);
+            let content = b"content".to_vec();
+            let meta = PendingFileUploadMeta {
+                sha256: Some("deadbeef".to_string()),
+                ..Default::default()
+            };
+            let (binary_tx, result_rx) =
+                start_stream_upload(&state, "s-bad", "f-bad", content.len() as u64, meta, true)
+                    .await;
+            binary_tx
+                .send(Bytes::copy_from_slice(&content))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            // 校验不匹配回 Ok，让上游按自身哈希判定 422/重试
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let progresses = drain_progress(&mut event_rx);
+            assert!(
+                progresses.iter().all(|p| *p < 1.0),
+                "校验不匹配不得上报 100%: {progresses:?}"
+            );
+            assert!(!final_path.exists(), "校验不匹配不得提交最终文件");
+            assert_eq!(std::fs::read(&temp_path).unwrap(), content);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_skips_hash_when_verification_disabled() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("hash-off");
+            let final_path = dir.join("off.bin");
+            register_path_target(&state, "s-off", "f-off", &final_path);
+            let content = b"unchecked".to_vec();
+            let meta = PendingFileUploadMeta {
+                sha256: Some("not-a-real-hash".to_string()),
+                ..Default::default()
+            };
+            let (binary_tx, result_rx) =
+                start_stream_upload(&state, "s-off", "f-off", content.len() as u64, meta, false)
+                    .await;
+            binary_tx
+                .send(Bytes::copy_from_slice(&content))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            assert_eq!(drain_progress(&mut event_rx).last().copied(), Some(1.0));
+            assert_eq!(std::fs::read(&final_path).unwrap(), content);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_empty_file_commits_with_empty_hash() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("empty");
+            let final_path = dir.join("empty.bin");
+            let temp_path = register_path_target(&state, "s-empty", "f-empty", &final_path);
+            let meta = PendingFileUploadMeta {
+                sha256: Some(hex::encode(Sha256::digest(b""))),
+                ..Default::default()
+            };
+            let (binary_tx, result_rx) =
+                start_stream_upload(&state, "s-empty", "f-empty", 0, meta, true).await;
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let progresses = drain_progress(&mut event_rx);
+            assert_eq!(progresses, vec![1.0], "空文件只应发送终值 100%");
+            assert!(final_path.exists());
+            assert_eq!(std::fs::metadata(&final_path).unwrap().len(), 0);
+            assert!(!temp_path.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_rejects_short_and_excess_length() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            // 字节不足：流关闭时未写满应失败，不提交
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir_short = test_dir("short");
+            let final_short = dir_short.join("short.bin");
+            let temp_short = register_path_target(&state, "s-short", "f-short", &final_short);
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-short",
+                "f-short",
+                10,
+                PendingFileUploadMeta::default(),
+                true,
+            )
+            .await;
+            binary_tx
+                .send(Bytes::from_static(b"12345"))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert!(result_rx.await.unwrap().is_err());
+            assert!(!final_short.exists());
+            assert!(temp_short.exists());
+            assert!(drain_progress(&mut event_rx).iter().all(|p| *p < 1.0));
+            let _ = std::fs::remove_dir_all(&dir_short);
+
+            // 字节超出声明大小：立即失败，不提交
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir_excess = test_dir("excess");
+            let final_excess = dir_excess.join("excess.bin");
+            register_path_target(&state, "s-excess", "f-excess", &final_excess);
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-excess",
+                "f-excess",
+                4,
+                PendingFileUploadMeta::default(),
+                true,
+            )
+            .await;
+            binary_tx
+                .send(Bytes::from_static(b"123"))
+                .await
+                .expect("首块应被消费");
+            binary_tx
+                .send(Bytes::from_static(b"45"))
+                .await
+                .expect("超长块应被消费以触发长度检查");
+            drop(binary_tx);
+            assert!(result_rx.await.unwrap().is_err());
+            assert!(!final_excess.exists());
+            assert!(drain_progress(&mut event_rx).iter().all(|p| *p < 1.0));
+            let _ = std::fs::remove_dir_all(&dir_excess);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_rename_failure_reports_error() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("rename-fail");
+            let final_path = dir.join("target.bin");
+            // 最终路径被目录占用：rename 必然失败
+            std::fs::create_dir(&final_path).unwrap();
+            let temp_path = register_path_target(&state, "s-ren", "f-ren", &final_path);
+            let content = b"rename failure payload".to_vec();
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-ren",
+                "f-ren",
+                content.len() as u64,
+                PendingFileUploadMeta::default(),
+                true,
+            )
+            .await;
+            binary_tx
+                .send(Bytes::copy_from_slice(&content))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert!(result_rx.await.unwrap().is_err(), "提交失败应回 Err");
+            assert!(drain_progress(&mut event_rx).iter().all(|p| *p < 1.0));
+            assert!(final_path.is_dir(), "最终路径原目录不应被改动");
+            assert_eq!(std::fs::read(&temp_path).unwrap(), content);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_truncates_pre_existing_longer_target() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("set-len");
+            let final_path = dir.join("target.bin");
+            let temp_path = crate::bridge::temp_workspace::temp_path_for(
+                &final_path,
+                crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+            );
+            std::fs::create_dir_all(temp_path.parent().unwrap()).unwrap();
+            // 预写比上传内容更长的临时文件，以 fd >= 0 非截断打开并移交写句柄
+            std::fs::write(&temp_path, vec![0xAAu8; 100]).unwrap();
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&temp_path)
+                .unwrap();
+            let raw_fd = std::os::fd::IntoRawFd::into_raw_fd(file);
+            register_recv_file_fd(
+                &state,
+                "s-len",
+                "f-len",
+                raw_fd,
+                final_path.to_str().unwrap(),
+            )
+            .unwrap();
+            let content = b"hello".to_vec();
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-len",
+                "f-len",
+                content.len() as u64,
+                PendingFileUploadMeta::default(),
+                true,
+            )
+            .await;
+            binary_tx
+                .send(Bytes::copy_from_slice(&content))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let saved = std::fs::read(&final_path).unwrap();
+            assert_eq!(saved, content, "超出写入长度的旧内容应被截断");
+            assert_eq!(std::fs::metadata(&final_path).unwrap().len(), 5);
+            assert!(!temp_path.exists());
+            assert_eq!(drain_progress(&mut event_rx).last().copied(), Some(1.0));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_applies_metadata_timestamps() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("timestamps");
+            let final_path = dir.join("times.bin");
+            register_path_target(&state, "s-time", "f-time", &final_path);
+            let modified = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+            let accessed = UNIX_EPOCH + Duration::from_secs(1_650_000_000);
+            let meta = PendingFileUploadMeta {
+                sha256: None,
+                modified: Some(modified),
+                accessed: Some(accessed),
+            };
+            let content = b"timestamps".to_vec();
+            let (binary_tx, result_rx) =
+                start_stream_upload(&state, "s-time", "f-time", content.len() as u64, meta, true)
+                    .await;
+            binary_tx
+                .send(Bytes::copy_from_slice(&content))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert_eq!(result_rx.await.unwrap(), Ok(()));
+            let metadata = std::fs::metadata(&final_path).unwrap();
+            assert!(
+                time_diff(metadata.modified().unwrap(), modified) <= Duration::from_secs(1),
+                "修改时间应保留"
+            );
+            assert!(
+                time_diff(metadata.accessed().unwrap(), accessed) <= Duration::from_secs(1),
+                "访问时间应保留"
+            );
+            assert_eq!(std::fs::read(&final_path).unwrap(), content);
+            assert_eq!(drain_progress(&mut event_rx).last().copied(), Some(1.0));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_write_failure_reports_error() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("write-fail");
+            let final_path = dir.join("ro.bin");
+            let temp_path = crate::bridge::temp_workspace::temp_path_for(
+                &final_path,
+                crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+            );
+            std::fs::create_dir_all(temp_path.parent().unwrap()).unwrap();
+            std::fs::write(&temp_path, b"").unwrap();
+            // 只读句柄写入必然失败：应回 Err 且不提交
+            let ro_file = std::fs::File::open(&temp_path).unwrap();
+            let raw_fd = std::os::fd::IntoRawFd::into_raw_fd(ro_file);
+            register_recv_file_fd(&state, "s-ro", "f-ro", raw_fd, final_path.to_str().unwrap())
+                .unwrap();
+            let (binary_tx, result_rx) = start_stream_upload(
+                &state,
+                "s-ro",
+                "f-ro",
+                4,
+                PendingFileUploadMeta::default(),
+                true,
+            )
+            .await;
+            binary_tx
+                .send(Bytes::from_static(b"data"))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            assert!(result_rx.await.unwrap().is_err());
+            assert!(!final_path.exists());
+            assert!(temp_path.exists());
+            assert!(drain_progress(&mut event_rx).iter().all(|p| *p < 1.0));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_stream_upload_upstream_abandoned_skips_commit() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, mut event_rx) = new_state_with_event_tx();
+            let dir = test_dir("abandon");
+            let final_path = dir.join("abandon.bin");
+            let temp_path = register_path_target(&state, "s-ab", "f-ab", &final_path);
+            let target_rx =
+                insert_pending_upload(&state, "s-ab", "f-ab", PendingFileUploadMeta::default());
+            let event_tx = lock(&state).event_tx.clone();
+            handle_file_upload(&state, "s-ab", "f-ab", 4, &event_tx, true).await;
+            let FileUploadTarget::Stream {
+                binary_tx,
+                result_rx,
+            } = target_rx.await.expect("应收到 Stream 目标")
+            else {
+                panic!("应返回 Stream 目标");
+            };
+            // 模拟上游请求被丢弃/取消：提前关闭结果接收端
+            drop(result_rx);
+            binary_tx
+                .send(Bytes::from_static(b"data"))
+                .await
+                .expect("分块应被消费");
+            drop(binary_tx);
+            // 等待写任务完成写盘与提交前检查（应在提交前发现结果接收端已关闭）
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(!final_path.exists(), "上游已放弃时不得提交最终文件");
+            assert_eq!(std::fs::read(&temp_path).unwrap(), b"data");
+            assert!(drain_progress(&mut event_rx).iter().all(|p| *p < 1.0));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_handle_file_upload_missing_target_and_open_failure() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            // 无注册目标：pending 目标被丢弃，上游无应答
+            let (state, _event_rx) = new_state_with_event_tx();
+            let target_rx =
+                insert_pending_upload(&state, "s-nofd", "f-nofd", PendingFileUploadMeta::default());
+            let event_tx = lock(&state).event_tx.clone();
+            handle_file_upload(&state, "s-nofd", "f-nofd", 100, &event_tx, true).await;
+            assert!(target_rx.await.is_err(), "无注册目标时不应应答上传目标");
+            assert!(lock(&state).pending_file_uploads.is_empty());
+
+            // 打开预创建临时文件失败（父目录不存在）：同样丢弃待处理目标
+            let (state, _event_rx) = new_state_with_event_tx();
+            let dir = test_dir("open-fail");
+            let final_path = dir.join("missing").join("target.bin");
+            register_recv_file_fd(&state, "s-open", "f-open", -1, final_path.to_str().unwrap())
+                .unwrap();
+            let target_rx =
+                insert_pending_upload(&state, "s-open", "f-open", PendingFileUploadMeta::default());
+            let event_tx = lock(&state).event_tx.clone();
+            handle_file_upload(&state, "s-open", "f-open", 100, &event_tx, true).await;
+            assert!(
+                target_rx.await.is_err(),
+                "打开临时文件失败时不应应答上传目标"
+            );
+            assert!(!final_path.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn test_handle_file_upload_closes_fd_when_upstream_gone() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (state, _event_rx) = new_state_with_event_tx();
+            let dir = test_dir("target-drop");
+            let final_path = dir.join("target.bin");
+            let temp_path = crate::bridge::temp_workspace::temp_path_for(
+                &final_path,
+                crate::bridge::temp_workspace::TEMP_SUBDIR_LOCAL_SEND,
+            );
+            std::fs::create_dir_all(temp_path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(&temp_path).unwrap();
+            let raw_fd = std::os::fd::IntoRawFd::into_raw_fd(file);
+            register_recv_file_fd(
+                &state,
+                "s-drop",
+                "f-drop",
+                raw_fd,
+                final_path.to_str().unwrap(),
+            )
+            .unwrap();
+            let (target_tx, target_rx) = oneshot::channel::<FileUploadTarget>();
+            lock(&state).pending_file_uploads.insert(
+                ("s-drop".to_string(), "f-drop".to_string()),
+                PendingFileUpload {
+                    tx: target_tx,
+                    meta: PendingFileUploadMeta::default(),
+                },
+            );
+            drop(target_rx);
+            let event_tx = lock(&state).event_tx.clone();
+            handle_file_upload(&state, "s-drop", "f-drop", 10, &event_tx, true).await;
+            let probe = unsafe { libc::fcntl(raw_fd, libc::F_GETFD) };
+            assert_eq!(probe, -1, "上游已放弃目标时应收敛并关闭移交的 fd，避免泄漏");
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::EBADF)
+            );
+            assert!(!final_path.exists());
+            assert!(lock(&state).pending_file_uploads.is_empty());
+            assert!(lock(&state).recv_target_fds.is_empty());
+            let _ = std::fs::remove_dir_all(&dir);
         });
     }
 
@@ -1312,31 +1879,17 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "ohos")))]
     fn test_handle_file_upload_without_registered_fd_fails() {
-        // 未预注册直写 fd 的文件上传应按失败处理：target_tx 被丢弃、无 Path 落盘回退
+        // 未预注册接收目标的文件上传应按失败处理：target_tx 被丢弃、无落盘回退
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let (state, _event_rx) = new_state_with_event_tx();
-            let (target_tx, mut target_rx) = oneshot::channel();
-            {
-                let mut s = state.lock().unwrap();
-                s.pending_file_uploads
-                    .insert(("s-nofd".to_string(), "f-nofd".to_string()), target_tx);
-            }
+            let target_rx =
+                insert_pending_upload(&state, "s-nofd", "f-nofd", PendingFileUploadMeta::default());
             let event_tx = state.lock().unwrap().event_tx.clone();
-            handle_file_upload(
-                &state,
-                "s-nofd",
-                "f-nofd",
-                "x.bin",
-                100,
-                "/tmp/unused/",
-                &event_tx,
-            )
-            .await;
-            // 未注册 fd：target_tx 应被丢弃（无 Path/Fd 应答），上传方收 RecvError
-            let result = target_rx.try_recv();
+            handle_file_upload(&state, "s-nofd", "f-nofd", 100, &event_tx, true).await;
+            // 未注册目标：target_tx 应被丢弃（无 Stream 应答），上传方收 RecvError
+            let result = target_rx.await;
             assert!(result.is_err(), "应无 FileUploadTarget 应答（失败路径）");
         });
     }

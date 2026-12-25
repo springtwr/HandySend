@@ -534,7 +534,8 @@ mod tests {
         );
     }
 
-    /// 非 JSON / 空对象 / 非字符串原因：一律判为失败，不 panic。
+    /// 非 JSON / 空对象 / 缺失或非法 type：判为失败；reason 缺失或非字符串
+    /// 按空串处理（成功类型仍为 Ok），不 panic。
     #[test]
     fn classify_status_malformed_payloads() {
         assert_eq!(classify_status(""), StatusKind::Other);

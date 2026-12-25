@@ -58,6 +58,7 @@ import {
   createSession,
   finish,
   getSession,
+  markPeerAccepted,
   querySessions,
   replaceTerminalSessionsForPeer,
   setStageProgress,
@@ -110,8 +111,14 @@ let activeUnifiedId: string | undefined = undefined;
 /** 本会话是否已终结（终态或已被注册表回收）：阻止迟到的终态信号重建幽灵会话 */
 let sessionClosed: boolean = false;
 /**
- * 发送发起中标志：覆盖「点击设备 → 注册表会话创建」之间的短空窗，
- * 仅用于发送页「设备忙」判定；会话创建或发起失败/结束时清除。
+ * 动态照片预处理进行中标志：预处理发生在统一会话创建之前，
+ * 纳入 isMtaSendSessionActive 使发送页忙判定与 TLS 重置忙守卫覆盖该窗口；
+ * 不复用 sendStarting（后者受 sendGeneration 与终态收尾管理）。
+ */
+let sendPreparing: boolean = false;
+/**
+ * 发送发起中标志：覆盖「预处理完成 → 注册表会话创建」之间的短空窗
+ * （预处理阶段由 sendPreparing 覆盖）；会话创建或发起失败/结束时清除。
  * 与收发互斥计数无关——取消后服务释放资源期间不得据此判忙。
  */
 let sendStarting: boolean = false;
@@ -121,6 +128,10 @@ let sendGeneration: number = 0;
 let teardownTimer: number = -1;
 /** 待触发的资源回收所属代次（-1 表示未安排） */
 let teardownGeneration: number = -1;
+/** 已暂停接收服务、尚未归还收发互斥记账的代次集合（保证每代次只归还一次） */
+let pendingSendGenerations: Set<number> = new Set<number>();
+/** 异常分支已主动销毁服务的代次（其迟到 sessionEnd 回调不再重复收尾） */
+let manuallyDestroyedGeneration: number = -1;
 
 // 会话结束后释放服务资源的延迟（毫秒）：先让链路资源收尾完成，再停止日志轮询与原生事件订阅
 const SEND_TEARDOWN_DELAY_MS: number = 5000;
@@ -609,6 +620,10 @@ function handleSendState(eventGeneration: number, request: MtaSendRequest | unde
   }
   updateMtaSendProgress(unifiedId, state.progress.sentBytes, state.progress.totalBytes,
     mtaSendStageLabel(state.stage));
+  // 阶段进入实际传输即视为对端已确认：展示状态立即从待确认切为传输中（不等首个字节）
+  if (state.stage === MtaSenderStage.TRANSFERRING) {
+    markPeerAccepted(unifiedId);
+  }
 }
 
 // ── 发送服务生命周期 ──
@@ -618,21 +633,33 @@ function handleSendState(eventGeneration: number, request: MtaSendRequest | unde
  * 决策由纯函数 `decideMtaSendInstanceEnd` 给出，两个动作可各自被独立验证。
  */
 function onSendSessionEnd(instanceGeneration: number): void {
+  if (instanceGeneration === manuallyDestroyedGeneration) {
+    return;
+  }
   let plan = decideMtaSendInstanceEnd(instanceGeneration, sendGeneration);
   if (plan.resumeReceiveAccounting) {
-    resumeMtaReceiveAfterSend().catch((e: Object): void => {
-      logger.warn('恢复 MTA 接收服务异常：' + String(e));
-    });
+    settleSendReceiveAccounting(instanceGeneration);
   }
-  // 发送结束（成功/失败/取消）：按页面可见性期望显式恢复互传发现扫描。
-  // 该恢复不依赖页面可见性事件回调，避免发送后扫描长期停摆导致列表随剔除清空。
-  resumeMtaDiscoveryAfterSend();
   if (plan.scheduleTeardown) {
+    // 发送结束（成功/失败/取消）：按页面可见性期望显式恢复互传发现扫描。
+    // 该恢复不依赖页面可见性事件回调，避免发送后扫描长期停摆导致列表随剔除清空。
+    resumeMtaDiscoveryAfterSend();
     // 当前代次会话结束：清除发起中标志（会话未创建即结束等兜底路径）
     sendStarting = false;
     clearPendingSendDraft();
     scheduleTeardown(instanceGeneration);
   }
+}
+
+/** 归还某代次的接收服务记账；同一代次只归还一次，返回是否本次完成归还。 */
+function settleSendReceiveAccounting(generation: number): boolean {
+  if (!pendingSendGenerations.delete(generation)) {
+    return false;
+  }
+  resumeMtaReceiveAfterSend().catch((e: Object): void => {
+    logger.warn('恢复 MTA 接收服务异常：' + String(e));
+  });
+  return true;
 }
 
 /** 释放当前发送服务（幂等）：取消挂起的释放并停止日志轮询/原生事件订阅。 */
@@ -674,72 +701,111 @@ function cancelTeardown(): void {
  * 新建发送服务并绑定事件与终态监听 → 停发现扫描并暂停接收服务（收发互斥）→ 开始发送。
  */
 export async function startMtaSend(params: MtaSendRequest, context: common.Context): Promise<void> {
-  // 动态照片先按目标格式生成单文件；失败时保留原条目，不阻断发送。
-  await prepareLivePhotos(params, context);
   let hasContent: boolean = params.isTextSend ? params.textContent.length > 0 : params.fileUris.length > 0;
   if (!hasContent) {
     return;
   }
-  let clickedMs = getMtaSendClickedMs();
-  let startMs = Date.now();
-  lastSendRequest = params;
-  sendContext = context;
-  // 任务刚发起立即写占位草稿：此时 MTA 还在握手，统一会话尚未创建；
-  // 强杀后恢复为已取消，避免“刚开始”窗口任务丢失。
-  clearPendingSendDraft();
-  pendingSendDraftId = 'mta-send-pending-' + Date.now().toString();
-  savePreparedOutboundDraft(pendingSendDraftId, MTA_SEND_KEY,
-    buildPeer(params.targetAlias, params.deviceType, params.deviceModel, params.badgeText,
-      params.brandId, params.bleAddress, params.senderIdHex),
-    buildMtaSendDescriptors(params), capabilities(), params.isTextSend);
-  activeUnifiedId = undefined;
-  sessionClosed = false;
-  // 发起中标志：覆盖「点击→注册表会话创建」的短空窗，供发送页「设备忙」判定
+  if (isMtaSendSessionActive()) {
+    logger.debug('已有进行中的 MTA 发送或正在预处理，忽略重复发起');
+    return;
+  }
+  let clickedMs: number = 0;
+  let startMs: number = 0;
+  // 记录发起前的模块状态：草稿准备失败时恢复，避免留下半提交状态
+  let previousLastRequest: MtaSendRequest | undefined = lastSendRequest;
+  let previousContext: common.Context | undefined = sendContext;
+  let previousActiveUnifiedId: string | undefined = activeUnifiedId;
+  let previousSessionClosed: boolean = sessionClosed;
+  // 动态照片预处理可能耗时数秒：先登记准备中，再执行预处理；
+  // 异常时负责清掉标志并恢复发起前状态，避免发送页/证书重置长期判忙。
+  sendPreparing = true;
+  try {
+    // 动态照片先按目标格式生成单文件；失败时保留原条目，不阻断发送。
+    await prepareLivePhotos(params, context);
+    clickedMs = getMtaSendClickedMs();
+    startMs = Date.now();
+    lastSendRequest = params;
+    sendContext = context;
+    // 任务刚发起立即写占位草稿：此时 MTA 还在握手，统一会话尚未创建；
+    // 强杀后恢复为已取消，避免“刚开始”窗口任务丢失。
+    clearPendingSendDraft();
+    pendingSendDraftId = 'mta-send-pending-' + Date.now().toString();
+    savePreparedOutboundDraft(pendingSendDraftId, MTA_SEND_KEY,
+      buildPeer(params.targetAlias, params.deviceType, params.deviceModel, params.badgeText,
+        params.brandId, params.bleAddress, params.senderIdHex),
+      buildMtaSendDescriptors(params), capabilities(), params.isTextSend);
+    activeUnifiedId = undefined;
+    sessionClosed = false;
+  } catch (e) {
+    sendPreparing = false;
+    clearPendingSendDraft();
+    lastSendRequest = previousLastRequest;
+    sendContext = previousContext;
+    activeUnifiedId = previousActiveUnifiedId;
+    sessionClosed = previousSessionClosed;
+    throw new Error(String(e));
+  }
+  // 预处理完成：同一同步段交接给发起中标志，覆盖到统一会话创建前，无空窗。
+  sendPreparing = false;
   sendStarting = true;
   // 代次守卫：先递增代次，使上一实例的迟到事件在释放前即被过滤
   sendGeneration++;
   let generation = sendGeneration;
-  // 释放上一轮发送服务（同时取消其挂起的资源回收），避免叠加多个服务实例
-  destroySendService();
-  let service = new MtaSendService();
-  sendService = service;
-  // 本次发送专用事件处理器：捕获本次代次与请求，状态事件入口据此过滤并创建会话；
-  // 不再复用模块级共享处理器（那是迟到事件污染当前发送的结构性原因）
-  let handlers = new MtaSendEventHandlers();
-  handlers.onStateChange = (state: SenderState): void => {
-    handleSendState(generation, params, state);
-  };
-  service.setEventHandlers(handlers);
-  service.setSessionEndListener((): void => {
-    onSendSessionEnd(generation);
-  });
-  service.init(context);
-  // 建链耗时口径：注入用户点击时刻，使服务侧可输出「点击→各阶段」耗时
-  service.setUserClickMs(clickedMs);
-  // 收发互斥解耦：暂停发现扫描并立即发起接收服务暂停，取回「接收对外服务已释放」凭据；
-  // 不在此等待其结算——发送侧与对端无关的本地准备（建组/起本地服务器）与其并行推进，
-  // 仅在启动发送伴随外设前等待该凭据；凭据失败时回退为「按已释放处理」，不阻断发送。
-  // 发现扫描用「发送暂停」语义：只临时挂起、不抹除可见性期望，发送结束后按期望恢复。
-  pauseMtaDiscoveryForSend();
-  let receiveRelease = suspendMtaReceiveForSend().catch((e: Object): void => {
-    logger.warn('暂停 MTA 接收服务失败，按已释放处理：' + String(e));
-  });
-  service.setPeripheralReleaseGate(receiveRelease);
-  if (clickedMs > 0) {
-    logger.debug(`点击设备→开始发送耗时=${startMs - clickedMs}ms（含暂停发现扫描；接收服务暂停并行推进）`);
-  }
-  let files = buildSendFiles(params);
-  let text = params.isTextSend ? params.textContent : '';
-  let device = mtaDeviceFromParams(params);
+  manuallyDestroyedGeneration = -1;
   try {
+    // 释放上一轮发送服务（同时取消其挂起的资源回收），避免叠加多个服务实例
+    destroySendService();
+    let service = new MtaSendService();
+    sendService = service;
+    // 本次发送专用事件处理器：捕获本次代次与请求，状态事件入口据此过滤并创建会话；
+    // 不再复用模块级共享处理器（那是迟到事件污染当前发送的结构性原因）
+    let handlers = new MtaSendEventHandlers();
+    handlers.onStateChange = (state: SenderState): void => {
+      handleSendState(generation, params, state);
+    };
+    service.setEventHandlers(handlers);
+    service.setSessionEndListener((): void => {
+      onSendSessionEnd(generation);
+    });
+    service.init(context);
+    // 建链耗时口径：注入用户点击时刻，使服务侧可输出「点击→各阶段」耗时
+    service.setUserClickMs(clickedMs);
+    let files = buildSendFiles(params);
+    let text = params.isTextSend ? params.textContent : '';
+    let device = mtaDeviceFromParams(params);
+    // 收发互斥解耦：暂停发现扫描并立即发起接收服务暂停，取回「接收对外服务已释放」凭据；
+    // 不在此等待其结算——发送侧与对端无关的本地准备（建组/起本地服务器）与其并行推进，
+    // 仅在启动发送伴随外设前等待该凭据；凭据失败时回退为「按已释放处理」，不阻断发送。
+    // 发现扫描用「发送暂停」语义：只临时挂起、不抹除可见性期望，发送结束后按期望恢复。
+    pauseMtaDiscoveryForSend();
+    pendingSendGenerations.add(generation);
+    let receiveRelease = suspendMtaReceiveForSend().catch((e: Object): void => {
+      logger.warn('暂停 MTA 接收服务失败，按已释放处理：' + String(e));
+    });
+    service.setPeripheralReleaseGate(receiveRelease);
+    if (clickedMs > 0) {
+      logger.debug(`点击设备→开始发送耗时=${startMs - clickedMs}ms（含暂停发现扫描；接收服务暂停并行推进）`);
+    }
     await service.sendToDevice(device, files, text);
   } catch (e) {
-    // 发送启动异常时同样按可见性期望恢复发现：恢复失败不得阻断发送结果上报
-    if (generation === sendGeneration) {
-      sendStarting = false;
+    // 发送启动异常时按当前代次收尾：先销毁服务并抑制其迟到终态，
+    // 再归还互斥记账、恢复发现并清理占位草稿与发起中标志
+    let isCurrent: boolean = generation === sendGeneration;
+    if (isCurrent) {
+      manuallyDestroyedGeneration = generation;
+      try {
+        destroySendService();
+      } catch (destroyError) {
+        logger.warn('发送启动异常时销毁服务失败：' + String(destroyError));
+      } finally {
+        settleSendReceiveAccounting(generation);
+        resumeMtaDiscoveryAfterSend();
+        clearPendingSendDraft();
+        sendStarting = false;
+      }
+    } else {
+      settleSendReceiveAccounting(generation);
     }
-    resumeMtaDiscoveryAfterSend();
-    clearPendingSendDraft();
     throw new Error(String(e));
   }
   if (generation === sendGeneration) {
@@ -771,13 +837,13 @@ function retryLastSend(): void {
 }
 
 /**
- * 是否存在进行中的 MTA 发送（发送页「设备忙」判定）。
- * 以注册表活跃会话为唯一事实源：会话一旦进入终态（含用户取消）即视为空闲，
+ * 是否存在进行中的 MTA 发送（发送页「设备忙」、TLS 重置忙守卫与暂存缓存清理判定共用）。
+ * 覆盖动态照片预处理、发送发起中与注册表活跃会话三个窗口：预处理阶段由 sendPreparing 登记，
+ * 发起阶段由 sendStarting 登记；会话一旦进入终态（含用户取消）即视为空闲，
  * 不等待服务侧资源释放（取消通知等待最长可达数秒，据此判忙会把取消后的点击误拦）。
- * 发起中标志仅覆盖「点击→注册表会话创建」之间的短空窗。
  */
 export function isMtaSendSessionActive(): boolean {
-  if (sendStarting) {
+  if (sendPreparing || sendStarting) {
     return true;
   }
   let filter: SessionFilter = { protocolKey: MTA_SEND_KEY };

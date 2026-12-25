@@ -12,7 +12,15 @@
  */
 
 import { DesignTokens } from '../common/DesignTokens';
+import { emptyStateLinkFontSize } from '../common/Typography';
+import { currentTypographyTier } from '../common/TypographyStore';
 import { EmptyStateLink } from '../model/Types';
+import { getStringSync, resolveTextSync } from '../utils/ResourceUtil';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct EmptyState {
@@ -20,7 +28,7 @@ export struct EmptyState {
   @Require @Param mainText: ResourceStr
   /** 副提示文案（可缺省，缺省时不渲染副提示） */
   @Param hintText: ResourceStr | undefined = undefined
-  /** 副提示语义色（可缺省，缺省取三级文字色） */
+  /** 副提示语义色（可缺省，缺省取二级文字色） */
   @Param hintColor: ResourceColor | undefined = undefined
   /** 操作入口文案（可缺省，缺省时不渲染操作入口） */
   @Param actionText: ResourceStr | undefined = undefined
@@ -40,58 +48,130 @@ export struct EmptyState {
   @Param useCard: boolean = false
   /** 是否占满可用高度并垂直居中（整页空态开启） */
   @Param fillHeight: boolean = false
+  /** 焦点重定位目标 id：传入时标题节点可获焦并汇总主副提示文本 */
+  @Param focusId: string = ''
 
   /** 地址列表（缺省时为空数组，便于渲染条件判断）。 */
   private linkItems(): Array<EmptyStateLink> {
     return this.links ?? [];
   }
 
+  /**
+   * 链接区标签与地址字号：手机档较常规辅助字号小 1fp，避免长地址末尾折行。
+   * 响应链：模板读取 DesignTokens.regularFont.bodyS 建立 token 依赖；跨档时 TypographyStore 先更新
+   * appliedTier 再 apply 字号 token，三档 bodyS 取值互异会触发重建，重建时重新读取当前档位。
+   * 若后续相邻档 bodyS 同值或调整刷新机制，需改为响应式档位来源，避免本方法不重算。
+   */
+  private linkTextFontSize(): number {
+    return emptyStateLinkFontSize(DesignTokens.regularFont.bodyS, currentTypographyTier());
+  }
+
+  /** 标题节点朗读文本：需要承接焦点时合并主副提示，避免只读出半句。 */
+  private titleAnnouncement(): string {
+    let main: string = resolveTextSync(this.getUIContext(), this.mainText);
+    if (this.focusId.length === 0 || this.hintText === undefined) {
+      return main;
+    }
+    let hint: string = resolveTextSync(this.getUIContext(), this.hintText);
+    if (hint.length === 0) {
+      return main;
+    }
+    let separator: string = resolveTextSync(this.getUIContext(), $r('app.string.a11y_sentence_separator'));
+    return main + separator + hint;
+  }
+
+  /** 地址链接朗读文本：合并说明名与完整地址，分隔符取统一句子分隔资源。 */
+  private linkAccessibilityText(link: EmptyStateLink): string {
+    let label: string = resolveTextSync(this.getUIContext(), link.label);
+    if (label.length === 0) {
+      return link.url;
+    }
+    let separator: string = resolveTextSync(this.getUIContext(), $r('app.string.a11y_sentence_separator'));
+    return label + separator + link.url;
+  }
+
+  /** 操作入口按钮的无障碍名称：解析 ResourceStr 为字符串以适配 accessibilityText 重载。 */
+  private actionLabel(): string {
+    let text: ResourceStr | undefined = this.actionText;
+    if (text === undefined) {
+      return '';
+    }
+    if (typeof text === 'string') {
+      return text;
+    }
+    return getStringSync(this.getUIContext(), text);
+  }
+
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     // 外层只负责占位与居中：卡片装饰落在内层，避免 fillHeight 开启时卡片被拉伸成整页高的面板
     Column() {
       Column({ space: DesignTokens.space.tiny }) {
-        Text(this.mainText)
-          .fontSize(DesignTokens.font.bodyM)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .textAlign(TextAlign.Center)
-
-        if (this.hintText !== undefined) {
-          Text(this.hintText)
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor(this.hintColor ?? $r('app.color.text_tertiary'))
+        if (this.focusId.length > 0) {
+          Text(this.mainText)
+            .fontSize(DesignTokens.regularFont.subtitleM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .accessibilityGroup(true)
+            .accessibilityText(this.titleAnnouncement())
+            .accessibilityLevel('yes')
+            .focusable(true)
+            .focusBox(a11yFocusBoxStyle())
+            .id(this.focusId)
+        } else {
+          Text(this.mainText)
+            .fontSize(DesignTokens.regularFont.subtitleM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
             .width('100%')
             .textAlign(TextAlign.Center)
         }
 
+        if (this.hintText !== undefined) {
+          Text(this.hintText)
+            .fontSize(DesignTokens.regularFont.bodyS)
+            .fontColor(this.hintColor ?? $r('app.color.text_secondary'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .accessibilityLevel(this.focusId.length > 0 ? 'no' : 'auto')
+        }
+
         // 可选操作入口：浅蓝底胶囊 + 蓝色图标文字，与页面内的次级按钮同款；
-        // 视觉高度 32vp，响应区纵向扩展到 48vp 以满足热区规范
+        // 视觉高度取最小热区，随两行文案增高，不再用固定响应区覆盖
         if (this.actionText !== undefined) {
           Button() {
             Row({ space: DesignTokens.space.xxs }) {
               if (this.actionIcon !== undefined) {
                 SymbolGlyph(this.actionIcon)
-                  .fontSize(DesignTokens.font.subtitleM)
-                  .fontColor([$r('app.color.ip_blue_text')])
+                  .accessibilityLevel('no')
+                  .fontSize(DesignTokens.size.iconXs)
+                  .minFontScale(1)
+                  .maxFontScale(1)
+                  .fontColor([$r('app.color.brand_text')])
               }
               Text(this.actionText)
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.ip_blue_text'))
+                .fontSize(DesignTokens.regularFont.bodyM)
+                .fontColor($r('app.color.brand_text'))
             }
             .alignItems(VerticalAlign.Center)
             .justifyContent(FlexAlign.Center)
           }
-          .height(32)
-          .padding({ left: DesignTokens.space.md, right: DesignTokens.space.md })
-          .backgroundColor($r('app.color.accent_blue_bg'))
+          .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+          .padding({
+            left: DesignTokens.space.md,
+            right: DesignTokens.space.md,
+            top: DesignTokens.space.xxs,
+            bottom: DesignTokens.space.xxs
+          })
+          .backgroundColor($r('app.color.brand_soft_bg'))
           .borderRadius(DesignTokens.radius.max)
           .margin({ top: DesignTokens.space.xxs })
-          .responseRegion({
-            x: 0,
-            y: -8,
-            width: '100%',
-            height: 48
-          })
+          .accessibilityText(this.actionLabel())
           .onClick(() => {
             this.onAction();
           })
@@ -103,8 +183,8 @@ export struct EmptyState {
           Column({ space: DesignTokens.space.mini }) {
             if (this.linksHint !== undefined) {
               Text(this.linksHint)
-                .fontSize(DesignTokens.font.bodyS)
-                .fontColor($r('app.color.text_secondary'))
+                .fontSize(DesignTokens.regularFont.bodyS)
+                .fontColor($r('app.color.text_tertiary'))
                 .width('100%')
                 .textAlign(TextAlign.Center)
             }
@@ -112,29 +192,40 @@ export struct EmptyState {
             ForEach(this.linkItems(), (link: EmptyStateLink, index: number) => {
               Column({ space: DesignTokens.space.mini }) {
                 Text(link.label)
-                  .fontSize(DesignTokens.font.bodyS)
+                  .fontSize(this.linkTextFontSize())
                   .fontColor($r('app.color.text_tertiary'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                 Text(link.url)
-                  .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.ip_blue_text'))
+                  .fontSize(this.linkTextFontSize())
+                  .fontColor($r('app.color.brand_text'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                   .wordBreak(WordBreak.BREAK_ALL)
               }
               .width('100%')
+              .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+              .justifyContent(FlexAlign.Center)
               .alignItems(HorizontalAlign.Center)
-              // 上下留出内边距，扩大点击范围
-              .padding({ top: DesignTokens.space.xxs, bottom: DesignTokens.space.xxs })
+              // 底部留少量内边距扩大点按范围；顶部不额外留白，使地址标签与上方文案的间距同主/副提示间距
+              .padding({ bottom: DesignTokens.space.xxs })
+              .accessibilityGroup(true)
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText(this.linkAccessibilityText(link))
+              .focusBox(a11yFocusBoxStyle())
+              .onKeyEvent((event: KeyEvent): void => {
+                handleKeyboardActivation(event, this, 'empty_state_link_' + index, (): void => {
+                  this.onLinkClick(link.url);
+                });
+              })
               .onClick(() => {
                 this.onLinkClick(link.url);
               })
+              .focusable(true)
               .id('empty_state_link_' + index)
             }, (link: EmptyStateLink) => link.url)
           }
           .width('100%')
-          .margin({ top: DesignTokens.space.tiny })
         }
       }
       .width('100%')

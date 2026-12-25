@@ -18,10 +18,21 @@ import { DiscoveredDevice, StagedFile, FavoriteDevice } from '../model/Types';
 import { isMtaFavorite } from '../model/DeviceIdentity';
 import { SendContentZone } from './send/SendContentZone';
 import { SendTargetZone } from './send/SendTargetZone';
+import { NoticeBanner, NoticeBannerTone, endNoticeEpisode } from './NoticeBanner';
 import { setTransferMethodDispatcher } from '../service/transfer/DefaultRegistrations';
 import { DesignTokens } from '../common/DesignTokens';
+import { buttonLabelStyle } from '../common/Typography';
+import { getPageScrollBarState } from '../common/ScrollBarUtil';
 import { subscribeOverlayClose, unsubscribeOverlayClose } from '../utils/OverlayCloseBus';
-import { getSheetWidth, isNarrowWidth, isWidescreenSideBarLayout, isWideWidth } from '../common/Breakpoints';
+import {
+  WidthBreakpointType,
+  getPageMargin,
+  isTabletPortrait,
+  isWideWidth
+} from '../common/Breakpoints';
+import { isWidescreenSideBarActive } from '../common/PageLayout';
+import { isWideSendContentWidth } from '../model/SendPageLayout';
+import { getSheetLayout, SheetLayout, DialogWidthKind, getDialogMaxWidthVp } from '../common/PopupLayout';
 import {
   SendViewModel,
   SendInitiateResult,
@@ -34,28 +45,75 @@ import {
   shouldShowProtocolDisabledHint
 } from '../viewmodel/SendViewModel';
 import { FavoriteDevicesViewModel } from '../viewmodel/FavoriteDevicesViewModel';
+import { SendFailureCardViewModel } from '../viewmodel/SendFailureCardViewModel';
 import { FavoriteDevicesSheet } from '../views/FavoriteDevicesSheet';
 import { isValidIpAddress } from '../utils/IPValidator';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
 import { formatSizeDetailed } from '../utils/FormatUtil';
 import { getStringSync } from '../utils/ResourceUtil';
+import {
+  announceForAccessibility,
+  announceResource,
+  cancelFocusRequests,
+  clearComponentAccessibilityState,
+  requestFocusAfterLayout
+} from '../utils/AccessibilityUtil';
+import { resolveSessionErrorCodeResource } from '../views/transfer/SessionErrorReason';
 import { isMtaDevice, MtaSendRequest } from '../model/mta/MtaMainModels';
 import { isDemoDevice } from '../service/demo/DemoDevices';
 import { DemoScenarioType } from '../service/demo/DemoData';
 import { triggerScenario } from '../service/demo/DemoScenarioService';
 import { DemoScenarioSheet } from './demo/DemoScenarioSheet';
-import { SHARE_MAX_ITEMS } from '../model/ShareInbox';
+import { SHARE_MAX_ITEMS, SHARE_MAX_TEXTS, SHARE_MAX_TEXT_CHARS } from '../model/ShareInbox';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendContent', '发送内容');
+
+// 宽屏两栏间隔：lg 用 16vp，xl 用 32vp（sm/md 不走两栏，占位复用 md）
+const WIDE_SEND_COLUMN_GAP: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(DesignTokens.space.md, DesignTokens.space.md, DesignTokens.space.md,
+    DesignTokens.space.xl);
+// 文本输入弹窗：宽屏放大弹窗宽度与输入区高度，避免大窗下显得局促
+const TEXT_DIALOG_MAX_WIDTH: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(480, 480, 600, 640);
+const TEXT_DIALOG_INPUT_HEIGHT: WidthBreakpointType<number> =
+  new WidthBreakpointType<number>(120, 120, 160, 180);
+// 宽屏空态落地页 ↔ 两栏工作台切换的轻量淡入淡出时长（ms）
+const WIDE_LAYOUT_TRANSITION_MS: number = 220;
+
+// 连接警告横幅文案：短标题 + 一句说明
+interface ConnectionWarningCopy {
+  // 警告种类 episode key：发送页为本地网络警告唯一展示入口，各警告按 key 独立去重
+  key: string
+  title: ResourceStr
+  body: ResourceStr
+}
+
+// 发送页专用的连接警告 key（不含本地网络警告的两个 key）
+const SEND_PRIVATE_WARNING_KEYS: Array<string> = [
+  'send_wifi_off_lan_and_mta',
+  'send_mta_wifi_off_standalone',
+  'send_mta_bt_wifi_off',
+  'send_mta_wifi_off_lan_ok',
+  'send_mta_bluetooth_off'
+];
 
 @ComponentV2
 export struct SendContent {
   // 系统宽度断点（随窗口尺寸变化自动刷新，收藏面板宽度断点化用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
+  // 内容区实际可用宽度（vp，已扣除内容左右留白）：宽屏工作台启用判定
+  @Local private contentWidthVp: number = 0
+  // 宽屏落地页滚动控制器：与工作台左栏列表的 sendScroller 分离，避免淡入淡出切换期间两棵树共用同一 Scroller
+  private landingScroller: Scroller = new Scroller()
   // 发送页视图模型由页面宿主持有：页签容器跨断点重建时暂存列表等状态不丢失
   @Require @Param viewModel: SendViewModel
   // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
+  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
+  @Param contentSidePadding: number = DesignTokens.space.md
+  // 窗口宽高（vp）：窄屏发送页按窗口高宽比/纵向断点选择暂存槽可见行数
+  @Param windowWidthVp: number = 0
+  @Param windowHeightVp: number = 0
   @Local refreshAngle: number = 0
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
@@ -63,23 +121,22 @@ export struct SendContent {
   @Event onNavigateTo: (name: string, param: Object | undefined) => void =
     (_name: string, _param: Object | undefined) => {
     }
-  // 协议状态提示卡的关闭状态（部分关闭与全部关闭提示共用）：由页面宿主持有并下传
-  // （跨 TabContent 重建保持，不持久化，重启应用后重新提示）
+  // 「部分传输方式已关闭」提示卡的关闭状态（仅部分关闭提示卡可关闭；全部关闭提示卡常驻不可关闭）：
+  // 由页面宿主持有并下传（跨 TabContent 重建保持，不持久化，重启应用后重新提示）
   @Param protocolHintDismissed: boolean = false
   // 本次启动是否允许显示「部分传输方式已关闭」提示（同一关闭状态只提示一次）
   @Param partialProtocolHintVisible: boolean = false
-  // 关闭该提示（本次会话内不再显示）
+  // 关闭「部分传输方式已关闭」提示（本次会话内不再显示）
   @Event onDismissProtocolHint: () => void = () => {
   }
   // 跳转设置页（仅切换页签，不直接改动开关）
   @Event onOpenSettings: () => void = () => {
   }
-  // 切到任务页（多条失败的动作入口）
-  @Event onOpenTaskCenter: () => void = () => {
-  }
-  // 打开指定会话详情（单条失败的动作入口；宿主负责先回根再切换页签）
+  // 打开指定会话详情（自动进入任务详情动作；宿主负责先回根再切换页签）
   @Event onOpenSessionDetail: (sessionId: string) => void = (_sessionId: string) => {
   }
+  // 发送失败浮卡状态：由壳层持有并渲染，本组件只记录失败与触发关闭
+  @Require @Param sendFailureCard: SendFailureCardViewModel
   // 当前是否应由浮卡提醒失败（宿主判定页面可见性：任务列表在场/应用在后台时不打扰）
   @Event shouldShowSendFailureCard: () => boolean = (): boolean => true
   private refreshCallback: () => void = () => {
@@ -110,25 +167,10 @@ export struct SendContent {
     this.settleLargeFileConfirm(false);
     this.closePlaintextConfirmDialog();
     this.closeActiveDialog();
-    this.closeSendFailureCard();
+    // 新详情即将接焦：取消本组件尚未执行的焦点请求，避免延迟回调抢焦点
+    cancelFocusRequests(this);
   }
   @Local favoritesPanelViewModel: FavoriteDevicesViewModel = new FavoriteDevicesViewModel()
-  // ── 发送结果反馈：开始确认 toast + 失败浮卡 ──
-  // 浮卡内容由 @Local 承载：同一张卡片在连续失败时就地更新，不叠加多个弹窗
-  @Local private sendFailureTitle: string = ''
-  @Local private sendFailureBody: string = ''
-  @Local private sendFailureMulti: boolean = false
-  // 是否在失败浮卡提供“刷新设备列表”：仅超时/连接类失败（对端可能已更换网络或 IP）
-  @Local private sendFailureSuggestRefresh: boolean = false
-  private sendFailureSessionId: string = ''
-  private sendFailureCount: number = 0
-  private sendFailureLastMessage: string = ''
-  // 多条失败时失败原因是否一致：一致才展示具体原因，不一致只提示去任务页查看
-  private sendFailureUniform: boolean = true
-  private sendFailureDialogId: number = -1
-  // 浮卡实例打开的窗口断点签名与代次：跨形态后旧实例不可信，代次用于作废其迟到回调
-  private sendFailureCardBreakpoint: string = ''
-  private sendFailureCardGeneration: number = 0
   // 明文发送风险确认：辅助标题（含设备名）与确认后要执行的动作
   @Local private plaintextConfirmTarget: string = ''
   private pendingPlaintextAction: (() => void) | undefined = undefined
@@ -187,6 +229,7 @@ export struct SendContent {
       text = text.replace('%d', String(count));
     }
     this.getUIContext().getPromptAction().showToast({ message: text, duration: 3000 });
+    announceForAccessibility(text);
   }
 
   // 面板关闭时退出多选：面板视图模型的生命周期跟随发送页（@Local 字段）而非面板本身，
@@ -196,6 +239,34 @@ export struct SendContent {
   onFavoritesSheetVisibilityChange(): void {
     if (!this.isShowFavoritesSheet) {
       this.favoritesPanelViewModel.exitSelection();
+    }
+  }
+
+  // 连接警告/服务器离线/外部分享截断状态变化：条件真正消失时结束对应 episode，保持复发可再次播报
+  @Monitor('viewModel.mtaEnabled', 'viewModel.mtaConnectionWarnings', 'viewModel.mtaWifiOn',
+    'viewModel.mtaBluetoothOn', 'viewModel.noWifiWarning', 'viewModel.localSendEnabled',
+    'viewModel.serverReady', 'viewModel.allInterfacesDisabled')
+  onConnectionWarningStateChange(): void {
+    this.clearInactiveConnectionWarningEpisodes();
+    this.syncServerOfflineEpisode();
+  }
+
+  @Monitor('viewModel.serverRestarting')
+  onServerRestartingChange(): void {
+    this.syncServerOfflineEpisode();
+  }
+
+  @Monitor('viewModel.shareTruncatedCount')
+  onShareTruncatedCountChange(): void {
+    if (this.viewModel.shareTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_truncated');
+    }
+  }
+
+  @Monitor('viewModel.shareTextTruncatedCount')
+  onShareTextTruncatedCountChange(): void {
+    if (this.viewModel.shareTextTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_text_truncated');
     }
   }
 
@@ -212,6 +283,14 @@ export struct SendContent {
     };
     subscribe(this.refreshCallback);
     this.viewModel.refresh();
+    this.clearInactiveConnectionWarningEpisodes();
+    this.syncServerOfflineEpisode();
+    if (this.viewModel.shareTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_truncated');
+    }
+    if (this.viewModel.shareTextTruncatedCount <= 0) {
+      endNoticeEpisode('send_share_text_truncated');
+    }
     // 方式区动作分发：方式描述符的 action 交由发送页执行真实副作用（弹窗/导航/分享链接）
     setTransferMethodDispatcher((key: string): void => {
       this.onMethodAction(key);
@@ -249,48 +328,124 @@ export struct SendContent {
 
   aboutToDisappear(): void {
     this.isDetached = true;
+    clearComponentAccessibilityState(this);
+    this.settleLargeFileConfirm(false);
+    this.closePlaintextConfirmDialog();
+    this.closeActiveDialog();
     unsubscribeOverlayClose(this.overlayCloseCallback);
     unsubscribe(this.refreshCallback);
     this.favoritesPanelViewModel.unsubscribeFavorites();
-    // 浮卡挂在 UIContext 层，不随页面销毁自动消失：离开发送页时主动关闭
-    this.closeSendFailureCard();
+    // 失败浮卡已迁到壳层根 Stack：离开发送页时复位，避免旧失败提示残留
+    this.sendFailureCard.dismiss();
   }
 
-  // 连接警告横幅文案：按优先级取一条（无警告时返回 undefined）。
+  // 连接警告文案：按优先级取一条（无警告时返回 undefined），标题与说明分开返回。
   // 互传发现依赖蓝牙、互传传输依赖 WLAN（有线局域网不可替代），故 WLAN 关闭时
   // 需区分局域网是否可用：不可用时与「未连接局域网」合并为同一提示，可用时只提示互传；
   // 局域网警告需服务器就绪。互传相关提示受「显示互传提醒」设置控制（关闭时不提示）。
   // 协议总开关关闭的类别不再提示（主动禁用不是故障，改由中性禁用提示行说明）。
-  private getConnectionWarningText(): ResourceStr | undefined {
+  private getConnectionWarning(): ConnectionWarningCopy | undefined {
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings) {
       if (!this.viewModel.mtaWifiOn && this.viewModel.noWifiWarning) {
         // 该合并提示只在 LocalSend 与互传均开启时成立；LocalSend 已关闭时只说明互传自身的 WLAN 依赖
-        return this.viewModel.localSendEnabled ?
-          $r('app.string.wifi_off_lan_and_mta_warning') :
-          $r('app.string.mta_wifi_off_standalone_warning');
+        return this.viewModel.localSendEnabled ? {
+          key: 'send_wifi_off_lan_and_mta',
+          title: $r('app.string.wifi_off_lan_and_mta_warning'),
+          body: $r('app.string.wifi_off_lan_and_mta_warning_desc')
+        } : {
+          key: 'send_mta_wifi_off_standalone',
+          title: $r('app.string.mta_wifi_off_standalone_warning'),
+          body: $r('app.string.mta_wifi_off_standalone_warning_desc')
+        };
       }
       if (!this.viewModel.mtaWifiOn && !this.viewModel.mtaBluetoothOn) {
-        return $r('app.string.mta_bt_wifi_off_warning');
+        return {
+          key: 'send_mta_bt_wifi_off',
+          title: $r('app.string.mta_bt_wifi_off_warning'),
+          body: $r('app.string.mta_bt_wifi_off_warning_desc')
+        };
       }
       if (!this.viewModel.mtaWifiOn) {
-        return $r('app.string.mta_wifi_off_lan_ok_warning');
+        return {
+          key: 'send_mta_wifi_off_lan_ok',
+          title: $r('app.string.mta_wifi_off_lan_ok_warning'),
+          body: $r('app.string.mta_wifi_off_lan_ok_warning_desc')
+        };
       }
     }
     if (this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady) {
-      return $r('app.string.no_wifi_warning');
+      return {
+        key: 'network_no_wifi',
+        title: $r('app.string.no_wifi_warning'),
+        body: $r('app.string.no_wifi_warning_desc')
+      };
     }
     if (this.viewModel.localSendEnabled && this.viewModel.allInterfacesDisabled && this.viewModel.serverReady) {
-      return $r('app.string.all_interfaces_disabled_warning');
+      return {
+        key: 'network_all_interfaces_disabled',
+        title: $r('app.string.all_interfaces_disabled_warning'),
+        body: $r('app.string.all_interfaces_disabled_warning_desc')
+      };
     }
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings && !this.viewModel.mtaBluetoothOn) {
-      return $r('app.string.mta_bluetooth_off_warning');
+      return {
+        key: 'send_mta_bluetooth_off',
+        title: $r('app.string.mta_bluetooth_off_warning'),
+        body: $r('app.string.mta_bluetooth_off_warning_desc')
+      };
     }
     return undefined;
   }
 
-  // 部分关闭提示文案：动态列出已关闭的传输方式（网页传输默认关闭且面板内自带开启入口，
+  // 当前连接警告种类 key（无警告时返回空串）
+  private connectionWarningKey(): string {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.key : '';
+  }
+
+  // 发送页是本地网络警告唯一展示入口：发送页专用 key 按当前展示优先级结束；
+  // 本地网络 key 按各自底层展示条件清理，被更高优先级互传警告抢占展示时不误清，条件消失后可重新播报
+  private clearInactiveConnectionWarningEpisodes(): void {
+    let activeKey: string = this.connectionWarningKey();
+    for (let i = 0; i < SEND_PRIVATE_WARNING_KEYS.length; i++) {
+      if (SEND_PRIVATE_WARNING_KEYS[i] !== activeKey) {
+        endNoticeEpisode(SEND_PRIVATE_WARNING_KEYS[i]);
+      }
+    }
+    if (activeKey !== 'network_no_wifi' &&
+      !(this.viewModel.localSendEnabled && this.viewModel.noWifiWarning && this.viewModel.serverReady)) {
+      endNoticeEpisode('network_no_wifi');
+    }
+    if (activeKey !== 'network_all_interfaces_disabled' &&
+      !(this.viewModel.localSendEnabled && !this.viewModel.noWifiWarning &&
+        this.viewModel.allInterfacesDisabled && this.viewModel.serverReady)) {
+      endNoticeEpisode('network_all_interfaces_disabled');
+    }
+  }
+
+  // 服务器离线提示条件不再成立时结束其 episode
+  private syncServerOfflineEpisode(): void {
+    if (!(this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
+      !this.viewModel.serverRestarting)) {
+      endNoticeEpisode('send_server_offline');
+    }
+  }
+
+  // 连接警告标题（无警告时返回空串；渲染条件仍由 getConnectionWarning() 判定）
+  private connectionWarningTitle(): ResourceStr {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.title : '';
+  }
+
+  // 连接警告补充说明（无警告时缺省）
+  private connectionWarningBody(): ResourceStr | undefined {
+    let warning: ConnectionWarningCopy | undefined = this.getConnectionWarning();
+    return warning !== undefined ? warning.body : undefined;
+  }
+
+  // 部分关闭提示标题：动态列出已关闭的传输方式（网页传输默认关闭且面板内自带开启入口，
   // 不列入本提示；全部关闭时由「所有传输方式均已关闭」提示负责）
-  private partialProtocolHintText(): string {
+  private partialProtocolHintTitle(): string {
     let names: Array<string> = [];
     if (!this.viewModel.localSendEnabled) {
       names.push(getStringSync(this.getUIContext(), $r('app.string.localsend_enabled_label')));
@@ -299,7 +454,7 @@ export struct SendContent {
       names.push(getStringSync(this.getUIContext(), $r('app.string.mta_enabled_label')));
     }
     let template: string = getStringSync(this.getUIContext(),
-      $r('app.string.send_partial_protocols_disabled_hint'));
+      $r('app.string.send_partial_protocols_disabled_title'));
     return template.replace('%s', names.join(' / '));
   }
 
@@ -309,11 +464,13 @@ export struct SendContent {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_clipboard_pasted'), duration: 2000 });
+      announceResource(this.getUIContext(), $r('app.string.send_clipboard_pasted'));
     } catch (e) {
       logger.error('粘贴数据处理失败：' + JSON.stringify(e));
     }
@@ -377,9 +534,13 @@ export struct SendContent {
 
   /** 关闭大文件确认弹窗并复位弹窗 id（弹窗 id 尚未就绪时为空操作）。 */
   private closeLargeFileDialog(): void {
-    if (this.largeFileDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.largeFileDialogId);
-      this.largeFileDialogId = -1;
+    let dialogId: number = this.largeFileDialogId;
+    this.largeFileDialogId = -1;
+    if (dialogId >= 0) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(dialogId);
+      } catch (_e) {
+      }
     }
   }
 
@@ -419,7 +580,10 @@ export struct SendContent {
       })
     })
       // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
       .id('send_large_file_confirm_dialog')
   }
 
@@ -432,10 +596,14 @@ export struct SendContent {
       let systemPasteboard = pasteboard.getSystemPasteboard();
       // 预检：剪贴板无内容时不读取数据本体（空态 getData 行为在不同版本存在差异）
       let hasContent: boolean = await systemPasteboard.hasData();
+      if (this.isDetached) {
+        return;
+      }
       if (!hasContent) {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       // 预检：剪贴板仅含非文本内容（图片/文件/HTML 等）时同样按空处理
@@ -443,18 +611,26 @@ export struct SendContent {
         this.getUIContext()
           .getPromptAction()
           .showToast({ message: $r('app.string.send_clipboard_empty'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_clipboard_empty'));
         return;
       }
       let pasteData: pasteboard.PasteData = await systemPasteboard.getData();
+      if (this.isDetached) {
+        return;
+      }
       // 规范化为空串兜底：读取间隙剪贴板可能被其他应用覆盖，getPrimaryText 仍可能返回 undefined
       let text: string = pasteData.getPrimaryText() ?? '';
       this.handlePasteData(text);
     } catch (e) {
       // 剪贴板服务异常、数据损坏等场景沿用既有兜底提示
       logger.error('剪贴板读取失败：' + JSON.stringify(e));
+      if (this.isDetached) {
+        return;
+      }
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.clipboard_read_failed'), duration: 2000 });
+      announceResource(this.getUIContext(), $r('app.string.clipboard_read_failed'));
     }
   }
 
@@ -486,6 +662,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_preparing_files'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_preparing_files'));
       return;
     }
     // 未暂存内容时提示并中断发送（点击设备即发送的统一拦截）
@@ -493,6 +670,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
       return;
     }
     // 本机启用加密而对方未启用：发送前逐次确认，取消则不建任务
@@ -548,9 +726,8 @@ export struct SendContent {
     this.viewModel.sendToMultipleDeviceInline(device, (sessionId: string) => {
       if (autoEnterDetail && !this.isDetached) {
         autoOpened = true;
-        // 离开发送页前收起既有失败浮卡：浮卡挂在 UIContext 层，切页签不会自动消失，
-        // 其内容属于上一次发送，留在详情页会误导
-        this.closeSendFailureCard();
+        // 离开发送页前收起既有失败浮卡：其内容属于上一次发送，留在详情页会误导
+        this.sendFailureCard.dismiss();
         this.onOpenSessionDetail(sessionId);
       }
     }, allowPlaintext).then((result: SendInitiateResult) => {
@@ -570,283 +747,75 @@ export struct SendContent {
 
   /** 发送结果轻提示（%s 为目标设备名）。 */
   private showSendToast(text: Resource, alias: string): void {
+    if (this.isDetached) {
+      return;
+    }
+    let message: string = getStringSync(this.getUIContext(), text).replace('%s', alias);
     this.getUIContext()
       .getPromptAction()
       .showToast({
-        message: getStringSync(this.getUIContext(), text).replace('%s', alias),
+        message: message,
         duration: 1500
       });
+    announceForAccessibility(message);
   }
 
   // 发送发起结果的可见反馈：被拦截/无内容给出轻提示，已发起保持正常路径（无提示）
   private showSendInitiateFeedback(result: SendInitiateResult): void {
+    if (this.isDetached) {
+      return;
+    }
     if (result === SendInitiateResult.blocked) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_device_busy'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_device_busy'));
     } else if (result === SendInitiateResult.noContent) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
     }
   }
 
   // ── 失败浮卡：只负责提醒与原因，操作收敛到任务区（详情页或任务列表） ──
 
+  /** 失败浮卡正文：已知错误码映射本地化文案，未知码/空码回退会话 errorMessage。 */
+  private failureMessageText(notice: SendFailureNotice): string {
+    let mapped: Resource | undefined = resolveSessionErrorCodeResource(notice.errorCode);
+    if (mapped !== undefined) {
+      return getStringSync(this.getUIContext(), mapped);
+    }
+    return notice.message;
+  }
+
   /**
-   * 展示失败浮卡：已打开时就地更新（多次失败合并为一张卡，按任务数计，不按设备去重）。
+   * 记录失败浮卡：多次失败合并为同一张卡（按任务数计，不按设备去重），由壳层根 Stack 浮卡渲染。
    * 单条展示设备名 + 原因；多条不再挑某一台设备，原因一致时展示该原因，不一致时指引去任务页。
    */
   private showSendFailureCard(notice: SendFailureNotice): void {
+    if (this.isDetached) {
+      return;
+    }
     // 失败行已在眼前（任务列表）或应用不在前台（结果由系统通知/任务列表承载）时不弹卡
     if (!this.shouldShowSendFailureCard()) {
       logger.debug('失败浮卡跳过：结果已在当前页面可见或应用不在前台');
       return;
     }
-    // 窗口形态已变化：旧浮层随页面重建消失，句柄与合并计数一并作废，从本条重新开始
-    // （必须在累加计数之前判断，否则重置后标题会显示成「0 个任务失败」）
-    let breakpoint: string = this.breakpointSignature();
-    if (this.sendFailureCardBreakpoint.length > 0 && this.sendFailureCardBreakpoint !== breakpoint) {
-      logger.debug('窗口形态已变化，重建失败浮卡');
-      this.discardSendFailureCard();
-      this.resetSendFailureCard();
-    }
-    this.sendFailureCount = this.sendFailureCount + 1;
-    let multi: boolean = this.sendFailureCount > 1;
-    this.sendFailureMulti = multi;
-    if (!multi) {
-      this.sendFailureUniform = true;
-      this.sendFailureSessionId = notice.sessionId;
-    } else {
-      this.sendFailureUniform = this.sendFailureUniform && notice.message === this.sendFailureLastMessage;
-    }
-    this.sendFailureLastMessage = notice.message;
-    // 仅当多次失败原因一致且本次为网络类失败时才给刷新入口：
-    // 混合原因时刷新列表无法解决，仍指引用户去任务页
-    this.sendFailureSuggestRefresh = this.sendFailureUniform && notice.suggestRefresh;
-    this.sendFailureTitle = multi ?
-      getStringSync(this.getUIContext(), $r('app.string.send_failure_card_title_multi'))
-        .replace('%s', this.sendFailureCount.toString()) :
-      getStringSync(this.getUIContext(), $r('app.string.send_failure_card_title'))
-        .replace('%s', notice.alias);
-    if (!multi) {
-      // 原因为空时只展示标题，不重复「发送失败」这类无信息量的兜底文案
-      this.sendFailureBody = notice.message;
-    } else if (this.sendFailureUniform) {
-      this.sendFailureBody = notice.message;
-    } else {
-      this.sendFailureBody = getStringSync(this.getUIContext(), $r('app.string.send_failure_card_mixed'));
-    }
-    this.openSendFailureCard(breakpoint);
+    this.sendFailureCard.record(notice, this.failureMessageText(notice));
   }
 
-  /** 窗口断点签名（宽|高）：跨形态后旧浮卡实例不可信。 */
+  /** 窗口断点签名（宽|高）：明文确认弹窗跨形态后旧实例不可信。 */
   private breakpointSignature(): string {
     return this.breakpointInfo.widthBreakpoint + '|' + this.breakpointInfo.heightBreakpoint;
-  }
-
-  /** 打开浮卡（幂等：已打开时只靠 @Local 内容更新，不重复 open）。 */
-  private openSendFailureCard(breakpoint: string): void {
-    // -1 空闲、-2 打开中、>=0 已打开：打开中同样视为已占用，避免同帧连续失败开出多张卡
-    if (this.sendFailureDialogId !== -1) {
-      return;
-    }
-    this.sendFailureDialogId = -2;
-    this.sendFailureCardBreakpoint = breakpoint;
-    // 代次用于作废旧实例的迟到回调：形态变化后旧实例可能稍后才回调 onDidDisappear，
-    // 不设代次会把新实例刚写入的内容清空
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    let generation: number = this.sendFailureCardGeneration;
-    // 只有宽屏侧边栏形态才贴右下角做桌面式通知；平板竖屏虽然够宽但仍用底部页签，按底部摆放。
-    // 宽度：窄屏占窗口 92%，平板/宽屏固定窄卡，避免细长条铺满屏幕
-    let sideBarLayout: boolean = isWidescreenSideBarLayout(this.breakpointInfo.widthBreakpoint,
-      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType) &&
-      canIUse('SystemCapability.UIDesign.HDSPattern.Standard');
-    let narrow: boolean = isNarrowWidth(this.breakpointInfo.widthBreakpoint);
-    let dialogOptions: promptAction.CustomDialogOptions = {
-      builder: () => {
-        this.sendFailureCard();
-      },
-      // 非模态：不遮挡页面、不拦截周边操作；浮在页面之上但位于系统弹窗之下
-      isModal: false,
-      autoCancel: false,
-      alignment: sideBarLayout ? DialogAlignment.BottomEnd : DialogAlignment.Bottom,
-      // 窄屏/平板抬升一行避开底部页签与手势区；宽屏无底部页签，只留页边距
-      offset: sideBarLayout ? { dx: -DesignTokens.space.lg, dy: -DesignTokens.space.lg } :
-        { dx: 0, dy: -DesignTokens.size.tabBarClearance },
-      width: sideBarLayout ? 400 : (narrow ? '92%' : 480),
-      // 卡片外观画在弹窗背板上：内容区不再自带底色与描边，避免叠出两层边框
-      maskColor: Color.Transparent,
-      backgroundColor: $r('app.color.card_background'),
-      backgroundBlurStyle: BlurStyle.NONE,
-      cornerRadius: DesignTokens.radius.lg,
-      borderWidth: DesignTokens.component.borderSlim,
-      borderColor: $r('app.color.danger_red'),
-      shadow: { radius: 12, color: '#33000000', offsetY: 4 },
-      onDidDisappear: () => {
-        if (generation !== this.sendFailureCardGeneration) {
-          return;
-        }
-        this.sendFailureDialogId = -1;
-        this.resetSendFailureCard();
-      }
-    };
-    this.getUIContext()
-      .getPromptAction()
-      .openCustomDialog(dialogOptions)
-      .then((id: number) => {
-        // 打开期间又被重建（代次已变）时丢弃旧实例，避免它的 id 覆盖新实例
-        if (generation !== this.sendFailureCardGeneration) {
-          this.closeDialogById(id);
-          return;
-        }
-        this.sendFailureDialogId = id;
-      })
-      .catch(() => {
-        if (generation !== this.sendFailureCardGeneration) {
-          return;
-        }
-        this.sendFailureDialogId = -1;
-        this.resetSendFailureCard();
-      });
-  }
-
-  /** 按 id 关闭弹窗；实例可能已随窗口重建消失，关闭失败可忽略。 */
-  private closeDialogById(id: number): void {
-    if (id < 0) {
-      return;
-    }
-    try {
-      this.getUIContext().getPromptAction().closeCustomDialog(id);
-    } catch (_e) {
-    }
-  }
-
-  /** 作废旧浮卡实例但保留内容（随后会按新内容重开）。 */
-  private discardSendFailureCard(): void {
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    this.closeDialogById(this.sendFailureDialogId);
-    this.sendFailureDialogId = -1;
-  }
-
-  /** 关闭浮卡并清空内容。 */
-  private closeSendFailureCard(): void {
-    this.sendFailureCardGeneration = this.sendFailureCardGeneration + 1;
-    this.closeDialogById(this.sendFailureDialogId);
-    this.sendFailureDialogId = -1;
-    this.resetSendFailureCard();
-  }
-
-  private resetSendFailureCard(): void {
-    this.sendFailureTitle = '';
-    this.sendFailureBody = '';
-    this.sendFailureMulti = false;
-    this.sendFailureSuggestRefresh = false;
-    this.sendFailureSessionId = '';
-    this.sendFailureCount = 0;
-    this.sendFailureLastMessage = '';
-    this.sendFailureUniform = true;
-    this.sendFailureCardBreakpoint = '';
-  }
-
-  /**
-   * 浮卡动作：单条失败直接进该会话详情（原因/文件/时间线都在那里）；
-   * 多条失败进任务页，由用户自己挑要看的任务——合并后不替用户选其中一条。
-   */
-  private openFailureTarget(): void {
-    let multi: boolean = this.sendFailureMulti;
-    let sessionId: string = this.sendFailureSessionId;
-    this.closeSendFailureCard();
-    if (!multi && sessionId.length > 0) {
-      this.onOpenSessionDetail(sessionId);
-      return;
-    }
-    this.onOpenTaskCenter();
-  }
-
-  /** 网络类失败浮卡的刷新入口：关闭浮卡后刷新设备列表，并提示用户等待扫描完成。 */
-  private refreshDevicesFromFailureCard(): void {
-    this.closeSendFailureCard();
-    this.refreshDevices();
-    this.getUIContext()
-      .getPromptAction()
-      .showToast({ message: $r('app.string.send_refreshing_devices_toast'), duration: 1500 });
-  }
-
-  @Builder
-  sendFailureCard() {
-    Row({ space: DesignTokens.space.sm }) {
-      SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.danger_red')])
-
-      Column({ space: DesignTokens.space.mini }) {
-        Text(this.sendFailureTitle)
-          .fontSize(DesignTokens.font.bodyM)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.danger_red'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        if (this.sendFailureBody.length > 0) {
-          Text(this.sendFailureBody)
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(5)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-
-        if (this.sendFailureSuggestRefresh) {
-          Text($r('app.string.send_failure_card_action_refresh'))
-            .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.accent_blue_text'))
-            .width('100%')
-            .height(DesignTokens.size.inlineButton)
-            .textAlign(TextAlign.Start)
-            .onClick(() => {
-              this.refreshDevicesFromFailureCard();
-            })
-            .id('send_failure_refresh')
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Button(this.sendFailureMulti ? $r('app.string.send_failure_card_action_tasks') :
-        $r('app.string.send_failure_card_action_detail'))
-        .fontSize(DesignTokens.font.bodyS)
-        .height(DesignTokens.size.inlineButton)
-        .fontColor($r('app.color.text_on_color'))
-        .backgroundColor($r('app.color.accent_blue'))
-        .borderRadius(DesignTokens.radius.max)
-        .onClick(() => {
-          this.openFailureTarget();
-        })
-        .id('send_failure_action')
-
-      SymbolGlyph($r('sys.symbol.xmark'))
-        .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.text_secondary')])
-        .responseRegion({
-          x: -8,
-          y: -8,
-          width: 40,
-          height: 40
-        })
-        .onClick(() => {
-          this.closeSendFailureCard();
-        })
-        .id('send_failure_close')
-    }
-    .width('100%')
-    .padding(DesignTokens.space.md)
-    // 底色、圆角、描边与阴影由弹窗外壳统一绘制，内容区只负责排版，避免两层边框
-    .id('send_failure_card')
   }
 
   // ── 明文发送风险确认弹窗（点击时就地确认，不建任务） ──
 
   private openPlaintextConfirmDialog(alias: string, action: () => void): void {
+    if (this.isDetached) {
+      return;
+    }
     let breakpoint: string = this.breakpointSignature();
     // 同一形态下已有弹窗时忽略连点；形态变化后旧实例不可信，作废重开
     if (this.plaintextConfirmDialogId !== -1) {
@@ -893,6 +862,17 @@ export struct SendContent {
         this.plaintextConfirmBreakpoint = '';
         this.pendingPlaintextAction = undefined;
       });
+  }
+
+  /** 按 id 关闭弹窗；实例可能已随窗口重建消失，关闭失败可忽略。 */
+  private closeDialogById(id: number): void {
+    if (id < 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id);
+    } catch (_e) {
+    }
   }
 
   /** 作废旧明文确认弹窗实例（随后按新形态重开）。 */
@@ -951,7 +931,10 @@ export struct SendContent {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
       .id('send_plaintext_confirm_dialog')
   }
 
@@ -966,13 +949,16 @@ export struct SendContent {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 正文与项目现有弹窗内容区一致：16fp、主文本色、左对齐
+  // 正文与项目现有弹窗内容区一致：DesignTokens.font.subtitleM、主文本色、左对齐
   @Builder
   plaintextConfirmPoint(text: Resource) {
     Row({ space: DesignTokens.space.sm }) {
       SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+        .accessibilityLevel('no')
         .fontSize(DesignTokens.font.iconInline)
-        .fontColor([$r('app.color.warning_orange')])
+        .minFontScale(1)
+        .maxFontScale(1)
+        .fontColor([$r('app.color.warning_text')])
 
       Text(text)
         .fontSize(DesignTokens.font.subtitleM)
@@ -988,19 +974,39 @@ export struct SendContent {
   // 会话统一经任务与通用详情页呈现，不再跳转 MTA 专用传输页。
   private async sendToMtaDevice(device: DiscoveredDevice): Promise<void> {
     if (this.viewModel.isMtaSendBusy()) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
+      if (!this.isDetached) {
+        this.getUIContext()
+          .getPromptAction()
+          .showToast({ message: $r('app.string.mta_transfer_busy'), duration: 2000, alignment: Alignment.Center });
+        announceResource(this.getUIContext(), $r('app.string.mta_transfer_busy'));
+      }
       return;
     }
     let prepared = await this.viewModel.buildMtaSendParams(device);
+    // 准备参数期间（含暂存元数据等待）可能已有另一次发起进入忙态：二次检查避免
+    // 弹出“已开始”toast、覆盖 mtaWatchBeforeIds 或在适配器入口被静默丢弃
+    if (this.viewModel.isMtaSendBusy()) {
+      logger.debug('MTA 发送准备完成时已有发送进行中，放弃本次发起');
+      return;
+    }
     let request: MtaSendRequest | undefined = prepared.request;
     if (prepared.status !== MtaSendPrepareStatus.ok || request === undefined) {
+      if (this.isDetached) {
+        logger.warn('MTA 发送准备失败（组件已销毁，跳过提示）');
+        return;
+      }
       let message: Resource = prepared.status === MtaSendPrepareStatus.folderUnsupported ?
         $r('app.string.send_mta_folder_unsupported') : $r('app.string.mta_transfer_no_content');
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: message, duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), message);
+      return;
+    }
+    if (this.isDetached) {
+      // 用户已确认发送且准备已完成：组件重建不静默取消发送，仅跳过旧组件的 UI 反馈与监听
+      logger.debug('MTA 发送继续执行（组件已销毁，跳过 UI 反馈）');
+      this.viewModel.startMtaSend(request);
       return;
     }
     this.beginMtaSend(device, request);
@@ -1032,7 +1038,7 @@ export struct SendContent {
       isAutoOpenSessionDetailAfterSend() && !this.isDetached) {
       this.mtaAutoOpenSessionId = outcome.sessionId;
       // 与点击设备路径一致：离开发送页前收起既有失败浮卡，避免旧内容覆盖详情页
-      this.closeSendFailureCard();
+      this.sendFailureCard.dismiss();
       this.onOpenSessionDetail(outcome.sessionId);
     }
     if (!outcome.settled) {
@@ -1078,6 +1084,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
       return;
     }
     this.ipInputValue = '';
@@ -1085,6 +1092,9 @@ export struct SendContent {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.ipInputDialog();
+      },
+      onDidDisappear: () => {
+        this.activeDialogId = -1;
       }
     };
     this.getUIContext()
@@ -1112,6 +1122,9 @@ export struct SendContent {
     let dialogOptions: promptAction.CustomDialogOptions = {
       builder: () => {
         this.textSendDialog();
+      },
+      onDidDisappear: () => {
+        this.activeDialogId = -1;
       }
     };
     this.getUIContext()
@@ -1146,9 +1159,10 @@ export struct SendContent {
   }
 
   private closeActiveDialog(): void {
-    if (this.activeDialogId >= 0) {
-      this.getUIContext().getPromptAction().closeCustomDialog(this.activeDialogId);
-      this.activeDialogId = -1;
+    let dialogId: number = this.activeDialogId;
+    this.activeDialogId = -1;
+    if (dialogId >= 0) {
+      this.closeDialogById(dialogId);
     }
   }
 
@@ -1233,17 +1247,19 @@ export struct SendContent {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+    // 宽屏下放大弹窗最大宽度，避免大窗里显得局促
+      .constraintSize({ maxWidth: this.textDialogMaxWidthVp() })
   }
 
   @Builder
   textSendContent() {
     Column({ space: DesignTokens.space.sm }) {
       TextArea({ text: this.textSendValue })
-        .height(120)
+        .width('100%')
+        .height(TEXT_DIALOG_INPUT_HEIGHT.getValue(this.breakpointInfo.widthBreakpoint))
         .borderRadius(DesignTokens.radius.md)
         .defaultFocus(true)
+        .accessibilityText($r('app.string.a11y_input_text_message'))
         .id('send_text_input')
         .onChange((value: string) => {
           this.textSendValue = value;
@@ -1281,7 +1297,10 @@ export struct SendContent {
       ]
     })
     // 宽屏下限制弹窗最大宽度，避免铺满过宽
-      .constraintSize({ maxWidth: 480 })
+      .constraintSize({
+        maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
+          this.windowWidthVp)
+      })
   }
 
   @Builder
@@ -1289,7 +1308,9 @@ export struct SendContent {
     Column({ space: DesignTokens.space.sm }) {
       TextInput({ placeholder: $r('app.string.send_mode_ip_placeholder'), text: this.ipInputValue })
         .borderRadius(DesignTokens.radius.max)
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
         .defaultFocus(true)
+        .accessibilityText($r('app.string.a11y_input_ip_address'))
         .id('send_ip_input')
         .onChange((value: string) => {
           this.ipInputValue = value;
@@ -1306,21 +1327,31 @@ export struct SendContent {
     }
     let result: DiscoveredDevice | undefined = await connectByIp(ip, getPort());
     if (result === undefined) {
-      this.getUIContext()
-        .getPromptAction()
-        .showToast({ message: $r('app.string.send_error_connection'), duration: 2000 });
+      if (!this.isDetached) {
+        this.getUIContext()
+          .getPromptAction()
+          .showToast({ message: $r('app.string.send_error_connection'), duration: 2000 });
+        announceResource(this.getUIContext(), $r('app.string.send_error_connection'));
+      } else {
+        logger.warn('指定 IP 连接失败（组件已销毁，跳过提示）');
+      }
       return;
     }
     let device: DiscoveredDevice = result;
     // 与点击设备同一套前置判定：本机加密而对方未启用时先确认，不产生秒失败任务。
     // 大文件确认已在方法开头完成，确认明文后直接发送。
     if (this.needsPlaintextConfirm(device)) {
+      // 明文风险确认尚未完成，组件销毁后不能静默降级发送，交由用户重新发起
+      if (this.isDetached) {
+        logger.warn('指定 IP 发送需要明文确认（组件已销毁，无法展示确认弹窗）');
+        return;
+      }
       this.openPlaintextConfirmDialog(device.alias, () => {
         this.beginInlineSend(device, true);
       });
       return;
     }
-    // 复用「点击设备即发送」的内联反馈（开始确认 + 失败浮卡）
+    // 复用「点击设备即发送」的内联反馈（开始确认 + 失败浮卡）；组件销毁时发送动作仍继续
     this.beginInlineSend(device, false);
   }
 
@@ -1359,6 +1390,7 @@ export struct SendContent {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.favorites_mta_offline'), duration: 3000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.favorites_mta_offline'));
       return true;
     }
     let target: DiscoveredDevice = device;
@@ -1389,11 +1421,12 @@ export struct SendContent {
         break;
       }
     }
-    if (!isOnline) {
-      this.favoritesPanelViewModel.setProbing(favorite.fingerprint);
-    }
+    let isOffline: boolean = !isOnline;
     // 收藏发送同样经大文件二次确认门禁（总量达阈值时先弹确认）
     this.runAfterLargeFileConfirm(() => {
+      if (isOffline) {
+        this.favoritesPanelViewModel.setProbing(favorite.fingerprint);
+      }
       this.startFavoriteSend(favorite, false);
     });
   }
@@ -1409,18 +1442,24 @@ export struct SendContent {
       if (autoEnterDetail && !this.isDetached) {
         // 面板是模态：先收起面板再跳转，避免详情页被半模态遮挡；旧失败浮卡同样在离开前收起
         this.isShowFavoritesSheet = false;
-        this.closeSendFailureCard();
+        this.sendFailureCard.dismiss();
         this.onOpenSessionDetail(sessionId);
       }
     }, allowPlaintext).then((result: FavoriteSendResult) => {
       this.favoritesPanelViewModel.clearProbing();
       if (result === FavoriteSendResult.plaintextRequired) {
+        if (this.isDetached) {
+          logger.warn('收藏发送需要明文确认（组件已销毁，无法展示确认弹窗）');
+          return;
+        }
         this.openPlaintextConfirmDialog(favorite.alias, () => {
           this.startFavoriteSend(favorite, true);
         });
         return;
       }
-      this.showFavoriteSendFeedback(result);
+      if (!this.isDetached) {
+        this.showFavoriteSendFeedback(result);
+      }
     }).catch((e: Error) => {
       // 发送链路异常时复位探测反馈，避免面板行一直停在「探测中」
       this.favoritesPanelViewModel.clearProbing();
@@ -1430,18 +1469,24 @@ export struct SendContent {
 
   // 收藏发送结果提示：探测失败明确提示；目标忙/无内容复用既有提示；已发起不提示（面板保持打开）
   private showFavoriteSendFeedback(result: FavoriteSendResult): void {
+    if (this.isDetached) {
+      return;
+    }
     if (result === FavoriteSendResult.probeFailed) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.favorites_probe_failed'), duration: 3000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.favorites_probe_failed'));
     } else if (result === FavoriteSendResult.busy) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_device_busy'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_device_busy'));
     } else if (result === FavoriteSendResult.noContent) {
       this.getUIContext()
         .getPromptAction()
         .showToast({ message: $r('app.string.send_select_file_first'), duration: 2000, alignment: Alignment.Center });
+      announceResource(this.getUIContext(), $r('app.string.send_select_file_first'));
     }
   }
 
@@ -1460,210 +1505,297 @@ export struct SendContent {
     })
   }
 
-  build() {
-    // 根容器：Stack 包裹既有 Scroll，作为收藏设备半模态等页内弹层的常驻宿主
-    Stack({ alignContent: Alignment.TopStart }) {
-      Scroll(this.scroller) {
+  // 收藏半屏标题栏：有收藏且非多选态时在右侧提供多选入口，进入多选后由面板内容顶部操作条接管
+  @Builder
+  favoritesSheetTitle() {
+    Row() {
+      Text($r('app.string.favorite_devices_title'))
+        .fontSize(DesignTokens.regularFont.subtitleL)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.favoritesPanelViewModel.hasFavorites && !this.favoritesPanelViewModel.selectionMode) {
+        Button($r('app.string.a11y_multi_select_enter'))
+          .type(ButtonType.Normal)
+          .constraintSize({
+            minHeight: DesignTokens.size.thumbSm,
+            minWidth: DesignTokens.size.thumbSm
+          })
+          .labelStyle(buttonLabelStyle(DesignTokens.regularFont.bodyM))
+          .accessibilityText($r('app.string.a11y_multi_select_enter'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor(Color.Transparent)
+          .borderRadius(0)
+          .padding({
+            left: DesignTokens.space.sm,
+            right: DesignTokens.space.sm,
+            top: DesignTokens.space.xxs,
+            bottom: DesignTokens.space.xxs
+          })
+          .onClick(() => {
+            // 收藏清空或过滤为空时不进入空多选态
+            if (!this.favoritesPanelViewModel.hasFavorites) {
+              return;
+            }
+            this.favoritesPanelViewModel.enterSelection('');
+            announceResource(this.getUIContext(), $r('app.string.a11y_multi_select_entered'));
+            requestFocusAfterLayout(this, 'favorites_selection_all');
+          })
+          .id('favorites_selection_enter')
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 收藏设备半模态布局：底部 / 居中与宽度按窗口实际宽度和断点档位决定。 */
+  private sheetLayout(): SheetLayout {
+    return getSheetLayout(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
+      isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+        this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
+  }
+
+  /** 文本输入弹窗最大宽度：宽屏按断点放大，并受窗口宽度与页边距封顶。 */
+  private textDialogMaxWidthVp(): number {
+    let preferred: number = TEXT_DIALOG_MAX_WIDTH.getValue(this.breakpointInfo.widthBreakpoint);
+    if (this.windowWidthVp <= 0) {
+      return preferred;
+    }
+    let margin: number = getPageMargin(this.breakpointInfo.widthBreakpoint);
+    return Math.min(preferred, Math.max(0, this.windowWidthVp - 2 * margin));
+  }
+
+  /**
+   * 宽屏两栏工作台判定：宽屏形态且每栏实际宽度达到最小宽度（按栏间隔区分 lg/xl）；
+   * 内容宽度未测得时按窗口宽度、侧边栏与内容留白估算。
+   */
+  private useWideWorkbench(): boolean {
+    if (!isWideWidth(this.breakpointInfo.widthBreakpoint)) {
+      return false;
+    }
+    // 13 寸等大平板竖屏使用侧边栏，但发送页保持单栏（不切双栏工作台），暂存区按大屏竖屏增加可见行数
+    if (isTabletPortrait(deviceInfo.deviceType, this.breakpointInfo.heightBreakpoint)) {
+      return false;
+    }
+    let columnGap: number = WIDE_SEND_COLUMN_GAP.getValue(this.breakpointInfo.widthBreakpoint);
+    if (this.contentWidthVp > 0) {
+      return isWideSendContentWidth(this.contentWidthVp, columnGap);
+    }
+    let sidebarWidth: number = isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
+      this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType) ?
+      DesignTokens.size.widescreenSideBarWidth : 0;
+    let estimatedWidth: number = this.windowWidthVp - sidebarWidth - this.contentSidePadding * 2;
+    return estimatedWidth > 0 && isWideSendContentWidth(estimatedWidth, columnGap);
+  }
+
+  // 顶部提示横幅区：窄屏随页面纵向滚动，宽屏位于两栏工作台上方（内容区横向铺满）
+  @Builder
+  banners() {
+    if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
+      !this.viewModel.serverRestarting) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.server_offline_warning'),
+        primaryText: $r('app.string.start_server_short'),
+        announceOnAppear: true,
+        announceKey: 'send_server_offline',
+        onPrimary: (): void => {
+          this.viewModel.startServer().then(() => {
+          }).catch((_e: Error) => {
+            // 启动失败，保持离线
+          });
+        },
+        primaryId: 'send_server_start_btn'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
+    if (this.viewModel.shareTruncatedCount > 0) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.share_truncated_title'),
+        bodyText: $r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
+          this.viewModel.shareTruncatedCount),
+        dismissible: true,
+        announceOnAppear: true,
+        announceKey: 'send_share_truncated',
+        onDismiss: (): void => {
+          this.viewModel.clearShareTruncatedCount();
+        },
+        dismissId: 'send_share_truncated_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 系统分享文本因条数/字符上限被截断的提示：与文件项上限分开计数和文案
+    if (this.viewModel.shareTextTruncatedCount > 0) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: $r('app.string.share_truncated_title'),
+        bodyText: $r('app.string.share_text_truncated_message', SHARE_MAX_TEXTS,
+          SHARE_MAX_TEXT_CHARS, this.viewModel.shareTextTruncatedCount),
+        dismissible: true,
+        announceOnAppear: true,
+        announceKey: 'send_share_text_truncated',
+        onDismiss: (): void => {
+          this.viewModel.clearShareTextTruncatedCount();
+        },
+        dismissId: 'send_share_text_truncated_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
+    // 仅部分方式关闭时由下方「部分传输方式已关闭」提示卡负责。
+    // 主动禁用不是故障，故取中性/信息语义色（非警示橙）；提供「去设置」恢复入口，
+    // 作为无可用路径的常驻恢复指引，不提供关闭入口。
+    if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
+      this.viewModel.webSendAllowed)) {
+      NoticeBanner({
+        tone: NoticeBannerTone.info,
+        title: $r('app.string.send_all_protocols_disabled_title'),
+        bodyText: $r('app.string.send_all_protocols_disabled_hint'),
+        primaryText: $r('app.string.send_protocol_hint_settings'),
+        onPrimary: (): void => {
+          this.onOpenSettings();
+        },
+        primaryId: 'send_protocol_hint_settings_btn'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 「部分传输方式已关闭」中性提示卡：同一关闭状态只在状态变化后的首次启动提示一次，
+    // 避免对特意关闭某种方式的用户反复打扰；可关闭、本次会话内有效。
+    if (this.partialProtocolHintVisible &&
+      shouldShowPartialProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
+        this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
+      NoticeBanner({
+        tone: NoticeBannerTone.info,
+        title: this.partialProtocolHintTitle(),
+        bodyText: $r('app.string.send_partial_protocols_disabled_hint'),
+        primaryText: $r('app.string.send_protocol_hint_settings'),
+        onPrimary: (): void => {
+          this.onOpenSettings();
+        },
+        dismissible: true,
+        onDismiss: (): void => {
+          this.onDismissProtocolHint();
+        },
+        primaryId: 'send_partial_protocol_hint_settings_btn',
+        dismissId: 'send_partial_protocol_hint_dismiss'
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+
+    // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠
+    // （未连接局域网与未开启 WLAN 在互传场景下是同一件事，故合并为同一条提示）
+    if (this.getConnectionWarning() !== undefined) {
+      NoticeBanner({
+        tone: NoticeBannerTone.warning,
+        title: this.connectionWarningTitle(),
+        bodyText: this.connectionWarningBody(),
+        announceOnAppear: true,
+        // 按警告种类使用独立 episode key，发送页作为本地网络警告唯一展示入口
+        announceKey: this.connectionWarningKey()
+      })
+        .margin({ top: DesignTokens.space.md })
+    }
+  }
+
+  // 窄屏单栏：内容区与设备区上下排列，整页纵向滚动
+  @Builder
+  narrowBody() {
+    Scroll(this.scroller) {
+      Column() {
+        this.banners()
+
+        SendContentZone({
+          viewModel: this.viewModel,
+          wideLayout: false,
+          scroller: this.scroller,
+          windowWidthVp: this.windowWidthVp,
+          windowHeightVp: this.windowHeightVp,
+          contentWidthVp: this.contentWidthVp,
+          onTextInput: () => {
+            this.openTextSendDialog();
+          },
+          onPaste: () => {
+            this.readClipboardAndHandle();
+          },
+          onEditText: (index: number) => {
+            this.openTextEditDialog(index);
+          }
+        })
+
+        SendTargetZone({
+          viewModel: this.viewModel,
+          wideLayout: false,
+          contentWidthVp: this.contentWidthVp,
+          onSend: (device: DiscoveredDevice) => {
+            this.sendToSelectedDevice(device);
+          },
+          onInfo: (device: DiscoveredDevice) => {
+            this.onNavigateTo('DeviceDetailsPage', this.deviceNavParam(device));
+          },
+          onRefresh: () => {
+            this.refreshDevices();
+          },
+          onOpenWeb: () => {
+            this.onOpenWebPanel();
+          },
+          onOpenPortal: () => {
+            this.onOpenPortalPanel();
+          }
+        })
+      }
+      .width('100%')
+      .padding({
+        left: this.contentSidePadding,
+        right: this.contentSidePadding,
+        bottom: DesignTokens.size.tabBarClearance
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .backgroundColor($r('app.color.page_background'))
+    .scrollable(ScrollDirection.Vertical)
+    .scrollBar(getPageScrollBarState())
+    .edgeEffect(EdgeEffect.Spring)
+    // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
+    .clip(false)
+    // 安全区扩展逐层设置：滚动容器与其到内容根节点之间的各直接节点均需具备，
+    // 否则滚动后延伸失效（顶层 Stack 同步配置）
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .onDidScroll((_xOffset: number, yOffset: number) => {
+      let offset = this.scroller.currentOffset();
+      this.onScrollDelta(yOffset, offset.yOffset);
+    })
+    .onScrollEdge((edge: Edge) => {
+      if (edge === Edge.Top) {
+        this.onScrollDelta(-999, 0);
+      }
+    })
+  }
+
+  // 宽屏 0 文件落地页：全宽六列一行入口卡 + 全宽设备区，选中首个文件后切到两栏工作台
+  @Builder
+  wideLandingBody() {
+    Scroll(this.landingScroller) {
+      Column() {
+        this.banners()
         Column() {
-          if (this.viewModel.localSendEnabled && !this.viewModel.serverReady &&
-            !this.viewModel.serverRestarting) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
-
-              Text($r('app.string.server_offline_warning'))
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.warning_orange'))
-                .layoutWeight(1)
-
-              Button($r('app.string.start_server'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.viewModel.startServer().then(() => {
-                  }).catch((_e: Error) => {
-                    // 启动失败，保持离线
-                  });
-                })
-                .id('send_server_start_btn')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.warning_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-            .margin({ top: DesignTokens.space.md })
-          }
-
-          // 外部分享截断提示：只有代码侧确实发生截断时出现；关闭后本次不再提示。
-          if (this.viewModel.shareTruncatedCount > 0) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
-
-              Column({ space: DesignTokens.space.mini }) {
-                Text($r('app.string.share_truncated_title'))
-                  .fontSize(DesignTokens.font.bodyM)
-                  .fontColor($r('app.color.warning_orange'))
-                  .width('100%')
-                Text($r('app.string.share_truncated_message', SHARE_MAX_ITEMS,
-                  this.viewModel.shareTruncatedCount))
-                  .fontSize(DesignTokens.font.bodyS)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.viewModel.clearShareTruncatedCount();
-                })
-                .id('send_share_truncated_dismiss')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.warning_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
-          }
-
-          // 「所有传输方式均已关闭」中性提示卡：全部关闭且无任何可用路径时说明；
-          // 仅部分方式关闭时由下方「部分传输方式已关闭」提示卡负责。
-          // 主动禁用不是故障，故取中性/信息语义色（非警示橙），并提供「去设置」入口与关闭入口。
-          if (shouldShowProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
-            this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.info_circle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.accent_blue_text')])
-
-              Text($r('app.string.send_all_protocols_disabled_hint'))
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.text_secondary'))
-                .layoutWeight(1)
-
-              Button($r('app.string.send_protocol_hint_settings'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.onOpenSettings();
-                })
-                .id('send_protocol_hint_settings_btn')
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.onDismissProtocolHint();
-                })
-                .id('send_protocol_hint_dismiss')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.accent_blue_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
-          }
-
-          // 「部分传输方式已关闭」中性提示卡：同一关闭状态只在状态变化后的首次启动提示一次，
-          // 避免对特意关闭某种方式的用户反复打扰；可关闭、本次会话内有效。
-          if (this.partialProtocolHintVisible &&
-            shouldShowPartialProtocolDisabledHint(this.viewModel.localSendEnabled, this.viewModel.mtaEnabled,
-              this.viewModel.webSendAllowed, this.protocolHintDismissed)) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.info_circle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.accent_blue_text')])
-
-              Text(this.partialProtocolHintText())
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.text_secondary'))
-                .layoutWeight(1)
-
-              Button($r('app.string.send_protocol_hint_settings'))
-                .fontSize(DesignTokens.font.bodyS)
-                .height(DesignTokens.size.inlineButton)
-                .fontColor($r('app.color.text_on_color'))
-                .backgroundColor($r('app.color.accent_blue'))
-                .borderRadius(DesignTokens.radius.max)
-                .onClick(() => {
-                  this.onOpenSettings();
-                })
-                .id('send_partial_protocol_hint_settings_btn')
-
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.text_secondary')])
-                .responseRegion({
-                  x: -14,
-                  y: -14,
-                  width: 48,
-                  height: 48
-                })
-                .onClick(() => {
-                  this.onDismissProtocolHint();
-                })
-                .id('send_partial_protocol_hint_dismiss')
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .backgroundColor($r('app.color.accent_blue_bg'))
-            .borderRadius(DesignTokens.radius.lg)
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.border_light') })
-            .margin({ top: DesignTokens.space.md })
-            .alignItems(VerticalAlign.Center)
-          }
-
-          // 连接警告横幅：网络/蓝牙/互传依赖按优先级只显示一条，避免多条横幅堆叠
-          // （未连接局域网与未开启 WLAN 在互传场景下是同一件事，故合并为同一条提示）
-          if (this.getConnectionWarningText() !== undefined) {
-            Row({ space: DesignTokens.space.sm }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-                .fontSize(DesignTokens.font.iconInline)
-                .fontColor([$r('app.color.warning_orange')])
-              Text(this.getConnectionWarningText())
-                .fontSize(DesignTokens.font.bodyM)
-                .fontColor($r('app.color.warning_orange'))
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding(DesignTokens.space.md)
-            .borderRadius(DesignTokens.radius.lg)
-            .backgroundColor($r('app.color.warning_bg'))
-            .border({ width: DesignTokens.component.borderSlim, color: $r('app.color.warning_orange') })
-            .margin({ top: DesignTokens.space.md })
-          }
-
-          // 内容区 / 目标区上下纵向排列：内容区有暂存时压缩为摘要，目标区取自然高度，整页纵向滚动
           SendContentZone({
             viewModel: this.viewModel,
+            wideLayout: true,
+            wideLanding: true,
+            scroller: this.scroller,
+            windowWidthVp: this.windowWidthVp,
+            windowHeightVp: this.windowHeightVp,
+            contentWidthVp: this.contentWidthVp,
             onTextInput: () => {
               this.openTextSendDialog();
             },
@@ -1677,6 +1809,9 @@ export struct SendContent {
 
           SendTargetZone({
             viewModel: this.viewModel,
+            wideLayout: true,
+            wideLanding: true,
+            contentWidthVp: this.contentWidthVp,
             onSend: (device: DiscoveredDevice) => {
               this.sendToSelectedDevice(device);
             },
@@ -1695,45 +1830,148 @@ export struct SendContent {
           })
         }
         .width('100%')
-        .padding(
-          { left: DesignTokens.space.md, right: DesignTokens.space.md, bottom: DesignTokens.size.tabBarClearance })
+        .margin({ top: DesignTokens.space.md })
+        .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .height('100%')
-      .align(Alignment.Top)
-      .backgroundColor($r('app.color.page_background'))
-      .scrollable(ScrollDirection.Vertical)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
-      // 滚动容器不裁剪：滚动中的内容可绘制到标题栏区域内，使毛玻璃背板有内容可透出
-      .clip(false)
-      // 安全区扩展逐层设置：滚动容器与其到内容根节点之间的各直接节点均需具备，
-      // 否则滚动后延伸失效（顶层 Stack 同步配置）
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .onDidScroll((_xOffset: number, yOffset: number) => {
-        let offset = this.scroller.currentOffset();
-        this.onScrollDelta(yOffset, offset.yOffset);
+      .padding({
+        left: this.contentSidePadding,
+        right: this.contentSidePadding,
+        bottom: DesignTokens.space.md
       })
-      .onScrollEdge((edge: Edge) => {
-        if (edge === Edge.Top) {
-          this.onScrollDelta(-999, 0);
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .backgroundColor($r('app.color.page_background'))
+    .scrollable(ScrollDirection.Vertical)
+    .scrollBar(getPageScrollBarState())
+    .edgeEffect(EdgeEffect.Spring)
+    .clip(false)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .onDidScroll((_xOffset: number, yOffset: number) => {
+      let offset = this.landingScroller.currentOffset();
+      this.onScrollDelta(yOffset, offset.yOffset);
+    })
+    .onScrollEdge((edge: Edge) => {
+      if (edge === Edge.Top) {
+        this.onScrollDelta(-999, 0);
+      }
+    })
+    .transition(
+      TransitionEffect.OPACITY.animation({
+        duration: WIDE_LAYOUT_TRANSITION_MS,
+        curve: Curve.FastOutSlowIn
+      })
+    )
+  }
+
+  // 宽屏两栏工作台：左栏内容/暂存、右栏设备，两栏填满可用高度并各自滚动
+  @Builder
+  wideBody() {
+    Column() {
+      this.banners()
+      Row({ space: WIDE_SEND_COLUMN_GAP.getValue(this.breakpointInfo.widthBreakpoint) }) {
+        Column() {
+          SendContentZone({
+            viewModel: this.viewModel,
+            wideLayout: true,
+            scroller: this.scroller,
+            windowWidthVp: this.windowWidthVp,
+            windowHeightVp: this.windowHeightVp,
+            contentWidthVp: this.contentWidthVp,
+            onTextInput: () => {
+              this.openTextSendDialog();
+            },
+            onPaste: () => {
+              this.readClipboardAndHandle();
+            },
+            onEditText: (index: number) => {
+              this.openTextEditDialog(index);
+            }
+          })
         }
+        // 两栏各占约一半宽度，视觉更平衡；间隔随宽度断点调整
+        .layoutWeight(1)
+        .height('100%')
+
+        Column() {
+          SendTargetZone({
+            viewModel: this.viewModel,
+            wideLayout: true,
+            contentWidthVp: this.contentWidthVp,
+            onSend: (device: DiscoveredDevice) => {
+              this.sendToSelectedDevice(device);
+            },
+            onInfo: (device: DiscoveredDevice) => {
+              this.onNavigateTo('DeviceDetailsPage', this.deviceNavParam(device));
+            },
+            onRefresh: () => {
+              this.refreshDevices();
+            },
+            onOpenWeb: () => {
+              this.onOpenWebPanel();
+            },
+            onOpenPortal: () => {
+              this.onOpenPortalPanel();
+            }
+          })
+        }
+        .layoutWeight(1)
+        .height('100%')
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .alignItems(VerticalAlign.Top)
+      .margin({ top: DesignTokens.space.md })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: this.contentSidePadding,
+      right: this.contentSidePadding,
+      bottom: DesignTokens.space.md
+    })
+    .alignItems(HorizontalAlign.Start)
+    .transition(
+      TransitionEffect.OPACITY.animation({
+        duration: WIDE_LAYOUT_TRANSITION_MS,
+        curve: Curve.FastOutSlowIn
       })
+    )
+  }
+
+  build() {
+    // 根容器：Stack 承载窄屏整页 Scroll 或宽屏双栏工作台，并作为收藏设备半模态等页内弹层的常驻宿主
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.useWideWorkbench()) {
+        if (this.viewModel.stagedFiles.length === 0) {
+          this.wideLandingBody()
+        } else {
+          this.wideBody()
+        }
+      } else {
+        this.narrowBody()
+      }
     }
     .width('100%')
     .height('100%')
     // 内容根节点延伸至系统状态栏与导航条区域：页面背景铺满屏幕，正文保持在安全区内
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    // 内容区实际可用宽度变化（窗口缩放/旋转/侧边栏显隐）：驱动宽屏两栏工作台开关
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      if (typeof newValue.width === 'number') {
+        let availableWidth: number = newValue.width - this.contentSidePadding * 2;
+        this.contentWidthVp = availableWidth > 0 ? availableWidth : 0;
+      }
+    })
     // 收藏设备半模态面板：以发送页根 Stack 为常驻宿主，双向绑定显隐
     .bindSheet($$this.isShowFavoritesSheet, this.favoritesSheetBuilder(), {
       height: SheetSize.MEDIUM,
-      width: getSheetWidth(this.breakpointInfo.widthBreakpoint),
-      // 宽屏（lg/xl）以居中弹窗呈现，窄屏保持底部弹窗（与手机行为一致）
-      preferType: isWideWidth(this.breakpointInfo.widthBreakpoint) ? SheetType.CENTER : SheetType.BOTTOM,
+      width: this.sheetLayout().width,
+      preferType: this.sheetLayout().preferCenter ? SheetType.CENTER : SheetType.BOTTOM,
       blurStyle: BlurStyle.Regular,
-      title: {
-        title: $r('app.string.favorite_devices_title')
-      },
+      title: this.favoritesSheetTitle,
       showClose: true
     })
   }

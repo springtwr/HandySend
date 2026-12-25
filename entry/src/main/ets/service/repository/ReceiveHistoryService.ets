@@ -184,6 +184,8 @@ export function removeEntry(id: string, deleteFile?: boolean): void {
   }
   history = updated;
   saveHistory();
+  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
+  receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已移除 id=' + id);
 }
 
@@ -208,6 +210,8 @@ export function removeEntries(ids: Array<string>, deleteFiles?: boolean): void {
   }
   history = updated;
   saveHistory();
+  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
+  receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已移除 ' + ids.length + ' 条记录');
 }
 
@@ -220,6 +224,8 @@ export function clearAll(deleteFiles?: boolean): void {
   }
   history = [];
   saveHistory();
+  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已清空历史在冷启动后复活
+  receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已清空全部历史');
 }
 

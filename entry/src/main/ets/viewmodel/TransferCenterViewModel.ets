@@ -15,10 +15,13 @@
 import {
   SessionActionAvailability,
   SessionDataFlow,
+  SessionFile,
+  SessionFileStage,
   SessionHistoryOutcome,
   SessionStage,
   TransferSession,
   displayFileCount,
+  displayStageOf,
   isPreparing,
   isTerminalStage,
   resolveSessionActions
@@ -39,12 +42,19 @@ import {
 } from '../service/transfer/TransferSessionRegistry';
 import { getSource } from '../service/transfer/DeviceSourceRegistry';
 import { getAdapter, isTextSessionDescriptor } from '../service/transfer/adapters/SessionAdapter';
-import { formatTime } from '../utils/FormatUtil';
+import { formatDuration, formatSizeDetailed, formatSpeed, formatTime } from '../utils/FormatUtil';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
+import { SPEED_STALE_MS, SpeedEstimator } from '../utils/SpeedEstimator';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
+import { getAppContext } from '../service/repository/AppCore';
+import { announceForAccessibility } from '../utils/AccessibilityUtil';
+import { getStringSyncFromContext } from '../utils/ResourceUtil';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:TransferCenter', '任务');
+
+// 实时速度/剩余时间的走时刷新节拍（毫秒）：会话无进度事件时也按秒重算展示值（与详情页显示节奏一致）
+const LIVE_CLOCK_TICK_MS: number = 1000;
 
 // ── 纯逻辑辅助（可独立测试） ──
 
@@ -180,6 +190,31 @@ function fileCountTextOf(fileCount: number, isTextMessage: boolean): ResourceStr
 
 // ── 行模型 ──
 
+/** 会话行无障碍摘要输入：各字段已解析为字符串，空串字段不参与拼接。 */
+export interface SessionRowAccessibilityParts {
+  direction: string
+  peerName: string
+  stage: string
+  currentFile: string
+  progress: string
+  fileCount: string
+  totalSize: string
+  time: string
+}
+
+/** 拼装任务中心会话行的无障碍摘要（纯函数，过滤空字段与重复片段，便于单测）。 */
+export function composeSessionRowAccessibilityText(parts: SessionRowAccessibilityParts): string {
+  let values: Array<string> = [parts.direction, parts.peerName, parts.stage, parts.currentFile, parts.progress,
+    parts.fileCount, parts.totalSize, parts.time];
+  let segments: Array<string> = [];
+  for (let i = 0; i < values.length; i++) {
+    if (values[i].length > 0 && segments.indexOf(values[i]) < 0) {
+      segments.push(values[i]);
+    }
+  }
+  return segments.join(', ');
+}
+
 /**
  * 统一会话行：注册表内可见会话（进行中/待确认/终态窗口）与持久化历史条目同构。
  * 稳定展示值（时间戳/方向/来源/昵称/排序键）在构建时预计算；
@@ -203,6 +238,10 @@ export interface SessionRowModel {
   fileCountText: ResourceStr
   // 排序用时间戳（创建时间，缺失回退完成时间）
   timestamp: number
+  // 会话总大小快照（字节）：历史行保存归档值；实时行占位，由 rowTotalBytes 直接读会话 @Trace 值
+  totalBytes: number
+  // 是否文本消息（实时行含描述符文本预览判定，历史行取归档标记）：总大小展示排除文本消息
+  textMessage: boolean
   // 实时会话对象引用（历史条目行为 undefined，走 historyStage 快照）
   session?: TransferSession
   // 历史条目行的终态快照（仅历史行使用）
@@ -236,6 +275,8 @@ export function liveSessionRow(session: TransferSession): SessionRowModel {
     sourceLabel: sourceLabelForSession(session.protocolKey, session.peer.deviceType ?? ''),
     fileCountText: fileCountTextOf(displayFileCount(session), isTextMessage),
     timestamp: ts,
+    totalBytes: session.totalBytes,
+    textMessage: isTextMessage,
     session: session,
     isTextSession: isText,
     textPreview: preview
@@ -256,6 +297,8 @@ export function historyEntryRow(entry: SessionHistoryEntry): SessionRowModel {
     sourceLabel: sourceLabelForSession(entry.protocolKey, entry.peerDeviceType),
     fileCountText: fileCountTextOf(entry.fileCount, entry.textMessage === true),
     timestamp: ts,
+    totalBytes: entry.totalBytes,
+    textMessage: entry.textMessage === true,
     historyStage: stageForOutcome(entry.outcome),
     isTextSession: false,
     textPreview: ''
@@ -272,6 +315,153 @@ export function rowStage(row: SessionRowModel): SessionStage {
 /** 行是否终态。 */
 export function rowIsTerminal(row: SessionRowModel): boolean {
   return isTerminalStage(rowStage(row));
+}
+
+/**
+ * 行是否使用放大卡片（纯函数）：实时行处于非终态（进行中 / 待确认）。
+ * 这两类是当前需要关注的任务（进行中展示实时进度，待确认等待用户操作），
+ * 终态与持久化历史保持紧凑卡片。
+ */
+export function rowIsExpanded(row: SessionRowModel): boolean {
+  return row.session !== undefined && !isTerminalStage(rowStage(row));
+}
+
+/** 行是否进行中（纯函数）：实时会话实际 stage 为 active（展示为待确认的本地外发仍为真）。 */
+export function rowIsActive(row: SessionRowModel): boolean {
+  return row.session !== undefined && row.session.stage === SessionStage.active;
+}
+
+/**
+ * 行展示用状态（纯函数）：实时行取会话展示状态（本地发起的外发文件在对方确认前
+ * 按待确认展示，见 `displayStageOf`）；历史行取终态快照映射。
+ */
+export function rowDisplayStage(row: SessionRowModel): SessionStage {
+  return row.session !== undefined ? displayStageOf(row.session) : rowStage(row);
+}
+
+/** 行展示状态是否为待确认（真实待确认，或外发文件尚未获得对端确认且无传输进度）。 */
+export function rowIsAwaitingDisplay(row: SessionRowModel): boolean {
+  return rowDisplayStage(row) === SessionStage.awaitingConfirmation;
+}
+
+/** 放大卡片当前文件信息（文件会话）。 */
+export interface CurrentFileInfo {
+  fileName: string
+  fileType: string
+  // 当前文件序号（从 1 起）与文件总数（真实清单条数）
+  index: number
+  total: number
+  // 已完成传输的文件数量（stage 为 completed 的文件数），供右侧计数文案使用
+  completed: number
+  // 右侧计数文案：进行中清单完整且多于 1 个文件时为「已完成数 / 总数」；
+  // 真实待确认（stage=awaitingConfirmation）与占位阶段为文件总数文案；单文件不展示
+  countLabel?: ResourceStr
+}
+
+/**
+ * 放大卡片当前文件信息（纯函数，覆盖进行中与待确认两类放大卡片）：
+ * 文件选取顺序为「首个传输中文件 → 首个等待中文件 → 末尾文件（文件均已结束但会话尚未收口）」；
+ * 真实待确认（stage=awaitingConfirmation）尚未开始传输时自然落到首个文件；
+ * 右侧计数只统计已完成文件数（与当前文件选取无关，不随传输切换跳动）；
+ * 文本消息会话由当前文件行的文本分支展示，不在此返回；终态行与无文件清单的会话不返回。
+ * 清单未回填的占位阶段（展示总数与逐文件清单不一致）仍展示占位文件，右侧以文件总数文案替代完成计数。
+ */
+export function rowCurrentFileInfo(row: SessionRowModel): CurrentFileInfo | undefined {
+  let session: TransferSession | undefined = row.session;
+  if (session === undefined || isTerminalStage(session.stage)) {
+    return undefined;
+  }
+  if (row.isTextSession || session.textMessage) {
+    return undefined;
+  }
+  let files: Array<SessionFile> = session.files;
+  if (files.length === 0) {
+    return undefined;
+  }
+  let current: number = -1;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].stage === SessionFileStage.transferring) {
+      current = i;
+      break;
+    }
+  }
+  if (current < 0) {
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].stage === SessionFileStage.waiting) {
+        current = i;
+        break;
+      }
+    }
+  }
+  if (current < 0) {
+    // 文件均已进入完成/失败等阶段但会话尚未终结：保留最后一个文件，避免闪烁回首个文件
+    current = files.length - 1;
+  }
+  let file: SessionFile = files[current];
+  if (file.fileName.length === 0) {
+    return undefined;
+  }
+  let completed: number = 0;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].stage === SessionFileStage.completed) {
+      completed++;
+    }
+  }
+  let shownTotal: number = displayFileCount(session);
+  let countLabel: ResourceStr | undefined = undefined;
+  if (session.stage === SessionStage.awaitingConfirmation) {
+    // 真实待确认（入站请求尚未接受）以文件总数表达；单文件无需额外计数
+    if (shownTotal > 1) {
+      countLabel = fileCountTextOf(shownTotal, false);
+    }
+  } else if (shownTotal !== files.length) {
+    // 清单未回填的占位阶段：总数取协议声明值，不展示误导性的完成计数
+    countLabel = fileCountTextOf(shownTotal, false);
+  } else if (files.length > 1) {
+    countLabel = $r('app.string.transfer_center_file_progress', completed, files.length);
+  }
+  return {
+    fileName: file.fileName,
+    fileType: file.fileType,
+    index: current + 1,
+    total: files.length,
+    completed: completed,
+    countLabel: countLabel
+  };
+}
+
+/** 行是否为文本消息会话（实时行兼容会话标记与描述符文本预览；历史行恒为假）。 */
+export function rowIsTextMessage(row: SessionRowModel): boolean {
+  if (row.session === undefined) {
+    return false;
+  }
+  return row.isTextSession || row.session.textMessage;
+}
+
+/**
+ * 文本消息在当前文件行的展示文案（纯函数）：
+ * 优先取文本内容单行预览（换行折叠为空格），无预览时回退本地化「文本」标签。
+ */
+export function rowTextCurrentLine(row: SessionRowModel): ResourceStr {
+  let preview: string = row.textPreview.split('\r').join(' ').split('\n').join(' ').trim();
+  return preview.length > 0 ? preview : $r('app.string.transfer_center_text_label');
+}
+
+/** 行总大小（字节，纯函数）：实时行读会话当前总字节（随进度/文件回填更新），历史行取归档快照。 */
+export function rowTotalBytes(row: SessionRowModel): number {
+  return row.session !== undefined ? row.session.totalBytes : row.totalBytes;
+}
+
+/**
+ * 行总大小文案（纯函数）：文本消息会话不展示大小，未知（<=0）返回空串；
+ * 其余按 formatSizeDetailed 统一口径格式化（1000 进制，B/KB/MB/GB）。
+ */
+export function rowTotalSizeText(row: SessionRowModel): string {
+  if (row.textMessage) {
+    return '';
+  }
+  let total: number = rowTotalBytes(row);
+  return total > 0 ? formatSizeDetailed(total) : '';
 }
 
 /** 行是否待确认（仅实时行可能为真）。 */
@@ -533,6 +723,15 @@ export class TransferCenterViewModel {
   private lastHistoryRevision: number = -1
   // 上一次构建的行序列行数：用于检测「行数相比上次减少」异常信号
   private lastRowCount: number = 0
+  // 实时展示时钟（毫秒）：进度刷新与走时定时器写入；UI 读取它触发速度/剩余时间重新求值
+  @Trace public liveClockMs: number = 0
+  // 各进行中会话的实时速度估算器（与详情页同款 SpeedEstimator，按会话独立采样；条件不再满足即清理）
+  private speedEstimators: Map<string, SpeedEstimator> = new Map<string, SpeedEstimator>()
+  // 走时定时器句柄（-1 表示未运行）：仅订阅期间且存在已有字节进度的进行中会话时运行
+  private liveClockTimer: number = -1
+  // 屏幕朗读阶段播报镜像：仅在阶段变化到待确认/终态时播报一次，进度刷新不触发
+  private announcedStages: Map<string, SessionStage> = new Map<string, SessionStage>()
+  private stageMonitorReady: boolean = false
 
   /** 订阅注册表变化并首次加载。 */
   start(): void {
@@ -551,11 +750,76 @@ export class TransferCenterViewModel {
       unsubscribeSessions(this.changeCallback);
       this.subscribed = false;
     }
+    this.stopLiveClockTimer();
+  }
+
+  /** 终态文案资源（用于阶段变化播报）。 */
+  private stageAnnouncementLabel(stage: SessionStage): Resource {
+    if (stage === SessionStage.succeeded) {
+      return $r('app.string.session_stage_succeeded');
+    }
+    if (stage === SessionStage.failed) {
+      return $r('app.string.session_stage_failed');
+    }
+    if (stage === SessionStage.partiallyFailed) {
+      return $r('app.string.session_stage_partial');
+    }
+    if (stage === SessionStage.cancelled) {
+      return $r('app.string.session_stage_cancelled');
+    }
+    if (stage === SessionStage.declined) {
+      return $r('app.string.session_stage_declined');
+    }
+    return $r('app.string.session_stage_active');
+  }
+
+  /**
+   * 关键阶段变化播报：首次刷新只建立基线；之后仅在会话进入待确认或进入终态时播报一次。
+   * 进度/速度刷新保持同一 stage，不触发播报。
+   */
+  private announceStageTransitions(sessions: Array<TransferSession>): void {
+    let context = getAppContext();
+    let nextStages: Map<string, SessionStage> = new Map<string, SessionStage>();
+    for (let i = 0; i < sessions.length; i++) {
+      let session: TransferSession = sessions[i];
+      nextStages.set(session.id, session.stage);
+      if (!this.stageMonitorReady || context === undefined) {
+        continue;
+      }
+      let previous: SessionStage | undefined = this.announcedStages.get(session.id);
+      if (previous === session.stage) {
+        continue;
+      }
+      let peerName: string = session.peer.displayName.length > 0 ? session.peer.displayName :
+        getStringSyncFromContext(context, $r('app.string.session_peer_unknown_device'));
+      if (session.stage === SessionStage.awaitingConfirmation) {
+        let message: string = getStringSyncFromContext(context,
+          $r('app.string.a11y_transfer_awaiting', peerName));
+        if (message.length > 0) {
+          announceForAccessibility(message);
+        }
+      } else if (isTerminalStage(session.stage) && (previous === undefined || !isTerminalStage(previous))) {
+        let label: string = getStringSyncFromContext(context, this.stageAnnouncementLabel(session.stage));
+        if (label.length > 0) {
+          let template: string = getStringSyncFromContext(context, $r('app.string.a11y_transfer_terminal'));
+          let message: string = template.replace('%s', peerName).replace('%s', label);
+          announceForAccessibility(message);
+        }
+      }
+    }
+    this.announcedStages = nextStages;
+    this.stageMonitorReady = true;
   }
 
   /** 从注册表重新读取并重建合并列表（数据变更时调用一次，不在渲染中重算）。 */
   refresh(): void {
     let allSessions: Array<TransferSession> = getAllSessions();
+    this.announceStageTransitions(allSessions);
+    let now: number = Date.now();
+    // 实时速度按进度事件采样，走时定时器按秒推进展示时钟；两者共同驱动速度/剩余时间展示
+    this.syncLiveSpeeds(allSessions, now);
+    this.syncLiveClockTimer(this.hasLiveSpeedCandidate(allSessions));
+    this.liveClockMs = now;
 
     let liveRows: Array<SessionRowModel> = [];
     let liveIds: Array<string> = [];
@@ -612,6 +876,97 @@ export class TransferCenterViewModel {
     // 置灰口径与清除动作同源：可清除计数为零 ⇔ 入口置灰
     this.clearableCount = getClearableCount();
     this.pruneSelection();
+  }
+
+  // ── 实时速度 / 剩余时间 ──
+
+  /**
+   * 同步实时速度估算器：为阶段 active 且声明字节进度的会话输入本次进度采样，
+   * 其余会话（待确认 / 终态 / 离开注册表 / 无字节进度）不保留估算器。
+   */
+  private syncLiveSpeeds(sessions: Array<TransferSession>, now: number): void {
+    let next: Map<string, SpeedEstimator> = new Map<string, SpeedEstimator>();
+    for (let i = 0; i < sessions.length; i++) {
+      let session: TransferSession = sessions[i];
+      if (session.stage !== SessionStage.active || !session.capabilities.hasByteProgress) {
+        continue;
+      }
+      let estimator: SpeedEstimator | undefined = this.speedEstimators.get(session.id);
+      if (estimator === undefined) {
+        estimator = new SpeedEstimator();
+      }
+      estimator.update(session.bytesSent, now);
+      next.set(session.id, estimator);
+    }
+    this.speedEstimators = next;
+  }
+
+  /** 是否存在已有字节进度的进行中会话（供走时定时器判断是否需要每秒重算速度/剩余时间）。 */
+  private hasLiveSpeedCandidate(sessions: Array<TransferSession>): boolean {
+    for (let i = 0; i < sessions.length; i++) {
+      let session: TransferSession = sessions[i];
+      if (session.stage === SessionStage.active && session.capabilities.hasByteProgress &&
+        !isPreparing(session) && session.totalBytes > 0 && session.bytesSent > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 同步走时定时器：存在已有字节进度的进行中会话时每秒推进 liveClockMs，否则停表。 */
+  private syncLiveClockTimer(needed: boolean): void {
+    let activeNeeded: boolean = this.subscribed && needed;
+    if (activeNeeded && this.liveClockTimer < 0) {
+      this.liveClockTimer = setInterval((): void => {
+        this.liveClockMs = Date.now();
+      }, LIVE_CLOCK_TICK_MS);
+    } else if (!activeNeeded && this.liveClockTimer >= 0) {
+      this.stopLiveClockTimer();
+    }
+  }
+
+  private stopLiveClockTimer(): void {
+    if (this.liveClockTimer >= 0) {
+      clearInterval(this.liveClockTimer);
+      this.liveClockTimer = -1;
+    }
+  }
+
+  /**
+   * 行实时速度文案（空串表示不展示）：仅进行中且具备字节进度的行，
+   * 取 SpeedEstimator 的 2 秒窗口速度；停滞达到统一过期阈值时不展示陈旧值。
+   * 读取 liveClockMs 以随走时定时器刷新。
+   */
+  liveSpeedText(row: SessionRowModel): string {
+    let session: TransferSession | undefined = row.session;
+    if (session === undefined || session.stage !== SessionStage.active || !rowHasByteProgress(row)) {
+      return '';
+    }
+    let now: number = this.liveClockMs;
+    let estimator: SpeedEstimator | undefined = this.speedEstimators.get(session.id);
+    if (estimator === undefined || estimator.isStale(now, SPEED_STALE_MS)) {
+      return '';
+    }
+    let speed: number = estimator.getSpeed();
+    return speed > 0 ? formatSpeed(speed) : '';
+  }
+
+  /**
+   * 行剩余时间文案（mm:ss；空串表示不展示）：与实时速度同口径，速度不可用时同样不展示。
+   * 读取 liveClockMs 以随走时定时器刷新。
+   */
+  liveEtaText(row: SessionRowModel): string {
+    let session: TransferSession | undefined = row.session;
+    if (session === undefined || session.stage !== SessionStage.active || !rowHasByteProgress(row)) {
+      return '';
+    }
+    let now: number = this.liveClockMs;
+    let estimator: SpeedEstimator | undefined = this.speedEstimators.get(session.id);
+    if (estimator === undefined || estimator.isStale(now, SPEED_STALE_MS)) {
+      return '';
+    }
+    let eta: number = estimator.etaSeconds(session.totalBytes, session.bytesSent);
+    return eta >= 0 ? formatDuration(eta) : '';
   }
 
   // ── 多选状态 ──

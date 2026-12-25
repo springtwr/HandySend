@@ -194,20 +194,20 @@ export function upsertHistory(entries: Array<SessionHistoryEntry>,
 }
 
 /**
- * 判定历史条目中的某个文件路径是否为「随记录失效即应清理的应用自建产物」。
+ * 判定历史条目中的某个文件路径是否为应用自建文本产物。
  *
- * 以**路径前缀**而非传输方向为判据：`sendTextDir`（filesDir/text_send/）与 `recvTextDir`
- * （filesDir/text_recv/）是应用为发送/接收文本落盘的目录，其中的文件仅用于详情页预览文本内容，
- * 记录一旦删除即失去全部引用（文件名仅为内部实现细节，UI 不向用户展示）。
+ * 以**路径前缀**而非传输方向为判据：`sendTextDir`（filesDir/text_send/）与可选的 `recvTextDir`
+ * （filesDir/text_recv/）是应用为发送/接收文本落盘的目录（文件名仅为内部实现细节，UI 不向用户展示）。
  * 方向不可靠——发送方向既可能是自建文本也可能是 picker 选中的用户原始文件。
  *
- * 该判据天然排除两类不可删文件：picker 原始文件（用户数据）与接收目录落盘文件
- * （其删除权归文件接收历史页，与本页不重合）。
+ * 判据天然排除两类不可删文件：picker 原始文件（用户数据）与接收目录落盘文件
+ * （其删除权归文件接收历史页，与本页不重合）。清理策略由调用方按目录选择：
+ * 任务历史删除只清理发送文本目录（调用方不传 `recvTextDir`），接收文本目录由接收历史管理，不在此处删除。
  *
  * @param path 文件路径（可缺省 / 空串）
  * @param sendTextDir 应用自建发送文本目录（含尾斜杠；空串表示应用上下文不可得）
  * @param recvTextDir 应用自建接收文本目录（含尾斜杠；缺省或空串表示不判定该目录）
- * @returns 该文件是否可随记录删除
+ * @returns 该文件是否命中自建文本目录前缀
  */
 export function isSelfBuiltFilePath(path: string | undefined, sendTextDir: string,
   recvTextDir: string = ''): boolean {
@@ -221,8 +221,9 @@ export function isSelfBuiltFilePath(path: string | undefined, sendTextDir: strin
 }
 
 /**
- * 汇集一组历史条目中可安全删除的自建文件路径（纯函数，无副作用）：按出现顺序去重，
- * 供删除动作一次性清理。目录前缀相同的文件（如同一会话的多个文本条目）只保留首次出现。
+ * 汇集一组历史条目中命中自建文本目录前缀的路径（纯函数，无副作用）：按出现顺序去重。
+ * 调用方按清理策略选择是否传入 `recvTextDir`：任务历史删除只传入 `sendTextDir`（则仅返回发送文本目录内的路径），
+ * 接收文本目录由接收历史管理。
  * @param entries 待删除的历史条目集合
  * @param sendTextDir 应用自建发送文本目录（含尾斜杠）
  * @param recvTextDir 应用自建接收文本目录（含尾斜杠；缺省表示不判定该目录）

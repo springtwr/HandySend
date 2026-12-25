@@ -19,13 +19,18 @@ import { DesignTokens } from '../../common/DesignTokens';
 import { SessionFile, SessionFileStage } from '../../model/transfer/TransferSession';
 import { SessionDetailViewModel } from '../../viewmodel/SessionDetailViewModel';
 import { formatSizeDetailed } from '../../utils/FormatUtil';
-import { getStringSync } from '../../utils/ResourceUtil';
+import { getStringSync, resolveTextSync } from '../../utils/ResourceUtil';
 import { isTextFile } from '../../utils/MimeUtils';
 import { isGalleryLocation } from '../../utils/FileLocationUtil';
 import { isSaveToGalleryCandidate } from '../../utils/GallerySavePolicy';
 import { isTextPreviewable, needsOverLimitHint } from '../../utils/FilePreviewPolicy';
 import { FileEntryMenuItems, FileEntryMenuOptions } from '../../components/FileEntryActions';
 import { FileEntryThumb } from '../../components/FileEntryThumb';
+import {
+  a11yFocusBoxStyle,
+  clearComponentAccessibilityState,
+  handleKeyboardActivation
+} from '../../utils/AccessibilityUtil';
 import { sessionFileStageBgColor, sessionFileStageColor, sessionFileStageLabel } from './SessionStatusBadge';
 
 /** 首屏之后预加载缩略图的行数与错峰间隔：滚动时缩略图已就绪，不再逐张冒出 */
@@ -37,6 +42,10 @@ const THUMB_PRELOAD_STEP_MS: number = 90;
  * 缩略图、文件名（最多两行）、大小与状态列在该高度内垂直居中，单行与两行文件名首行保持等高。
  */
 const ENTRY_FIRST_ROW_MIN_HEIGHT: number = 48;
+
+export function sessionFileEntryNodeId(file: SessionFile): string {
+  return 'session_detail_file_item_' + file.fileId + '#' + file.occurrence;
+}
 
 @ComponentV2
 export struct SessionFileList {
@@ -60,6 +69,8 @@ export struct SessionFileList {
   // 文件夹行的「查看失败文件」动作；undefined 表示摘要说明行的全量失败入口
   @Event onShowFailedFiles: (file: SessionFile | undefined) => void = (_file: SessionFile | undefined) => {
   }
+  // 条目菜单当前展开的条目键（键盘/点击/读屏统一以显隐状态打开菜单）
+  @Local entryMenuKey: string = ''
   // 查看完整文件名（列表最多两行会省略，由详情页弹出完整值弹窗）
   @Event onShowFullName: (file: SessionFile) => void = (_file: SessionFile) => {
   }
@@ -113,6 +124,36 @@ export struct SessionFileList {
     }
     let pct: number = (file.bytesSent * 100) / file.totalBytes;
     return pct > 100 ? 100 : pct;
+  }
+
+  /** 条目显示名：文件夹名为空时使用统一多文件夹文案。 */
+  private fileDisplayName(file: SessionFile): string {
+    if (file.fileType === 'folder' && file.fileName.length === 0) {
+      return resolveTextSync(this.getUIContext(), $r('app.string.history_folder_multi_name'));
+    }
+    return file.fileName;
+  }
+
+  /** 文件条目操作菜单说明，包含条目显示名。 */
+  private fileActionsLabel(file: SessionFile): string {
+    return getStringSync(this.getUIContext(), $r('app.string.a11y_file_actions'))
+      .replace('%s', this.fileDisplayName(file));
+  }
+
+  /** 文件条目无障碍摘要：文件名、大小/文件数、状态与进度。 */
+  private entryAccessibilityText(file: SessionFile): string {
+    let segments: Array<string> = [this.fileDisplayName(file)];
+    if (file.fileType === 'folder') {
+      segments.push(resolveTextSync(this.getUIContext(),
+        $r('app.string.session_folder_file_count', file.folderFileCount ?? 0)));
+    } else {
+      segments.push(formatSizeDetailed(file.totalBytes));
+    }
+    segments.push(resolveTextSync(this.getUIContext(), sessionFileStageLabel(file.stage)));
+    if (this.viewModel.hasByteProgress()) {
+      segments.push(Math.round(this.percentOf(file)) + '%');
+    }
+    return segments.join(', ');
   }
 
   /** 条目操作菜单选项：由「类型 + 定位 + 来源 + 大小」判定三项可用性，并给出超限说明。 */
@@ -203,6 +244,10 @@ export struct SessionFileList {
     return this.viewModel.peerPreviewPath();
   }
 
+
+  aboutToDisappear(): void {
+    clearComponentAccessibilityState(this);
+  }
   build() {
     Column() {
       Repeat(this.viewModel.detailFilesForDisplay())
@@ -275,9 +320,10 @@ export struct SessionFileList {
             if (this.viewModel.hasByteProgress()) {
               Row({ space: DesignTokens.space.sm }) {
                 Progress({ value: this.percentOf(ri.item), total: 100, type: ProgressType.Linear })
+                  .accessibilityLevel('no')
                   .width('100%')
                   .height(DesignTokens.size.progressBarHeight)
-                  .color($r('app.color.accent_blue'))
+                  .color($r('app.color.brand_solid'))
                   .backgroundColor($r('app.color.border_light'))
                   .layoutWeight(1)
                 Text(Math.round(this.percentOf(ri.item)) + '%')
@@ -293,9 +339,26 @@ export struct SessionFileList {
           }
           .width('100%')
           // 条目点击弹出统一操作菜单（不再按文件类型隐式绑定点击行为）
-          .bindMenu(this.entryMenu(ri.item))
-          .id(ri.item.fileType === 'folder' ?
-            'session_detail_folder_item_' + ri.item.fileId : 'session_detail_file_item')
+          .focusBox(a11yFocusBoxStyle())
+          .onKeyEvent((event: KeyEvent): void => {
+            handleKeyboardActivation(event, this, sessionFileEntryNodeId(ri.item), (): void => {
+              this.entryMenuKey = this.fileKeyOf(ri.item);
+            });
+          })
+          .onClick(() => {
+            this.entryMenuKey = this.fileKeyOf(ri.item);
+          })
+          .focusable(true)
+          .bindMenu(this.entryMenuKey === this.fileKeyOf(ri.item), this.entryMenu(ri.item), {
+            onDisappear: () => {
+              this.entryMenuKey = '';
+            }
+          })
+          .accessibilityGroup(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .accessibilityText(this.entryAccessibilityText(ri.item))
+          .accessibilityDescription(this.fileActionsLabel(ri.item))
+          .id(sessionFileEntryNodeId(ri.item))
         })
         .key((item: SessionFile) => item.fileId + '#' + item.occurrence)
 
@@ -312,15 +375,27 @@ export struct SessionFileList {
               // 与文件夹聚合行菜单项同一文案：两处入口打开同一份失败名单弹窗
               Text($r('app.string.session_folder_failed_files'))
                 .fontSize(DesignTokens.font.bodyS)
-                .fontColor($r('app.color.accent_blue'))
+                .fontColor($r('app.color.brand_text'))
             }
             .width('100%')
             .justifyContent(FlexAlign.Center)
             // 上下内边距与「加载更多」入口同量级，保证点击热区；底部视觉间距由此行提供
             .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+            .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+            .alignItems(VerticalAlign.Center)
+            .accessibilityGroup(true)
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText(resolveTextSync(this.getUIContext(), $r('app.string.session_folder_failed_files')))
+            .focusBox(a11yFocusBoxStyle())
+            .onKeyEvent((event: KeyEvent): void => {
+              handleKeyboardActivation(event, this, 'session_detail_failed_files', (): void => {
+                this.onShowFailedFiles(undefined);
+              });
+            })
             .onClick(() => {
               this.onShowFailedFiles(undefined);
             })
+            .focusable(true)
             .id('session_detail_failed_files')
           }
         }
@@ -339,14 +414,27 @@ export struct SessionFileList {
         Row() {
           Text($r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles()))
             .fontSize(DesignTokens.font.bodyS)
-            .fontColor($r('app.color.accent_blue'))
+            .fontColor($r('app.color.brand_text'))
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
         .padding({ top: DesignTokens.space.sm, bottom: DesignTokens.space.sm })
+        .constraintSize({ minHeight: DesignTokens.size.thumbSm })
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityText(resolveTextSync(this.getUIContext(),
+          $r('app.string.session_detail_load_more', this.viewModel.remainingDetailFiles())))
+        .focusBox(a11yFocusBoxStyle())
+        .onKeyEvent((event: KeyEvent): void => {
+          handleKeyboardActivation(event, this, 'session_detail_load_more', (): void => {
+            this.viewModel.loadMoreDetailFiles();
+          });
+        })
         .onClick(() => {
           this.viewModel.loadMoreDetailFiles();
         })
+        .focusable(true)
         .id('session_detail_load_more')
       }
     }

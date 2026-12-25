@@ -32,6 +32,9 @@ import SendOriginalSettingsTest from './repository/SendOriginalSettingsTest.test
 
 // ── model/ 迁移测试（原 Local Test）──
 import BreakpointsTest from './model/BreakpointsTest.test'
+import TypographyTest from './model/TypographyTest.test'
+import PopupLayoutTest from './model/PopupLayoutTest.test'
+import SendPageLayoutTest from './model/SendPageLayoutTest.test'
 import DeviceIdentityTest from './model/DeviceIdentityTest.test'
 import SendDeviceGroupingTest from './model/SendDeviceGroupingTest.test'
 import SendTextPreparationTest from './model/SendTextPreparationTest.test'
@@ -46,6 +49,7 @@ import SendProgressTest from './model/SendProgressTest.test'
 import DragDropParserTest from './model/DragDropParserTest.test'
 import HistorySegmentsTest from './model/HistorySegmentsTest.test'
 import WebAddressTest from './model/WebAddressTest.test'
+import WebShareLayoutTest from './model/WebShareLayoutTest.test'
 import PortalSiteTest from './model/PortalSiteTest.test'
 import WebSettingsTest from './model/WebSettingsTest.test'
 import ServerRunConfigTest from './model/ServerRunConfigTest.test'
@@ -58,6 +62,7 @@ import FileTypeIconUtilTest from './utils/FileTypeIconUtilTest.test'
 import FormatUtilTest from './utils/FormatUtilTest.test'
 import IPValidatorTest from './utils/IPValidatorTest.test'
 import EventBusTest from './utils/EventBusTest.test'
+import ThemeModeUtilTest from './utils/ThemeModeUtilTest.test'
 import NetworkPresentationTest from './utils/NetworkPresentationTest.test'
 import NetworkInterfaceRulesTest from './utils/NetworkInterfaceRulesTest.test'
 import NetworkInterfaceSelectionTest from './utils/NetworkInterfaceSelectionTest.test'
@@ -71,6 +76,7 @@ import FingerprintIconsTest from './utils/FingerprintIconsTest.test'
 import FilePreviewPolicyTest from './utils/FilePreviewPolicyTest.test'
 import FileLocationUtilTest from './utils/FileLocationUtilTest.test'
 import FolderSelectionTest from './utils/FolderSelectionTest.test'
+import GallerySelectOptionsTest from './utils/GallerySelectOptionsTest.test'
 import TransferLimitsTest from './utils/TransferLimitsTest.test'
 import GallerySavePolicyTest from './utils/GallerySavePolicyTest.test'
 import TextAlignUtilTest from './utils/TextAlignUtilTest.test'
@@ -81,6 +87,8 @@ import LogRedactionTest from './utils/LogRedactionTest.test'
 
 // ── views/ 测试 ──
 import SessionStatusBadgeTest from './views/SessionStatusBadgeTest.test'
+import SessionErrorReasonTest from './views/SessionErrorReasonTest.test'
+import NoticeBannerTest from './views/NoticeBannerTest.test'
 
 // ── service/ 迁移测试（原 Local Test）──
 import SendLogicTest from './service/SendLogicTest.test'
@@ -113,12 +121,14 @@ import SendSessionRegistrationTest from './service/SendSessionRegistrationTest.t
 import SendDiagnosticsTest from './service/SendDiagnosticsTest.test'
 import PendingNavigationTest from './service/PendingNavigationTest.test'
 import TransferCenterTest from './viewmodel/TransferCenterTest.test'
+import AccessibilitySummaryTest from './viewmodel/AccessibilitySummaryTest.test'
 import SessionDetailTest from './viewmodel/SessionDetailTest.test'
 import MainTabPromptTest from './viewmodel/MainTabPromptTest.test'
 import ReceiveHistoryItemTest from './viewmodel/ReceiveHistoryItemTest.test'
 import ReceiveHistorySelectionTest from './viewmodel/ReceiveHistorySelectionTest.test'
 import PendingConfirmTest from './service/PendingConfirmTest.test'
 import SendPageTest from './viewmodel/SendPageTest.test'
+import SendFailureCardViewModelTest from './viewmodel/SendFailureCardViewModelTest.test'
 import DeviceItemViewModelTest from './viewmodel/DeviceItemViewModelTest.test'
 import ShareLinkViewModelTest from './viewmodel/ShareLinkViewModelTest.test'
 import BackgroundAggregateTest from './service/BackgroundAggregateTest.test'
@@ -158,6 +168,9 @@ export default function testsuite() {
 
   // ── model/ 迁移测试套件 ──
   BreakpointsTest()
+  TypographyTest()
+  PopupLayoutTest()
+  SendPageLayoutTest()
   DeviceIdentityTest()
   SendDeviceGroupingTest()
   SendTextPreparationTest()
@@ -171,6 +184,7 @@ export default function testsuite() {
   SendProgressTest()
   DragDropParserTest()
   WebAddressTest()
+  WebShareLayoutTest()
   PortalSiteTest()
   WebSettingsTest()
   ServerRunConfigTest()
@@ -183,6 +197,7 @@ export default function testsuite() {
   FormatUtilTest()
   IPValidatorTest()
   EventBusTest()
+  ThemeModeUtilTest()
   NetworkPresentationTest()
   NetworkInterfaceRulesTest()
   NetworkInterfaceSelectionTest()
@@ -196,6 +211,7 @@ export default function testsuite() {
   FilePreviewPolicyTest()
   FileLocationUtilTest()
   FolderSelectionTest()
+  GallerySelectOptionsTest()
   TransferLimitsTest()
   GallerySavePolicyTest()
   TextAlignUtilTest()
@@ -206,6 +222,8 @@ export default function testsuite() {
 
   // ── views/ 测试套件 ──
   SessionStatusBadgeTest()
+  SessionErrorReasonTest()
+  NoticeBannerTest()
 
   // ── service/ 迁移测试套件 ──
   SendLogicTest()
@@ -239,12 +257,14 @@ export default function testsuite() {
   SendDiagnosticsTest()
   PendingNavigationTest()
   TransferCenterTest()
+  AccessibilitySummaryTest()
   SessionDetailTest()
   MainTabPromptTest()
   ReceiveHistoryItemTest()
   ReceiveHistorySelectionTest()
   PendingConfirmTest()
   SendPageTest()
+  SendFailureCardViewModelTest()
   DeviceItemViewModelTest()
   ShareLinkViewModelTest()
   BackgroundAggregateTest()

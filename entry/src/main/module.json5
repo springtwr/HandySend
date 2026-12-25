@@ -11,6 +11,14 @@
     ],
     "deliveryWithInstall": true,
     "installationFree": false,
+    // 摄像头挖孔区域默认不属于避让区，横屏时挖孔位于左右侧会遮挡内容；
+    // 开启后挖孔区域按系统避让区处理，页面布局自动避让（API 12+）
+    "metadata": [
+      {
+        "name": "avoid_cutout",
+        "value": "true"
+      }
+    ],
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET"
@@ -29,6 +37,11 @@
         // 文件授权持久化：把 Picker 返回的临时授权存到系统库，
         // 使任务历史中的文件 / 自定义接收目录在临时授权过期或应用重启后仍可访问（normal 级系统授权）
         "name": "ohos.permission.FILE_ACCESS_PERSIST"
+      },
+      {
+        // PC/2in1、平板自由窗口：设置主窗口容器背景色（系统标题栏底色）使其与页面背景一致，
+        // normal 级系统授权，安装时自动授予，无需用户弹窗（API 20+）
+        "name": "ohos.permission.SET_WINDOW_TRANSPARENT"
       },
       {
         "name": "ohos.permission.ACCESS_BLUETOOTH",

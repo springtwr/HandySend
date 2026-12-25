@@ -307,7 +307,7 @@ hvigorw assembleHar --mode module
 BuildRustNapi 任务会检查以下条件，全部满足时跳过 Rust 编译：
 
 1. `OHRS_BUILD_ARCHS` 指定的每个架构对应的 `libs/<arch>/libhandysend_core.so` 均存在
-2. 上述 `.so` 文件修改时间均晚于 Rust 源码
+2. 上述 `.so` 文件中最旧者的修改时间晚于全部构建输入的最新修改时间；构建输入包括 `handysend_core/third_party/localsend/packages/core/src/`、`handysend_core/rust/`，以及存在时的 `handysend_core/Cargo.toml`、`Cargo.lock`、`build.rs`、`.cargo/config.toml` 与 `handysend_core/package/hvigorfile.ts`
 3. `package/src/main/cpp/types/libhandysend_core/index.d.ts` 存在且排序后内容哈希与 `dist/.d.ts.hash` 一致
 
 哈希计算方式：将 `index.d.ts` 按行拆分，过滤空行和 `//` 注释行，按字典序排序后计算 SHA-256。排序可消除 ohrs 生成时导出顺序不确定（HashMap 无序）的影响，避免误报。
@@ -322,9 +322,8 @@ BuildRustNapi 任务会检查以下条件，全部满足时跳过 Rust 编译：
 [DtsGuard] index.d.ts missing or hash mismatch, forcing rebuild
 ```
 
-> **注意（网页资产在增量检查范围）**：`isRustBuildUpToDate()` 比对 `third_party/localsend/packages/core/src/`、`handysend_core/rust/`、
-> `Cargo.toml` 的修改时间；单页 `handysend_core/rust/bridge/web/assets/single.html` 位于 `handysend_core/rust/` 下（经 `include_str!` 编译进 `.so`），
-> 修改后正常增量构建即可。
+> **注意（网页资产与构建配置在增量检查范围）**：`isRustBuildUpToDate()` 比对上述构建输入（含 `Cargo.lock`、`build.rs`、`.cargo/config.toml` 与 `handysend_core/package/hvigorfile.ts` 等锁文件、构建脚本与配置）的最新修改时间；
+> 单页 `handysend_core/rust/bridge/web/assets/single.html` 位于 `handysend_core/rust/` 下（经 `include_str!` 编译进 `.so`），修改后正常增量构建即可。
 
 ### 强制重编 Rust
 
@@ -383,7 +382,13 @@ rm -rf handysend_core/package/libs
 
 `entry/oh-package.json5` 的 `version` 仅是模块包元数据（供 ohpm 依赖解析/发布使用），不参与 HAP 产物，固定为 `1.0.0`，不随应用版本升级。
 
-### 10.3 发布版本流程
+### 10.3 应用字体缩放配置（AppScope）
+
+应用字体缩放由 `AppScope/app.json5` 的 `configuration` 字段引用 `AppScope/resources/base/profile/configuration.json` 指定，当前配置为跟随系统且最大放大 1.75 倍。
+该 profile 会随构建合并进产物资源（`entry/build/default/intermediates/res/default/resources/base/profile/configuration.json` 与打包后的 `module.json` 配置），
+修改后正常增量构建即可，无需额外步骤或签名调整。无障碍与适老化契约详见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
+
+### 10.4 发布版本流程
 
 版本升级/发布使用 **release 构建**与 **release 提交**：
 
