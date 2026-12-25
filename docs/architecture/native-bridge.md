@@ -14,7 +14,7 @@
 
 | 函数 | 说明 |
 |------|------|
-| `nativeInit(alias, deviceType)` / `nativeInitWithPersistedIdentity(alias, deviceType, persistDir)` | 初始化桥接层；后者从持久化目录加载 TLS 身份：加载时校验证书与私钥配对，不配对/损坏时记录错误后重新生成并写盘；写盘失败清理临时/已写文件并返回错误，不更新内存态 |
+| `nativeInit(alias, deviceType)` / `nativeInitWithPersistedIdentity(alias, deviceType, persistDir)` | 初始化桥接层；后者从持久化目录加载 TLS 身份：加载时校验证书与私钥配对，不配对/损坏时记录错误后重新生成并写盘；写盘失败返回错误且不更新内存态，临时文件写失败可能残留 `.tmp`（后续 rename 失败分支会清理已写出的新文件/临时文件，加载只读 `identity.key`/`identity.pem`，不读取 `.tmp`） |
 | `nativeStartDiscoveryV2(config)` | 完整配置启动 Rust discovery（discovery 统一入口） |
 | `nativeDiscoveryDiscoverStaged(channels, ips, port, protocol, altProtocol, graceMs, forceSubnetScan)` | 分阶段发现：announce → probe → grace → 双协议并行子网扫描（force 时必扫），返回确认数（注 1）|
 | `nativeDiscoveryScanSubnet(ip, port, protocol)` | 扫描子网 |
@@ -57,7 +57,7 @@
 | `nativeSanitizeFileName(name)` | 清理文件名 |
 | `nativeCreateCancelToken()` | 创建取消令牌 |
 | `nativeGetSecurityContext()` | 获取当前生效的 TLS 安全上下文（证书/公钥/私钥/指纹，用于安全信息展示） |
-| `nativeResetSecurityContext()` | 重置 TLS 证书：重新生成自签名证书与密钥并持久化，成功后更新 BridgeState；写盘失败清理临时/已写文件并返回错误、内存态保持旧值；两次重命名之间崩溃遗留的不配对文件由加载时配对校验兜底 |
+| `nativeResetSecurityContext()` | 重置 TLS 证书：重新生成自签名证书与密钥并持久化，成功后更新 BridgeState；写盘失败返回错误且内存态保持旧值，临时文件写失败可能残留 `.tmp`（后续 rename 失败分支清理已写出文件，加载不读取）；两次重命名之间崩溃遗留的不配对文件由加载时配对校验兜底 |
 | `nativeMtaStartServer(config)` | 启动 MTA 发送端 TLS 服务器（同一端口承载 `wss /websocket` 与 `https /download`，下载以流式 ZIP 响应、不预打包），返回实际绑定端口；配置细节见注 2 |
 | `nativeMtaStopServer()` | 停止 MTA 发送端服务器（幂等） |
 | `nativeMtaRejectPeer()` | 登记「向对端回送取消」意图（不停止服务器、不触发取消令牌；服务器不存在时为空操作）；回送时机见注 3 |
@@ -103,7 +103,7 @@
 > ArkTS 按对端声明值与容差计算）、`maxEntryBytes` 为单条目解压上限（0 表示不限制）；
 > `connectTimeoutMs`/`stallTimeoutMs`/`headerTimeoutMs` 分别覆盖连接、下载停滞与等待
 > 响应头超时（缺省用 Rust 侧默认值）。`cancelTokenId` 为兼容保留参数；接收下载的取消令牌按任务独立登记在 `mta_receive_transfers`
-> （不读写 LocalSend/哈希共用的 `cancel_tokens`），可经 `nativeCancelTransferLocal(taskId)` 取消，停止/重启 LocalSend 服务器不会中断 MTA 接收。
+> （不读写 LocalSend 的 `active_transfers` 与哈希使用的 `cancel_tokens`；`stop_server` 会同时清理二者），可经 `nativeCancelTransferLocal(taskId)` 取消，停止/重启 LocalSend 服务器不会中断 MTA 接收。
 >
 > **注 5**：`nativeSendFiles` 的 `sendKey` 为调用方生成的本会话原生发送键：Rust 以它为键登记
 > 取消令牌，并在 prepare 与上传阶段全程复用；`nativeCancelTransferLocal(sendKey)` 因而只中止
@@ -201,7 +201,9 @@ napi/                    # NAPI 适配层（napi feature 门控，按入口域�
 
 发送端 prepare-upload 成功返回会话标识（对端已确认接收）时，以关键事件推送 `BridgeEvent::SendPrepareAccepted { sendKey, sessionId }`（位于首个 `UploadProgress` 之前）：ArkTS 按 `sendKey` 定位发送会话，提前回填协议会话标识并把展示状态从「待确认」切换为「传输中」，不等待首个字节进度。
 
-发送端上传/接收端保存时以 20ms 节流推送 `BridgeEvent::UploadProgress { sessionId, fileId, direction, progress, speed }`（高频瞬态事件，channel 满时 `try_send` 丢弃，不阻塞关键事件送达）。进度值 `progress` 为 0.0~1.0，`direction` 为 `"send"`/`"recv"`。
+发送端上传/接收端保存时以 20ms 节流推送 `BridgeEvent::UploadProgress { sessionId, fileId, direction, progress, speed }`
+（高频瞬态事件，非终值进度在 channel 满时 `try_send` 丢弃，不阻塞关键事件送达；终值按关键事件路径发送，见下文事件推送）。
+进度值 `progress` 为 0.0~1.0，`direction` 为 `"send"`/`"recv"`。
 ArkTS 侧从会话文件映射补齐 bytesSent/totalBytes/filePath。
 
 校验和计算时按块推送 `BridgeEvent::ChecksumProgress { cancelId, hashedBytes }`（高频瞬态事件，`try_send` 丢弃）：`cancelId` 为本次哈希的取消令牌 id，`hashedBytes` 为该文件累计已哈希字节（分母由 ArkTS 侧按文件大小提供，事件不携带总字节）。
@@ -211,7 +213,12 @@ ArkTS 侧从会话文件映射补齐 bytesSent/totalBytes/filePath。
 
 所有事件（discovery/server/web share/mta）通过 mpsc channel 以强类型 `BridgeEvent` 输出，NAPI 层经 `registerEventListener` 注册的 napi_threadsafe_function 推送。
 事件按关键/可丢弃分类：关键事件（PrepareUpload、SessionEnd、DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess/WebDownload*、Mta*（进度除外）、Error 等）`send().await` 发送并带 1 秒超时防护（无消费者或通道满时丢弃并告警，不永久阻塞事件循环）；
-`UploadProgress`、`ChecksumProgress`、`MtaSendProgress` 与 `MtaReceiveProgress` `try_send` 丢弃，但可判定终值（进度 100%）者按关键事件送达（每文件完成判定的依据，不得因 channel 满而丢失；`ChecksumProgress` 无终值判定，每文件完成由 ArkTS 侧 `await` 返回时确定）。
+`UploadProgress`、`ChecksumProgress`、`MtaSendProgress` 与 `MtaReceiveProgress` 的非终值进度为可丢弃事件；
+`UploadProgress` 与 `MtaReceiveProgress` 的可判定终值（进度 100%）经 `send_event` 按关键事件路径发送，受前述 1 秒超时防护约束。
+`UploadProgress` 接收终值是逐文件完成计数与完成日志的依据；`MtaReceiveProgress` 不用于逐文件完成判定
+（进度用于任务总体展示，`networkDone` 用于网络数据收齐时提前回送成功状态）；逐文件完成与归属以 `mtaEntryCommitted` 事件和下载返回元数据为准。
+`ChecksumProgress` 无终值判定，始终 `try_send`，每文件完成由 ArkTS 侧 `await` 返回时确定；
+`MtaSendProgress` 当前由 `ProgressReporter::report` 直接 `try_send`，终值也可能随 channel 满丢弃，MTA 发送完成态以关键事件 `MtaSendCompleted` 为准。
 ArkTS 侧通过 `NativeBridge.onBridgeEvent(type, handler)` 按类型订阅。
 
 MTA 发送端事件：`mtaServerStarted{port}`、`mtaWsConnected`、`mtaVersionNegotiated{version}`、`mtaSendRequestSent{taskId}`、`mtaRejectSent{taskId}`（取消状态已成功写入对端连接，视为「已通知对端」）、`mtaDownloadStarted{taskId}`、`mtaSendProgress{sentBytes,totalBytes,percent,networkBytes}`、`mtaSendCompleted{taskId}`、`mtaSendPartial{reason}`、`mtaSendRejected{reason}`、`mtaSendFailed{reason}`。
@@ -234,7 +241,9 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 2. 浏览器经二维码能力令牌或本次访问码门禁，二者并列、任一通过即可：`GET /?t=`（或 `/upload?t=`）校验令牌后下发 HttpOnly Cookie（`handysend_web_cap`，HTTPS 下为 `handysend_web_cap_https` 且带 `Secure`；绑定对端 IP 与 User-Agent 摘要）并 302 到去掉令牌的干净地址；无令牌打开裸地址时渲染整页访问码页；
    令牌错误或服务重启后旧链接失效时返回「链接已失效」提示页。`POST /web/auth` 校验访问码并下发 `handysend_web_auth`（HTTPS 下为 `handysend_web_auth_https` 且带 `Secure`；同样绑定 IP/UA），裸地址可直接提交，不要求先持能力 Cookie；
    `/caps`、建会话、下载、上传与完成回执要求能力 Cookie 或访问码 Cookie 之一。两种 Cookie 均按协议区分名称：浏览器禁止 HTTP 源用同名非 Secure Cookie 覆盖 HTTPS 下发的 Secure Cookie，否则关闭加密传输后，访问码登录成功也不会被浏览器保存。
-3. 浏览器建会话即出示文件清单（下载）/声明清单（上传），会话键为浏览器 UUID token（IP 绑定，多标签/多浏览器互不踢）；`GET /caps` 只读快照，不建会话。下载会话只做授权与快照缓存：绝对 TTL 2 小时、最多 32 个，页面每次下载前 prepare 刷新；访问只记日志并续期网页保活，不建任务。
+3. 浏览器建会话即出示文件清单（下载）/声明清单（上传），会话键为浏览器 UUID token（IP 绑定，多标签/多浏览器互不踢）；`GET /caps` 只读快照，不建会话。
+  下载会话只做授权与快照缓存：绝对 TTL 2 小时、最多 32 个，页面每次下载前 prepare 刷新；
+  访问只记日志（保活为进入后台起的固定 5 分钟窗口，访问仅在保活任务空闲且窗口未过期时补启动、不延长窗口），不建任务。
 4. 上传仍走待确认流程（`PrepareUploadRequested`，接受/拒绝/过期）；下载不等待应用确认，页面门禁通过即直接回文件表。下载批次开始/结束经 `WebDownloadStarted` / `WebDownloadEnded` 收口；上传完成回执（`POST /web/finish`）与惰性打扫收口上传终态。
    上传会话终结原因（拒绝、待确认/未开始/空闲超时、应用取消、页面关闭、分享结束等）写入短期原因墓碑，经状态查询 404 JSON、单文件上传失败响应与 SSE `session-end` 携带原因码下发，页面按原因提示具体失败原因而非统一兜底。
 
@@ -245,7 +254,10 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 `WebServiceConfig.capability` 为本次服务实例的二维码/URL 能力令牌，缺省或空串时不启用能力门禁（兼容旧调用与测试）。`WebServiceConfig.pin` 为本次访问码：ArkTS 每次启动生成 6 位数字，服务端校验非空值为 6 位数字；空值兼容旧调用与测试，表示免访问码。
 
 服务生命周期由 ArkTS 侧网页传输总开关驱动（`applyWebSendAllowed` / `restoreWebService`），允许上传子开关经 `applyWebReceiveAllowed` 控制上传入口，与 LocalSend 服务器启停互不联动；启动前自行刷新网卡以取本机地址，不依赖 LocalSend 服务器的启动流程。
-网页服务运行中进入后台时申请 5 分钟有界 `dataTransfer` 长时任务（通知「网页分享保持中」），期间有访问/传输则续期；回到前台、删除通知或超时无活动时停止。
+网页服务或 LocalSend 服务器运行中且「允许后台接收」与通知权限开启时，进入后台开启固定 5 分钟保活窗口并申请 `dataTransfer` 保活长时任务
+（通知「后台运行中 / 临时保活5分钟，到期后自动关闭」，细节见 [background-transfer.md](background-transfer.md) §1.2）；
+网页访问只在保活任务空闲且窗口未过期时补启动任务、不延长窗口；传输由独立传输长时任务承载。
+回到前台、删除保活通知或保活任务被系统取消时停止保活，不影响仍在进行的传输任务。
 
 ### 下载（本机 → 浏览器）
 
@@ -261,7 +273,11 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`（`batchId` 为任务主键）：`Started`/`Ended` 由协调状态按整包流启动与覆盖完成/空闲宽限统一发出一次；分片 `Range` 在任务已启动后贡献进度但不单独建任务，纯分片且从未有整包/`bytes=0-` 流时不建任务也不发孤儿终态；事件在锁外按 FIFO 单发送者出队，避免持锁阻塞；任务取消调用 `cancel_web_download`（`WebServiceState::cancel_download_batch`：优先取消 `zip_batches` 协调状态并标记待下载批次，其次按单文件任务登记取消墓碑，未命中回退 `active_batches`），取消立即终结并只发一次取消终态，旧流结束不会补发误杀新任务，同批次/旧尝试的后续请求由取消状态拒绝。
 - 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
 - 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询兜底。SSE 子流遇广播滞后（`Lagged`）只跳过丢失事件并继续接收后续事件，连接仅在广播关闭时结束。
-- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志并续期有界保活；下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收口清理并取消活动批次、清理未完成上传临时文件，避免遗留永久 active 的 Web 任务或半成品。网页服务启停串行执行：并发启动互斥；同步停止后立即启动会等待旧任务退出并释放监听后再绑定首选端口；启动期间收到停止请求则放弃登记并回收本次创建的任务与状态。
+- 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志（保活为进入后台起的固定 5 分钟窗口，访问仅在保活任务空闲且窗口未过期时补启动、不延长窗口）；
+  下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，
+  再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收口清理并取消活动批次、清理未完成上传临时文件，
+  避免遗留永久 active 的 Web 任务或半成品。网页服务启停串行执行：并发启动互斥；同步停止后立即启动会等待旧任务退出并释放监听后再绑定首选端口；
+  启动期间收到停止请求则放弃登记并回收本次创建的任务与状态。
 - 服务硬停止/重启会关闭已有 TCP/SSE 连接，避免浏览器复用旧 keep-alive 连接读到停止态。
 
 ### 上传（浏览器 → 本机）
@@ -270,7 +286,8 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 建会话立即回 202 并下发 token，页面轮询 `/web/upload-status` 等待应用确认：拒绝/超时等终结原因经状态查询 404 JSON（`state` 为 `ended`、`reason` 为原因码）或 SSE `session-end` 回传，页面按原因码展示与 App 对齐的具体失败提示（拒绝、等待确认超时、取消、空闲中断等），未命中原因码时回退通用失败提示；
   页面按标签页 client 且同一批文件复用响应丢失的会话，换批或新标签页（含复制标签页）各自建会话；状态查询兼作页面心跳，取消离开宽限
 - ArkTS 确认前经 `set_web_upload_targets` 预置最终落盘路径（普通文件进用户设置的接收目录，默认 `Download/<包名>/`，重名自动加后缀；文本条目进接收文本目录（首次使用时创建）；仅单条文本消息记为文本消息）；服务端按声明大小流式落盘（超量 413），完成改名并经 `WebUploadProgress`/`WebUploadDone` 上报
-- 服务端对已完成文件的重复上传幂等返回 200 JSON（`alreadyDone`，不改已落盘文件、不重复发 `UploadDone`）；409 仅表示同一文件仍有请求在写入中，页面延迟重查有限次后仍冲突才按失败处理；页面单文件上传仅在网络中断或请求体不完整时原地重试一次，接收端已明确返回错误（如落盘失败）时不重试
+- 服务端对已完成文件的重复上传幂等返回 200 JSON（`alreadyDone`，不改已落盘文件、不重复发 `UploadDone`）；409 仅表示同一文件仍有请求在写入中，页面延迟重试上传有限次后仍冲突才按失败处理；
+  页面单文件上传仅在网络中断或请求体不完整时原地重试一次，接收端已明确返回错误（如落盘失败）时不重试
 - 单次建会话文件数上限为 `MAX_UPLOAD_FILES`（文本占位计入），超过上限服务端返回 400 JSON 原因码 `too_many_files`；页面预检并在选择/发送前给出本地化提示，不发起无效上传
 - 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，再创建占位文件，强杀窗口内恢复仍可按草稿清理；
   会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录，非完成收口同时记录终结原因墓碑（短期保留供页面状态查询与刷新恢复取得原因）；

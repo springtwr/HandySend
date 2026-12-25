@@ -22,7 +22,11 @@
 
 会话草稿目录位于 `filesDir/session_drafts/`，保存强杀恢复数据；它属于持久目录，不参与冷启动清理，恢复流程在处理完草稿后会删除对应文件。
 
-业务代码不得自行拼接 `filesDir` / `cacheDir`；新增目录必须复用上表函数。当前例外：动态照片缓存的 `live_photo_send` / `live_photo_save` / `live_photo_inbox` 及 `split_*` 临时子目录、设置页微信赞赏码临时文件 `cacheDir/wechat_sponsor.png` 与诊断日志导出临时目录/ZIP（带时间戳）仍由调用处直接拼接；改动这些目录约定时需同步全部引用位置。只读的容量查询可直接使用 `filesDir` / `cacheDir` 本身，不涉及子目录拼接。运行期读取与冷启动清理共用带 `context` 的纯路径变体，避免两套口径：
+除以下当前例外外，业务代码不得自行拼接 `filesDir` / `cacheDir`；新增目录必须复用上表函数，不得沿用现状例外直接拼接。
+当前例外：动态照片缓存的 `live_photo_send` / `live_photo_save` / `live_photo_inbox` 及 `split_*` 临时子目录、
+设置页微信赞赏码临时文件 `cacheDir/wechat_sponsor.png` 与诊断日志导出临时目录/ZIP（带时间戳）仍由调用处直接拼接；
+改动这些目录约定时需同步全部引用位置。只读的容量查询可直接使用 `filesDir` / `cacheDir` 本身，不涉及子目录拼接。
+运行期读取与冷启动清理共用带 `context` 的纯路径变体，避免两套口径：
 
 - `ServerRepository` 文件内的 `receiveSaveDirOf(context)` / `receiveCacheDirOf(context)`；
 - `SendRepository` 文件内的 `sendThumbnailDirOf(context)` / `legacySendDirOf(context)`。

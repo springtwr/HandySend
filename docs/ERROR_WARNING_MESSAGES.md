@@ -239,13 +239,19 @@
 
 ## 8. 浏览器网页（Rust 内置页面）错误/警告文案
 
-浏览器单页由 `handysend_core/rust/bridge/web/i18n.rs` 的 `web_page_i18n(locale)` 按简体中文 / 繁體中文 / English 三语返回，以下键均为错误/警告/受限提示：
+浏览器单页由 `handysend_core/rust/bridge/web/i18n.rs` 的 `web_page_i18n(locale)` 按简体中文 / 繁體中文 / English 三语返回；
+以下键名均为 `WebPageI18n` 字段名（Rust 源码 snake_case），经 `/i18n.json` 下发及页面 `t(key)` 使用 camelCase（如 `upload_size_mismatch` 对应 `uploadSizeMismatch`），
+所列均为错误/警告/受限提示：
 
 `stopped_note`、`request_failed_retry`、`network_error_retry`、`upload_off_hint`、`upload_failed_retry`、`upload_interrupted`、`upload_peer_idle`、`upload_cancelled`、`upload_save_failed`、`upload_size_mismatch`、`too_many_files`、`restore_interrupted`、`pin_error`、`auth_too_many_countdown`、`access_ended_reload`、`access_link_required`、`access_link_invalid`、`preview_unavailable`、`share_updated_retry`、`https_hint`、`wechat_guide_copy_failed`、`nothing_to_send`、`rejected`、`confirm_timeout_retry`、`share_ended_retry`。
 
-上传失败/终结原因码由服务端经 `/web/upload-status` 的 404 JSON、`/web/upload` 失败响应或 SSE `session-end` 下发，单页按原因码映射文案，与 App 会话错误码口径对齐：
-`declined` → `rejected`（对方拒绝接收），`pending_timeout` → `confirm_timeout_retry`，`peer_no_upload`/`page_closed` → `restore_interrupted`，`peer_idle` → `upload_peer_idle`，`user_cancelled` → `upload_cancelled`，`share_ended` → `share_ended_retry`，`upload_disabled` → `upload_off_hint`，`save_failed` → `upload_save_failed`，`size_mismatch` → `upload_size_mismatch`，`too_many_files` → `tooManyFiles`（单次上传文件数超限），`interrupted` → `upload_interrupted`；
-未命中原因码时回退 `upload_failed_retry`（准备阶段另有 `request_failed_retry`/`share_ended_retry` 兜底）。
+上传失败/终结原因码由服务端经 `/web/prepare-upload` 失败响应、`/web/upload-status` 的 404 JSON、
+`/web/upload` 失败响应或 SSE `session-end` 下发，单页按原因码映射页面文案键，与 App 会话错误码口径对齐：
+`declined` → `rejected`（对方拒绝接收），`pending_timeout` → `confirmTimeoutRetry`，`peer_no_upload`/`page_closed` → `restoreInterrupted`，
+`peer_idle` → `uploadPeerIdle`，`user_cancelled` → `uploadCancelled`，`share_ended` → `shareEndedRetry`，`upload_disabled` → `uploadOffHint`，
+`save_failed` → `uploadSaveFailed`，`size_mismatch` → `uploadSizeMismatch`，`too_many_files` → `tooManyFiles`（单次上传文件数超限），
+`interrupted` → `uploadInterrupted`；
+未命中原因码时回退页面文案键 `uploadFailedRetry`（准备阶段另有 `requestFailedRetry`/`shareEndedRetry` 兜底）。
 
 ## 9. 维护约定
 

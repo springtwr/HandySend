@@ -561,7 +561,9 @@ GO IP 出处 [观测]：可复现观测：小米进程 `com.miui.mishare.connect
 - **中兴接收** [已取证]：`ZipInputStream` 逐条目 `getNextEntry()`，条目名含 `sendRequest.file[].name` 时按声明名落盘，否则回退 `fileName` 或取条目名末段（`web/WebService.java`# 方法 `writeFileWithoutCreateZipFile`）；忽略目录条目 `nextEntry.isDirectory()`。
 - **第三方接收** [已取证]：OPPOShareReceiver `transfer/TransferManager.kt`#方法 `downloadAndExtract` 用 `ZipInputStream` 逐条目解压、忽略目录条目、按文件名扁平化落盘；CatShare `services/P2pReceiverService.kt` 同。
 - **本项目发送**（交叉校验）[推断]：`zip` crate 无 Seek 流式写出，所有条目压缩方法恒为 `Deflated` 并携带数据描述符；单条目超 32 位时启用 ZIP64；条目名 `{序号}/{文件名}`。细粒度实现见 [../architecture/mta.md](../architecture/mta.md)。
-- **条目时间**：MTA 载荷无时间字段，文件修改时间经 ZIP 条目时间（MS-DOS 时间）承载 [推断]（依据：现有文档与 ZIP 规范；接收端解压后还原，缺失回退落盘时刻）。中兴接收端使用 `ZipInputStream` 未显式读取 `getLastModifiedTime` [已取证]，故时间保真取决于对端是否写入条目时间。
+- **条目时间**：MTA 载荷无时间字段，文件修改时间经 ZIP 条目时间（MS-DOS 时间）承载 [推断]（依据：现有文档与 ZIP 规范；
+  本项目发送端在修改时间缺失、非法或超出 DOS 可表示范围时写入 ZIP 缺省 1980-01-01，本项目接收端解压后还原，仅 DOS 时间位不可解码时保持落盘时刻）。
+  中兴接收端使用 `ZipInputStream` 未显式读取 `getLastModifiedTime` [已取证]，故时间保真取决于对端是否写入条目时间。
 
 ### 8.3 进度与大小口径
 

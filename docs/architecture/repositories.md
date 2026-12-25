@@ -165,7 +165,7 @@ Rust 桥接层通过 mpsc channel 以强类型 `BridgeEvent` 输出事件（came
 | `sessionEnd` / `cancelReceived` | 会话结束（sessionEnd）/ 接收方取消本机发送（cancelReceived） |
 | `uploadProgress` | 传输进度实时推送（direction: recv/send） |
 | `prepareUploadAborted` | 发送方在确认前丢弃 prepare-upload 请求 |
-| `webAccess` | 网页访问（IP/UA/文件数）；只记日志与续期保活，不建任务 |
+| `webAccess` | 网页访问（IP/UA/文件数）；只记日志，保活任务空闲且固定 5 分钟窗口未过期时补启动任务（不延长窗口），不建任务 |
 | `webDownloadStarted` | 下载批次开始（`batchId` + 文件清单），应用建一个任务 |
 | `webDownloadProgress` / `webDownloadFileDone` | 批次内单文件进度/完成 |
 | `webDownloadEnded` | 下载批次终态（succeeded/failed/cancelled） |
