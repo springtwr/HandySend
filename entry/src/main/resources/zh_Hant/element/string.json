@@ -2813,6 +2813,10 @@
       "value": "%s %s，檢視完整指紋"
     },
     {
+      "name": "a11y_no_device_identifier",
+      "value": "無設備標識"
+    },
+    {
       "name": "a11y_file_actions",
       "value": "%s 的檔案操作選單"
     },
