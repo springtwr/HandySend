@@ -315,47 +315,6 @@ fn heif_video_start(file: &mut File, total: u64) -> Result<Option<u64>> {
     find_ftyp_in_file(file, 8, total)
 }
 
-fn find_key_offsets(file: &mut File, keys: &[&[u8]], total: u64) -> Result<Vec<Option<u64>>> {
-    let mut offsets = vec![None; keys.len()];
-    let Some(max_key_len) = keys.iter().map(|key| key.len()).max() else {
-        return Ok(offsets);
-    };
-    if max_key_len == 0 || total == 0 {
-        return Ok(offsets);
-    }
-    let carry_len = max_key_len - 1;
-    file.seek(SeekFrom::Start(0))?;
-    let mut carry: Vec<u8> = Vec::new();
-    let mut file_pos = 0u64;
-    let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
-    while file_pos < total {
-        let want = (total - file_pos).min(buf.len() as u64) as usize;
-        let n = file.read(&mut buf[..want])?;
-        if n == 0 {
-            break;
-        }
-        let mut combined = Vec::with_capacity(carry.len() + n);
-        combined.extend_from_slice(&carry);
-        combined.extend_from_slice(&buf[..n]);
-        let base = file_pos - carry.len() as u64;
-        for (index, key) in keys.iter().enumerate() {
-            if offsets[index].is_none() {
-                if let Some(pos) = find_bytes(&combined, key) {
-                    offsets[index] = Some(base + pos as u64);
-                }
-            }
-        }
-        if offsets.iter().all(Option::is_some) {
-            break;
-        }
-        file_pos += n as u64;
-        let keep = carry_len.min(combined.len());
-        carry.clear();
-        carry.extend_from_slice(&combined[combined.len() - keep..]);
-    }
-    Ok(offsets)
-}
-
 fn parse_number_at(file: &mut File, start: u64, total: u64) -> Result<Option<u64>> {
     if start >= total {
         return Ok(None);
@@ -395,15 +354,59 @@ fn read_still_time_ms(file: &mut File, total: u64) -> Result<Option<u64>> {
         b"MotionPhotoPresentationTimestampUs",
         b"MicroVideoPresentationTimestampUs",
     ];
-    let offsets = find_key_offsets(file, &keys, total)?;
-    for (index, key) in keys.iter().enumerate() {
-        if let Some(offset) = offsets[index] {
-            if let Some(us) = parse_number_at(file, offset + key.len() as u64, total)? {
-                return Ok(Some(us / 1000));
+    if total == 0 {
+        return Ok(None);
+    }
+    let max_key_len = keys.iter().map(|key| key.len()).max().unwrap_or(0);
+    if max_key_len == 0 {
+        return Ok(None);
+    }
+    let carry_len = max_key_len - 1;
+    let mut found = [false; 2];
+    let mut parsed = [None::<u64>; 2];
+    let mut carry: Vec<u8> = Vec::new();
+    let mut file_pos = 0u64;
+    let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
+    while file_pos < total {
+        // parse_number_at 会移动文件游标，读取下一块前显式定位回顺序扫描位置
+        file.seek(SeekFrom::Start(file_pos))?;
+        let want = (total - file_pos).min(buf.len() as u64) as usize;
+        let n = file.read(&mut buf[..want])?;
+        if n == 0 {
+            break;
+        }
+        let mut combined = Vec::with_capacity(carry.len() + n);
+        combined.extend_from_slice(&carry);
+        combined.extend_from_slice(&buf[..n]);
+        let base = file_pos - carry.len() as u64;
+        for (index, key) in keys.iter().enumerate() {
+            if found[index] {
+                continue;
+            }
+            if let Some(pos) = find_bytes(&combined, key) {
+                let key_start = base + pos as u64;
+                found[index] = true;
+                parsed[index] = parse_number_at(file, key_start + key.len() as u64, total)?;
             }
         }
+        // 最高优先级键首次出现且解析有效时立即早退，不再扫描追加视频
+        if found[0] {
+            if let Some(us) = parsed[0] {
+                return Ok(Some(us / 1000));
+            }
+            if found[1] {
+                return Ok(parsed[1].map(|us| us / 1000));
+            }
+        }
+        file_pos += n as u64;
+        let keep = carry_len.min(combined.len());
+        carry.clear();
+        carry.extend_from_slice(&combined[combined.len() - keep..]);
     }
-    Ok(None)
+    if found[0] {
+        return Ok(parsed[0].map(|us| us / 1000));
+    }
+    Ok(parsed[1].map(|us| us / 1000))
 }
 
 /// 构造 Google Motion Photo XMP。
@@ -475,7 +478,7 @@ mod tests {
 
     fn heif_header(brand: &[u8; 4]) -> Vec<u8> {
         let mut data = Vec::new();
-        data.extend_from_slice(&24u32.to_be_bytes());
+        data.extend_from_slice(&20u32.to_be_bytes());
         data.extend_from_slice(b"ftyp");
         data.extend_from_slice(brand);
         data.extend_from_slice(&0u32.to_be_bytes());
@@ -561,5 +564,51 @@ mod tests {
         let path = temp_path("heif-plain");
         fs::write(&path, &data).unwrap();
         assert!(inspect(&path, data.len() as u64).unwrap().is_none());
+    }
+
+    fn read_still_time_from_bytes(name: &str, data: &[u8]) -> Option<u64> {
+        let path = temp_path(name);
+        fs::write(&path, data).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let total = file.metadata().unwrap().len();
+        read_still_time_ms(&mut file, total).unwrap()
+    }
+
+    #[test]
+    fn still_time_respects_key_priority_and_first_occurrence() {
+        // Micro 在前、Motion 在后且值不同：仍取 Motion（优先级优先，与旧实现一致）
+        let data =
+            b"MicroVideoPresentationTimestampUs=\"2222\" pad MotionPhotoPresentationTimestampUs=\"1111\"";
+        assert_eq!(read_still_time_from_bytes("priority", data), Some(1));
+
+        // Motion 首次出现非法、Micro 首次有效：回退 Micro
+        let data = b"MotionPhotoPresentationTimestampUs=\"bad\" pad MicroVideoPresentationTimestampUs=\"5000\"";
+        assert_eq!(read_still_time_from_bytes("fallback", data), Some(5));
+
+        // Motion 有效、Micro 非法：取 Motion
+        let data =
+            b"MotionPhotoPresentationTimestampUs=\"1500\" MicroVideoPresentationTimestampUs=\"x\"";
+        assert_eq!(read_still_time_from_bytes("motion-only", data), Some(1));
+
+        // Motion 首次非法、后续再次出现有效：不取同键后续出现，返回 None
+        let data = b"MotionPhotoPresentationTimestampUs=\"bad\" pad MotionPhotoPresentationTimestampUs=\"9999\"";
+        assert_eq!(read_still_time_from_bytes("repeat", data), None);
+
+        // 两键均不存在：返回 None
+        assert_eq!(
+            read_still_time_from_bytes("absent", b"no timestamp keys here"),
+            None
+        );
+    }
+
+    #[test]
+    fn still_time_restores_cursor_after_invalid_motion_key() {
+        // Motion 首次出现非法触发 parse_number_at 定位读；随后 Micro 键跨 64 KiB
+        // 读取块边界且有效，验证扫描游标在下一块读取前恢复，仍能回退到 Micro。
+        let mut data = b"MotionPhotoPresentationTimestampUs=\"bad\"".to_vec();
+        data.resize(STREAM_CHUNK_SIZE - 8, b'x');
+        data.extend_from_slice(b"MicroVideoPresentationTimestampUs=\"7777\"");
+        data.extend_from_slice(&vec![b'y'; STREAM_CHUNK_SIZE]);
+        assert_eq!(read_still_time_from_bytes("cursor", &data), Some(7));
     }
 }
