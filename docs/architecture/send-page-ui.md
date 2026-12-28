@@ -10,10 +10,13 @@
 - 附近设备列表由来源注册表驱动渲染，点击设备即发送；条目上的心形图标提供一键收藏 / 取消收藏（写入方），LocalSend 与互传设备均适用（互传设备须具备发送者 ID，见下）
 - 目标区标题下不展示来源前置条件副标题（有设备时前置条件已满足）：无设备时的排查提示统一由空态卡承载，主标题只说明未发现设备（来源空态点明协议：未发现 LocalSend 设备 / 未发现互传设备，总空态为通用「未发现设备」），副提示分行给出可能原因并在语义边界显式换行、避免句中折行——
   LocalSend 来源空态提示目标设备安装并打开 LocalSend 且与本机处于同一网络；
-  互传来源空态按 `model/mta/MtaEmptyStateModels.ets` 的 `resolveMtaEmptyState` 判定优先级：蓝牙权限缺失优先于本机蓝牙确认关闭，均优先于普通无设备提示；权限缺失时展示权限缺失原因与「开启权限」主操作（点击后才申请蓝牙权限，被拒后引导权限设置，授权成功后补启接收与发现扫描）；
+  互传来源空态按 `model/mta/MtaEmptyStateModels.ets` 的 `resolveMtaEmptyState` 判定优先级：蓝牙权限缺失优先于本机蓝牙确认关闭，均优先于普通无设备提示；
+  权限缺失时展示正向两行提示（首行声明未开启「设备发现和连接」权限，次行说明开启后可发现附近的互传联盟设备）与「开启权限」主操作（点击后才申请蓝牙权限，被拒后引导权限设置，授权成功后补启接收与发现扫描）；
   其余情况提示本机蓝牙与 WLAN（无需连接网络）及目标设备在附近并开启分享，本机蓝牙确认关闭时切换为开启蓝牙提示；
-  多来源全空的总空态默认按本机开关与两类设备条件分行列出原因并附 LocalSend 下载入口；
-  若可见来源中存在当前状态下提供可用空态主操作（`actionText` 返回非 `undefined`）的来源（如互传权限缺失），经 `model/transfer/SourceEmptyStateModels.ets` 的 `selectCombinedEmptyStatePrioritySource` 取首个此类来源接管副提示与主操作（图标与文案同源，未声明图标时不显示图标），并隐藏 LocalSend 下载入口；
+  多来源全空的总空态按三种传输方式分为独立分区（`EmptyState` 的 `sections`），顺序由 `model/transfer/SourceEmptyStateModels.ets` 的 `combinedEmptyStateSectionKeys` 给出：网页传输 → LocalSend → 互传联盟；
+  网页传输不依赖设备发现、对方无需安装应用，固定排第一段（说明用浏览器打开本机地址即可接收，主操作「网页传输」）；LocalSend 分区沿用来源空态说明并单独给出「下载 LocalSend」地址；
+  互传联盟分区按 `resolveMtaEmptyState` 状态显示权限缺失/蓝牙关闭/普通提示与「开启权限」操作；各分区独立展示，不接管其他分区，也不隐藏其他入口。
+  三段图标经 `EmptyStateSection.iconKind` 区分系统符号与图片资源：网页传输 `sys.symbol.worldclock`、LocalSend `ic_method_localsend`（Simple Icons CC0 单色稿）、互传联盟 `sys.symbol.dot_radiowaves_left_and_right`；
   已启用设备来源为 0 时（LocalSend 与互传均关闭）总空态不附下载入口，副提示为与顶部禁用提示同义或互补的开启来源指引（开启 LocalSend 或互传联盟以发现附近设备）；
   客户端下载链接标签为「下载 LocalSend」，空态不附安装或互传功能说明段；链接区标签与地址在手机档较常规辅助字号小 1fp（`Typography.emptyStateLinkFontSize`），避免长地址末尾折行，平板与大屏维持基准字号
 - 发送页只反馈「点到了」与「为什么失败」：点击当帧确认发起，会话失败时弹出常驻失败浮卡（右上角 × 关闭；底部操作行：可选的刷新设备列表 + 查看详情/查看任务）；进度与结果仍由任务页统一承担。

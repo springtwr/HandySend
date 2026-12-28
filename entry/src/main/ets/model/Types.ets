@@ -29,6 +29,29 @@ export interface EmptyStateLink {
   url: string
 }
 
+/** 空态分区图标类型：系统符号用 SymbolGlyph 渲染，图片/SVG 资源按品牌色着色渲染。 */
+export enum EmptyStateSectionIconKind {
+  symbol = 'symbol',
+  image = 'image'
+}
+
+/** 空态分区主操作（浅蓝底胶囊按钮）。 */
+export interface EmptyStateSectionAction {
+  text: ResourceStr
+  onAction: () => void
+}
+
+/** 空态分区：多方式并列时各自展示图标、标题、说明与可选操作/地址入口。 */
+export interface EmptyStateSection {
+  key: string
+  title: ResourceStr
+  iconKind: EmptyStateSectionIconKind
+  icon: Resource
+  hint?: ResourceStr
+  action?: EmptyStateSectionAction
+  links?: Array<EmptyStateLink>
+}
+
 export interface DeviceChannel {
   host: string
   port: number

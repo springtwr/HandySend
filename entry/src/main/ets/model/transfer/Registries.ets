@@ -11,8 +11,8 @@ import { DiscoveredDevice, EmptyStateLink } from '../Types';
 /** 来源空态描述（含条件化引导，如蓝牙/WLAN 未开时引导开启）。 */
 export interface SourceEmptyStateDescriptor {
   text: ResourceStr
-  // 动态副提示（可选）：设置后优先于 hint；入参为蓝牙权限是否已授予（如互传切换权限缺失/开启蓝牙提示）
-  dynamicHint?: (bluetoothPermissionGranted: boolean) => ResourceStr
+  // 动态副提示（可选）：设置后优先于 hint；入参为蓝牙权限是否已授予与蓝牙是否确认关闭（如互传切换权限缺失/开启蓝牙提示）
+  dynamicHint?: (bluetoothPermissionGranted: boolean, bluetoothOff: boolean) => ResourceStr
   hint: ResourceStr
   // 引导是否展示（条件化：如蓝牙未开启时才提示）
   hintVisible: () => boolean

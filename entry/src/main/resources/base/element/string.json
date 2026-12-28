@@ -897,8 +897,8 @@
       "value": "No devices found"
     },
     {
-      "name": "send_no_source_subtitle",
-      "value": "Turn on Bluetooth and WLAN on this device\nInstall LocalSend and use the same network\nKeep MTA devices nearby with sharing on"
+      "name": "send_no_source_web_hint",
+      "value": "No app needed on the other device\nOpen this device's address in a browser to receive"
     },
     {
       "name": "send_no_source_disabled_hint",
@@ -1430,7 +1430,7 @@
     },
     {
       "name": "mta_permission_missing_hint",
-      "value": "Device discovery and connection permission is off, so MTA devices cannot be discovered"
+      "value": "Device discovery and connection permission is off\nEnable it to discover nearby MTA devices"
     },
     {
       "name": "mta_permission_open_action",

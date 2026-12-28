@@ -31,9 +31,10 @@ import { registerDefaultSources } from '../../../../main/ets/service/transfer/De
 import { MtaBluetoothStatus } from '../../../../main/ets/model/mta/MtaDiscoveryModels'
 import { MtaEmptyStateHint, resolveMtaEmptyState } from '../../../../main/ets/model/mta/MtaEmptyStateModels'
 import {
+  COMBINED_EMPTY_SECTION_KEY_WEB,
+  combinedEmptyStateSectionKeys,
   resolveSourceEmptyStateActionText,
-  resolveSourceEmptyStateHint,
-  selectCombinedEmptyStatePrioritySource
+  resolveSourceEmptyStateHint
 } from '../../../../main/ets/model/transfer/SourceEmptyStateModels'
 
 function resourceIdOf(value: ResourceStr): number {
@@ -55,27 +56,6 @@ function source(key: string, order: number, enabled: boolean = true,
     deviceSource: deviceSource,
     enabled: (): boolean => enabled,
     emptyState: { text: 'empty', hint: 'hint', hintVisible: () => false },
-    discoveryProvider: (): Array<DiscoveredDevice> => []
-  }
-}
-
-function sourceWithAction(key: string, order: number, actionText: ResourceStr): DeviceSourceDescriptor {
-  return {
-    key: key,
-    label: key,
-    icon: $r('app.media.ic_tab_send'),
-    order: order,
-    favoritable: false,
-    deviceSource: true,
-    enabled: (): boolean => true,
-    emptyState: {
-      text: 'empty',
-      hint: 'hint',
-      hintVisible: (): boolean => true,
-      actionText: (_granted: boolean): ResourceStr | undefined => actionText,
-      action: (): void => {
-      }
-    },
     discoveryProvider: (): Array<DiscoveredDevice> => []
   }
 }
@@ -139,11 +119,18 @@ export default function RegistriesTest() {
       let mta = getSource('mta')
       expect(mta !== undefined).assertTrue()
       if (mta !== undefined) {
-        // 权限未授予：提示权限缺失并提供「开启权限」操作
+        // 权限未授予：提示权限缺失并提供「开启权限」操作；权限缺失优先于蓝牙关闭状态
         expect(mta.emptyState.dynamicHint !== undefined).assertTrue()
         if (mta.emptyState.dynamicHint !== undefined) {
-          expect(resourceIdOf(mta.emptyState.dynamicHint(false)))
+          expect(resourceIdOf(mta.emptyState.dynamicHint(false, false)))
             .assertEqual($r('app.string.mta_permission_missing_hint').id)
+          expect(resourceIdOf(mta.emptyState.dynamicHint(false, true)))
+            .assertEqual($r('app.string.mta_permission_missing_hint').id)
+          // 权限已授予：蓝牙确认关闭时提示开启蓝牙，否则展示常驻无设备提示
+          expect(resourceIdOf(mta.emptyState.dynamicHint(true, true)))
+            .assertEqual($r('app.string.mta_bluetooth_off').id)
+          expect(resourceIdOf(mta.emptyState.dynamicHint(true, false)))
+            .assertEqual($r('app.string.mta_devices_empty_hint').id)
         }
         expect(mta.emptyState.actionText !== undefined).assertTrue()
         if (mta.emptyState.actionText !== undefined) {
@@ -179,7 +166,20 @@ export default function RegistriesTest() {
       expect(unknown.showPermissionAction).assertFalse()
     })
 
-    it('combined_empty_state_prioritizes_source_with_action', 0, () => {
+    it('combined_empty_state_section_order_starts_with_web', 0, () => {
+      // 多来源全空：网页传输不依赖设备发现，固定第一段，其余按可见设备来源顺序
+      let keys = combinedEmptyStateSectionKeys(['localsend', 'mta'])
+      expect(keys.length).assertEqual(3)
+      expect(keys[0]).assertEqual(COMBINED_EMPTY_SECTION_KEY_WEB)
+      expect(keys[1]).assertEqual('localsend')
+      expect(keys[2]).assertEqual('mta')
+      // 空数组边界仍只保留网页传输分区
+      let webOnly = combinedEmptyStateSectionKeys([])
+      expect(webOnly.length).assertEqual(1)
+      expect(webOnly[0]).assertEqual(COMBINED_EMPTY_SECTION_KEY_WEB)
+    })
+
+    it('source_descriptors_drive_combined_sections', 0, () => {
       clearSources()
       registerDefaultSources()
       let localSend = getSource('localsend')
@@ -187,46 +187,26 @@ export default function RegistriesTest() {
       expect(localSend !== undefined).assertTrue()
       expect(mta !== undefined).assertTrue()
       if (localSend !== undefined && mta !== undefined) {
-        // 静态来源空态：无 dynamicHint 时回退静态 hint，无 actionText 时无操作
-        expect(resourceIdOf(resolveSourceEmptyStateHint(localSend, false)))
+        // LocalSend：静态提示回退、无操作、下载链接供合并空态 LocalSend 分区使用
+        expect(resourceIdOf(resolveSourceEmptyStateHint(localSend, false, false)))
           .assertEqual($r('app.string.discovery_empty_hint_localsend').id)
         expect(resolveSourceEmptyStateActionText(localSend, false) === undefined).assertTrue()
-        // 权限缺失：合并空态选首个声明操作的互传来源，动态提示与操作同源
-        let sources: Array<DeviceSourceDescriptor> = [localSend, mta]
-        let priority = selectCombinedEmptyStatePrioritySource(sources, false)
-        expect(priority !== undefined).assertTrue()
-        if (priority !== undefined) {
-          expect(priority.key).assertEqual('mta')
-          expect(resourceIdOf(resolveSourceEmptyStateHint(priority, false)))
-            .assertEqual($r('app.string.mta_permission_missing_hint').id)
-          let action = resolveSourceEmptyStateActionText(priority, false)
-          expect(action === undefined).assertFalse()
-          if (action !== undefined) {
-            expect(resourceIdOf(action)).assertEqual($r('app.string.mta_permission_open_action').id)
-          }
+        expect(localSend.emptyState.links !== undefined).assertTrue()
+        // 互传：权限缺失时使用正向提示与「开启权限」操作，授权后按蓝牙状态切换提示且不展示权限操作
+        expect(resourceIdOf(resolveSourceEmptyStateHint(mta, false, false)))
+          .assertEqual($r('app.string.mta_permission_missing_hint').id)
+        expect(resourceIdOf(resolveSourceEmptyStateHint(mta, true, true)))
+          .assertEqual($r('app.string.mta_bluetooth_off').id)
+        expect(resourceIdOf(resolveSourceEmptyStateHint(mta, true, false)))
+          .assertEqual($r('app.string.mta_devices_empty_hint').id)
+        let action = resolveSourceEmptyStateActionText(mta, false)
+        expect(action === undefined).assertFalse()
+        if (action !== undefined) {
+          expect(resourceIdOf(action)).assertEqual($r('app.string.mta_permission_open_action').id)
         }
-        // 权限已授予：无来源声明操作，合并不选优先来源（保持通用合并空态）
-        expect(selectCombinedEmptyStatePrioritySource(sources, true) === undefined).assertTrue()
+        expect(resolveSourceEmptyStateActionText(mta, true) === undefined).assertTrue()
       }
       clearSources()
-    })
-
-    it('combined_empty_state_selection_order_and_empty_boundary', 0, () => {
-      let first = sourceWithAction('first', 10, 'action-first')
-      let second = sourceWithAction('second', 20, 'action-second')
-      // 多来源均声明主操作时按传入顺序取首个
-      let ordered = selectCombinedEmptyStatePrioritySource([second, first], false)
-      expect(ordered !== undefined).assertTrue()
-      if (ordered !== undefined) {
-        expect(ordered.key).assertEqual('second')
-      }
-      let reversed = selectCombinedEmptyStatePrioritySource([first, second], false)
-      expect(reversed !== undefined).assertTrue()
-      if (reversed !== undefined) {
-        expect(reversed.key).assertEqual('first')
-      }
-      // 空数组边界返回 undefined，调用点保持通用合并空态
-      expect(selectCombinedEmptyStatePrioritySource([], false) === undefined).assertTrue()
     })
 
     it('methods_groupedAndSorted', 0, () => {

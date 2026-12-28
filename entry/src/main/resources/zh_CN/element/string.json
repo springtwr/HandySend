@@ -897,8 +897,8 @@
       "value": "未发现设备"
     },
     {
-      "name": "send_no_source_subtitle",
-      "value": "请确认本机蓝牙与 WLAN 已开启\n目标设备已打开 LocalSend 并处于同一网络\n互传设备需在附近并已开启分享功能"
+      "name": "send_no_source_web_hint",
+      "value": "对方无需安装应用\n用浏览器打开本机地址即可接收"
     },
     {
       "name": "send_no_source_disabled_hint",
@@ -1430,7 +1430,7 @@
     },
     {
       "name": "mta_permission_missing_hint",
-      "value": "未开启「设备发现和连接」权限，无法发现互传设备"
+      "value": "未开启「设备发现和连接」权限\n开启后可发现附近的互传联盟设备"
     },
     {
       "name": "mta_permission_open_action",

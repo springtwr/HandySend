@@ -20,9 +20,9 @@ import { getDiscoveredDevices } from '../repository/DiscoveryRepository';
 import {
   applyMtaReceiveEnabled,
   getMtaDiscoveredDevices,
-  getMtaBluetoothStatus,
   startMtaDiscoveryScan
 } from '../repository/MtaRepository';
+import { MtaBluetoothStatus } from '../../model/mta/MtaDiscoveryModels';
 import { isMtaDevice } from '../../model/mta/MtaMainModels';
 import { getLocalSendEnabled, getMtaEnabled } from '../repository/SettingsRepository';
 import { getAppContext, triggerRefresh } from '../repository/AppCore';
@@ -149,13 +149,14 @@ export function registerDefaultSources(): void {
     enabled: (): boolean => getMtaEnabled(),
     emptyState: {
       text: $r('app.string.mta_devices_empty'),
-      // 权限缺失优先说明，此时不查询硬件蓝牙状态以免初始化扫描客户端与注册监听；
-      // 权限已授予后仅在「确认关闭」时切换为开启蓝牙提示，不可确定/已开启展示常驻原因提示
-      dynamicHint: (bluetoothPermissionGranted: boolean): ResourceStr => {
+      // 权限缺失优先说明；状态由响应式镜像传入，权限已授予后仅在「确认关闭」时切换为开启蓝牙提示，
+      // 不可确定/已开启展示常驻原因提示
+      dynamicHint: (bluetoothPermissionGranted: boolean, bluetoothOff: boolean): ResourceStr => {
         if (!bluetoothPermissionGranted) {
           return $r('app.string.mta_permission_missing_hint');
         }
-        let decision = resolveMtaEmptyState(true, getMtaBluetoothStatus());
+        let decision = resolveMtaEmptyState(true,
+          bluetoothOff ? MtaBluetoothStatus.DISABLED : MtaBluetoothStatus.UNKNOWN);
         return decision.hint === MtaEmptyStateHint.BLUETOOTH_OFF ?
           $r('app.string.mta_bluetooth_off') : $r('app.string.mta_devices_empty_hint');
       },
