@@ -1429,6 +1429,14 @@
       "value": "未發現互傳裝置"
     },
     {
+      "name": "mta_permission_missing_hint",
+      "value": "未開啟「裝置探索與連接」權限，無法發現互傳裝置"
+    },
+    {
+      "name": "mta_permission_open_action",
+      "value": "開啟權限"
+    },
+    {
       "name": "mta_bluetooth_off",
       "value": "本機藍牙未開啟，請開啟藍牙後重試"
     },

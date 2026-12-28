@@ -173,8 +173,9 @@
 - `DeviceSourceRegistry`：设备来源（标签/图标/排序/发现数据源/空态与条件化引导/是否收藏）
 - `TransferMethodRegistry`：方式（网页传输/指定 IP，按「网页」与「其它方式」分组）
 - `SettingsGroupRegistry`：设置分组（通用组与协议组按同一 `order` 序列混排，新增协议只需注册自己的分组）
-- 来源空态描述支持可选 `dynamicHint()` 动态副提示（设置后优先于静态 `hint`），如 MTA 蓝牙关闭时切换为开启蓝牙提示
+- 来源空态描述支持可选 `dynamicHint(bluetoothPermissionGranted)` 动态副提示（优先于静态 `hint`）与 `actionText(bluetoothPermissionGranted)`/`actionIcon`/`action` 主操作，如 MTA 按 `resolveMtaEmptyState` 切换权限缺失/蓝牙关闭提示并提供「开启权限」操作
 - 来源空态描述支持可选 `links`/`linksHint`（地址入口），如引导对方设备下载对应协议客户端
+- 来源空态解析与多来源全空的优先来源选取由 `resolveSourceEmptyStateHint` / `resolveSourceEmptyStateActionText` / `selectCombinedEmptyStatePrioritySource` 纯函数提供
 
 ## 8. Web 分享链路
 

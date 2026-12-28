@@ -97,14 +97,14 @@ import {
   requestBluetoothPermission,
   guideToNotificationSettings,
   guideToBluetoothPermissionSetting,
-  guideToAppPermissionSettings
+  guideToAppPermissionSettings,
+  announcePermissionSettingOpening
 } from '../service/PermissionService';
-import { bundleManager, common } from '@kit.AbilityKit';
+import { bundleManager } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AutoConfirmMode } from '../model/Types';
 import { generateAlias, getSystemDeviceName } from '../utils/AliasGenerator';
 import { errorText } from '../utils/FormatUtil';
-import { announceForAccessibility } from '../utils/AccessibilityUtil';
 import { getLocalSendProtocolVersion } from '../service/NativeBridge';
 import { setDebugEnabled, getLogger } from '../utils/Logger';
 import { setPersistedDebugEnabled } from '../service/log/DiagnosticLogService';
@@ -177,17 +177,6 @@ import { WEB_UPLOAD_KEY } from '../service/transfer/adapters/WebUploadAdapter';
 export { NetworkInterface, NetworkType } from '../model/Types';
 
 const logger = getLogger(LogDomains.SETTINGS, 'HandySend:SettingsViewModel', '设置页');
-
-/** 即将跳转系统权限设置前播报一次，权限申请弹窗分支不调用。 */
-function announcePermissionSettingOpening(context: common.UIAbilityContext): void {
-  try {
-    let text: string = context.resourceManager.getStringSync(
-      $r('app.string.a11y_opening_permission_settings').id);
-    announceForAccessibility(text);
-  } catch (e) {
-    logger.warn('权限设置播报失败：' + errorText(e));
-  }
-}
 
 // LocalSend 总开关关闭时中断的会话协议键范围：LocalSend 发送/接收
 //（网页会话已独立，自带总开关，不再随 LocalSend 开关中断）

@@ -13,6 +13,11 @@ import { getPageScrollBarState } from '../../common/ScrollBarUtil';
 import { LogDomains } from '../../common/LogDomains';
 import { EmptyState } from '../EmptyState';
 import { DeviceSourceDescriptor } from '../../model/transfer/Registries';
+import {
+  resolveSourceEmptyStateActionText,
+  resolveSourceEmptyStateHint,
+  selectCombinedEmptyStatePrioritySource
+} from '../../model/transfer/SourceEmptyStateModels';
 import { DiscoveredDevice, EmptyStateLink } from '../../model/Types';
 import { filterEnabledDeviceSources, listSources } from '../../service/transfer/DeviceSourceRegistry';
 import { LOCALSEND_DOWNLOAD_LINKS } from '../../service/transfer/DefaultRegistrations';
@@ -200,19 +205,106 @@ export struct SendTargetZone {
     return descriptor !== undefined && descriptor.emptyState.hintVisible();
   }
 
+  private hintTextOf(descriptor: DeviceSourceDescriptor): ResourceStr {
+    return resolveSourceEmptyStateHint(descriptor, this.viewModel.mtaBluetoothPermissionGranted);
+  }
+
   private emptyHint(): ResourceStr {
     let descriptor = this.currentSource();
     if (descriptor === undefined) {
       return '';
     }
-    return descriptor.emptyState.dynamicHint !== undefined ?
-      descriptor.emptyState.dynamicHint() : descriptor.emptyState.hint;
+    return this.hintTextOf(descriptor);
+  }
+
+  /** 来源空态主操作文案：来源描述符按当前状态返回，未声明或无需操作时隐藏。 */
+  private actionTextOf(descriptor: DeviceSourceDescriptor): ResourceStr | undefined {
+    return resolveSourceEmptyStateActionText(descriptor, this.viewModel.mtaBluetoothPermissionGranted);
+  }
+
+  private currentActionText(): ResourceStr | undefined {
+    let descriptor = this.currentSource();
+    return descriptor !== undefined ? this.actionTextOf(descriptor) : undefined;
+  }
+
+  private currentActionIcon(): Resource | undefined {
+    let descriptor = this.currentSource();
+    return descriptor !== undefined ? descriptor.emptyState.actionIcon : undefined;
+  }
+
+  private triggerActionOf(descriptor: DeviceSourceDescriptor): void {
+    if (descriptor.emptyState.action !== undefined) {
+      descriptor.emptyState.action();
+    }
+  }
+
+  private triggerCurrentAction(): void {
+    let descriptor = this.currentSource();
+    if (descriptor !== undefined) {
+      this.triggerActionOf(descriptor);
+    }
+  }
+
+  /**
+   * 合并空态（多来源全部无设备）下优先采用的来源：首个当前状态下提供可用空态主操作
+   * （actionText 返回非 undefined）的来源（如互传权限缺失）。
+   * 此时用该来源的原因与操作替代通用提示，避免多来源全空时权限提示不可达。
+   */
+  private combinedPrioritySource(): DeviceSourceDescriptor | undefined {
+    return selectCombinedEmptyStatePrioritySource(
+      this.visibleSources(), this.viewModel.mtaBluetoothPermissionGranted);
+  }
+
+  private combinedHintText(): ResourceStr {
+    let priority = this.combinedPrioritySource();
+    if (priority !== undefined) {
+      return this.hintTextOf(priority);
+    }
+    return this.visibleSources().length > 0 ?
+      $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint');
+  }
+
+  private combinedActionText(): ResourceStr {
+    let priority = this.combinedPrioritySource();
+    if (priority !== undefined) {
+      let actionText: ResourceStr | undefined = this.actionTextOf(priority);
+      if (actionText !== undefined) {
+        return actionText;
+      }
+    }
+    return $r('app.string.discovery_source_web');
+  }
+
+  private combinedActionIcon(): Resource | undefined {
+    let priority = this.combinedPrioritySource();
+    if (priority !== undefined) {
+      // 优先来源接管操作时图标与其同源，未声明图标时不回退网页时钟图标
+      return priority.emptyState.actionIcon;
+    }
+    return $r('sys.symbol.worldclock');
+  }
+
+  private triggerCombinedAction(): void {
+    let priority = this.combinedPrioritySource();
+    if (priority !== undefined) {
+      this.triggerActionOf(priority);
+      return;
+    }
+    this.onOpenWeb();
+  }
+
+  /** 合并空态附带的地址入口：优先来源接管空态操作时隐藏 LocalSend 下载地址，避免分散操作焦点。 */
+  private combinedEmptyLinks(): Array<EmptyStateLink> | undefined {
+    if (this.combinedPrioritySource() !== undefined) {
+      return undefined;
+    }
+    return this.visibleSources().length > 0 ? LOCALSEND_DOWNLOAD_LINKS : undefined;
   }
 
   /** 空态附带的地址入口：总空态仅在已启用设备来源（多来源全空）时给 LocalSend 下载；来源空态取描述符配置。 */
   private emptyLinks(): Array<EmptyStateLink> | undefined {
     if (this.showCombinedEmptyState()) {
-      return this.visibleSources().length > 0 ? LOCALSEND_DOWNLOAD_LINKS : undefined;
+      return this.combinedEmptyLinks();
     }
     let descriptor = this.currentSource();
     return descriptor !== undefined ? descriptor.emptyState.links : undefined;
@@ -319,16 +411,14 @@ export struct SendTargetZone {
       // 网页传输不依赖设备发现，始终给出入口——总开关关闭时进入页面即可开启
       EmptyState({
         mainText: $r('app.string.send_no_source_title'),
-        // 已启用设备来源全空：列出本机与两类设备的可能原因；
-        // 无任何已启用设备来源：仅指引开启 LocalSend 或互传联盟，与顶部禁用提示同义/互补
-        hintText: this.visibleSources().length > 0 ?
-          $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
-        actionText: $r('app.string.discovery_source_web'),
-        actionIcon: $r('sys.symbol.worldclock'),
+        // 已启用设备来源全空：优先来源（如互传权限缺失）可接管原因与操作；否则列出本机与两类设备的可能原因
+        hintText: this.combinedHintText(),
+        actionText: this.combinedActionText(),
+        actionIcon: this.combinedActionIcon(),
         onAction: () => {
-          this.onOpenWeb();
+          this.triggerCombinedAction();
         },
-        links: this.emptyLinks(),
+        links: this.combinedEmptyLinks(),
         onLinkClick: (url: string) => {
           this.openEmptyStateLink(url);
         },
@@ -339,6 +429,11 @@ export struct SendTargetZone {
       EmptyState({
         mainText: this.emptyText(),
         hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
+        actionText: this.currentActionText(),
+        actionIcon: this.currentActionIcon(),
+        onAction: () => {
+          this.triggerCurrentAction();
+        },
         links: this.emptyLinks(),
         linksHint: this.emptyLinksHint(),
         onLinkClick: (url: string) => {
@@ -360,14 +455,13 @@ export struct SendTargetZone {
       if (this.showCombinedEmptyState()) {
         EmptyState({
           mainText: $r('app.string.send_no_source_title'),
-          hintText: this.visibleSources().length > 0 ?
-            $r('app.string.send_no_source_subtitle') : $r('app.string.send_no_source_disabled_hint'),
-          actionText: $r('app.string.discovery_source_web'),
-          actionIcon: $r('sys.symbol.worldclock'),
+          hintText: this.combinedHintText(),
+          actionText: this.combinedActionText(),
+          actionIcon: this.combinedActionIcon(),
           onAction: () => {
-            this.onOpenWeb();
+            this.triggerCombinedAction();
           },
-          links: this.emptyLinks(),
+          links: this.combinedEmptyLinks(),
           onLinkClick: (url: string) => {
             this.openEmptyStateLink(url);
           },
@@ -379,6 +473,11 @@ export struct SendTargetZone {
         EmptyState({
           mainText: this.emptyText(),
           hintText: this.emptyHintVisible() ? this.emptyHint() : undefined,
+          actionText: this.currentActionText(),
+          actionIcon: this.currentActionIcon(),
+          onAction: () => {
+            this.triggerCurrentAction();
+          },
           links: this.emptyLinks(),
           linksHint: this.emptyLinksHint(),
           onLinkClick: (url: string) => {

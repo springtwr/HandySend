@@ -1429,6 +1429,14 @@
       "value": "No MTA devices found"
     },
     {
+      "name": "mta_permission_missing_hint",
+      "value": "Device discovery and connection permission is off, so MTA devices cannot be discovered"
+    },
+    {
+      "name": "mta_permission_open_action",
+      "value": "Enable permission"
+    },
+    {
       "name": "mta_bluetooth_off",
       "value": "Bluetooth is off. Turn it on and try again."
     },

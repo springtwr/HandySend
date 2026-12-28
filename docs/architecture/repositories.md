@@ -123,7 +123,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | `TempWorkspaceSweep.ets` | 接收临时区清扫：`.handysend-temp` 协议子目录与旧版残留清理，保留活跃会话登记的临时路径 |
 | `ProtocolDisableGuard.ets` | 协议总开关关闭前的活跃传输查询、确认文案与确认回调分发（设置页与网页面板共用） |
 | `LocalSendRestartGuard.ets` | LocalSend 设置待生效时的重启确认流程（确认回调内重查活跃会话） |
-| `DeviceSourceRegistry.ets` | 设备来源注册表（标签/图标/排序/发现数据源/空态与条件化引导/是否收藏）；空态支持可选 `dynamicHint()` 动态副提示（优先于静态 `hint`，如 MTA 蓝牙关闭时切换提示） |
+| `DeviceSourceRegistry.ets` | 设备来源注册表（标签/图标/排序/发现数据源/空态与条件化引导/是否收藏）；空态支持可选 `dynamicHint(bluetoothPermissionGranted)` 动态副提示（优先于静态 `hint`）与 `actionText(bluetoothPermissionGranted)`/`actionIcon`/`action` 主操作（如 MTA 按 `resolveMtaEmptyState` 切换权限缺失/蓝牙关闭提示并提供「开启权限」操作） |
 | `TransferMethodRegistry.ets` | 传输方式注册表（指定 IP、收藏列表等，按「其它方式」分组渲染） |
 | `SettingsGroupRegistry.ets` | 设置分组注册表（通用组固定 + 协议组动态） |
 | `DefaultRegistrations.ets` | 协议默认注册集中点（来源/方式/设置分组；网页分享来源仅为会话条目提供来源协议标签，`deviceSource=false` 使其不成为发送页来源标签） |
@@ -135,7 +135,9 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | `adapters/WebDownloadAdapter.ets` | Web 下载批次：一个批次一个任务（单文件/zip），服务端批次事件驱动进度与终态，支持按 batchId 取消；匿名对端描述符兜底 |
 | `adapters/StubAdapter.ets` | 最小桩协议：验证「仅注册适配器与描述符即可被中心/详情页渲染并可取消」的扩展点；仅测试期由用例显式调用 `registerStubProtocol()`，不进入生产注册流程 |
 
-> 来源空态支持可选 `links`/`linksHint`，用于在空态中提供地址入口（如引导对方设备下载客户端）。
+> 来源空态支持可选 `links`/`linksHint`，用于在空态中提供地址入口（如引导对方设备下载客户端）；
+> 多来源全空的合并空态优先采用首个当前状态下提供可用空态主操作（`actionText` 返回非 `undefined`）的来源（`selectCombinedEmptyStatePrioritySource`，如互传权限缺失时的「开启权限」），接管副提示与主操作并隐藏下载入口；
+> 来源空态解析见 `resolveSourceEmptyStateHint` / `resolveSourceEmptyStateActionText`。
 
 > **注 7**：`TransferSessionRegistry` 提供创建/追加文件/进度/状态/终结/取消/重试/查询、
 > 终态可见窗口与有界回收（同标识重建取消挂起定时器）、同设备取代与发送侧无进展看门狗、

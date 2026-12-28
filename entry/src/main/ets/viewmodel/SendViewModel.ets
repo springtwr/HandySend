@@ -78,6 +78,7 @@ import {
   TransferFileDescriptor,
   SendSessionStatus
 } from '../model/Types';
+import { isBluetoothPermissionGranted } from '../service/PermissionService';
 import { TransferSession, SessionFilter, SessionStage, isTerminalStage } from '../model/transfer/TransferSession';
 import { LOCAL_SEND_KEY } from '../service/transfer/adapters/LocalSendSendAdapter';
 import {
@@ -434,6 +435,8 @@ export class SendViewModel {
   private mtaItemsSignature: string = ''
   // 本机蓝牙开关状态（三态）：确认关闭时才清空/隐藏互传分组，不可确定时保持上一稳定展示态
   @Trace public mtaBluetoothStatus: MtaBluetoothStatus = MtaBluetoothStatus.UNKNOWN
+  // 蓝牙权限授权状态（响应式镜像）：驱动互传空态权限提示与「开启权限」操作刷新
+  @Trace public mtaBluetoothPermissionGranted: boolean = false
   // 本机蓝牙「上一稳定态」镜像：仅在三态为已开启/确认关闭时更新，不可确定时保持不变，
   // 作为互传分组 gate 与蓝牙未开启提示的判定依据（避免状态不可得被当作关闭而隐藏分组）
   @Trace public mtaBluetoothOn: boolean = true
@@ -630,6 +633,8 @@ export class SendViewModel {
     // 仅做元素替换、原始数组引用不变，透传原始引用会使界面不更新。取副本保证每次
     // 通知均可被观测，与下方 favoriteDevices 的既有 .slice() 惯例保持一致。
     this.discoveredDevices = getDiscoveredDevices().slice();
+    // 蓝牙权限授权状态镜像：互传空态据此切换权限缺失提示/操作，授权后触发重建
+    this.mtaBluetoothPermissionGranted = isBluetoothPermissionGranted();
     // 本机蓝牙状态（三态）：仅「已开启」置为 true、「确认关闭」置为 false；
     // 「不可确定」不修改上一稳定态，保证查询异常/中间态时互传分组不被隐藏、不被清空
     let btStatus: MtaBluetoothStatus = getMtaBluetoothStatus();

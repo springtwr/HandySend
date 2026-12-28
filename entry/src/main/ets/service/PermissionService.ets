@@ -20,6 +20,7 @@ import { privacyManager } from '@kit.AppGalleryKit';
 import { abilityAccessCtrl, bundleManager, common, Permissions, PermissionRequestResult, Want } from '@kit.AbilityKit';
 import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { errorText } from '../utils/FormatUtil';
+import { announceForAccessibility } from '../utils/AccessibilityUtil';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
 
@@ -295,6 +296,17 @@ export async function guideToNotificationSettings(context: common.UIAbilityConte
     } catch (e2) {
       logger.warn('打开通知设置失败：' + errorText(e2));
     }
+  }
+}
+
+/** 即将跳转系统权限设置前播报一次，权限申请弹窗分支不调用。 */
+export function announcePermissionSettingOpening(context: common.UIAbilityContext): void {
+  try {
+    let text: string = context.resourceManager.getStringSync(
+      $r('app.string.a11y_opening_permission_settings').id);
+    announceForAccessibility(text);
+  } catch (e) {
+    logger.warn('权限设置播报失败：' + errorText(e));
   }
 }
 

@@ -1429,6 +1429,14 @@
       "value": "未发现互传设备"
     },
     {
+      "name": "mta_permission_missing_hint",
+      "value": "未开启「设备发现和连接」权限，无法发现互传设备"
+    },
+    {
+      "name": "mta_permission_open_action",
+      "value": "开启权限"
+    },
+    {
       "name": "mta_bluetooth_off",
       "value": "本机蓝牙未开启，请开启蓝牙后重试"
     },

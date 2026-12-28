@@ -17,10 +17,27 @@ import { registerSource } from './DeviceSourceRegistry';
 import { registerMethod } from './TransferMethodRegistry';
 import { registerSettingsGroup } from './SettingsGroupRegistry';
 import { getDiscoveredDevices } from '../repository/DiscoveryRepository';
-import { getMtaDiscoveredDevices, getMtaBluetoothStatus } from '../repository/MtaRepository';
-import { MtaBluetoothStatus } from '../../model/mta/MtaDiscoveryModels';
+import {
+  applyMtaReceiveEnabled,
+  getMtaDiscoveredDevices,
+  getMtaBluetoothStatus,
+  startMtaDiscoveryScan
+} from '../repository/MtaRepository';
 import { isMtaDevice } from '../../model/mta/MtaMainModels';
 import { getLocalSendEnabled, getMtaEnabled } from '../repository/SettingsRepository';
+import { getAppContext, triggerRefresh } from '../repository/AppCore';
+import {
+  announcePermissionSettingOpening,
+  guideToBluetoothPermissionSetting,
+  isBluetoothPermissionGranted,
+  requestBluetoothPermission
+} from '../PermissionService';
+import { MtaEmptyStateHint, resolveMtaEmptyState } from '../../model/mta/MtaEmptyStateModels';
+import { errorText } from '../../utils/FormatUtil';
+import { getLogger } from '../../utils/Logger';
+import { LogDomains } from '../../common/LogDomains';
+
+const logger = getLogger(LogDomains.GENERAL, 'HandySend:DefaultRegistrations', '注册');
 
 // ── 方式动作分发（由发送页注入真实副作用：弹窗/导航/分享链接） ──
 
@@ -64,6 +81,44 @@ function mtaDevices(): Array<DiscoveredDevice> {
   return getMtaDiscoveredDevices();
 }
 
+// 互传空态权限流程防重入：快速连点只执行一次
+let mtaPermissionRequestInFlight: boolean = false;
+
+/**
+ * 互传空态「开启权限」用户主动操作：申请蓝牙权限，被拒后播报并引导到权限设置；
+ * 授权成功后补启 MTA 接收与发现扫描并刷新页面（自动/事件路径不调用此入口）。
+ */
+async function requestMtaBluetoothPermissionFromEmptyState(): Promise<void> {
+  if (mtaPermissionRequestInFlight) {
+    return;
+  }
+  mtaPermissionRequestInFlight = true;
+  try {
+    let context = getAppContext();
+    if (context === undefined) {
+      logger.warn('互传空态申请蓝牙权限失败：缺少应用上下文');
+      return;
+    }
+    let granted: boolean = await requestBluetoothPermission(context);
+    if (!granted) {
+      logger.info('互传空态申请蓝牙权限未通过，引导权限设置');
+      announcePermissionSettingOpening(context);
+      await guideToBluetoothPermissionSetting(context);
+      granted = isBluetoothPermissionGranted();
+    }
+    if (!granted) {
+      logger.info('用户未授予蓝牙权限，互传保持不可用');
+      return;
+    }
+    logger.info('互传空态已获得蓝牙权限，恢复接收与发现扫描');
+    applyMtaReceiveEnabled();
+    startMtaDiscoveryScan();
+    triggerRefresh();
+  } finally {
+    mtaPermissionRequestInFlight = false;
+  }
+}
+
 /** 注册协议默认的设备来源描述符。 */
 export function registerDefaultSources(): void {
   let localSend: DeviceSourceDescriptor = {
@@ -94,13 +149,26 @@ export function registerDefaultSources(): void {
     enabled: (): boolean => getMtaEnabled(),
     emptyState: {
       text: $r('app.string.mta_devices_empty'),
-      // 仅在「确认关闭」时切换为开启蓝牙提示；不可确定/已开启均展示常驻原因提示
-      dynamicHint: (): ResourceStr => {
-        return getMtaBluetoothStatus() === MtaBluetoothStatus.DISABLED ?
+      // 权限缺失优先说明，此时不查询硬件蓝牙状态以免初始化扫描客户端与注册监听；
+      // 权限已授予后仅在「确认关闭」时切换为开启蓝牙提示，不可确定/已开启展示常驻原因提示
+      dynamicHint: (bluetoothPermissionGranted: boolean): ResourceStr => {
+        if (!bluetoothPermissionGranted) {
+          return $r('app.string.mta_permission_missing_hint');
+        }
+        let decision = resolveMtaEmptyState(true, getMtaBluetoothStatus());
+        return decision.hint === MtaEmptyStateHint.BLUETOOTH_OFF ?
           $r('app.string.mta_bluetooth_off') : $r('app.string.mta_devices_empty_hint');
       },
       hint: $r('app.string.mta_devices_empty_hint'),
-      hintVisible: (): boolean => true
+      hintVisible: (): boolean => true,
+      actionText: (bluetoothPermissionGranted: boolean): ResourceStr | undefined => {
+        return bluetoothPermissionGranted ? undefined : $r('app.string.mta_permission_open_action');
+      },
+      action: (): void => {
+        requestMtaBluetoothPermissionFromEmptyState().catch((e: Error): void => {
+          logger.warn('互传空态权限流程异常：' + errorText(e));
+        });
+      }
     },
     discoveryProvider: mtaDevices
   };
