@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.springtwr.handysend",
     "vendor": "springtwr",
-    "versionCode": 202612251,
-    "versionName": "2.9.0",
+    "versionCode": 202612281,
+    "versionName": "2.9.1",
     "icon": "$media:layered_image",
     "label": "$string:app_name",
     "configuration": "$profile:configuration"
