@@ -779,6 +779,10 @@ export class SettingsViewModel {
         granted = isBluetoothPermissionGranted();
       }
       this.bluetoothGranted = granted;
+      if (granted) {
+        // 蓝牙权限授予后补启 MTA 接收服务（未授权时前台自动启动会静默跳过）
+        applyMtaReceiveEnabled();
+      }
     } catch (e) {
       logger.warn('蓝牙权限申请流程异常：' + errorText(e));
     }

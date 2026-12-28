@@ -171,10 +171,10 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:HttpLogsViewModel` | `[日志页]` | HttpLogsViewModel.ets | 文件尾部读取、全量日志导出保存失败 |
 | `HandySend:CacheCleanup` | `[缓存清理]` | service/CacheCleanupService.ets | 清除应用缓存结果与失败 |
 | `HandySend:MainTab` | `[主页]` | MainTabViewModel.ets | 角标刷新、新待确认任务感知 |
-| `HandySend:MainTabFloating` | `[主页]` | MainTabFloating.ets | 首页悬浮壳层、启动门禁、全局拖放接收与页面收尾 |
+| `HandySend:MainTabFloating` | `[主页]` | MainTabFloating.ets | 首页悬浮壳层、启动门禁、首次权限引导弹窗调度、全局拖放接收与页面收尾 |
 | `HandySend:BackgroundTransferService` | `[后台传输]` | BackgroundTransferService.ets | 后台长时任务启停、实况进度与终态通知 |
 | `HandySend:BackgroundAttentionNotifier` | `[后台关注]` | BackgroundAttentionNotifier.ets | 待确认请求的后台关注通知 |
-| `HandySend:PermissionService` | `[权限]` | PermissionService.ets | 通知/蓝牙权限查询、申请与设置引导 |
+| `HandySend:PermissionService` | `[权限]` | PermissionService.ets | 通知/蓝牙权限查询、启动引导申请与设置引导 |
 | `HandySend:ImmersiveTitleBar` | `[沉浸式标题栏]` | common/ImmersiveTitleBar.ets | 标题栏材质能力探测与降级 |
 | `HandySend:FileLocation` | `[文件定位]` | utils/FileLocationUtil.ets | 文件定位归一、存在性探测与打开 |
 | `HandySend:FileTextUtil` | `[文本读取]` | utils/FileTextUtil.ets | 文本文件按路径读取与降级 |
@@ -223,7 +223,7 @@ Release（debug 关）下 debug 级被抑制，仅 info 及以上输出。
 | `HandySend:MtaReceive` | `[互传接收]` | service/mta/MtaReceiveService.ets | MTA 接收编排（广播/GATT/P2P/WS/下载状态机）、建链阶段耗时（收凭据→本机弹窗）与各阶段相对耗时、会话收尾复用/重建判定 |
 | `HandySend:MtaTransfer` | `[互传传输]` | service/mta/MtaTransferClient.ets | MTA WS 传输客户端（握手、消息、下载、status 回执） |
 | `HandySend:MtaBleClient` | `[互传蓝牙]` | service/mta/MtaBleClient.ets | BLE 扫描解析诊断（原始 serviceData/解析结果/异常、5GHz 标记原值与判定依据）、<br>GATT Client（地址重扫/建链重试、按对端能力选择写模式（无响应写/带响应写）<br>与写诊断：写方式/目标特征/MTU/长度/耗时/写结果/失败原因） |
-| `HandySend:MtaBleCommon` | `[互传蓝牙]` | service/mta/MtaBleCommon.ets | BLE 状态查询、Rust 日志轮询与权限辅助 |
+| `HandySend:MtaBleCommon` | `[互传蓝牙]` | service/mta/MtaBleCommon.ets | BLE 状态查询与 Rust 日志轮询 |
 | `HandySend:MtaBleReceiver` | `[互传蓝牙]` | service/mta/MtaBleReceiver.ets | BLE 广播字节诊断（主广播/扫描响应 hex）、GATT Server |
 | `HandySend:MtaCrypto` | `[互传加密]` | service/mta/MtaCrypto.ets | 共享密钥派生、字段加解密（IV/长度/失败阶段） |
 | `HandySend:MtaP2pConnector` | `[互传P2P]` | service/mta/MtaP2pConnector.ets | P2P 连接、GO IP、网络并存诊断 |

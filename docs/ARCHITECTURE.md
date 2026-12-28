@@ -48,7 +48,7 @@ HandySend/
 │   │       │   ├── NativeBridge.ets # NAPI 桥接封装
 │   │       │   ├── BackgroundTransferService.ets  # 后台传输服务（dataTransfer 长时任务 + 实况进度通知）
 │   │       │   ├── BackgroundAttentionNotifier.ets  # 后台关注通知层（待确认请求）
-│   │       │   ├── PermissionService.ets          # 运行时权限查询、申请与设置页引导（通知/蓝牙）
+│   │       │   ├── PermissionService.ets          # 运行时权限查询、启动引导申请与设置页引导（通知/蓝牙）
 │   │       │   ├── DialogService.ets
 │   │       │   ├── GallerySaveService.ets
 │   │       │   ├── CacheCleanupService.ets        # 清除缓存（cacheDir 临时产物 + 旧版本残留）
@@ -92,8 +92,7 @@ HandySend/
 - 跟随系统主题时 API 24+ 经 `systemConfiguration.onColorModeUpdated`（`ApplicationContext.onSystemConfigurationUpdated`）刷新窗口配色；其余时机由 `onForeground` 与 `onConfigurationUpdate` 补偿（配置回调仅作为提示，不覆盖显式主题）
 - 最低兼容 API 23 上无系统配置回调，跟随系统时前台期间切换系统深浅色需回前台或配置更新回调后刷新窗口
 - PC/2in1 与平板自由窗口同步设置窗口容器色（系统标题栏底色，`setWindowContainerColor`）与标题栏三键颜色模式（`setDecorButtonStyle`），目标模式取同一实际生效浅/深色，使系统标题栏与页面背景一致
-- 窗口内容加载完成后申请通知与蓝牙权限（经 `PermissionService` 串行排队；两个接口仅首次弹窗，已授权或用户已拒绝后静默返回，见 §4.11）；
-  申请经隐私声明守卫：隐私托管场景下系统隐私弹窗优先级高于权限弹窗，未签署时订阅隐私弹框签署结果公共事件（`usual.event.PRIVACY_STATE_CHANGED`），待用户同意后再申请（见 §4.11）
+- 启动阶段不发起系统权限申请：通知与蓝牙权限由首次启动的应用内权限引导半屏在用户点击「开启所需权限」后触发（弹窗展示与申请链路见 §4.11）
 - 动态照片临时目录在 `onCreate` 经进程内一次性守卫清理；其余临时目录清扫同样由进程内一次性守卫延后到内容加载完成后执行（让出主线程，不参与首屏渲染），两项清理在 Ability 重建时不重复执行；延迟清理定时器在窗口销毁时取消（未执行不置位，重建后可补执行）；MaterialIcons 字体注册不属于清理守卫，Ability/窗口重建时仍会重新注册
 - 2in1 设备上约束窗口最小尺寸（480×640vp），并经 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆：关闭时记住窗口状态，下次启动按上次关闭时的状态恢复（自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
@@ -212,7 +211,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 后台传输保护（手机/平板/PC 通用）：应用处于后台且存在活跃传输（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）时申请独立的 `dataTransfer` 传输长时任务；「允许后台接收」开启、通知权限已开启且网页服务或 LocalSend 服务器运行时，另申请独立的 5 分钟空闲保活长时任务，两条任务各有通知、互不重置；
 通知权限未开启时设置项置灰，后台长时任务不申请。数据源唯一为统一会话注册表的协议无关聚合快照（待确认不计入活跃），服务为模块级单例、由 EntryAbility 生命周期驱动。
 
-启停驱动、终态处理、前台引导、删除通知取消等实现细节详见 [architecture/background-transfer.md](architecture/background-transfer.md)。
+启停驱动、终态处理、前台状态与通知权限、删除通知取消等实现细节详见 [architecture/background-transfer.md](architecture/background-transfer.md)。
 
 ### 4.8 BackgroundAttentionNotifier — 后台关注通知层
 
@@ -245,17 +244,8 @@ LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进�
 
 `entry/src/main/ets/service/PermissionService.ets`
 
-集中通知授权与蓝牙权限（`ohos.permission.ACCESS_BLUETOOTH`，user_grant，系统设置中归入「设备发现和连接」权限组）的查询、首次申请与权限引导，供启动流程与设置页共用：
-
-- **查询**：`isNotificationPermissionGranted`（`isNotificationEnabledSync`）与 `isBluetoothPermissionGranted`（`checkAccessTokenSync`）；
-  设置页「接收与发送」分组据此展示授权状态，便于定位「缺权限导致功能异常」
-- **申请**：`requestNotificationPermission`（`requestEnableNotification`）与 `requestBluetoothPermission`（`requestPermissionsFromUser`）；两个接口仅首次调用弹窗，已授权或用户已拒绝后再次调用静默返回
-- **引导**：`guideToNotificationSettings`（`openNotificationSettingsWithResult`，用户设置完成后才返回，便于调用方刷新状态；
-  低版本回退 `openNotificationSettings`）、`guideToBluetoothPermissionSetting`（`requestPermissionOnSetting`，仅受理用户已撤销的权限，用于被拒后重新开启）与 `guideToAppPermissionSettings`（`startAbility` 跳转系统设置的本应用详情页，已授予权限的撤销入口）
-- **串行排队**：所有申请经模块内串行链排队，同一时刻只发起一个系统弹窗，避免启动阶段多个权限申请同时弹出互相冲突。MTA 启动时的蓝牙权限申请（`MtaBleCommon.ensureBluetoothPermission`）委托本服务，与启动流程共用同一串行链
-- **隐私声明守卫** `isPrivacyAgreed`（`privacyManager.getAppPrivacyMgmtInfo` + `getAppPrivacyResult`）：上架时启用了应用市场隐私托管服务，首次启动由系统弹出标准化隐私弹窗，其优先级高于权限申请弹窗，未签署时系统直接丢弃权限申请（不弹窗也不补弹）。
-  启动流程据此把权限申请推迟到用户同意之后（`EntryAbility` 订阅隐私弹框签署结果公共事件触发，`onDestroy` 退订，状态判断与事件两条路径以 `startupPermissionRequested` 去重）。未接入托管服务时接口报错或 `type` 非 `FULL_MODE`，视为已签署，本地调试与未上架场景行为不变
-- **接收服务补偿**：`onForeground` 的 `startMtaReceiveIfEnabled` 早于上述权限链路，隐私弹窗期间其蓝牙申请同样被丢弃，接收服务在「蓝牙权限被拒绝」分支停止；权限链路拿到蓝牙授权后补调一次 `startMtaReceiveIfEnabled`，保证首次启动即可拉起接收
+集中通知授权与蓝牙权限（`ohos.permission.ACCESS_BLUETOOTH`，user_grant，系统设置中归入「设备发现和连接」权限组）的查询、申请与设置引导，供首次启动引导弹窗、MTA 权限门与设置页共用。
+通知与蓝牙权限仅在用户点击后申请，启动流程与自动事件路径不发起系统权限申请；权限串行队列、隐私声明守卫、首次启动引导半屏、MTA 蓝牙权限门与设置页权限入口详见 [architecture/permissions.md](architecture/permissions.md)。
 
 ## 5. Rust NAPI 层
 
@@ -355,7 +345,8 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 三大主页面顶部统一显示标题栏（标题随页签切换，层叠于内容之上；毛玻璃随内容滚动渐显），页内不重复标题与页面级入口；主入口持有三个页签的真实滚动控制器、发送页视图模型与任务视图模型，经参数下传给内容组件。
 
-主页面首帧只构建壳层（导航 + 标题栏 + 空页签容器）：`aboutToAppear` 仅做形态相关的轻量同步（偏好读取、深链消费），三个页签的重量级内容与 `initAppService`、接收服务器启动、视图模型订阅、页签滚动绑定，经 `onPageShow` 首次触发的一次性守卫延后到首帧之后执行。
+主页面首帧只构建壳层（导航 + 标题栏 + 空页签容器）：`aboutToAppear` 仅做形态相关的轻量同步（偏好读取、深链消费），三个页签的重量级内容与 `initAppService`、接收服务器启动、视图模型订阅、页签滚动绑定经 `onPageShow` 首次触发的一次性守卫延后到首帧之后执行。
+`initAppService` 返回的启动准备 Promise 用于衔接首次启动权限引导的展示时机，详见 §4.11。
 
 主页面按窗口形态选择首页栏内容，页面根容器与三个页签的内容组件树共用：
 
@@ -544,10 +535,9 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
-除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动弹窗申请，授权状态经 `PermissionService`（§4.11）查询。后台传输的实况进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
-通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「接收与发送」分组：
-未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，
-点击跳转系统设置的本应用详情页，返回应用时重新回查状态。
+除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动经应用内权限引导半屏说明，用户点击「开启所需权限」后才申请系统权限弹窗，授权状态经 `PermissionService`（§4.11）查询。
+后台传输的实况进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
+通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「接收与发送」分组：未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，点击跳转系统设置的本应用详情页，返回应用时重新回查状态。
 
 注册的 skill：主屏启动 (`ohos.want.action.home`) + 系统分享接收 (`ohos.want.action.sendData/sendMultipleData`)
 

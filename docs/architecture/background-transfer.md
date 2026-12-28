@@ -47,9 +47,9 @@
 - 终态发布后抑制一切进度帧（防过期帧回跳）
 - 终态会话（含 MTA 发送）由注册表统一保留可见窗口（成功 `SUCCESS_VISIBLE_MS` / 失败与取消 `FAILURE_VISIBLE_MS`），确保终态帧可算出 100% 而非 0%
 
-### 1.5 前台引导与前台状态
+### 1.5 前台状态与通知权限
 
-- 前台收到变化且通知未授权时 `requestEnableNotification` 引导（进程级一次提示，2s 限频）
+- 前台传输变化不发起通知权限申请：通知权限仅由用户经首次启动权限引导弹窗或设置页权限项点击申请
 - 应用前台/后台由 `AppCore`（`setAppForeground`/`isAppForeground`，EntryAbility 生命周期驱动）统一提供
 
 ### 1.6 删除通知取消

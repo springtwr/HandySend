@@ -99,6 +99,7 @@ import MtaSendProtocolTest from './service/MtaSendProtocolTest.test'
 import MtaProtocolTest from './service/MtaProtocolTest.test'
 import MtaMainFlowTest from './service/MtaMainFlowTest.test'
 import MtaToggleGateTest from './service/MtaToggleGateTest.test'
+import PermissionGuideTest from './service/PermissionGuideTest.test'
 import ActiveSessionFilterTest from './service/ActiveSessionFilterTest.test'
 import MtaSendLogFilterTest from './service/MtaSendLogFilterTest.test'
 import LogLevelsTest from './service/LogLevelsTest.test'
@@ -234,6 +235,7 @@ export default function testsuite() {
   MtaProtocolTest()
   MtaMainFlowTest()
   MtaToggleGateTest()
+  PermissionGuideTest()
   ActiveSessionFilterTest()
   MtaSendLogFilterTest()
   LogLevelsTest()

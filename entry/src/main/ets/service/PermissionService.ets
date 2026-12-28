@@ -8,7 +8,7 @@
  * - 被拒后的设置页/半模态弹窗引导，以及权限已授予时跳转系统设置撤销。
  *
  * 所有申请经模块内串行链排队：同一时刻只发起一个系统弹窗，
- * 避免启动阶段多个权限申请同时弹出互相冲突。
+ * 避免多个权限申请同时弹出互相冲突。
  *
  * 隐私声明守卫：应用接入应用市场隐私托管服务后，首次启动由系统弹出标准化
  * 隐私弹窗，其优先级高于权限申请弹窗，未签署时系统会直接丢弃权限申请
@@ -18,6 +18,7 @@
 import { notificationManager } from '@kit.NotificationKit';
 import { privacyManager } from '@kit.AppGalleryKit';
 import { abilityAccessCtrl, bundleManager, common, Permissions, PermissionRequestResult, Want } from '@kit.AbilityKit';
+import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { errorText } from '../utils/FormatUtil';
 import { getLogger } from '../utils/Logger';
 import { LogDomains } from '../common/LogDomains';
@@ -26,8 +27,38 @@ const logger = getLogger(LogDomains.GENERAL, 'HandySend:PermissionService', '权
 
 const BLUETOOTH_PERMISSION: Permissions = 'ohos.permission.ACCESS_BLUETOOTH';
 
+// 隐私弹框签署结果公共事件名：用户点击系统标准化隐私弹窗后由应用市场发出
+const PRIVACY_STATE_CHANGED_EVENT: string = 'usual.event.PRIVACY_STATE_CHANGED';
+
 // 权限申请串行链：后发申请排队等待前一个结束，避免系统弹窗互相冲突
 let requestChain: Promise<void> = Promise.resolve();
+
+// 隐私签署结果订阅：单回调，等待用户签署隐私声明后再展示权限引导
+let privacyWatcher: (() => void) | null = null;
+let privacySubscriber: commonEventManager.CommonEventSubscriber | null = null;
+let privacySubscribePending: boolean = false;
+let privacyUnavailableHandler: (() => void) | undefined = undefined;
+
+function notifyPrivacyUnavailable(): void {
+  let handler = privacyUnavailableHandler;
+  privacyUnavailableHandler = undefined;
+  if (handler !== undefined) {
+    handler();
+  }
+}
+
+/** 启动权限申请结果：区分隐私未签署与权限被拒，避免调用方静默消耗引导弹窗 */
+export class StartupPermissionResult {
+  privacyAgreed: boolean = false;
+  notificationGranted: boolean = false;
+  bluetoothGranted: boolean = false;
+
+  constructor(privacyAgreed: boolean, notificationGranted: boolean, bluetoothGranted: boolean) {
+    this.privacyAgreed = privacyAgreed;
+    this.notificationGranted = notificationGranted;
+    this.bluetoothGranted = bluetoothGranted;
+  }
+}
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   let next: Promise<void> = requestChain.then(task);
@@ -118,6 +149,112 @@ export async function requestNotificationPermission(context: common.UIAbilityCon
     }
   });
   return granted;
+}
+
+/**
+ * 订阅隐私弹框签署结果公共事件；用户点击系统隐私弹窗后触发回调。
+ * 单订阅（后调用覆盖前回调），用于隐私未签署时推迟展示权限引导弹窗。
+ * 订阅完成后主动复查一次 isPrivacyAgreed，避免用户同意事件早于订阅完成而漏收；
+ * 订阅创建/监听失败时清空回调并通知 onUnavailable，由调用方清除等待状态后重试。
+ */
+export function subscribePrivacyStateChanged(callback: () => void, onUnavailable?: () => void): void {
+  privacyWatcher = callback;
+  privacyUnavailableHandler = onUnavailable;
+  if (privacySubscriber !== null || privacySubscribePending) {
+    return;
+  }
+  privacySubscribePending = true;
+  commonEventManager.createSubscriber({
+    events: [PRIVACY_STATE_CHANGED_EVENT]
+  }).then((subscriber: commonEventManager.CommonEventSubscriber): void => {
+    privacySubscribePending = false;
+    if (privacyWatcher === null) {
+      // 订阅在途期间已取消：立即退订，避免残留订阅者
+      try {
+        commonEventManager.unsubscribe(subscriber);
+      } catch (e) {
+        logger.warn('退订隐私签署结果公共事件失败：' + errorText(e));
+      }
+      return;
+    }
+    privacySubscriber = subscriber;
+    try {
+      commonEventManager.subscribe(subscriber, (err: BusinessError): void => {
+        if (err) {
+          logger.warn('隐私签署结果事件回调异常：' + errorText(err));
+          return;
+        }
+        let watcher = privacyWatcher;
+        if (watcher !== null) {
+          try {
+            watcher();
+          } catch (e) {
+            logger.warn('隐私签署结果回调执行失败：' + errorText(e));
+          }
+        }
+      });
+      logger.debug('已订阅隐私弹框签署结果公共事件（PRIVACY_STATE_CHANGED）');
+    } catch (e) {
+      privacySubscriber = null;
+      try {
+        commonEventManager.unsubscribe(subscriber);
+      } catch (unsubscribeError) {
+        logger.warn('退订隐私签署结果公共事件失败：' + errorText(unsubscribeError));
+      }
+      privacyWatcher = null;
+      logger.warn('订阅隐私签署结果公共事件失败：' + errorText(e));
+      notifyPrivacyUnavailable();
+      return;
+    }
+    // 订阅建立期间用户可能已完成隐私签署：主动复查一次，避免事件丢失
+    let watcher = privacyWatcher;
+    if (watcher !== null && isPrivacyAgreed()) {
+      logger.debug('隐私签署事件订阅完成时复查到已签署，立即触发回调');
+      try {
+        watcher();
+      } catch (e) {
+        logger.warn('隐私签署复查回调执行失败：' + errorText(e));
+        unsubscribePrivacyStateChanged();
+        notifyPrivacyUnavailable();
+      }
+    }
+  }).catch((e: BusinessError): void => {
+    privacySubscribePending = false;
+    privacyWatcher = null;
+    logger.warn('创建隐私签署结果公共事件订阅者失败：' + errorText(e));
+    notifyPrivacyUnavailable();
+  });
+}
+
+/** 取消隐私签署结果订阅（无订阅或订阅在途时安全处理） */
+export function unsubscribePrivacyStateChanged(): void {
+  privacyWatcher = null;
+  privacyUnavailableHandler = undefined;
+  if (privacySubscriber === null) {
+    return;
+  }
+  try {
+    commonEventManager.unsubscribe(privacySubscriber);
+    logger.debug('已退订隐私弹框签署结果公共事件（PRIVACY_STATE_CHANGED）');
+  } catch (e) {
+    logger.warn('退订隐私签署结果公共事件异常：' + errorText(e));
+  }
+  privacySubscriber = null;
+}
+
+/**
+ * 依次申请启动所需的通知与蓝牙权限（仅由首次启动引导弹窗的用户点击触发）。
+ * 返回区分隐私签署与两项权限结果的结构；隐私声明未签署时不发起任何申请。
+ */
+export async function requestStartupPermissions(
+  context: common.UIAbilityContext): Promise<StartupPermissionResult> {
+  if (!isPrivacyAgreed()) {
+    logger.info('隐私声明尚未签署，暂不发起启动权限申请');
+    return new StartupPermissionResult(false, false, false);
+  }
+  let notificationGranted: boolean = await requestNotificationPermission(context);
+  let bluetoothGranted: boolean = await requestBluetoothPermission(context);
+  return new StartupPermissionResult(true, notificationGranted, bluetoothGranted);
 }
 
 /**

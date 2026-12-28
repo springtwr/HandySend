@@ -2,11 +2,10 @@
  * MtaBleCommon.ets — MTA 收发两端共用辅助
  *
  * 集中接收端与发送端重复的逻辑：字节/文本转换纯函数、延时辅助、
- * Rust 日志排空，以及蓝牙权限、开关查询，避免两份实现漂移。
+ * Rust 日志排空，以及蓝牙开关查询，避免两份实现漂移。
  */
 
 import { access, constant } from '@kit.ConnectivityKit';
-import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { errorText } from '../../utils/FormatUtil';
 import { getLogger } from '../../utils/Logger';
@@ -18,7 +17,6 @@ import {
   mapMtaBluetoothObservation
 } from '../../model/mta/MtaDiscoveryModels';
 import { nativePollDebugLogWithLevels } from '../NativeBridge';
-import { requestBluetoothPermission } from '../PermissionService';
 import { preferencesRepo } from '../repository/PreferencesRepo';
 import { MtaConstants } from './MtaConstants';
 
@@ -179,14 +177,6 @@ export function mtaBroadcastName(deviceName: string): string {
     take--;
   }
   return decodeUtf8(encoded.slice(0, take));
-}
-
-/**
- * 运行时申请 ACCESS_BLUETOOTH 权限，返回是否授予。
- * 经 PermissionService 串行链统一申请，避免与启动阶段的通知权限弹窗冲突。
- */
-export function ensureBluetoothPermission(context: common.Context): Promise<boolean> {
-  return requestBluetoothPermission(context);
 }
 
 /** 查询蓝牙开关状态文本 */

@@ -48,6 +48,15 @@ const DEMO_HAP_PATH = 'entry/build/default/outputs/default/entry-default-signed.
 /** 隐藏输入文本内容：仅用于让网页传输进入「有文件」状态，不直接出现在截图画面 */
 const DEMO_STAGED_TEXT = 'HandySend';
 
+/** 启动权限界面安静窗口（ms）：覆盖应用侧启动准备超时 3s + 引导展示延迟 0.3s 并留余量 */
+const STARTUP_QUIET_MS = 5000;
+
+/** 一次权限界面处理结果：是否处理了任一界面、是否已点击「开启所需权限」 */
+interface PermissionPromptOutcome {
+  handled: boolean;
+  guideClicked: boolean;
+}
+
 /** 系统权限弹窗中允许按钮的候选文案（覆盖三种系统语言及常见变体） */
 const ALLOW_BUTTON_TEXTS = [
   '允许',
@@ -912,19 +921,35 @@ function clickBack(driver: Driver): void {
   driver.clickNode(button);
 }
 
-/** 关闭应用权限与系统权限弹窗（首次安装或授权未完成时出现） */
-function dismissPermissionDialogs(driver: Driver): void {
-  for (let i = 0; i < 6; i++) {
+/**
+ * 处理首次启动权限引导与系统权限弹窗：按需点击「开启所需权限」并依次允许系统权限，
+ * 返回是否处理了任一界面。allowGuideClick=false 时只处理后续系统权限弹窗，避免重复点击正在关闭的引导半屏。
+ */
+function handleStartupPermissionPrompts(driver: Driver, allowGuideClick: boolean = true): PermissionPromptOutcome {
+  let handled = false;
+  let guideClicked = false;
+  for (let i = 0; i < 8; i++) {
+    if (allowGuideClick && !guideClicked) {
+      const guideEnable = driver.find('id=permission_guide_enable_button', 200);
+      if (guideEnable !== undefined) {
+        driver.clickNode(guideEnable);
+        guideClicked = true;
+        handled = true;
+        sleep(300);
+        continue;
+      }
+    }
     const appAllow = driver.find('id=permission_dialog_allow_button', 300);
     if (appAllow !== undefined) {
       driver.clickNode(appAllow);
+      handled = true;
       sleep(300);
       continue;
     }
     // 单次读取布局树，在按钮节点中查找允许文案，避免逐个文案等待超时
     const allowTexts = new Set(ALLOW_BUTTON_TEXTS);
     const button = findNode(
-      driver.layout(),
+      driver.layout(true),
       (node) =>
       node.text !== undefined &&
         allowTexts.has(node.text) &&
@@ -935,8 +960,10 @@ function dismissPermissionDialogs(driver: Driver): void {
       break;
     }
     driver.clickNode(button);
+    handled = true;
     sleep(400);
   }
+  return { handled, guideClicked };
 }
 
 /** 读取屏幕尺寸并缓存到上下文 */
@@ -977,15 +1004,38 @@ function waitSendPageReady(ctx: CaptureContext, timeoutMs = 15000): void {
   }
 }
 
-/** 持续关闭系统权限弹窗并等待应用进入发送页，超时返回 false */
-function waitForSendZoneWithPermissions(ctx: CaptureContext, timeoutMs: number): boolean {
+/**
+ * 等待启动权限引导处理完毕且应用进入稳定页面：连续 STARTUP_QUIET_MS 无权限界面，
+ * 并按需等待发送页可见（权限引导半屏最晚在启动准备超时 3s + 展示延迟 0.3s 后出现，安静窗口需覆盖）。
+ * 引导按钮仅在本次等待尚未点击过时尝试，避免关闭动画期间重复点击；处理完成后才置 permissionsHandled。
+ */
+function waitForStartupReady(ctx: CaptureContext, timeoutMs: number, requireSendZone: boolean = true): boolean {
   const deadline = Date.now() + timeoutMs;
+  let quietSince = -1;
+  let guideClicked = false;
   while (Date.now() < deadline) {
-    dismissPermissionDialogs(ctx.driver);
-    if (ctx.driver.find('id=send_content_zone', 500) !== undefined) {
-      return true;
+    const outcome = handleStartupPermissionPrompts(ctx.driver, !guideClicked);
+    if (outcome.guideClicked) {
+      guideClicked = true;
     }
-    sleep(200);
+    if (outcome.handled) {
+      quietSince = -1;
+      sleep(200);
+      continue;
+    }
+    const appReady = !requireSendZone || ctx.driver.find('id=send_content_zone', 0) !== undefined;
+    if (appReady) {
+      if (quietSince < 0) {
+        quietSince = Date.now();
+      }
+      if (Date.now() - quietSince >= STARTUP_QUIET_MS) {
+        ctx.permissionsHandled = true;
+        return true;
+      }
+    } else {
+      quietSince = -1;
+    }
+    sleep(150);
   }
   return false;
 }
@@ -1020,18 +1070,20 @@ function deployDemoApp(ctx: CaptureContext): void {
   } finally {
     runCmd('hdc', ['-t', ctx.serial, 'shell', 'rm', '-rf', remoteDir], { timeoutMs: 15000 });
   }
-  // 清理数据后首次启动可能依次弹出多个系统权限弹窗，期间应用不会进入发送页
+  // 清理数据后首次启动会弹出应用内权限引导半屏：点击「开启所需权限」并允许通知/蓝牙系统权限弹窗，
+  // 供 background 场景使用通知权限；等待权限界面处理完毕且发送页稳定后再继续
   runCmd('hdc', ['-t', ctx.serial, 'shell', 'power-shell', 'wakeup'], { timeoutMs: 10000 });
   hdcShell(ctx.serial, ['aa', 'start', '-a', 'EntryAbility', '-b', 'com.springtwr.handysend'], '启动应用');
   sleep(300);
-  ctx.permissionsHandled = true;
-  if (!waitForSendZoneWithPermissions(ctx, 8000)) {
+  if (!waitForStartupReady(ctx, 15000)) {
     // 模拟器可能处于锁屏：上滑解锁后继续等待
     const { width, height } = ctx.screen;
     ctx.driver.swipe(Math.round(width / 2), Math.round(height * 0.98), Math.round(width / 2),
       Math.round(height * 0.48));
     sleep(300);
-    waitForSendZoneWithPermissions(ctx, 12000);
+    if (!waitForStartupReady(ctx, 15000)) {
+      throw new Error('应用启动后未进入发送页或权限引导/系统权限弹窗未处理完毕');
+    }
   }
   waitSendPageReady(ctx);
 }
@@ -1168,8 +1220,9 @@ function bringAppToForeground(ctx: CaptureContext, locale: string): void {
   hdcShell(ctx.serial, ['aa', 'start', '-a', 'EntryAbility', '-b', 'com.springtwr.handysend'], '回到应用');
   sleep(250);
   if (!ctx.permissionsHandled) {
-    dismissPermissionDialogs(ctx.driver);
-    ctx.permissionsHandled = true;
+    if (!waitForStartupReady(ctx, 10000, false)) {
+      throw new Error('应用回到前台后未完成启动权限引导/系统权限弹窗处理');
+    }
   }
   let ready = false;
   try {

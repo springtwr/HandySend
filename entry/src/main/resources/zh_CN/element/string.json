@@ -1306,7 +1306,7 @@
     },
     {
       "name": "permission_bluetooth_reason",
-      "value": "用于发现附近可互传文件的设备。"
+      "value": "用于发现附近的互传联盟设备并与其互传文件。"
     },
     {
       "name": "permission_notification_label",
@@ -1323,6 +1323,26 @@
     {
       "name": "permission_status_not_granted",
       "value": "未授权"
+    },
+    {
+      "name": "permission_guide_notification_reason",
+      "value": "用于在后台显示传输进度，以及任务完成、失败和新传输请求的提醒。"
+    },
+    {
+      "name": "permission_guide_title",
+      "value": "权限说明"
+    },
+    {
+      "name": "permission_guide_description",
+      "value": "为了获得完整的传输体验，便捷快传需要开启以下权限。你也可以稍后在设置中修改。"
+    },
+    {
+      "name": "permission_guide_enable",
+      "value": "开启所需权限"
+    },
+    {
+      "name": "permission_guide_later",
+      "value": "暂不开启"
     },
     {
       "name": "mta_source_badge",

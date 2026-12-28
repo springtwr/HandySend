@@ -132,10 +132,6 @@ let keepaliveContext: common.UIAbilityContext | undefined = undefined;
 // 本任务周期内已发布终态
 let terminalPublished: boolean = false;
 // 应用是否前台由 AppCore 统一提供（EntryAbility 生命周期驱动，见 repository/AppCore）
-// 通知授权引导是否已发起（进程级一次）
-let authPrompted: boolean = false;
-// 通知授权检查节流（前台每次数据变化都检查代价高，限频）
-let lastAuthCheckMs: number = -1;
 // 进程级初始化标志（changeBus 订阅 + 长时任务取消监听）
 let inited: boolean = false;
 
@@ -742,7 +738,6 @@ function onTransferChanged(): void {
     return;
   }
   if (isAppForeground()) {
-    maybePromptNotificationAuth();
     // 前台宽限期内任务仍可能运行：继续纳入本轮会话，保证随后退后台时终态文案完整
     if (state !== TransferTaskState.idle) {
       trackCycleSessions();
@@ -779,40 +774,6 @@ function onTransferChanged(): void {
   if (!terminalPublished) {
     publishTerminal();
   }
-}
-
-// 通知授权前台引导：前台有数据流动时引导一次，拒绝不阻塞传输
-function maybePromptNotificationAuth(): void {
-  if (authPrompted) {
-    return;
-  }
-  let now: number = Date.now();
-  if (lastAuthCheckMs >= 0 && now - lastAuthCheckMs < 2000) {
-    return;
-  }
-  lastAuthCheckMs = now;
-  let overall = currentOverall(0);
-  if (!overall.active) {
-    return;
-  }
-  authPrompted = true;
-  notificationManager.isNotificationEnabled().then((enabled: boolean) => {
-    if (enabled) {
-      return;
-    }
-    let ctx = getAppContext();
-    if (ctx === undefined) {
-      return;
-    }
-    // 用户拒绝时 Promise 抛错（1600004 等），静默即可
-    notificationManager.requestEnableNotification(ctx).then(() => {
-      logger.debug('通知授权已通过');
-    }).catch((e: BusinessError) => {
-      logger.debug('通知授权被拒绝：' + e.code);
-    });
-  }).catch((e: BusinessError) => {
-    logger.warn('查询通知开关失败：' + e.code + ' ' + e.message);
-  });
 }
 
 // ── 长时任务生命周期 ──

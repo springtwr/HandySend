@@ -632,8 +632,8 @@ function beginScan(): void {
     return;
   }
   // 蓝牙权限未授予时不发起注定失败的起扫（BLE 扫描会直接返回 201），也不进入失败冷却：
-  // 直接安排自愈重试，授权一到（≤ 一个重试间隔）即起扫。启动阶段「EntryAbility 的权限申请
-  // 串行链」排在本 UI 首帧扫描之后（且蓝牙申请还排在通知权限之后），二者存在竞态。
+  // 直接安排自愈重试，授权一到（≤ 一个重试间隔）即起扫。权限由首次启动引导弹窗或设置页经用户点击申请，
+  // 扫描侧不能假设授权已就绪。
   if (!isBluetoothPermissionGranted()) {
     scanRetryBlockedUntil = 0;
     scanning = false;
@@ -945,19 +945,33 @@ function ensureReceiveService(): MtaReceiveService {
 }
 
 /**
+ * 自动/事件路径是否允许启动 MTA 接收服务：总开关、接收开关与蓝牙权限均满足才允许启动。
+ * 权限缺失时只复位接收意愿并跳过，不发起系统权限申请；授权由引导弹窗或设置页的用户点击触发。
+ */
+export function canAutoStartMtaReceive(mtaEnabled: boolean, receiveEnabled: boolean,
+  bluetoothGranted: boolean): boolean {
+  return mtaEnabled && receiveEnabled && bluetoothGranted;
+}
+
+/**
  * 应用进入前台时按开关启动接收服务。
  * 开关关闭时不启动；已运行时幂等返回。
+ * 蓝牙权限未授予时静默跳过：进入前台属于自动触发路径，不得在此弹出系统权限弹窗，
+ * 待用户经首次启动引导或设置页授权后再次进入前台或主动开启接收时启动。
  */
 export function startMtaReceiveIfEnabled(context: common.Context): void {
   appContext = context;
-  if (!getMtaEnabled()) {
+  let mtaEnabled: boolean = getMtaEnabled();
+  let receiveEnabled: boolean = getMtaReceiveEnabled();
+  if (!canAutoStartMtaReceive(mtaEnabled, receiveEnabled, isBluetoothPermissionGranted())) {
     receiveDesired = false;
-    logger.debug('MTA 总开关已关闭，不启动接收服务');
-    return;
-  }
-  if (!getMtaReceiveEnabled()) {
-    receiveDesired = false;
-    logger.debug('接收开关已关闭，不启动接收服务');
+    if (!mtaEnabled) {
+      logger.debug('MTA 总开关已关闭，不启动接收服务');
+    } else if (!receiveEnabled) {
+      logger.debug('接收开关已关闭，不启动接收服务');
+    } else {
+      logger.debug('蓝牙权限未授予，跳过自动启动 MTA 接收服务');
+    }
     return;
   }
   receiveDesired = true;
@@ -1000,6 +1014,12 @@ function startReceiveServiceInternal(): void {
 /** 启动动作（仅经启停串行链执行） */
 async function performStartReceive(): Promise<void> {
   if (receiveRunning) {
+    return;
+  }
+  // 所有启停入口统一判权：蓝牙权限未授予时复位接收意愿并跳过，不在自动/事件路径发起系统权限申请
+  if (!isBluetoothPermissionGranted()) {
+    receiveDesired = false;
+    logger.debug('蓝牙权限未授予，跳过启动 MTA 接收服务');
     return;
   }
   // 发送期间接收必须保持暂停：只保留启动意愿（receiveDesired），待发送全部结束由恢复路径拉起

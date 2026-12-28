@@ -37,12 +37,12 @@ import { MtaBleReceiver } from './MtaBleReceiver';
 import {
   drainRustLog,
   enableBluetoothSystem,
-  ensureBluetoothPermission,
   isBluetoothEnabled,
   queryBluetoothStateText,
   sleepMs,
   utf8ByteLength
 } from './MtaBleCommon';
+import { isBluetoothPermissionGranted } from '../PermissionService';
 import { MtaP2pConnector, P2pConnectResult } from './MtaP2pConnector';
 import { MtaTransferClient, DownloadResult } from './MtaTransferClient';
 import { nativeMtaFetchThumbnail } from '../NativeBridge';
@@ -1324,21 +1324,9 @@ export class MtaReceiveService {
     this.warmReuseSuppressed = false;
     this.appendLog('服务', `启动接收服务：${this.deviceName}`, LogLevels.INFO);
 
-    // 1) 权限检查
-    let context = this.context;
-    if (context === undefined) {
-      this.appendLog('权限', '缺少应用上下文，无法申请蓝牙权限', LogLevels.ERROR);
-      this.setError('缺少应用上下文');
-      return;
-    }
-    let granted = false;
-    try {
-      granted = await ensureBluetoothPermission(context);
-    } catch (e) {
-      this.appendLog('权限', '申请 ACCESS_BLUETOOTH 失败：' + String(e), LogLevels.ERROR);
-    }
-    if (!granted) {
-      this.appendLog('权限', 'ACCESS_BLUETOOTH 被拒绝，无法启动接收服务', LogLevels.WARN);
+    // 1) 权限检查：仅校验授权状态，不在此发起系统权限申请（申请仅由引导弹窗或设置页用户点击触发）
+    if (!isBluetoothPermissionGranted()) {
+      this.appendLog('权限', 'ACCESS_BLUETOOTH 未授予，无法启动接收服务', LogLevels.WARN);
       this.setError('蓝牙权限被拒绝');
       return;
     }

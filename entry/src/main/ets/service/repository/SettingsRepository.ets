@@ -39,6 +39,7 @@ import {
   KEY_MTA_SIMULATED_BRAND,
   KEY_MTA_CONNECTION_WARNINGS,
   KEY_PROTOCOL_HINT_SIGNATURE,
+  KEY_PERMISSION_GUIDE_SHOWN,
   KEY_BACKGROUND_RECEIVE
 } from '../../utils/PreferencesUtil';
 import { AutoConfirmMode, NetworkInterface } from '../../model/Types';
@@ -324,6 +325,19 @@ export function getNotifiedProtocolSignature(): string {
 export function setNotifiedProtocolSignature(signature: string): void {
   preferencesRepo.setString(KEY_PROTOCOL_HINT_SIGNATURE, signature);
   // 提示签名需跨重启保持：立即落盘，避免提示展示后马上退出导致下次启动重复提示
+  preferencesRepo.flushNow();
+}
+
+// ── 首次启动权限引导状态（非用户设置：仅首次启动提示一次）──
+
+/** 首次启动权限引导半屏弹窗是否已展示过 */
+export function isPermissionGuideShown(): boolean {
+  return preferencesRepo.getBoolean(KEY_PERMISSION_GUIDE_SHOWN, false);
+}
+
+export function setPermissionGuideShown(shown: boolean): void {
+  preferencesRepo.setBoolean(KEY_PERMISSION_GUIDE_SHOWN, shown);
+  // 首次引导标记需跨重启保持：立即落盘，避免展示后马上退出导致下次启动重复弹出
   preferencesRepo.flushNow();
 }
 

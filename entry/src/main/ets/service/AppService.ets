@@ -119,16 +119,27 @@ let netConnection: connection.NetConnection | null = null;
  * 先等待接收目录授权激活再清扫与恢复：自定义目录在进程重启后需要重新激活持久授权，
  * 否则按路径访问临时区会失败而被静默跳过。恢复本身同步执行，草稿数量很少，IO 可接受。
  */
-function recoverSessionDraftsOnInit(): void {
-  activateConfiguredReceiveDirectory().catch((e: Error) => {
+function recoverSessionDraftsOnInit(): Promise<void> {
+  return activateConfiguredReceiveDirectory().catch((e: Error) => {
     logger.warn('激活接收目录授权失败：' + e.message);
-  }).then((): void => {
+  }).then((): Promise<void> => {
+    // 先清扫接收临时区：同步部分在首次 await 前完成，覆盖草稿涉及的目录与
+    // 旧版遗留目录；接收目录解析完成后补扫无草稿可推导的残留。
+    // 解析默认目录会短暂拉起系统目录授权 picker，Promise 完成代表该模态窗口已返回。
+    // 同步段也包进 try/catch，保证启动准备 Promise 只 resolve 不 reject。
+    let sweepDone: Promise<void>;
     try {
-      // 先清扫接收临时区：同步部分在首次 await 前完成，覆盖草稿涉及的目录与
-      // 旧版遗留目录；接收目录解析完成后补扫无草稿可推导的残留。
-      sweepReceiveTempWorkspacesOnInit().catch((e: Error) => {
-        logger.warn('清扫接收临时区失败：' + e.message);
-      });
+      sweepDone = sweepReceiveTempWorkspacesOnInit()
+        .then((): void => {
+        })
+        .catch((e: Error): void => {
+          logger.warn('清扫接收临时区失败：' + e.message);
+        });
+    } catch (e) {
+      logger.warn('清扫接收临时区失败：' + String(e));
+      sweepDone = Promise.resolve();
+    }
+    try {
       let recovered = recoverSessionDrafts();
       logger.debug('会话草稿恢复：草稿=' + recovered.drafts + ' 成功=' + recovered.recovered +
         ' 失败=' + recovered.failed);
@@ -138,6 +149,7 @@ function recoverSessionDraftsOnInit(): void {
     } catch (e) {
       logger.warn('会话草稿恢复失败：' + String(e));
     }
+    return sweepDone;
   });
 }
 
@@ -470,17 +482,21 @@ export function refreshWebNetwork(): void {
   refreshWebAddress();
 }
 
-export function initAppService(context: common.UIAbilityContext): void {
+/**
+ * 初始化应用服务。返回的 Promise 在启动清扫与接收目录解析（可能短暂拉起系统目录授权 picker）完成后 resolve，
+ * 供需要在系统模态窗口退出后再展示应用内弹层的调用方等待。
+ */
+export function initAppService(context: common.UIAbilityContext): Promise<void> {
   if (appServiceInitialized) {
     // Ability 重建时 context 实例会变化，仍需刷新以免后续操作使用失效上下文；
     // 其余模块级状态（日志/事件订阅/原生身份/网络监听）进程内只初始化一次
     setAppContext(context);
     logger.debug('应用服务初始化已跳过：已初始化');
     // 进程可能仍存活而 Ability 已重建：再次尝试恢复上次退出时留下的草稿。
-    recoverSessionDraftsOnInit();
-    return;
+    return recoverSessionDraftsOnInit();
   }
   appServiceInitialized = true;
+  let startupPrep: Promise<void> = Promise.resolve();
 
   // 先注册 addLog 回调（打破 Logger → AppCore 的循环依赖）
   registerAddLog(addLog);
@@ -586,7 +602,7 @@ export function initAppService(context: common.UIAbilityContext): void {
     initBackgroundAttentionNotifier();
     logger.debug('会话引擎已初始化');
     // 同步恢复上次强杀/退出遗留的会话草稿，保证任务列表首次构建前历史已补写。
-    recoverSessionDraftsOnInit();
+    startupPrep = recoverSessionDraftsOnInit();
   } catch (e) {
     logger.error('初始化会话引擎失败：' + JSON.stringify(e));
   }
@@ -688,6 +704,7 @@ export function initAppService(context: common.UIAbilityContext): void {
   } catch (_e) {
     logger.warn('注册网络变化监听失败');
   }
+  return startupPrep;
 }
 
 // ── 原生错误事件诊断 ──

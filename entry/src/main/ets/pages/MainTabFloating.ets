@@ -63,15 +63,33 @@ import {
   unsubscribe,
   consumePendingNavigation,
   refreshWifiWarning,
+  startMtaReceiveIfEnabled,
+  triggerRefresh,
   PendingNavigation,
   NAV_TARGET_SEND,
 } from '../service/AppService';
-import { isAppForeground } from '../service/repository/AppCore';
+import {
+  isNotificationPermissionGranted,
+  isBluetoothPermissionGranted,
+  isPrivacyAgreed,
+  requestStartupPermissions,
+  subscribePrivacyStateChanged,
+  unsubscribePrivacyStateChanged,
+  StartupPermissionResult
+} from '../service/PermissionService';
+import { PermissionGuideSheet, buildPermissionGuideSheetOptions } from '../views/PermissionGuideSheet';
+import {
+  shouldResetUnmountedGuideAfterStartupResolved,
+  shouldWaitForPrivacy
+} from '../model/PermissionGuideRules';
+import { errorText } from '../utils/FormatUtil';
+import { getAppContext, isAppForeground } from '../service/repository/AppCore';
 import { isDesktopWindowMinimized } from '../service/BackgroundAttentionNotifier';
 import { NAV_TARGET_SESSION_DETAIL, NAV_TARGET_TRANSFER_CENTER } from '../utils/WantAgentUtil';
 import {
   isSaveToGallery, getLocalSendEnabled, getMtaEnabled,
-  getWebSendAllowed, getNotifiedProtocolSignature, setNotifiedProtocolSignature
+  getWebSendAllowed, getNotifiedProtocolSignature, setNotifiedProtocolSignature,
+  isPermissionGuideShown, setPermissionGuideShown
 } from '../service/repository/SettingsRepository';
 import {
   querySessions, getSession, getPendingSessionIds, hasSessionOrHistory, subscribeSessions,
@@ -127,6 +145,14 @@ import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:MainTabFloating', '主页');
 
+// 权限引导展示调度：启动准备完成后延迟一小段避开模态窗口收尾；启动准备兜底超时与挂载确认延迟
+const PERMISSION_GUIDE_SHOW_DELAY_MS: number = 300;
+const STARTUP_PREP_TIMEOUT_MS: number = 3000;
+const PERMISSION_GUIDE_MOUNT_CHECK_DELAY_MS: number = 500;
+// 隐私签署事件订阅失败后的延迟重试上限与间隔
+const PRIVACY_SUBSCRIBE_RETRY_DELAY_MS: number = 1000;
+const PRIVACY_SUBSCRIBE_MAX_RETRIES: number = 3;
+
 @Entry
 @ComponentV2
 struct MainTabFloating {
@@ -167,6 +193,12 @@ struct MainTabFloating {
   private pageShowStartupTimer: number = -1;
   private settingsRestartingTimer: number = -1;
   private galleryRecheckTimer: number = -1;
+  private permissionGuideTimer: number = -1;
+  private startupPrepFallbackTimer: number = -1;
+  private permissionGuideResetCheckTimer: number = -1;
+  private privacyRetryTimer: number = -1;
+  // 隐私订阅失败后的延迟重试次数（成功签署或等待状态清理后复位）
+  private privacySubscribeRetryCount: number = 0;
   // 由壳层主动收起相册弹窗（导航/拖入）时抑制关闭后的自动复检，避免在子页面叠加新弹窗
   private suppressGalleryRecheck: boolean = false;
   // 窗口监听注册代次：销毁或重新注册时作废旧的在途窗口回调
@@ -203,6 +235,38 @@ struct MainTabFloating {
   @Local partialProtocolHintVisible: boolean = false
   // 本机信息半模态显隐
   @Local private isShowLocalDeviceSheet: boolean = false
+  // 首次启动权限引导半模态显隐
+  @Local private isShowPermissionGuideSheet: boolean = false
+  // 权限引导申请进行中：禁用弹窗内按钮，避免重复触发系统权限弹窗
+  @Local private permissionGuideBusy: boolean = false
+  // 启动准备（initAppService）是否已结束：完成后才调度权限引导展示
+  private startupPrepSettled: boolean = false
+  // 隐私声明未签署时等待签署结果事件，避免重复调度评估
+  private permissionGuideWaitingPrivacy: boolean = false
+  // 隐私签署结果回调引用（订阅/退订按引用）
+  private privacyStateCallback: () => void = (): void => {
+    this.handlePrivacyStateChanged();
+  }
+  // 隐私签署事件订阅不可用：清除等待标记并做有上限的延迟重试
+  private privacyUnavailableCallback: () => void = (): void => {
+    this.permissionGuideWaitingPrivacy = false;
+    if (this.disposed || this.isShowPermissionGuideSheet ||
+      this.privacySubscribeRetryCount >= PRIVACY_SUBSCRIBE_MAX_RETRIES) {
+      return;
+    }
+    this.privacySubscribeRetryCount++;
+    if (this.privacyRetryTimer >= 0) {
+      return;
+    }
+    this.privacyRetryTimer = setTimeout((): void => {
+      this.privacyRetryTimer = -1;
+      if (!this.disposed) {
+        this.schedulePermissionGuideEvaluation(0);
+      }
+    }, PRIVACY_SUBSCRIBE_RETRY_DELAY_MS);
+  }
+  // 权限引导半屏是否已实际触发 onAppear（用于区分超时兜底展示与真实挂载）
+  private permissionGuideSheetMounted: boolean = false
   // 清空任务历史确认弹窗的说明文案（打开时构造，关闭时清空）
   @Local private clearHistoryDialogMessage: string = ''
   // 当前打开的确认弹窗 id（关闭时使用）
@@ -257,6 +321,11 @@ struct MainTabFloating {
     this.handlePendingNavigation();
     this.tryOpenPendingSessionDetail();
     this.refreshSettingsPendingState();
+    // 回前台事件在后、页面显示在前时先标记非前台被跳过：此处按前台状态再补调度
+    if (this.firstFrameContentReady && this.startupPrepSettled && !this.isShowPermissionGuideSheet &&
+      !isPermissionGuideShown()) {
+      this.schedulePermissionGuideEvaluation();
+    }
   }
 
   aboutToAppear(): void {
@@ -316,6 +385,196 @@ struct MainTabFloating {
   }
 
   /**
+   * 首次启动评估权限引导：仅展示一次，且仅在通知或蓝牙权限有缺失时弹出；
+   * 权限已齐全时直接记录跳过；隐私声明未签署时等待签署结果事件后再评估。
+   * 展示标记在 bindSheet 的 onAppear 中写入，避免挂载失败或提前退后台消耗标记。
+   */
+  private evaluatePermissionGuideOnStartup(): void {
+    if (this.disposed || this.isShowPermissionGuideSheet || isPermissionGuideShown() || !isAppForeground()) {
+      return;
+    }
+    let privacyAgreed: boolean = isPrivacyAgreed();
+    if (shouldWaitForPrivacy(privacyAgreed)) {
+      this.permissionGuideWaitingPrivacy = true;
+      logger.info('隐私声明尚未签署，等待用户同意后展示权限引导');
+      subscribePrivacyStateChanged(this.privacyStateCallback, this.privacyUnavailableCallback);
+      return;
+    }
+    if (isNotificationPermissionGranted() && isBluetoothPermissionGranted()) {
+      logger.debug('首次启动权限已齐全，不展示权限引导');
+      setPermissionGuideShown(true);
+      return;
+    }
+    logger.info('首次启动展示权限引导半屏弹窗');
+    if (this.permissionGuideResetCheckTimer >= 0) {
+      clearTimeout(this.permissionGuideResetCheckTimer);
+      this.permissionGuideResetCheckTimer = -1;
+    }
+    this.permissionGuideSheetMounted = false;
+    this.isShowPermissionGuideSheet = true;
+  }
+
+  /** 隐私签署结果回调：用户同意后取消等待并重新调度权限引导评估 */
+  private handlePrivacyStateChanged(): void {
+    if (this.disposed || !isPrivacyAgreed()) {
+      return;
+    }
+    this.permissionGuideWaitingPrivacy = false;
+    this.privacySubscribeRetryCount = 0;
+    unsubscribePrivacyStateChanged();
+    this.schedulePermissionGuideEvaluation();
+  }
+
+  /** 启动准备完成（或超时兜底）后调度权限引导评估；已调度、等待隐私或引导展示中时幂等返回 */
+  private schedulePermissionGuideEvaluation(delayMs: number = PERMISSION_GUIDE_SHOW_DELAY_MS): void {
+    if (this.disposed || !this.startupPrepSettled || this.isShowPermissionGuideSheet ||
+      isPermissionGuideShown() || !isAppForeground()) {
+      return;
+    }
+    // 等待隐私期间：已签署则清理等待并继续；仍未签署则重试订阅（覆盖订阅创建失败/事件漏收）
+    if (this.permissionGuideWaitingPrivacy) {
+      if (!isPrivacyAgreed()) {
+        subscribePrivacyStateChanged(this.privacyStateCallback, this.privacyUnavailableCallback);
+        return;
+      }
+      this.permissionGuideWaitingPrivacy = false;
+      this.privacySubscribeRetryCount = 0;
+      unsubscribePrivacyStateChanged();
+    }
+    if (this.permissionGuideTimer >= 0) {
+      return;
+    }
+    this.permissionGuideTimer = setTimeout((): void => {
+      this.permissionGuideTimer = -1;
+      this.evaluatePermissionGuideOnStartup();
+    }, delayMs);
+  }
+
+  /** 启动准备超时兜底：清理兜底定时器并开始权限引导评估调度 */
+  private markStartupPrepSettled(): void {
+    if (this.startupPrepSettled) {
+      return;
+    }
+    this.startupPrepSettled = true;
+    if (this.startupPrepFallbackTimer >= 0) {
+      clearTimeout(this.startupPrepFallbackTimer);
+      this.startupPrepFallbackTimer = -1;
+    }
+    this.schedulePermissionGuideEvaluation();
+  }
+
+  /**
+   * 启动准备 Promise 真实落定（resolve 或异常处理完成）：
+   * 1) 若超时兜底已开始等待延迟评估但尚未展示，清除旧定时器并按真实落定时间重新计时；
+   * 2) 若已尝试展示但半屏未触发 onAppear，延迟确认挂载动画结果后再复位/重调度，
+   *    避免 picker 未退出时挂载失败后状态永久为真阻塞后续导航，也避免误取消正在挂载的半屏。
+   */
+  private handleStartupPrepResolved(): void {
+    if (!this.startupPrepSettled) {
+      this.markStartupPrepSettled();
+      return;
+    }
+    if (this.permissionGuideTimer >= 0) {
+      clearTimeout(this.permissionGuideTimer);
+      this.permissionGuideTimer = -1;
+      this.schedulePermissionGuideEvaluation();
+      return;
+    }
+    if (shouldResetUnmountedGuideAfterStartupResolved(this.isShowPermissionGuideSheet,
+      this.permissionGuideSheetMounted)) {
+      this.scheduleUnmountedGuideResetCheck();
+    }
+  }
+
+  /** 延迟确认超时兜底尝试的半屏是否实际挂载；未挂载则复位并重新调度 */
+  private scheduleUnmountedGuideResetCheck(): void {
+    if (this.permissionGuideResetCheckTimer >= 0) {
+      return;
+    }
+    this.permissionGuideResetCheckTimer = setTimeout((): void => {
+      this.permissionGuideResetCheckTimer = -1;
+      if (this.disposed) {
+        return;
+      }
+      if (shouldResetUnmountedGuideAfterStartupResolved(this.isShowPermissionGuideSheet,
+        this.permissionGuideSheetMounted)) {
+        logger.debug('启动准备在引导半屏挂载前完成，重新调度权限引导展示');
+        this.isShowPermissionGuideSheet = false;
+        this.schedulePermissionGuideEvaluation();
+      }
+    }, PERMISSION_GUIDE_MOUNT_CHECK_DELAY_MS);
+  }
+
+  /** bindSheet onAppear：半屏实际展示后才记录首次引导标记，避免挂载失败或提前退后台消耗标记 */
+  private markPermissionGuideShown(): void {
+    if (this.permissionGuideResetCheckTimer >= 0) {
+      clearTimeout(this.permissionGuideResetCheckTimer);
+      this.permissionGuideResetCheckTimer = -1;
+    }
+    if (!this.isShowPermissionGuideSheet) {
+      return;
+    }
+    this.permissionGuideSheetMounted = true;
+    if (isPermissionGuideShown()) {
+      return;
+    }
+    logger.debug('权限引导半屏已展示，记录首次引导标记');
+    setPermissionGuideShown(true);
+  }
+
+  /** 程序化关闭权限引导半屏，并在关闭后补办被引导暂缓的导航与待确认会话详情 */
+  private closePermissionGuideSheet(): void {
+    if (this.permissionGuideResetCheckTimer >= 0) {
+      clearTimeout(this.permissionGuideResetCheckTimer);
+      this.permissionGuideResetCheckTimer = -1;
+    }
+    this.permissionGuideSheetMounted = false;
+    this.isShowPermissionGuideSheet = false;
+    this.handlePendingNavigation();
+    this.tryOpenPendingSessionDetail();
+  }
+
+  /**
+   * 权限引导「开启所需权限」：仅在用户点击后才依次申请通知与蓝牙权限，
+   * 蓝牙授权后补启启动阶段因未授权跳过的 MTA 接收服务；隐私未签署时保留半屏等待。
+   */
+  private async handlePermissionGuideEnable(): Promise<void> {
+    if (this.permissionGuideBusy) {
+      return;
+    }
+    let context: common.UIAbilityContext | undefined = getAppContext();
+    if (context === undefined) {
+      logger.warn('缺少应用上下文，无法申请启动权限');
+      return;
+    }
+    this.permissionGuideBusy = true;
+    try {
+      let result: StartupPermissionResult = await requestStartupPermissions(context);
+      if (this.disposed) {
+        return;
+      }
+      if (!result.privacyAgreed) {
+        logger.warn('隐私声明未签署，保留权限引导半屏');
+        this.permissionGuideWaitingPrivacy = true;
+        subscribePrivacyStateChanged(this.privacyStateCallback, this.privacyUnavailableCallback);
+        return;
+      }
+      if (result.bluetoothGranted) {
+        startMtaReceiveIfEnabled(context);
+      }
+      // 权限状态可能变化：通知设置页等订阅方重新查询
+      triggerRefresh();
+      this.closePermissionGuideSheet();
+    } catch (e) {
+      logger.warn('权限引导申请异常：' + errorText(e));
+    } finally {
+      if (!this.disposed) {
+        this.permissionGuideBusy = false;
+      }
+    }
+  }
+
+  /**
    * 首帧之后一次性执行的重量级初始化：应用服务、接收服务器、视图模型订阅与页签滚动绑定。
    * 由 onPageShow 首次触发（一次性守卫），执行完毕置真首帧内容就绪标志，
    * 三处页签的重量级内容随之构建。保持原 aboutToAppear 内的相互顺序：
@@ -326,7 +585,32 @@ struct MainTabFloating {
       return;
     }
     let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    initAppService(context);
+    // 首次启动权限引导：启动清扫会短暂拉起系统目录授权 picker（模态 UIExtension），
+    // 期间 overlay 禁止挂载，故等启动准备完成并退出后再调度半屏展示。
+    // 启动准备同步抛错、Promise 异常或超时均放行调度，真实 resolve 后再校正超时兜底展示
+    let startupPrep: Promise<void>;
+    try {
+      startupPrep = initAppService(context);
+    } catch (e) {
+      logger.warn('启动准备同步异常：' + errorText(e));
+      startupPrep = Promise.resolve();
+    }
+    if (this.startupPrepFallbackTimer >= 0) {
+      clearTimeout(this.startupPrepFallbackTimer);
+    }
+    this.startupPrepFallbackTimer = setTimeout((): void => {
+      this.startupPrepFallbackTimer = -1;
+      if (!this.startupPrepSettled) {
+        logger.warn('启动准备超时，继续后续流程');
+        this.markStartupPrepSettled();
+      }
+    }, STARTUP_PREP_TIMEOUT_MS);
+    startupPrep.then((): void => {
+      this.handleStartupPrepResolved();
+    }).catch((e: Error): void => {
+      logger.warn('启动准备异常：' + errorText(e));
+      this.handleStartupPrepResolved();
+    });
     // 设置加载完成后、内容构建前评估协议提示显隐（同一关闭状态只提示一次）
     this.evaluateProtocolHintOnStartup();
     // 网页服务独立于 LocalSend 服务器：按其方向开关在启动流程中自行恢复
@@ -399,12 +683,30 @@ struct MainTabFloating {
       clearTimeout(this.galleryRecheckTimer);
       this.galleryRecheckTimer = -1;
     }
+    if (this.permissionGuideTimer >= 0) {
+      clearTimeout(this.permissionGuideTimer);
+      this.permissionGuideTimer = -1;
+    }
+    if (this.startupPrepFallbackTimer >= 0) {
+      clearTimeout(this.startupPrepFallbackTimer);
+      this.startupPrepFallbackTimer = -1;
+    }
+    if (this.permissionGuideResetCheckTimer >= 0) {
+      clearTimeout(this.permissionGuideResetCheckTimer);
+      this.permissionGuideResetCheckTimer = -1;
+    }
+    if (this.privacyRetryTimer >= 0) {
+      clearTimeout(this.privacyRetryTimer);
+      this.privacyRetryTimer = -1;
+    }
   }
 
   aboutToDisappear(): void {
     this.disposed = true;
     clearComponentAccessibilityState(this);
     this.clearLifecycleTimers();
+    unsubscribePrivacyStateChanged();
+    this.permissionGuideWaitingPrivacy = false;
     this.closeGallerySaveDialog();
     clearLocalSendRestartConfirmPresenter();
     this.viewModel.stop();
@@ -481,6 +783,10 @@ struct MainTabFloating {
    * 信号为一次性，消费即清空，重复触发无副作用。
    */
   private handlePendingNavigation(): void {
+    // 权限引导半屏展示期间不消费待处理导航，关闭引导后再补办，避免子页面被半屏遮挡
+    if (this.isShowPermissionGuideSheet) {
+      return;
+    }
     let pending: PendingNavigation = consumePendingNavigation();
     if (pending.target === NAV_TARGET_SEND) {
       // 系统分享：与拖入同口径，收起弹层、退出子页面并回到发送页顶部，让新加入的条目可见。
@@ -547,6 +853,10 @@ struct MainTabFloating {
   private tryOpenPendingSessionDetail(): void {
     // 首帧内容就绪前不导航，避免与首屏构建抢页面；就绪后由启动回调补一次
     if (!this.firstFrameContentReady) {
+      return;
+    }
+    // 权限引导半屏展示期间暂缓自动进入详情页，关闭引导后再补开，避免页面被半屏遮挡
+    if (this.isShowPermissionGuideSheet) {
       return;
     }
     // PC 最小化时窗口不可见，不跳转，由后台关注通知/角标承担提醒
@@ -972,6 +1282,8 @@ struct MainTabFloating {
     // 覆盖「待确认请求在后台到达、回到前台」的场景：补开详情页一次（非前台时未消费信号）。
     // 真机实测 onPageShow 可能早于 onForeground，这里被前台判断拦下时由变更总线回调兜底重试。
     this.tryOpenPendingSessionDetail();
+    // 回前台后补调度首次启动权限引导（退后台时已取消未触发的展示定时器）
+    this.schedulePermissionGuideEvaluation();
   }
 
   /**
@@ -1241,6 +1553,11 @@ struct MainTabFloating {
   onPageHide(): void {
     // 显式离开页面：清除可见性期望与发送暂停两个发现意图
     stopMtaDiscoveryScan();
+    // 退后台/离开页面时取消尚未触发的权限引导展示，回到前台后由 onPageShow 重新调度
+    if (this.permissionGuideTimer >= 0) {
+      clearTimeout(this.permissionGuideTimer);
+      this.permissionGuideTimer = -1;
+    }
   }
 
   private showTabBar(): void {
@@ -1715,6 +2032,20 @@ struct MainTabFloating {
     LocalDeviceSection()
   }
 
+  /** 首次启动权限引导半屏内容：应用内说明 + 用户手动触发系统权限申请。 */
+  @Builder
+  permissionGuideSheet() {
+    PermissionGuideSheet({
+      busy: this.permissionGuideBusy,
+      onEnable: (): void => {
+        this.handlePermissionGuideEnable();
+      },
+      onLater: (): void => {
+        this.closePermissionGuideSheet();
+      }
+    })
+  }
+
   /**
    * 侧边栏菜单套件能力探测：HdsSideMenu 所属系统能力与在用的
    * HdsNavigation / HdsTabs（HDSComponent.Core）不同，部分设备可能不具备；
@@ -2185,6 +2516,11 @@ struct MainTabFloating {
     // 拖放目标根容器同步铺满系统栏区域：整窗任意位置拖入均可用
     .backgroundColor($r('app.color.page_background'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .bindSheet($$this.isShowPermissionGuideSheet, this.permissionGuideSheet(),
+      buildPermissionGuideSheetOptions(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
+        this.useWidescreenSideBar(), (): void => {
+          this.markPermissionGuideShown();
+        }))
     .allowDrop([
       uniformTypeDescriptor.UniformDataType.FILE,
       uniformTypeDescriptor.UniformDataType.FOLDER,
