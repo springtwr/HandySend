@@ -11,7 +11,7 @@
 - 详情页失败原因仅在 `failed` / `partiallyFailed` 阶段展示：已知错误码优先取资源文案，未知码或空码回退非空 `errorMessage`，均为空（或仅剩标点/空白）时按阶段回退 `session_error_reason_failed` / `session_error_reason_partial`。
 - 发送失败浮卡按已知错误码映射，未命中时回退 `errorMessage`，不额外改写内容。
 - 展示文案统一去除句末标点（中英文句号、感叹号、问号、分号、省略号），覆盖错误码资源、回退 `errorMessage` 与失败文件名单中的原因；归档原文不改。
-- 详情页与发送页的完整展示条件见 [architecture/session-detail-ui.md](architecture/session-detail-ui.md) §1、[architecture/session-engine.md](architecture/session-engine.md) §11。
+- 详情页与发送页的完整展示条件见 [architecture/session-detail-ui.md](../architecture/session-detail-ui.md) §1、[architecture/session-engine.md](../architecture/session-engine.md) §11。
 
 ## 1. 会话错误码映射（`SessionErrorReason.ets`）
 

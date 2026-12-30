@@ -181,5 +181,5 @@ Closes #12
 
 ## 自动校验
 
-项目通过 Lefthook + commitlint 自动校验提交信息格式，不符合规范会被拦截；配置见 `commitlint.config.js` 与 `lefthook.yml`，安装与 Hook 触发条件见 [BUILD.md](BUILD.md)「安装 Git Hooks」。
+项目通过 Lefthook + commitlint 自动校验提交信息格式，不符合规范会被拦截；配置见 `commitlint.config.js` 与 `lefthook.yml`，安装与 Hook 触发条件见 [BUILD.md](../BUILD.md)「安装 Git Hooks」。
 被拦截时，按规范修改提交信息后重新提交即可；紧急情况用 `LEFTHOOK_EXCLUDE=<任务名> git commit` 精确跳过指定任务（如 `约定式提交校验`），`LEFTHOOK=0 git commit` 会跳过全部 hooks（含敏感信息扫描与 commit-msg 校验），需明确知晓；不要使用 `--no-verify`。

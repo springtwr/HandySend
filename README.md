@@ -122,7 +122,7 @@ MTA 传输不要求双方在同一 Wi-Fi：设备先通过蓝牙低功耗（BLE�
 | DevEco Code / DevEco Cli | 推荐但非必需（DevEco Code 已内置 devecocli） |
 | 模拟器架构 (`x86_64`) | 仅在使用模拟器时配置 `OHRS_BUILD_ARCHS=arm64,x86_64` |
 
-> 完整构建指南（环境变量详解、跨平台配置、故障排除等）见 [docs/BUILD.md](docs/BUILD.md)；开发流程（分支、submodule 工作流、上游升级）见 [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md)。
+> 完整构建指南（环境变量详解、跨平台配置、故障排除等）见 [docs/BUILD.md](docs/BUILD.md)；开发流程（分支、submodule 工作流、上游升级）见 [docs/development/DEVELOPMENT_WORKFLOW.md](docs/development/DEVELOPMENT_WORKFLOW.md)。
 
 ## 参与贡献
 

@@ -153,7 +153,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 **初始化链路**：`EntryAbility.onCreate()` → `startDiagnosticLogging(context)`（返回持久化详细日志选择）→ `registerAddLog(addLog)` → `initLogger(persistedDebug)`，在首帧前建立文件日志与 Logger；`initLogger()` 只生效一次，Ability 重建不会重置 DEBUG 状态。
 
-按业务域划分 domain，模块标签由 `LoggerInstance` 集中前置；消息格式、域值、过滤方式与级别规则见 `docs/DEBUG_LOG_INVENTORY.md`，各模块 TAG、标签与 `getLogger()` 注册点以源码为事实源（SSOT）。
+按业务域划分 domain，模块标签由 `LoggerInstance` 集中前置；消息格式、域值、过滤方式与级别规则见 `docs/reference/DEBUG_LOG_INVENTORY.md`，各模块 TAG、标签与 `getLogger()` 注册点以源码为事实源（SSOT）。
 
 **规范约束**：全项目仅 Logger.ets 可直接 import hilog，其他文件必须通过 `getLogger()` 使用日志功能；禁止 `console.*` 输出。
 
@@ -281,7 +281,7 @@ Rust 核心层采用三层测试架构，由 `napi` feature flag 控制编译范
 ### 7.3 CI/CD
 
 Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）已接入 GitCode AtomGit Action 与 GitHub Actions 自动化流水线（ci.yml），push/PR 时自动执行 NAPI 封装完整性校验、格式检查、Clippy、单元测试、集成测试（上游测试由上游仓库自行维护，不在 CI 中运行）。
-设备端 Instrument Test 暂未接入（需自托管 Runner）。详见 `docs/CI_CD.md`。
+设备端 Instrument Test 暂未接入（需自托管 Runner）。详见 `docs/development/CI_CD.md`。
 
 ### 7.4 NAPI 封装完整性守卫 + 跨层事件契约
 

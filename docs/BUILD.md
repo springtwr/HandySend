@@ -60,7 +60,7 @@ submodule 指向 fork 仓库 `springtwr/localsend-ohos`，其默认分支即 Han
 > - HandySend 的定制提交只推送到 `main` 分支，不推送 localsend 上游
 > - 编译 `.so` 不需要 Flutter：`--init` 不递归初始化嵌套子模块（`support/submodules/flutter`，Flutter SDK 约 176MB，仅服务于上游 app），可避免初始化嵌套子模块与下载额外 SDK
 
-> submodule 工作流（定制提交、worktree、上游升级）见 [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md)。
+> submodule 工作流（定制提交、worktree、上游升级）见 [DEVELOPMENT_WORKFLOW.md](development/DEVELOPMENT_WORKFLOW.md)。
 
 ## 2.1 安装 Git Hooks（推荐）
 
@@ -335,11 +335,11 @@ rm -rf handysend_core/package/libs
 - Instrument Test 运行命令、hdc 直连方式与编写规范见 [testing/instrument-test-guide.md](testing/instrument-test-guide.md)
 - 无可用真机/模拟器时，ArkTS 侧以 `devecocli check arkts` 静态检查 + 构建作为替代验证
 - Rust 三层测试的命令、参数说明与耗时优化见 [testing/rust-test.md](testing/rust-test.md)
-- CI 流水线中的测试矩阵见 [CI_CD.md](CI_CD.md)
+- CI 流水线中的测试矩阵见 [CI_CD.md](development/CI_CD.md)
 
 ## 9. CI/CD
 
-CI 流水线配置、触发条件、Docker 镜像与缓存策略见 [CI_CD.md](CI_CD.md)。
+CI 流水线配置、触发条件、Docker 镜像与缓存策略见 [CI_CD.md](development/CI_CD.md)。
 
 ## 10. 版本管理
 

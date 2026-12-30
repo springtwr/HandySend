@@ -57,8 +57,8 @@ hvigorw assembleHar --mode module       # 仅 Rust 原生库
 
 增量构建易错点：
 
-1. **网页资产随 Rust 重建**：单页 `handysend_core/rust/bridge/web/assets/single.html` 在增量检查范围内（`handysend_core/rust/`），改页面后正常增量构建即可（机制见 [BUILD.md §7](BUILD.md)）
-2. **cargo test 需指定 host target**：`cargo test --target x86_64-unknown-linux-gnu`；未指定 host target 时 cargo 会按 OHOS target 编译并报 E0463（缺少 host target），测试命令见 [testing/rust-test.md](testing/rust-test.md)
+1. **网页资产随 Rust 重建**：单页 `handysend_core/rust/bridge/web/assets/single.html` 在增量检查范围内（`handysend_core/rust/`），改页面后正常增量构建即可（机制见 [BUILD.md §7](../BUILD.md)）
+2. **cargo test 需指定 host target**：`cargo test --target x86_64-unknown-linux-gnu`；未指定 host target 时 cargo 会按 OHOS target 编译并报 E0463（缺少 host target），测试命令见 [testing/rust-test.md](../testing/rust-test.md)
 
 ## 3. 日常开发
 
@@ -89,7 +89,7 @@ hvigorw assembleHap --mode module && devecocli run --skip-build
 # 浏览器打开应用内分享链接，验证下载/上传/PIN/文本预览等
 ```
 
-页面/网页资产位于 Rust 增量检查范围内（见 [BUILD.md §7](BUILD.md)），正常增量构建即可；仅在增量构建异常或缓存损坏时，执行 [BUILD.md §7](BUILD.md) 的强制重编步骤。
+页面/网页资产位于 Rust 增量检查范围内（见 [BUILD.md §7](../BUILD.md)），正常增量构建即可；仅在增量构建异常或缓存损坏时，执行 [BUILD.md §7](../BUILD.md) 的强制重编步骤。
 
 ## 4. git worktree 专项
 
@@ -171,7 +171,7 @@ tools/setup-worktree.sh -n ../HandySend-worktrees/dev    # 预演，只打印不
 上游改动以「逐条挑拣 `packages/core` 提交」的方式合入定制分支，不对定制分支 rebase，也不使用 GitHub 网页的 Sync/Update：定制提交与上游提交各留各的历史，冲突只在挑拣时处理，core 改动影响桥接层接口或行为时在同一批提交里完成适配。
 Flutter 应用、Dart isolates、CLI、CI 与平台打包改动不进入 HandySend 构建，通常无需挑拣。
 
-挑拣原则、复核命令、同步步骤与同步台账见 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)；版本号规则见 [BUILD.md](BUILD.md) §10.1。
+挑拣原则、复核命令、同步步骤与同步台账见 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)；版本号规则见 [BUILD.md](../BUILD.md) §10.1。
 
 ## 6. 故障排查索引
 
@@ -179,8 +179,8 @@ Flutter 应用、Dart isolates、CLI、CI 与平台打包改动不进入 HandySe
 |---|---|---|
 | worktree submodule 独立，一个 worktree 的提交另一个看不到 | 目标 worktree 执行 `git submodule sync` + `git submodule update`（未 push 时用 §4.3 本地路径 fetch） | §4.2 / §4.3 |
 | submodule 未 push 定制仓库，新 clone / CI 的 `git submodule update` 失败 | 改完 submodule **必须** `git push origin main` | §3 场景 B |
-| 页面改动不生效 | 确认修改位于 Rust 增量检查范围；异常或缓存损坏时按 BUILD §7 强制重编 | [BUILD.md §7](BUILD.md) |
-| pre-commit hook 拦截 | 按提示修复；确需跳过某任务用 `LEFTHOOK_EXCLUDE=<任务名> git commit -m "..."`；`LEFTHOOK=0` 会跳过全部 hooks（含敏感信息扫描与 commit-msg 校验），`--no-verify` 同样跳过全部 hooks，不应使用 | [BUILD.md §2.1](BUILD.md) |
-| cargo test 报 E0463 | 未指定 host target，加 `--target x86_64-unknown-linux-gnu` | §2 / [testing/rust-test.md](testing/rust-test.md) |
+| 页面改动不生效 | 确认修改位于 Rust 增量检查范围；异常或缓存损坏时按 BUILD §7 强制重编 | [BUILD.md §7](../BUILD.md) |
+| pre-commit hook 拦截 | 按提示修复；确需跳过某任务用 `LEFTHOOK_EXCLUDE=<任务名> git commit -m "..."`；`LEFTHOOK=0` 会跳过全部 hooks（含敏感信息扫描与 commit-msg 校验），`--no-verify` 同样跳过全部 hooks，不应使用 | [BUILD.md §2.1](../BUILD.md) |
+| cargo test 报 E0463 | 未指定 host target，加 `--target x86_64-unknown-linux-gnu` | §2 / [testing/rust-test.md](../testing/rust-test.md) |
 | push 报 "could not read Username" | HTTPS 推送认证凭据缺失：配置平台个人访问令牌（PAT）或改用 SSH；GitHub 可用 `gh auth token` 方式 | — |
 | submodule status 显示原始 commit hash 而非 `(v1.18.1-2-...)` | 在 submodule 内执行 `git fetch upstream --tags` 获取 tag | [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md) |

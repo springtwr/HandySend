@@ -9,8 +9,8 @@
 - [AGENTS.md](AGENTS.md) — 项目规范与编码准则
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 架构与模块职责
 - [docs/BUILD.md](docs/BUILD.md) — 完整构建指南（含环境变量、跨平台配置、故障排除）
-- [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) — 开发流程（分支策略、submodule 工作流、上游升级）
-- [docs/COMMIT_CONVENTION.md](docs/COMMIT_CONVENTION.md) — Git 提交规范（约定式提交）
+- [docs/development/DEVELOPMENT_WORKFLOW.md](docs/development/DEVELOPMENT_WORKFLOW.md) — 开发流程（分支策略、submodule 工作流、上游升级）
+- [docs/development/COMMIT_CONVENTION.md](docs/development/COMMIT_CONVENTION.md) — Git 提交规范（约定式提交）
 
 ## 报告问题
 
@@ -29,19 +29,19 @@
 - 开发流程：从 `main` 切功能分支 → 开发 → 推送 → 提交 PR 到 `main`
 - **涉及 localsend submodule 定制的改动**：需先在 fork 定制仓库的 `main` 分支提交并 push，
   主仓库 PR 仅更新 submodule gitlink。详见
-  [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) §3 场景 B
+  [docs/development/DEVELOPMENT_WORKFLOW.md](docs/development/DEVELOPMENT_WORKFLOW.md) §3 场景 B
 
 ### 代码规范
 
 - **ArkTS**：遵循 [AGENTS.md](AGENTS.md)「ArkTS 规范」「注释规范」「UI 设计系统」与「ArkTS 编码规则」。
   其中编码规则包括状态管理统一 V2、禁止 `any`/`unknown` 与类型断言、显式继承、显式类型上下文、动态属性访问限制；UI 使用 `DesignTokens` 常量与 `$r()` 资源引用，不硬编码数值
 - **Rust**（`handysend_core/` 下非 third_party 的代码）：通过 `cargo fmt --check` 与 `cargo clippy -- -D warnings`
-- **提交信息**：遵循 [docs/COMMIT_CONVENTION.md](docs/COMMIT_CONVENTION.md)（约定式提交）
+- **提交信息**：遵循 [docs/development/COMMIT_CONVENTION.md](docs/development/COMMIT_CONVENTION.md)（约定式提交）
 
 ### PR 规则
 
 1. **目标分支**：`main`
-2. **标题格式**：遵循约定式提交（见 [docs/COMMIT_CONVENTION.md](docs/COMMIT_CONVENTION.md)），如 `feat(transfer): 新增传输进度百分比显示`
+2. **标题格式**：遵循约定式提交（见 [docs/development/COMMIT_CONVENTION.md](docs/development/COMMIT_CONVENTION.md)），如 `feat(transfer): 新增传输进度百分比显示`
 3. **范围**：一个 PR 聚焦一个主题，避免混合多种无关改动
 4. **自查清单**（提交 PR 前确认）：
    - [ ] 已阅读本贡献指南

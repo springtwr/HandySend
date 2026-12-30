@@ -1,6 +1,6 @@
 # CI/CD 流水线
 
-> 隶属构建体系，环境安装与环境变量配置见 [BUILD.md](BUILD.md)。
+> 隶属构建体系，环境安装与环境变量配置见 [BUILD.md](../BUILD.md)。
 
 项目同时发布到 GitCode 与 GitHub，两平台各有一套对等的流水线配置。
 GitCode 流水线使用 AtomGit Action 语法（`.gitcode/workflows/`），GitHub 流水线使用 GitHub Actions（`.github/workflows/`）。
@@ -77,4 +77,4 @@ Rust Job（标准 Runner）独立缓存 cargo 注册表和编译产物（`target
 
 ## 本地验证
 
-提交前可通过 lefthook pre-commit 钩子提前捕获问题，各钩子的触发条件与检查项见 [BUILD.md](BUILD.md)「安装 Git Hooks」一节。推送前可手动运行三层 Rust 测试，命令见 [testing/rust-test.md](testing/rust-test.md)。
+提交前可通过 lefthook pre-commit 钩子提前捕获问题，各钩子的触发条件与检查项见 [BUILD.md](../BUILD.md)「安装 Git Hooks」一节。推送前可手动运行三层 Rust 测试，命令见 [testing/rust-test.md](../testing/rust-test.md)。

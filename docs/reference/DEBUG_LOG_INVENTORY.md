@@ -145,7 +145,7 @@ hdc shell hilog | grep "HandySend:"
 每个模块在文件顶层创建 logger 实例：`const logger = getLogger(LogDomains.XXX, 'HandySend:模块名', '模块标签')`。
 
 - 同一标签可对应多个协作模块（如 `[互传蓝牙]`、`[互传P2P]`）；标签标识业务子系统，不要求全局唯一。
-- 标签和模块注册均以 `getLogger()` 调用为准；跨品牌兼容排障的 debug 诊断点与观测内容见 [mta/MTA_PLATFORM_VERIFICATION.md](mta/MTA_PLATFORM_VERIFICATION.md) §9。
+- 标签和模块注册均以 `getLogger()` 调用为准；跨品牌兼容排障的 debug 诊断点与观测内容见 [mta/MTA_PLATFORM_VERIFICATION.md](../mta/MTA_PLATFORM_VERIFICATION.md) §9。
 
 ## MTA 子系统正文区分
 

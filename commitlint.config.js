@@ -1,11 +1,11 @@
-// commitlint 配置 — 匹配 COMMIT_CONVENTION.md 规范
+// commitlint 配置 — 匹配 docs/development/COMMIT_CONVENTION.md 规范
 // 安装：npm install -g @commitlint/cli @commitlint/config-conventional
 
 /**
  * 自定义规则：正文非空行必须是"列表项"或"续行"两种形态之一
  * 列表项：必须以 "- " 顶格开头（"-" 前不允许任何空格）
  * 续行：必须以 4 个空格缩进开头（紧跟上一列表项的换行内容）
- * 对应 COMMIT_CONVENTION.md 中"多项内容用 - 列表"的要求
+ * 对应 docs/development/COMMIT_CONVENTION.md 中"多项内容用 - 列表"的要求
  */
 const bodyLinesStartWithDash = {
   /** @param {{ body: string }} commit */
@@ -56,7 +56,7 @@ export default {
     },
   ],
   rules: {
-    // type 必须使用 COMMIT_CONVENTION.md 中定义的类型
+    // type 必须使用 docs/development/COMMIT_CONVENTION.md 中定义的类型
     'type-enum': [
       2,
       'always',
@@ -95,7 +95,7 @@ export default {
         'web',
       ],
     ],
-    // 标题不超过 50 个字符（COMMIT_CONVENTION.md 要求，按字符计数，1 中文 = 1）
+    // 标题不超过 50 个字符（docs/development/COMMIT_CONVENTION.md 要求，按字符计数，1 中文 = 1）
     'subject-max-length': [2, 'always', 50],
     // 标题不以句号结尾
     'subject-full-stop': [2, 'never', '.。'],
