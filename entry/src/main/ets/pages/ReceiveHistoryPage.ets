@@ -66,9 +66,7 @@ const A11Y_PREVIEW_MAX_CHARS: number = 80;
 
 @ComponentV2
 export struct ReceiveHistoryPage {
-  // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: ReceiveHistoryViewModel = new ReceiveHistoryViewModel();
   // NavDestination 返回栈（onReady 注入）
@@ -388,7 +386,6 @@ export struct ReceiveHistoryPage {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)
@@ -396,7 +393,7 @@ export struct ReceiveHistoryPage {
       .id('receive_history_delete_dialog')
   }
 
-  // 弹窗内容区：系统确认弹窗的正文短文本会居中且无法配置对齐，这里用单段 Text 强制左对齐
+  // 弹窗内容区：系统确认弹窗的正文短文本会居中且无法配置对齐，故用单段 Text 强制左对齐
   @Builder
   historyDeleteConfirmContent() {
     Column({ space: DesignTokens.space.md }) {
@@ -536,7 +533,7 @@ export struct ReceiveHistoryPage {
     if (hostContext === undefined) {
       return;
     }
-    // 与「打开所在位置」同口径：点击时探测源文件，缺失则明确提示，不打开无意义的保存弹窗
+    // 与「打开所在位置」同规则：点击时探测源文件，缺失则明确提示，不打开无意义的保存弹窗
     if (isFileMissing(normalizeFileLocation(item.path))) {
       this.showMessage($r('app.string.history_open_file_missing'));
       return;
@@ -763,7 +760,6 @@ export struct ReceiveHistoryPage {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)
@@ -818,7 +814,7 @@ export struct ReceiveHistoryPage {
   }
 
   // 条目操作菜单选项：公共项（预览全文 / 打开所在位置 / 用其他应用打开 / 保存到相册）
-  // 的可用性与说明由公共能力判定，与详情页条目同口径。
+  // 的可用性与说明由公共能力判定，与详情页条目同规则。
   private menuOptionsFor(item: ReceiveHistoryItemViewModel): FileEntryMenuOptions {
     // 保存到相册只对图片 / 视频且不在图库中的条目提供；已保存过的条目保留该项但置灰
     let saveCandidate: boolean = isSaveToGalleryCandidate(item.path, item.fileType, item.fileName);
@@ -847,7 +843,7 @@ export struct ReceiveHistoryPage {
     };
   }
 
-  // 文件夹摘要菜单：逐文件操作交给系统文件管理器，这里只保留打开目录与删除记录。
+  // 文件夹摘要菜单：逐文件操作交给系统文件管理器，本菜单只保留打开目录与删除记录。
   @Builder
   folderHistoryMenu(item: ReceiveHistoryItemViewModel) {
     Menu() {
@@ -970,19 +966,16 @@ export struct ReceiveHistoryPage {
     return segments.join(', ');
   }
 
-  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
   private getSidebarInsetVp(): number {
     return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
   private getTitlePadding(): PageTitlePadding {
     return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
@@ -1230,7 +1223,7 @@ export struct ReceiveHistoryPage {
               // 与不裁剪配套：预加载条目一并参与绘制，避免条目离开视口即被回收，
               // 表现为内容尚未到达标题栏区域便消失
               .cachedCount(3, true)
-              // 顶部间距取 space.md：与主页、发送页、设置页的首元素间距同一口径
+              // 顶部间距取 space.md：与主页、发送页、设置页的首元素间距同一规则
               .padding({
                 left: getPageMargin(this.breakpointInfo.widthBreakpoint),
                 right: getPageMargin(this.breakpointInfo.widthBreakpoint),

@@ -1,5 +1,5 @@
 /**
- * LogLevels.ets — 日志级别 token 单一事实源
+ * LogLevels.ets — 日志级别 token 的单一事实源（SSOT，Single Source of Truth）
  *
  * 统一规范五级日志标识（英文小写 debug/info/warn/error/fatal），供 MTA 服务、
  * 调试 ViewModel、页面渲染与导出文本共用，避免级别魔法字符串在各处重复。
@@ -35,7 +35,7 @@ export function isValidLevel(token: string): boolean {
  * 归一级别 token：
  * - 规范五级原样返回（大小写不敏感，统一转为小写）
  * - Rust `log` crate 的 `trace` 归一到 `debug`
- * - 其余未知/非法值兜底为 `info`
+ * - 其余未知/非法值回退为 `info`
  */
 export function normalizeLevel(token: string): string {
   let lower = token.toLowerCase();

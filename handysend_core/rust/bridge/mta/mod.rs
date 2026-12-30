@@ -52,10 +52,10 @@ pub struct MtaServerConfig {
     /// 待发送文件清单
     pub files: Vec<MtaFileEntry>,
     /// sendRequest 顶层 MIME（可选，JSON `mimeType`）；缺省回退 `application/zip`。
-    /// 由 ArkTS 按「单文件真实 / 同类大类 / 跨类 `*/*`」三档口径聚合后传入。
+    /// 由 ArkTS 按「单文件真实 / 同类大类 / 跨类 `*/*`」三档规则聚合后传入。
     #[serde(default)]
     pub mime_type: Option<String>,
-    /// 发送侧预览缩略图源路径（可选，JSON `thumbnailPath`）：起服时读取一次，
+    /// 发送侧预览缩略图源路径（可选，JSON `thumbnailPath`）：启动服务时读取一次，
     /// 供 `/thumbnail` 服务；读取失败按「不提供缩略图」降级。
     #[serde(default)]
     pub thumbnail_path: Option<String>,
@@ -87,7 +87,7 @@ pub enum DownloadPhase {
     PeerAborted,
 }
 
-/// 发送端预览缩略图：起服时一次性读入内存，供 `/thumbnail` 响应。
+/// 发送端预览缩略图：启动服务时一次性读入内存，供 `/thumbnail` 响应。
 #[derive(Debug, Clone)]
 pub struct MtaThumbnail {
     /// JPEG 字节
@@ -140,7 +140,7 @@ pub struct MtaContext {
     /// 本会话从对端读到的 WS 帧数（含文本帧、二进制承载的文本帧、非文本帧与 Close 帧）：
     /// 由 WS 状态机在读取处递增，会话任务收尾输出一次，用于区分「对端未发送」与「本端漏收」
     pub peer_frames: AtomicUsize,
-    /// 是否已收到「向对端回送取消」的意图（本地取消时置位；与停服令牌语义分离）
+    /// 是否已收到「向对端回送取消」的意图（本地取消时置位；与停止服务令牌语义分离）
     pub reject_pending: AtomicBool,
     /// 唤醒正在等待的 WS 状态机，使其立即响应取消意图
     pub reject_notify: tokio::sync::Notify,
@@ -194,11 +194,11 @@ struct RunningServer {
 /// 全局运行中的服务器（同一时刻至多一个）。
 static RUNNING: StdMutex<Option<RunningServer>> = StdMutex::new(None);
 
-/// 起服互斥锁：`start_server` 全程持锁，防止并发起服交错时
+/// 启动服务互斥锁：`start_server` 全程持锁，防止并发启动服务交错时
 /// 先完成登记的服务器被后来者覆盖而永不停止（端口与 fd 泄漏）。
 static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// 停止代际：每次 [`stop_server`] 递增。`start_server` 在起服期间记录该值，
+/// 停止代际：每次 [`stop_server`] 递增。`start_server` 在启动服务期间记录该值，
 /// 登记前复核——期间收到停止请求则放弃登记。stop 与 start 无法互相加锁
 /// （stop 为同步 NAPI 入口、start 为异步），代际是二者唯一的交会点。
 static STOP_GEN: AtomicU64 = AtomicU64::new(0);
@@ -223,26 +223,30 @@ pub fn is_running() -> bool {
     running_lock().is_some()
 }
 
-/// 启动 MTA 服务器：绑定 TLS 端口 → 起 accept 循环，返回实际端口。
+/// 启动 MTA 服务器：绑定 TLS 端口并启动 accept 循环，返回实际端口。
 ///
-/// 不再预打包 ZIP：下载响应体按文件清单流式生成，起服仅完成配置解析与端口绑定。
-/// 重复调用会先停止旧服务器。文本会话的临时文件不在此处删除（由 ArkTS 清理）。
+/// 下载响应体按文件清单流式生成，启动服务仅完成配置解析与端口绑定；合法性校验在
+/// 启动服务前完成，CRC 由 `zip` crate 写出时计算。重复调用会先停止旧服务器。
+/// 文本会话的临时文件不在此处删除（由 ArkTS 清理）。
 ///
-/// fd 所有权：config 解析成功起，清单内全部 fd（fd_send）的所有权即移交
-/// Rust——无论启动成败均由其负责关闭。失败路径在任一退出点前关闭全部未消费
-/// fd：配置/端口等前置失败经 `start_server` 内的 `close_all`，起服期间收到停止
-/// 而放弃登记时经 `close_unconsumed_send_fds`；成功路径把未消费 fd_send 的跟踪
-/// 登记进 `MtaContext.fds_consumed`，由下载消费或 `stop_server` 收尾。ArkTS 侧
-/// 移交后不再触碰任何 fd。
+/// # FD 所有权
+///
+/// config 解析成功起，清单内全部 fd（`fd_send`）的所有权即移交 Rust——无论启动成败
+/// 均由其负责关闭。ArkTS 侧移交后不再触碰任何 fd。
+///
+/// - 成功路径：未消费 fd_send 的跟踪登记进 `MtaContext.fds_consumed`，由下载消费或
+///   `stop_server` 收尾。
+/// - 前置失败（配置/端口等）：经 `start_server` 内的 `close_all` 关闭全部未消费 fd。
+/// - 启动期间收到停止而放弃登记：经 `close_unconsumed_send_fds` 关闭。
 pub async fn start_server(
     state: &Arc<StdMutex<BridgeState>>,
     config_json: &str,
 ) -> anyhow::Result<u16> {
-    // 起服全程互斥：stop 旧服与登记新服之间有多个 await 点，
+    // 启动服务全程互斥：停止旧服务器与登记新服务器之间有多个 await 点，
     // 并发 start 交错会覆盖先登记者且不停止它（见 START_LOCK 注释）
     let _start_guard = START_LOCK.lock().await;
     stop_server();
-    // 记录本次起服的代际（stop_server 已递增）：起服期间若再次 stop，代际变化即放弃登记
+    // 记录本次启动服务的代际（stop_server 已递增）：期间若再次 stop，代际变化即放弃登记
     let my_gen = STOP_GEN.load(Ordering::SeqCst);
 
     let config: MtaServerConfig = serde_json::from_str(config_json)
@@ -253,7 +257,7 @@ pub async fn start_server(
     let close_all = |files: &[MtaFileEntry]| {
         for entry in files {
             if entry.fd_send >= 0 {
-                // SAFETY：fd_send 尚未被消费路径关闭，关闭后不再有路径触碰
+                // SAFETY: fd_send 尚未被消费路径关闭，关闭后不再有路径触碰
                 let _ = unsafe { std::fs::File::from_raw_fd(entry.fd_send) };
             }
         }
@@ -273,9 +277,8 @@ pub async fn start_server(
         config.files.len()
     );
 
-    // 1) 起服合法性校验：大小/条目数来自 ArkTS statSync（不再起服预读计算 CRC，
-    //    对端 MTA 设备同样不依赖预读，CRC 由 zip crate 写出时自动计算）。总大小
-    //    checked_add 防溢出；单条目上限与条目数上限由 ArkTS 打包前校验兜底。
+    // 大小/条目数来自 ArkTS statSync；总大小 checked_add 防溢出，
+    // 单条目与条目数上限由 ArkTS 打包前校验。
     let mut total_size: u64 = 0;
     for entry in &config.files {
         total_size = total_size.checked_add(entry.size_bytes).ok_or_else(|| {
@@ -286,13 +289,13 @@ pub async fn start_server(
     let files: Vec<MtaFileEntry> = config.files.clone();
     let file_count = files.len();
 
-    // 2) 运行时自签名证书 → rustls ServerConfig
+    // 运行时自签名证书 → rustls ServerConfig
     let tls_config = server::build_tls_config().map_err(|e| {
         close_all(&config.files);
         anyhow::anyhow!("构建 TLS 配置失败: {e:#}")
     })?;
 
-    // 3) 绑定端口（bind_ip 失败回退 0.0.0.0）
+    // 绑定端口（bind_ip 失败回退 0.0.0.0）
     let bind_ip: std::net::IpAddr = config
         .bind_ip
         .parse()
@@ -321,13 +324,13 @@ pub async fn start_server(
         .port();
     log::debug!("MTA 服务器监听已就绪 bindIp={bind_ip} port={port}");
 
-    // 4) 组装上下文并起 accept 循环
-    // 顶层 MIME：由 ArkTS 按三档口径聚合后传入；缺省回退既有行为（ZIP 整体载荷）
+    // 组装上下文并启动 accept 循环
+    // 顶层 MIME：由 ArkTS 按三档规则聚合后传入；缺省回退默认载荷（ZIP 整体）
     let mime_type = config
         .mime_type
         .clone()
         .unwrap_or_else(|| "application/zip".to_string());
-    // 预览缩略图：起服时一次性读入，读取失败/缺参按「不提供」降级，不阻断发送
+    // 预览缩略图：启动服务时一次性读入，读取失败/缺参按「不提供」降级，不阻断发送
     let thumbnail = load_thumbnail(
         &config.thumbnail_path,
         config.thumbnail_width,
@@ -380,10 +383,7 @@ pub async fn start_server(
         server::run_server(listener, tls_config, accept_ctx).await;
     });
 
-    // 登记前复核代际，且复核与登记同处 RUNNING 临界区：起服的 await 期间（端口绑定等）
-    // 若收到 stop 请求，该 stop 因 RUNNING 尚空而成空转；此处放弃登记并回收，
-    // 避免「已停止却仍在监听」。stop 先递增代际再抢 RUNNING，故临界区外的 stop
-    // 要么使代际不等而放弃登记，要么在登记后取走该服务器，两条路径都不会残留。
+    // 复核代际与登记同临界区，避免 in-flight stop 丢失（见 `STOP_GEN`）；
     // 临界区以块级作用域限定，确保 RUNNING 锁在后续 await 前释放。
     {
         let mut guard = running_lock();
@@ -401,7 +401,7 @@ pub async fn start_server(
         });
     }
 
-    // 5) 通知服务器已启动
+    // 通知服务器已启动
     send_event(&event_tx, BridgeEvent::MtaServerStarted { port }).await;
 
     log::info!("MTA 服务器已启动");
@@ -409,13 +409,13 @@ pub async fn start_server(
     Ok(port)
 }
 
-/// 停止 MTA 服务器（幂等；不删除文本会话的暂存文件）。
+/// 停止 MTA 服务器（幂等；不删除文本会话的临时文件）。
 ///
 /// 取消令牌触发后：accept 循环退出、已接受的 HTTP/WS 连接收尾，
 /// 正在进行的下载被截断——用户取消分享后对端不能继续完整下载。
 /// 同时关闭尚未移交下载消费的发送 fd（`fd_send`），避免 fd 泄漏。
 pub fn stop_server() {
-    // 递增停止代际：通知在途起服放弃登记（见 STOP_GEN 注释）
+    // 递增停止代际：通知在途启动服务放弃登记（见 STOP_GEN）
     STOP_GEN.fetch_add(1, Ordering::SeqCst);
     let taken = running_lock().take();
     if let Some(server) = taken {
@@ -429,7 +429,7 @@ pub fn stop_server() {
 
 /// 向当前运行中的发送服务器登记「向对端回送取消」意图。
 ///
-/// 仅登记意图：不停服、不触发取消令牌——服务器与 P2P 群组保持监听，使尚未接入
+/// 仅登记意图：不停止服务、不触发取消令牌——服务器与 P2P 群组保持监听，使尚未接入
 /// 会话通道的对端仍可连入并拿到取消状态（响应点见 `ws::run_ws`）。
 /// 服务器不存在（更早的发送阶段，对端尚无凭据）时为空操作，按「未能通知对端」处理。
 pub fn reject_peer() {
@@ -482,7 +482,7 @@ fn close_unconsumed_send_fds(ctx: &MtaContext) {
     };
     for (i, entry) in ctx.files.iter().enumerate() {
         if !consumed[i] && entry.fd_send >= 0 {
-            // SAFETY：该 fd 尚未移交下载消费，且此处是唯一关闭点（消费前），
+            // SAFETY: 该 fd 尚未移交下载消费，且此处是唯一关闭点（消费前），
             // 关闭后置位防重复。
             let _ = unsafe { std::fs::File::from_raw_fd(entry.fd_send) };
             consumed[i] = true;
@@ -512,8 +512,8 @@ mod tests {
     }
 
     /// host 测试目标为 Linux：fcntl(F_GETFD) 在 fd 已关闭时返回 EBADF。
-    /// SAFETY：F_GETFD 仅查询描述符标志，无副作用。
     fn fd_is_open(fd: i32) -> bool {
+        // SAFETY: F_GETFD 仅查询描述符标志，无副作用。
         (unsafe { libc::fcntl(fd, libc::F_GETFD) }) >= 0
     }
 
@@ -605,6 +605,8 @@ mod tests {
         assert!(fd_is_open(fd_consumed), "重复收尾仍不应触碰已消费 fd");
 
         // 清理已消费 fd（所有权归本测试）
+        // SAFETY: fd_consumed 的消费标志为已消费、未被生产路径关闭，所有权归本测试；
+        // 包装为 File 后立即 drop 即关闭，且之后不再访问该 fd。
         let _ = unsafe { std::fs::File::from_raw_fd(fd_consumed) };
 
         let _ = std::fs::remove_dir_all(&dir);

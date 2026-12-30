@@ -30,7 +30,7 @@ rustup target add aarch64-unknown-linux-ohos
 rustup target add x86_64-unknown-linux-ohos
 ```
 
-> `aarch64` 用于真机，`x86_64` 用于模拟器，按需安装。鸿蒙无 armv7 设备，本项目构建不使用该 target。
+> `aarch64` 用于真机，`x86_64` 用于模拟器，按需安装（`armv7` 的检查结果说明见 §5）。
 
 ### 1.3 ohrs（Rust NAPI 构建工具）
 
@@ -55,10 +55,10 @@ cd HandySend
 git submodule update --init
 ```
 
-submodule 指向 fork 仓库 `springtwr/localsend-ohos`，其默认分支即 HandySend 定制分支 `main`（基于当前基线 + 鸿蒙化定制提交），主仓库 gitlink 与该分支保持同步，克隆后无需手动检出。
+submodule 指向 fork 仓库 `springtwr/localsend-ohos`，其默认分支即 HandySend 定制分支 `main`（基于当前基线 + 定制提交），主仓库 gitlink 与该分支保持同步，克隆后无需手动检出。
 
 > - HandySend 的定制提交只推送到 `main` 分支，不推送 localsend 上游
-> - 编译 `.so` 不需要 Flutter：`--init` 不递归初始化嵌套子模块（`support/submodules/flutter`，Flutter SDK 约 176MB，仅服务于上游 app），可避免拉取多余的 SDK
+> - 编译 `.so` 不需要 Flutter：`--init` 不递归初始化嵌套子模块（`support/submodules/flutter`，Flutter SDK 约 176MB，仅服务于上游 app），可避免初始化嵌套子模块与下载额外 SDK
 
 > submodule 工作流（定制提交、worktree、上游升级）见 [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md)。
 
@@ -102,7 +102,8 @@ lefthook install
 | pre-commit | 设备端测试编译 | ohosTest 或 NativeBridge/NativeTypes 变更时触发，hvigorw 编译 ohosTest（需 hvigorw，未安装则跳过） |
 | commit-msg | 约定式提交校验 | commitlint 校验提交信息格式 |
 
-紧急情况下可跳过指定任务：`LEFTHOOK_EXCLUDE=任务名 git commit -m "..."`（任务名如 `大文件检测`，可用逗号分隔多个）；全局关闭 hooks 用 `LEFTHOOK=0 git commit -m "..."`，或直接 `git commit --no-verify -m "..."`（跳过全部 hooks，包括 commit-msg 校验）。
+紧急情况下可精确跳过指定任务：`LEFTHOOK_EXCLUDE=<任务名> git commit -m "..."`（任务名如 `大文件检测`，可用逗号分隔多个）。
+仅在明确知晓会跳过全部 hooks（含敏感信息扫描与 commit-msg 校验）时才使用 `LEFTHOOK=0 git commit -m "..."` 全局关闭；不要使用 `--no-verify`。
 
 ## 3. 配置环境变量
 
@@ -177,10 +178,10 @@ foreach ($dir in $pathDirs) {
 [Environment]::SetEnvironmentVariable('PATH', $current, 'User')
 ```
 
-**Linux (bash)**：
+**Linux (bash/zsh)**：
 
 ```bash
-# 在 ~/.bashrc 或 ~/.profile 或 ~/.zshrc 等shell配置文件中添加
+# bash 写入 ~/.bashrc；zsh 写入 ~/.zshenv（zsh 非交互 shell 不读 ~/.zshrc，理由见上）
 deveco='/opt/devecostudio'
 export PATH="$deveco/jbr/bin:$deveco/bin:$deveco/tools/ohpm/bin:$deveco/tools/hvigor/bin:$deveco/sdk/default/openharmony/toolchains:$HOME/.cargo/bin:$PATH"
 ```
@@ -188,7 +189,7 @@ export PATH="$deveco/jbr/bin:$deveco/bin:$deveco/tools/ohpm/bin:$deveco/tools/hv
 设置后使环境变量生效：
 
 - **Windows**：重启终端
-- **Linux**：新开终端自动生效；当前终端执行 `source ~/.bashrc`；DevEco Studio 需注销重新登录桌面，或改用 `.env` 文件
+- **Linux**：新开终端自动生效；当前终端执行 `source ~/.bashrc`（zsh 为 `source ~/.zshenv`）；DevEco Studio 需注销重新登录桌面，或改用 `.env` 文件
 
 环境变量一览：
 
@@ -228,7 +229,7 @@ cp .env.example .env
 - 支持 `$VAR` 和 `${VAR}` 变量引用语法，引用同文件中已定义的变量或系统环境变量（如 `JAVA_HOME='$DEVECO_HOME/jbr'`）
 - 变量按行序解析，同文件内被引用的变量必须出现在引用者之前；系统环境变量不受行序限制
 
-> 如果运行命令时提示环境变量未定义，检查 `.env` 和系统环境变量是否已正确配置。注意 `.env` 值会覆盖同名系统环境变量。
+> 如果运行命令时提示环境变量未定义，检查 `.env` 和系统环境变量是否已正确配置。
 
 ### 3.4 Rust 构建架构（OHRS_BUILD_ARCHS）
 
@@ -300,30 +301,15 @@ hvigorw assembleHap --mode module
 hvigorw assembleHar --mode module
 ```
 
-首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/libhandysend_core.so`）实测为秒级，后续自动增量跳过；只有在 cargo 缓存缺失（首次拉取依赖或清理 `target/`）时才需完整编译全部依赖。
+首次构建会编译 Rust。依赖与 cargo 缓存就绪时，重编各目标架构（`libs/<arch>/libhandysend_core.so`）实测为秒级，后续自动增量跳过；只有在 cargo 缓存缺失（首次下载依赖或清理 `target/`）时才需完整编译全部依赖。
 
 ## 7. 增量构建机制
 
-BuildRustNapi 任务会检查以下条件，全部满足时跳过 Rust 编译：
+BuildRustNapi 在构建输入未变化、且 `OHRS_BUILD_ARCHS` 指定架构的 `libs/<arch>/libhandysend_core.so` 均存在时跳过 Rust 编译。
+构建输入包括 `handysend_core/rust/`、`handysend_core/third_party/localsend/packages/core/src/`、Cargo 清单/锁文件与构建脚本/配置（含 `handysend_core/package/hvigorfile.ts`）；判定条件与 `index.d.ts` 哈希实现以 `handysend_core/package/hvigorfile.ts` 为准。
 
-1. `OHRS_BUILD_ARCHS` 指定的每个架构对应的 `libs/<arch>/libhandysend_core.so` 均存在
-2. 上述 `.so` 文件中最旧者的修改时间晚于全部构建输入的最新修改时间；构建输入包括 `handysend_core/third_party/localsend/packages/core/src/`、`handysend_core/rust/`，以及存在时的 `handysend_core/Cargo.toml`、`Cargo.lock`、`build.rs`、`.cargo/config.toml` 与 `handysend_core/package/hvigorfile.ts`
-3. `package/src/main/cpp/types/libhandysend_core/index.d.ts` 存在且排序后内容哈希与 `dist/.d.ts.hash` 一致
-
-哈希计算方式：将 `index.d.ts` 按行拆分，过滤空行和 `//` 注释行，按字典序排序后计算 SHA-256。排序可消除 ohrs 生成时导出顺序不确定（HashMap 无序）的影响，避免误报。
-
-跳过时输出：
-```
-[handysend_core] Rust NAPI is up-to-date, skipping build.
-```
-
-`index.d.ts` 不一致时输出：
-```
-[DtsGuard] index.d.ts missing or hash mismatch, forcing rebuild
-```
-
-> **注意（网页资产与构建配置在增量检查范围）**：`isRustBuildUpToDate()` 比对上述构建输入（含 `Cargo.lock`、`build.rs`、`.cargo/config.toml` 与 `handysend_core/package/hvigorfile.ts` 等锁文件、构建脚本与配置）的最新修改时间；
-> 单页 `handysend_core/rust/bridge/web/assets/single.html` 位于 `handysend_core/rust/` 下（经 `include_str!` 编译进 `.so`），修改后正常增量构建即可。
+- 页面/网页资产位于 `handysend_core/rust/`（单页 `bridge/web/assets/single.html` 经 `include_str!` 编译进 `.so`），修改后按正常增量构建即可。
+- `package/src/main/cpp/types/libhandysend_core/index.d.ts` 缺失或内容变化时强制重编，避免 Rust 接口变更后类型声明不匹配。
 
 ### 强制重编 Rust
 
@@ -351,14 +337,9 @@ rm -rf handysend_core/package/libs
 - Rust 三层测试的命令、参数说明与耗时优化见 [testing/rust-test.md](testing/rust-test.md)
 - CI 流水线中的测试矩阵见 [CI_CD.md](CI_CD.md)
 
-## 9. CI/CD（AtomGit Action / GitHub Actions）
+## 9. CI/CD
 
-项目同时发布到 GitCode 与 GitHub，两平台各有一套对等的流水线：
-
-- **ci.yml**（PR/push 检查）：ArkTS codelinter 检查、Rust fmt/clippy、三层 Rust 测试
-- **build.yml**（push tag `v*` 触发）：构建未签名 HAP，GitHub 版自动创建 Release 附带产物
-
-流水线配置、触发条件、Docker 镜像与缓存策略见 [CI_CD.md](CI_CD.md)。
+CI 流水线配置、触发条件、Docker 镜像与缓存策略见 [CI_CD.md](CI_CD.md)。
 
 ## 10. 版本管理
 
@@ -366,27 +347,18 @@ rm -rf handysend_core/package/libs
 
 ### 10.1 原生库版本（handysend_core）
 
-原生库版本号唯一来源是 `handysend_core/Cargo.toml` 中的 `version`（取 core 已对齐的上游版本，如 1.18.2），构建时自动同步到：
-
-| 文件 | 说明 |
-|------|------|
-| `handysend_core/Cargo.toml` | 唯一来源，手动修改 |
-| `handysend_core/package/oh-package.json5` | 构建时自动同步 |
-| `handysend_core/package/src/main/cpp/types/libhandysend_core/oh-package.json5` | 构建时自动同步 |
-| `entry/src/main/ets/service/NativeBridge.ets` | 构建时自动同步 |
-| `entry/src/ohosTest/ets/test/native/VersionNativeTest.test.ets` | 构建时自动同步（用例期望值） |
+原生库版本号的单一事实源（SSOT，Single Source of Truth）是 `handysend_core/Cargo.toml` 中的 `version`（取 core 已对齐的上游版本，如 1.18.2）。
+构建时自动同步到 HAR 与类型包的 `oh-package.json5`、`NativeBridge.ets` 及版本测试期望值，具体文件清单以 `handysend_core/package/hvigorfile.ts` 为准。
 
 ### 10.2 应用版本（AppScope）
 
-应用版本（上架版本）唯一来源是 `AppScope/app.json5` 的 `versionName` / `versionCode`。`versionCode` 采用「日期 + 序号」格式（如 202609081 = 2026-09-08 当日第 1 个版本）。构建产物中的版本（`module.json` / `pack.info`）只取此处，**升级应用版本仅需修改该文件**。
+应用版本（上架版本）的事实源（SSOT）同样是 `AppScope/app.json5` 的 `versionName` / `versionCode`。`versionCode` 采用「日期 + 序号」格式（如 202609081 = 2026-09-08 当日第 1 个版本）。构建产物中的版本（`module.json` / `pack.info`）只取此处，**升级应用版本仅需修改该文件**。
 
 `entry/oh-package.json5` 的 `version` 仅是模块包元数据（供 ohpm 依赖解析/发布使用），不参与 HAP 产物，固定为 `1.0.0`，不随应用版本升级。
 
 ### 10.3 应用字体缩放配置（AppScope）
 
-应用字体缩放由 `AppScope/app.json5` 的 `configuration` 字段引用 `AppScope/resources/base/profile/configuration.json` 指定，当前配置为跟随系统且最大放大 1.75 倍。
-该 profile 会随构建合并进产物资源（`entry/build/default/intermediates/res/default/resources/base/profile/configuration.json` 与打包后的 `module.json` 配置），
-修改后正常增量构建即可，无需额外步骤或签名调整。无障碍与适老化契约详见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
+应用字体缩放配置随构建合并进产物资源，修改后正常增量构建即可；无障碍与适老化契约见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
 
 ### 10.4 发布版本流程
 
@@ -407,82 +379,12 @@ rm -rf handysend_core/package/libs
 
 ## 11. 故障排除
 
-### ohrs 找不到 toolchain
-
-确保 `OHOS_NDK_HOME` 指向 SDK 根目录：
-
-```
-OHOS_NDK_HOME=.../openharmony
-```
-
-### Windows 空格路径问题
-
-错误：`OHOS CMake toolchain file not found`
-
-创建无空格符号链接（见第 3.1 节），并在环境变量中使用符号链接路径。
-
-### ohrs 命令找不到（DevEco Studio 构建）
-
-DevEco Studio 启动 hvigor 时不继承 shell 的 PATH，导致 `~/.cargo/bin` 不在搜索路径中。构建脚本已自动处理：会将 `$CARGO_HOME/bin` 或 `$HOME/.cargo/bin`（Linux）/ `$USERPROFILE/.cargo/bin`（Windows）加入 PATH。
-
-如果仍然找不到，确认 `ohrs` 已安装：
-
-```bash
-cargo install ohrs
-which ohrs    # Linux
-where ohrs    # Windows
-```
-
-### 类型声明不匹配
-
-Rust 接口变更后类型声明可能不匹配，清理缓存重新构建：
-
-```bash
-hvigorw clean
-hvigorw assembleHap --mode module
-```
-
-### hvigorw 命令找不到
-
-确保 DevEco Studio 的 tools 目录在 PATH 中，或使用完整路径：
-
-```bash
-# Windows
-$env:PATH = "C:\Program Files\Huawei\DevEco Studio\tools\hvigor\bin;$env:PATH"
-
-# Linux
-export PATH="/opt/devecostudio/tools/hvigor/bin:$PATH"
-```
-
-### PackageHap 阶段报 `spawn java ENOENT`
-
-hvigorw 的 PackageHap 步骤需要 `java` 命令。确保 `JAVA_HOME` 已设置且 `$JAVA_HOME/bin` 在 PATH 中：
-
-```bash
-# Windows
-$env:JAVA_HOME = "C:\Program Files\Huawei\DevEco Studio\jbr"
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-
-# Linux
-export JAVA_HOME="/opt/devecostudio/jbr"
-export PATH="$JAVA_HOME/bin:$PATH"
-```
-
-### Rust 编译被意外跳过
-
-删除 libs/ 强制重编：
-
-```bash
-# Windows
-Remove-Item -Recurse -Force handysend_core\package\libs
-
-# Linux
-rm -rf handysend_core/package/libs
-```
-
-或全量清理后重建：
-
-```bash
-hvigorw clean
-hvigorw assembleHap --mode module
-```
+| 现象 | 原因或处理 |
+|---|---|
+| ohrs 找不到 toolchain | `OHOS_NDK_HOME` 未指向 SDK 根目录（`.../openharmony`），按 §3.2 设置 |
+| Windows 报 `OHOS CMake toolchain file not found` | SDK 路径含空格，按 §3.1 创建无空格 junction 并在环境变量中使用该路径 |
+| DevEco Studio 构建报 ohrs 命令找不到 | DevEco Studio 启动 hvigor 不继承 shell PATH；构建脚本已自动加入 `$CARGO_HOME/bin` 或 `$HOME/.cargo/bin`（Windows 为 `%USERPROFILE%\.cargo\bin`），仍失败时确认已按 §1.3 安装 `ohrs` |
+| Rust 接口变更后类型声明不匹配 | 按 §7「强制重编 Rust」重编；仍不匹配时执行 `hvigorw clean` 后重新构建 |
+| `hvigorw` 命令找不到 | DevEco Studio tools 目录未加入 PATH，按 §3.2 配置 PATH 或使用该节所述完整路径 |
+| `PackageHap` 阶段报 `spawn java ENOENT` | `JAVA_HOME` 未设置或 `$JAVA_HOME/bin` 不在 PATH，按 §3.2 设置 |
+| Rust 编译被意外跳过 | 按 §7「强制重编 Rust」清理 `libs/`，或 `hvigorw clean` 后重新构建 |

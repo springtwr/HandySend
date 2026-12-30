@@ -139,7 +139,7 @@ export function isPortalRiskAccepted(): boolean {
   return preferencesUtil.getBoolean(KEY_PORTAL_RISK_ACCEPTED, false);
 }
 
-/** 记录风险声明已确认；立即落盘，避免覆盖安装或强杀时丢失。 */
+/** 记录风险声明已确认；立即持久化，避免覆盖安装或强杀时丢失。 */
 export function acceptPortalRisk(): void {
   preferencesUtil.setBoolean(KEY_PORTAL_RISK_ACCEPTED, true);
   preferencesUtil.flushNow();

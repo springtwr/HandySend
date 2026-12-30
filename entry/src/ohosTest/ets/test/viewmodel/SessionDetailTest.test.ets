@@ -385,7 +385,6 @@ export default function SessionDetailTest() {
       updateFileProgress(s.id, 'f1', 10, 10)
       updateFileProgress(s.id, 'f2', 10, 10)
       finish(s.id, SessionStage.partiallyFailed, 'B 根失败')
-      // 模拟会话回收：注册表清空后仅历史台账可读
       resetRegistry()
       let vm: SessionDetailViewModel = new SessionDetailViewModel();
       vm.load(s.id);
@@ -751,7 +750,7 @@ export default function SessionDetailTest() {
       resetRegistry()
       let s = createSession(input())
       // 复现偏差场景：start=..00.900, end=..02.100（实际 1200ms）。
-      // 时间线显示 10:00:00 → 10:00:02（差 2 秒），传输耗时须按时间线口径为 2000ms
+      // 时间线显示 10:00:00 → 10:00:02（差 2 秒），传输耗时按时间线规则计算为 2000ms
       s.transferStartedAt = 1000000000900
       finish(s.id, SessionStage.succeeded)
       let current = getSession(s.id)
@@ -840,7 +839,6 @@ export default function SessionDetailTest() {
       }
       let s = createSession(createInput)
       finish(s.id, SessionStage.succeeded)
-      // 模拟会话回收：注册表清空后仅历史台账可读
       resetRegistry()
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
@@ -868,7 +866,6 @@ export default function SessionDetailTest() {
       }
       let s = createSession(createInput)
       finish(s.id, SessionStage.succeeded)
-      // 模拟会话回收：注册表清空后仅历史台账可读
       resetRegistry()
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
@@ -906,7 +903,7 @@ export default function SessionDetailTest() {
       expect(closeVm.hasTextPreview()).assertTrue()
       expect(closeVm.canConfirm()).assertTrue()
       expect(closeVm.textPreview()).assertEqual(TEXT_PREVIEW)
-      // 关闭＝直接触发接受，不写入剪贴板，收尾为成功终态
+      // 关闭＝直接触发接受，不写入剪贴板，判定为成功终态
       closeVm.confirm()
       let closed = getSession(closeSession.id)
       expect(closed !== undefined).assertTrue()
@@ -1054,7 +1051,7 @@ export default function SessionDetailTest() {
     it('copyableText_prefersFileOverDescriptor_withTruncationFlag', 0, () => {
       registerAdapter(textAdapter)
       resetRegistry()
-      // 无路径：回退描述符全文（待确认预预览阶段唯一来源，不截断）
+      // 无路径：回退描述符全文（待确认预预览阶段单一事实源（SSOT，Single Source of Truth），不截断）
       let s = createSession(textInput())
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
@@ -1071,7 +1068,7 @@ export default function SessionDetailTest() {
       expect(landed.text).assertEqual('落盘文本内容')
       expect(landed.truncated).assertFalse()
       vm2.unload()
-      // 声明超限：截断标记置位（复制上限 200KB，与多文件清单/接收历史同口径）
+      // 声明超限：截断标记置位（复制上限 200KB，与多文件清单/接收历史同规则）
       setSessionFiles(s.id, [{
         fileId: 'f1',
         fileName: 'message.txt',
@@ -1098,10 +1095,9 @@ export default function SessionDetailTest() {
       let createInput = textInput()
       createInput.stage = SessionStage.active
       let s = createSession(createInput)
-      // 接收侧在会话终结前回填文本文件的落盘路径
+      // 接收侧在会话终结前回填文本文件的写入路径
       expect(updateSessionFilePath(s.id, 'f1', path)).assertTrue()
       finish(s.id, SessionStage.succeeded)
-      // 模拟会话回收：注册表清空后仅历史台账可读
       resetRegistry()
       let vm = new SessionDetailViewModel()
       vm.load(s.id)
@@ -1314,7 +1310,6 @@ export default function SessionDetailTest() {
       createInput.files = files
       let s = createSession(createInput)
       finish(s.id, SessionStage.succeeded)
-      // 模拟会话回收：注册表清空后仅历史台账可读
       resetRegistry()
       let vm = new SessionDetailViewModel()
       vm.load(s.id)

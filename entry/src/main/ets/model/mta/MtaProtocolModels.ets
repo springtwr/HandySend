@@ -13,32 +13,23 @@ import { readJsonString, readJsonNumber, readJsonField } from '../../utils/JsonG
 
 /** 接收端阶段（与 MTA 协议状态机对齐，任意阶段失败进入 FAILED 后回到 SERVICE_RUNNING） */
 export enum ReceiverStage {
-  /** 未启动 */
   IDLE = 'idle',
-  /** 广播 + GATT Server 就绪，等待互传设备连接 */
+  /** 广播 + GATT Server 就绪，等待 MTA 设备连接 */
   SERVICE_RUNNING = 'service_running',
-  /** 已收到并解密 P2pInfo */
   P2P_INFO_RECEIVED = 'p2p_info_received',
-  /** 正在经 p2pConnect 加入发送方群组 */
   P2P_CONNECTING = 'p2p_connecting',
-  /** 已加入群组并取得 GO IP */
   P2P_CONNECTED = 'p2p_connected',
-  /** 正在建立 WS 连接 */
   WS_CONNECTING = 'ws_connecting',
-  /** 版本协商完成 */
   NEGOTIATED = 'negotiated',
   /** 收到 sendRequest，等待用户确认 */
   REQUEST_RECEIVED = 'request_received',
-  /** 下载中 */
   DOWNLOADING = 'downloading',
-  /** 本次接收完成 */
   COMPLETED = 'completed',
-  /** 本次接收失败 */
   FAILED = 'failed'
 }
 
 /**
- * 阶段是否为「接收任务进行中」（建链/下载/落盘）。
+ * 阶段是否为「接收任务进行中」（建链/下载/写入磁盘）。
  * 不含等待用户确认（REQUEST_RECEIVED）与空闲/服务待命/终态阶段——
  * 后台长时任务的申请与保持仅以数据可能流动的阶段为依据。
  */
@@ -58,11 +49,8 @@ export function isMtaReceivingStage(stage: ReceiverStage): boolean {
  *「复用既有广播/GATT 服务与密钥」还是「完整重建」，避免连续接收的固定重建开销。
  */
 export class ReceiveServiceWarmState {
-  /** 接收服务是否运行中 */
   running: boolean = false;
-  /** 广播是否在运行 */
   advertising: boolean = false;
-  /** GATT Server 是否在运行 */
   gattRunning: boolean = false;
   /** 对外身份令牌（昵称 + 模拟品牌，用于判定对外身份是否变化） */
   identityToken: string = '';
@@ -101,7 +89,7 @@ export class MtaLinkTimingSample {
 
 /**
  * 建链阶段耗时记录器（纯数据，无副作用）。
- * 发送侧与接收侧共用同一口径：以用户可感知的起点（发送点击 / 收到对端凭据）为 0，
+ * 发送侧与接收侧共用同一规则：以用户可感知的起点（发送点击 / 收到对端凭据）为 0，
  * 逐阶段记录相对耗时，供阶段汇总输出与优化前后 A/B 对比。阶段名幂等：同名只记首次，
  * 保证阶段单调、不被迟到的异步事件覆盖。
  */
@@ -182,7 +170,7 @@ export function buildWsHandshakeSummary(result: WsHandshakeResult): string {
 export class DeviceInfoJson {
   /** 对端状态：就绪值见 MtaConstants.DEVICE_INFO_STATE，非就绪值表示对端忙 */
   state: number = 0;
-  /** 蓝牙 MAC（兜底值） */
+  /** 蓝牙 MAC（回退值） */
   mac: string = '';
   /** Base64(X.509 SPKI DER) ECDH P-256 公钥 */
   key: string = '';
@@ -310,15 +298,15 @@ export class ReceivedFileEntry {
 
 /** 下载进度 */
 export class DownloadProgress {
-  /** 已解压字节（有效数据口径，进度分子） */
+  /** 已解压字节（有效数据字节，进度分子） */
   receivedBytes: number = 0;
   /** 总字节（未知时为 0；进度分母为接收请求声明的原始总大小） */
   totalBytes: number = 0;
   /** 百分比（0-100，总字节未知时为 0） */
   percent: number = 0;
-  /** 网络读入字节累计（网络口径，速率分子；压缩生效时与 receivedBytes 不同） */
+  /** 网络读入字节累计（网络字节，速率分子；压缩生效时与 receivedBytes 不同） */
   netBytes: number = 0;
-  /** 网络数据是否已全部读入（true 表示仍在解压/落盘） */
+  /** 网络数据是否已全部读入（true 表示仍在解压/写入磁盘） */
   networkDone: boolean = false;
 }
 
@@ -358,7 +346,7 @@ export class ReceiverState {
   progress: DownloadProgress = new DownloadProgress();
   /** 已保存文件完整路径 */
   savedFiles: Array<string> = [];
-  /** 本次接收已落盘的文件条目（文件名 + 大小 + 真实类型），保存完成后填充 */
+  /** 本次接收已写入磁盘的文件条目（文件名 + 大小 + 真实类型），保存完成后填充 */
   receivedFiles: Array<ReceivedFileEntry> = [];
   /** 本次接收是否以“已提交部分条目后失败”收尾（savedFiles/receivedFiles 为已提交部分） */
   endedWithPartialFiles: boolean = false;
@@ -468,7 +456,7 @@ export class MtaReceiveEventHandlers {
   };
 }
 
-// JSON 动态取值统一走 JsonGuard（本文件不再保留私守卫）
+// JSON 动态取值统一走 JsonGuard
 /** 按协议容错规则从原始文本提取 JSON：首个 `{` 到最后一个 `}`，无匹配则原样返回 */
 export function extractJsonText(raw: string): string {
   let start = raw.indexOf('{');

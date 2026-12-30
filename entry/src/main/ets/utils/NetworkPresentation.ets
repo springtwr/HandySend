@@ -1,6 +1,6 @@
 import { NetworkType } from '../model/Types';
 
-// 网络类型文案、图标与 IP 短码展示的唯一来源。
+// 网络类型文案、图标与 IP 短码展示的单一事实源（SSOT，Single Source of Truth）。
 // 各处（NetworkSettingsSection/WebSettingsSection/DeviceDetailsPage/设置本机信息）共用。
 
 export function networkTypeLabel(type: NetworkType): ResourceStr {

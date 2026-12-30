@@ -3,7 +3,7 @@
  *
  * 发送端创建 WiFi Direct 群组（DIRECT- 前缀 + 随机口令），订阅 p2pConnectionChange 取 GO IP，
  * 通过 getCurrentGroup() 读取群组 SSID / 口令 / 本机 p2p0 MAC（ownerInfo.deviceAddress），
- * 结束或复位时 removeGroup()。GO IP 缺失时以协议常量兜底。与接收端 MtaP2pConnector 完全独立。
+ * 结束或复位时 removeGroup()。GO IP 缺失时以协议常量回退。与接收端 MtaP2pConnector 完全独立。
  */
 
 import { wifiManager } from '@kit.ConnectivityKit';
@@ -49,7 +49,7 @@ export class MtaP2pGroup {
   private connectionChangeCallback: ((info: wifiManager.WifiP2pLinkedInfo) => void) | undefined = undefined;
   /**
    * 群组就绪事件等待器：`waitGroupReady` 的事件优先判定据此在 P2P 连接事件到达时被立即唤醒，
-   * 无需等满兜底轮询步长（非 null 表示有等待方在等待）。
+   * 无需等满回退轮询间隔（非 null 表示有等待方在等待）。
    */
   private readyWaiter: (() => void) | null = null;
 
@@ -88,7 +88,7 @@ export class MtaP2pGroup {
     }
     this.eventsRegistered = false;
     this.handlers = null;
-    // 反注册后不再有事件唤醒等待方：立即唤醒一次让其走兜底复查，避免等待方悬挂
+    // 反注册后不再有事件唤醒等待方：立即唤醒一次让其执行回退轮询复查，避免等待方悬挂
     this.notifyGroupReadySignal();
   }
 
@@ -214,7 +214,7 @@ export class MtaP2pGroup {
    */
   async waitGroupReady(timeoutMs: number, expectedGroupName: string): Promise<MtaGroupInfo | null> {
     let startMs = Date.now();
-    // 事件优先：先立即查一次，未就绪则在「P2P 连接事件 / 短兜底步长」唤醒后复查
+    // 事件优先：先立即查一次，未就绪则在「P2P 连接事件 / 短回退步长」唤醒后复查
     let info = await this.getCurrentGroup();
     if (this.isGroupIdentityMatched(info, expectedGroupName)) {
       return info;
@@ -231,7 +231,7 @@ export class MtaP2pGroup {
 
   /**
    * 等待上一会话残留群组消失（有界）：轮询至查询不到群组或超时。
-   * 返回 true 表示当前无群组（可安全发起本次建组），false 表示超时仍有残留（交由身份校验兜底）。
+   * 返回 true 表示当前无群组（可安全发起本次建组），false 表示超时仍有残留（交由身份校验保障）。
    */
   async waitGroupAbsent(timeoutMs: number): Promise<boolean> {
     if (await this.getCurrentGroup() === null) {
@@ -256,8 +256,8 @@ export class MtaP2pGroup {
   }
 
   /**
-   * 等待「群组就绪事件」或兜底步长：P2P 连接事件到达时立即结算，
-   * 否则以 `GROUP_READY_FALLBACK_POLL_MS` 短步长兜底，避免固定长步长引入额外等待。
+   * 等待「群组就绪事件」或回退轮询超时：P2P 连接事件到达时立即结算，
+   * 否则以 `GROUP_READY_FALLBACK_POLL_MS` 短步长轮询复查，避免固定长步长引入额外等待。
    */
   private waitGroupReadySignalOrFallback(): Promise<void> {
     return new Promise<void>((resolve: () => void): void => {
@@ -304,7 +304,7 @@ export class MtaP2pGroup {
     });
   }
 
-  /** 解析可用 GO IP：事件回调值优先，缺失时用默认网关兜底 */
+  /** 解析可用 GO IP：事件回调值优先，缺失时用默认网关回退 */
   getGoIp(): string {
     return this.goIp.length > 0 ? this.goIp : MtaConstants.DEFAULT_GO_IP;
   }

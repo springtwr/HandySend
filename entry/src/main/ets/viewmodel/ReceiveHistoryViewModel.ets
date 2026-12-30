@@ -67,7 +67,7 @@ export class ReceiveHistoryViewModel {
     }
   }
 
-  /** 标记某条接收历史已保存到相册：按条目 id 精确回写并落盘（保存成功后调用）。 */
+  /** 标记某条接收历史已保存到相册：按条目 id 精确回写并持久化（保存成功后调用）。 */
   markSavedToGallery(id: string): void {
     updateGallerySavedStatusById(id, true);
     let item: ReceiveHistoryItemViewModel | undefined = this.findItem(id);

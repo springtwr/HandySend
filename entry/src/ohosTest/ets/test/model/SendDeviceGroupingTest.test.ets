@@ -22,7 +22,7 @@ function localDevice(fingerprint: string): DiscoveredDevice {
   };
 }
 
-// 构造互传联盟（MTA）来源设备样本
+// 构造 MTA（互传联盟）来源设备样本
 function mtaDevice(fingerprint: string): DiscoveredDevice {
   return {
     alias: 'mta-' + fingerprint,

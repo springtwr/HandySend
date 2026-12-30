@@ -103,9 +103,9 @@ export struct SendContent {
   private landingScroller: Scroller = new Scroller()
   // 发送页视图模型由页面宿主持有：页签容器跨断点重建时暂存列表等状态不丢失
   @Require @Param viewModel: SendViewModel
-  // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
+  // 滚动控制器由应用外壳下传：应用外壳需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
-  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
+  // 滚动内容内层左右留白（vp）：应用外壳按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
   // 窗口宽高（vp）：窄屏发送页按窗口高宽比/纵向断点选择暂存槽可见行数
   @Param windowWidthVp: number = 0
@@ -131,7 +131,7 @@ export struct SendContent {
   // 打开指定会话详情（自动进入任务详情动作；宿主负责先回根再切换页签）
   @Event onOpenSessionDetail: (sessionId: string) => void = (_sessionId: string) => {
   }
-  // 发送失败浮卡状态：由壳层持有并渲染，本组件只记录失败与触发关闭
+  // 发送失败浮卡状态：由应用外壳持有并渲染，本组件只记录失败与触发关闭
   @Require @Param sendFailureCard: SendFailureCardViewModel
   // 当前是否应由浮卡提醒失败（宿主判定页面可见性：任务列表在场/应用在后台时不打扰）
   @Event shouldShowSendFailureCard: () => boolean = (): boolean => true
@@ -169,7 +169,7 @@ export struct SendContent {
   @Local private plaintextConfirmTarget: string = ''
   private pendingPlaintextAction: (() => void) | undefined = undefined
   private plaintextConfirmDialogId: number = -1
-  // 明文确认弹窗打开的窗口断点签名与代次：跨形态后旧实例不可信
+  // 明文确认弹窗打开的窗口断点签名与世代：跨形态后旧实例不可信
   private plaintextConfirmBreakpoint: string = ''
   private plaintextConfirmGeneration: number = 0
   // 页面已销毁标记：在途发送的回调不再触碰 UI，避免在已销毁的组件上取 UIContext
@@ -186,7 +186,7 @@ export struct SendContent {
     this.favoritesPanelViewModel.refreshOnlineStatus();
   }
 
-  // 互传发现快照刷新时同样更新面板在线状态（MTA 设备独立于 LocalSend 发现列表）
+  // MTA 发现快照刷新时同样更新面板在线状态（MTA 设备独立于 LocalSend 发现列表）
   @Monitor('viewModel.mtaDiscoveredDevices')
   onMtaDiscoveredDevicesChange(): void {
     this.favoritesPanelViewModel.refreshOnlineStatus();
@@ -329,14 +329,14 @@ export struct SendContent {
     unsubscribeOverlayClose(this.overlayCloseCallback);
     unsubscribe(this.refreshCallback);
     this.favoritesPanelViewModel.unsubscribeFavorites();
-    // 失败浮卡已迁到壳层根 Stack：离开发送页时复位，避免旧失败提示残留
+    // 失败浮卡由应用外壳根 Stack 承载：离开发送页时复位，避免旧失败提示残留
     this.sendFailureCard.dismiss();
   }
 
   // 连接警告文案：按优先级取一条（无警告时返回 undefined），标题与说明分开返回。
-  // 互传发现依赖蓝牙、互传传输依赖 WLAN（有线局域网不可替代），故 WLAN 关闭时
-  // 需区分局域网是否可用：不可用时与「未连接局域网」合并为同一提示，可用时只提示互传；
-  // 局域网警告需服务器就绪。互传相关提示受「显示互传提醒」设置控制（关闭时不提示）。
+  // MTA（互传联盟）发现依赖蓝牙、MTA 传输依赖 WLAN（有线局域网不可替代），故 WLAN 关闭时
+  // 需区分局域网是否可用：不可用时与「未连接局域网」合并为同一提示，可用时只提示 MTA；
+  // 局域网警告需服务器就绪。MTA 相关提示受「显示互传提醒」设置控制（关闭时不提示）。
   // 协议总开关关闭的类别不再提示（主动禁用不是故障，改由中性禁用提示行说明）。
   private getConnectionWarning(): ConnectionWarningCopy | undefined {
     if (this.viewModel.mtaEnabled && this.viewModel.mtaConnectionWarnings) {
@@ -573,7 +573,6 @@ export struct SendContent {
         }
       })
     })
-      // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
           this.windowWidthVp)
@@ -612,11 +611,11 @@ export struct SendContent {
       if (this.isDetached) {
         return;
       }
-      // 规范化为空串兜底：读取间隙剪贴板可能被其他应用覆盖，getPrimaryText 仍可能返回 undefined
+      // 规范化为空串缺省：读取间隙剪贴板可能被其他应用覆盖，getPrimaryText 仍可能返回 undefined
       let text: string = pasteData.getPrimaryText() ?? '';
       this.handlePasteData(text);
     } catch (e) {
-      // 剪贴板服务异常、数据损坏等场景沿用既有兜底提示
+      // 剪贴板服务异常、数据损坏等场景沿用既有缺省提示
       logger.error('剪贴板读取失败：' + JSON.stringify(e));
       if (this.isDetached) {
         return;
@@ -695,7 +694,7 @@ export struct SendContent {
   /**
    * 发起内联发送并给出结果反馈：
    * 点击当帧即确认「已开始发送」（不引入人为延迟）；会话终结为失败时弹出失败浮卡
-   * （「自动进入任务详情」开启时改为跳转详情页，失败由详情页承载、不再弹卡）。
+   * （「自动进入任务详情」开启时则跳转详情页，失败由详情页承载、不再弹卡）。
    * 预判不可发起（忙/无内容）时不弹开始确认，避免两条提示互相打架。
    */
   private beginInlineSend(device: DiscoveredDevice, allowPlaintext: boolean): void {
@@ -722,7 +721,7 @@ export struct SendContent {
       if (this.isDetached) {
         return;
       }
-      // 竞态兜底：预判后被并发操作拦截时按实际结果补提示
+      // 竞态补偿：预判后被并发操作拦截时按实际结果补提示
       this.showSendInitiateFeedback(result);
       let failure: SendFailureNotice | undefined = this.viewModel.newSendFailure(device.ip, beforeIds);
       if (failure !== undefined && !autoOpened) {
@@ -778,7 +777,7 @@ export struct SendContent {
   }
 
   /**
-   * 记录失败浮卡：多次失败合并为同一张卡（按任务数计，不按设备去重），由壳层根 Stack 浮卡渲染。
+   * 记录失败浮卡：多次失败合并为同一张卡（按任务数计，不按设备去重），由应用外壳根 Stack 浮卡渲染。
    * 单条展示设备名 + 原因；多条不再挑某一台设备，原因一致时展示该原因，不一致时指引去任务页。
    */
   private showSendFailureCard(notice: SendFailureNotice): void {
@@ -918,7 +917,6 @@ export struct SendContent {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.CONTENT, this.breakpointInfo.widthBreakpoint,
           this.windowWidthVp)
@@ -1002,7 +1000,7 @@ export struct SendContent {
 
   /**
    * 发起 MTA 发送并给出与局域网一致的反馈：点击当帧确认开始，会话终结为失败时弹浮卡
-   * （「自动进入任务详情」开启时改为进入详情页，失败由详情页承载）。
+   * （「自动进入任务详情」开启时则进入详情页，失败由详情页承载）。
    * 结果只能等会话终态：`startMtaSend` 在建链（写回 P2pInfo）后就返回，
    * 早于对端确认/传输，按发起返回查询会漏掉「对方拒绝」这类终态。
    */
@@ -1235,7 +1233,6 @@ export struct SendContent {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
           this.windowWidthVp)

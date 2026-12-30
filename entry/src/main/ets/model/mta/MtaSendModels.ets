@@ -15,37 +15,26 @@ import { resolveMtaBrandName } from './MtaBrandRegistry';
 
 /** 发送端阶段（连接 → 建组 → 启动服务器 → 写凭据 → WS 协商 → 传输 → 终态） */
 export enum MtaSenderStage {
-  /** 未启动 */
   IDLE = 'idle',
-  /** 连接对端 GATT Server */
   GATT_CONNECTING = 'gatt_connecting',
   /** 对端忙（非就绪），有界等待其恢复就绪 */
   WAITING_PEER_READY = 'waiting_peer_ready',
-  /** 创建 WiFi Direct 群组 */
   GROUP_CREATING = 'group_creating',
-  /** 启动本机 TLS 服务器 */
   SERVER_STARTING = 'server_starting',
-  /** 已写回 P2pInfo */
   P2P_INFO_WRITTEN = 'p2p_info_written',
-  /** 等待对端建立 WS 连接 */
   WAITING_WS = 'waiting_ws',
-  /** 版本协商完成 */
   NEGOTIATED = 'negotiated',
   /** 已发送 sendRequest、等待对端确认（对端开始下载前的有界等待阶段） */
   WAITING_PEER_CONFIRM = 'waiting_peer_confirm',
-  /** 传输中 */
   TRANSFERRING = 'transferring',
-  /** 本次发送完成 */
   COMPLETED = 'completed',
   /** 本次发送仅部分完成（对端回送成功类型 + 部分接收原因，只收了部分文件） */
   PARTIAL = 'partial',
   /** 对端拒绝接收（终态，与 FAILED 并列） */
   REJECTED = 'rejected',
-  /** 本次发送失败 */
   FAILED = 'failed',
   /** 用户已取消，正在通知对端取消（非终态：终态仍为 CANCELLED） */
   CANCEL_NOTIFYING = 'cancel_notifying',
-  /** 用户取消 */
   CANCELLED = 'cancelled'
 }
 
@@ -314,13 +303,13 @@ export class MtaSendFile {
 
 /** 发送进度 */
 export class MtaSendProgress {
-  /** 已读源字节（有效数据口径，进度分子） */
+  /** 已读源字节（有效数据字节，进度分子） */
   sentBytes: number = 0;
   /** 总字节（进度分母，声明源总大小） */
   totalBytes: number = 0;
   /** 百分比（0-100） */
   percent: number = 0;
-  /** 出网字节累计（网络口径，速率分子；压缩生效时与 sentBytes 不同） */
+  /** 出网字节累计（网络字节，速率分子；压缩生效时与 sentBytes 不同） */
   networkBytes: number = 0;
 }
 
@@ -556,7 +545,7 @@ export function isWeakBand(freqMhz: number): boolean {
 }
 
 /**
- * 品牌 ID → 品牌名（委托 MtaBrandRegistry 这一单一事实源查询）。
+ * 品牌 ID → 品牌名（委托 MtaBrandRegistry 这一单一事实源（SSOT，Single Source of Truth）查询）。
  * 无法匹配返回 `未知(id)`，展示层由 mtaBrandBadgeText 回退为固定文案。
  */
 export function mtaBrandNameOf(brandId: number): string {
@@ -607,7 +596,7 @@ export class MtaAdvParseResult {
  * **按值的字节长度分类而非 UUID**：27 字节为扫描响应（[0..10) 设备 ID 尾段、
  * 第 10~25 字节设备名），6 字节为主广播（设备 ID 前 6 字节；5GHz 标识与品牌 ID
  * 编码在 serviceData UUID 的第 3、4 字节），其余长度忽略。设备 ID 由两段在遍历后
- * 拼接还原（与厂商扫描端按合并记录固定偏移 25..31 + 35..45 的拼接口径一致）；
+ * 拼接还原（与厂商扫描端按合并记录固定偏移 25..31 + 35..45 的拼接规则一致）；
  * 仅收到一段时以该段为指纹，两段均缺失时为空串。
  * 不按 UUID 判断是必要的：部分厂商（如荣耀）扫描响应的 serviceData
  * UUID 并非约定的 `0000ffff`，仅按 UUID 匹配会漏掉设备名。
@@ -739,7 +728,7 @@ export class RustLogLine {
 /**
  * 解析 Rust 日志桥接行 `level|target|message`：
  * 前两个 `|` 为分隔符（target 为 Rust 模块路径，仅用于按子系统归并），
- * 其余全部为正文；无分隔符时级别按 info 兜底、整串为正文。
+ * 其余全部为正文；无分隔符时级别按 info 缺省、整串为正文。
  */
 export function parseRustLogLine(line: string): RustLogLine {
   let parsed = new RustLogLine();

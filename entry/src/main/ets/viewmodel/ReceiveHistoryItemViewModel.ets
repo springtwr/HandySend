@@ -27,7 +27,7 @@ export const RECEIVE_HISTORY_PREVIEW_MAX_CHARS: number = 512;
 // 条目可变（可删除），因此对每个条目单独包装，
 // 不把原始 DTO 直接暴露给视图。
 // 文本预览策略（可预览性判定、全文读取上限）与会话详情页共用同一套公共能力，
-// 两页口径不分叉；列表行缩略预览另行按两行展示需要裁剪读取量与排版字符数。
+// 两页规则不分叉；列表行缩略预览另行按两行展示需要裁剪读取量与排版字符数。
 // 类型图标与媒体缩略由公共组件 FileEntryThumb 承载。
 @ObservedV2
 export class ReceiveHistoryItemViewModel {
@@ -83,7 +83,7 @@ export class ReceiveHistoryItemViewModel {
     return !this.isFolder && isTextFile(this.fileType, this.fileName);
   }
 
-  /** 是否可查看完整文本：文本类 + 定位非空 + 未超预览阈值（公共判定，与详情页同口径）。 */
+  /** 是否可查看完整文本：文本类 + 定位非空 + 未超预览阈值（公共判定，与详情页同规则）。 */
   get canViewFullText(): boolean {
     return isTextPreviewable(this.isTextEntry, this.path, this.fileSize);
   }
@@ -104,13 +104,13 @@ export class ReceiveHistoryItemViewModel {
   }
 
   // 是否可打开所在目录：只要条目持有非空路径（即对应磁盘上的真实文件）即为真。
-  // 文本类条目（含文本消息语义条目）已落盘为真实文件，不再按「消息」语义禁用。
+  // 文本类条目（含文本消息语义条目）已写入磁盘为真实文件，不再按「消息」语义禁用。
   get canOpenContainingFolder(): boolean {
     return this.path.length > 0;
   }
 
   /**
-   * 是否为应用私有文本（收发文本落盘目录内的文件）：私有目录无文件管理器可导航位置，
+   * 是否为应用私有文本（收发文本写入目录内的文件）：私有目录无文件管理器可导航位置，
    * 故「打开所在位置」无合理语义，由菜单层置灰；「用其他应用打开」走应用文件分享机制（隐式 Want +
    * 只读 URI 授权，沙箱自有文件属可分享目录），不受影响。
    */

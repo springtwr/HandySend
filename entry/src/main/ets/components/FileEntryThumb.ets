@@ -8,7 +8,7 @@
  * - 其余类型或解码失败：回退类型图标（与发送页暂存列表、接收历史同源）。
  * 加载时机：条目滚入可视区时加载；详情页首屏之后若干行可按 preloadDelay 提前排队解码，
  * 避免滚动时逐张冒出。详情页可能一次建出数百行，全部同时解码会带来明显的内存与耗时压力。
- * 不落盘任何缩略图缓存（大批量传图时缓存会显著增加应用占用空间）。
+ * 不持久化任何缩略图缓存（大批量传图时缓存会显著增加应用占用空间）。
  */
 
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -56,7 +56,7 @@ export struct FileEntryThumb {
   @Local loadFailed: boolean = false
   // 预加载定时器（组件销毁时清理）
   private preloadTimer: number = -1
-  // 加载请求代次：路径变化或重新发起请求时递增，旧异步结果不得覆盖新请求状态
+  // 加载请求世代：路径变化或重新发起请求时递增，旧异步结果不得覆盖新请求状态
   private loadToken: number = 0
   // 组件已销毁标记：在途解码晚于销毁返回时直接释放结果，避免显存泄漏
   private disposed: boolean = false
@@ -166,7 +166,7 @@ export struct FileEntryThumb {
    * 是否值得尝试缩略图解码：优先按条目自身的类型/文件名判断；
    * 条目定位可能不是原文件（如 MTA 确认阶段首条图片用对端给的 JPEG 预览图顶替），
    * 此时再按实际定位的扩展名判断，避免原文件格式不支持时丢掉可用的预览图。
-   * 已知非图片类型不按路径扩展名兜底，避免无谓的解码与 Picker URI 授权激活。
+   * 已知非图片类型不按路径扩展名回退，避免无谓的解码与 Picker URI 授权激活。
    */
   private canDecodeThumbnail(): boolean {
     if (isThumbnailDecodableImage(this.fileType, this.fileName)) {
@@ -312,7 +312,7 @@ export struct FileEntryThumb {
 
   /**
    * 是否为「图片 / 视频且尚未出图、也未曾失败」的加载中状态。
-   * 定位为空即确定不会出图（未落盘 / 记录缺少路径），不算加载中，直接回退类型图标。
+   * 定位为空即确定不会出图（未写入磁盘 / 记录缺少路径），不算加载中，直接回退类型图标。
    */
   private isMediaLoading(): boolean {
     if (this.loadFailed || this.path.length === 0) {

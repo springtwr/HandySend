@@ -1,12 +1,12 @@
 /**
- * MtaBrandRegistry.ets — 互传联盟品牌注册表（品牌标识 ↔ 名称的单一事实源）
+ * MtaBrandRegistry.ets — MTA（互传联盟）品牌注册表；品牌标识 ↔ 名称的单一事实源（SSOT，Single Source of Truth）
  *
  * 分两部分：
  * (1) 完整识别映射：品牌标识区间 → 规范英文名，依据 MTA 协议品牌 ID 区间定义
  *     （与参考实现 EasyShare/CatShare 的注册表一致），
- *     供扫描识别对方设备与协议品牌名查询；覆盖范围不随可模拟清单收敛而缩减。
- *     各区间可标注对端手机品牌专属图标（iconRes），经 resolveMtaPhoneBrandIcon
- *     供发送页 MTA 设备列表与 MTA 传输页设备卡渲染；无专属图标的品牌回退默认兜底。
+ * 供扫描识别对方设备与协议品牌名查询；覆盖范围不随可模拟清单收敛而缩减。
+ * 各区间可标注对端手机品牌专属图标（iconRes），经 resolveMtaPhoneBrandIcon
+ * 供发送页 MTA 设备列表与 MTA 传输页设备卡渲染；无专属图标的品牌回退默认图标。
  * (2) 可模拟品牌清单：用户在设置中可选择的品牌，含图标与本地化显示名资源。
  * 广播品牌字节、发送载荷品牌名与设置展示均以此注册表为准，禁止在其它位置另建品牌映射。
  */
@@ -24,7 +24,7 @@ export interface MtaBrandEntry {
   /** 品牌名称（用于展示与发送载荷 senderBrand） */
   name: string;
 
-  /** 对端手机品牌专属图标；缺省表示无专属图标（渲染时回退默认兜底） */
+  /** 对端手机品牌专属图标；缺省表示无专属图标（渲染时回退默认图标） */
   iconRes?: Resource;
 }
 
@@ -46,7 +46,7 @@ export interface MtaSelectableBrand {
 /** 第三方品牌标识（与 MtaConstants.BRAND_ID_THIRD_PARTY 保持同值） */
 export const MTA_BRAND_ID_THIRD_PARTY: number = MtaConstants.BRAND_ID_THIRD_PARTY;
 
-/** 兜底品牌图标：未命中可模拟清单时使用（与第三方图标一致） */
+/** 缺省品牌图标：未命中可模拟清单时使用（与第三方图标一致） */
 const BRAND_ICON_DEFAULT: Resource = $r('app.media.ic_brand_default');
 
 /** 构造识别映射项（避免在字面量数组中散落隐式类型上下文；iconRes 缺省表示无专属图标） */
@@ -75,7 +75,7 @@ function selectable(canonical: number, name: string, displayNameRes: Resource,
 /**
  * 完整品牌识别映射（查找顺序即优先级）。
  * 具体标识项（realme/Black Shark/RedMagic/Easy Share/ROG）排在其所属通用区间之前，
- * 保证单点标识不会被区间提前吞掉。
+ * 保证单点标识不会被区间提前捕获。
  */
 const MTA_BRAND_REGISTRY: Array<MtaBrandEntry> = [
   brand(11, 11, 'Realme', $r('app.media.ic_phone_brand_realme')),
@@ -191,7 +191,7 @@ export function resolveMtaBrandIcon(brandId: number): Resource {
  * 品牌标识 → 对端手机品牌图标（发送页 MTA 设备列表条目与 MTA 传输页设备卡共用，
  * 保证同一设备两处图标一致）。
  * 命中注册表条目且有专属图标返回之；未注册或无专属图标
- * （Smartisan / Easy Share / NIO / 第三方等）回退默认兜底图标；恒返回有效资源。
+ * （Smartisan / Easy Share / NIO / 第三方等）回退默认图标；恒返回有效资源。
  */
 export function resolveMtaPhoneBrandIcon(brandId: number): Resource {
   let entry = mtaBrandEntryOf(brandId);

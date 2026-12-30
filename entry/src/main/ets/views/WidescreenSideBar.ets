@@ -112,7 +112,7 @@ export struct WidescreenSideBar {
 
   /**
    * 刷新「任务」项角标：沿用菜单项自带的角标更新能力就地更新（不重建集合，避免选中态抖动）。
-   * 角标数量口径由菜单组件自带：0 不显示、1 显示圆点、大于 99 显示「99+」。
+   * 角标数量规则由菜单组件自带：0 不显示、1 显示圆点、大于 99 显示「99+」。
    */
   private syncTransferBadge(): void {
     if (this.transferItem === undefined) {

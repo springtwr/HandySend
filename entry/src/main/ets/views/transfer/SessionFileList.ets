@@ -161,12 +161,12 @@ export struct SessionFileList {
     let isFolder: boolean = file.fileType === 'folder';
     let isText: boolean = !isFolder && isTextFile(file.fileType, file.fileName);
     let hasLocation: boolean = file.path.length > 0;
-    // 应用私有文本（沙箱落盘）无文件管理器可导航目录，「打开所在位置」置灰
+    // 应用私有文本（沙箱写入）无文件管理器可导航目录，「打开所在位置」置灰
     // （「用其他应用打开」走应用文件分享机制，不受影响；预览与复制不受影响）
     let sandboxText: boolean = this.viewModel.isSandboxTextFile(file);
     // 超阈值同样可截断预览（前 128KB 并挂截断说明），故预览可用性覆盖超限情形
     let overLimit: boolean = needsOverLimitHint(isText, file.path, file.totalBytes);
-    // 保存到相册只对接收方向已落盘的媒体文件提供：发送方向的文件可能是用户自己的图库或
+    // 保存到相册只对接收方向已写入磁盘的媒体文件提供：发送方向的文件可能是用户自己的图库或
     // DCIM 文件，保存语义弱且易产生重复副本；未完成文件不提供，避免保存不完整内容
     let saveCandidate: boolean = !this.viewModel.isOutbound() &&
       file.stage === SessionFileStage.completed &&
@@ -233,7 +233,7 @@ export struct SessionFileList {
   }
 
   /**
-   * 条目缩略图定位：文件已落盘用其自身路径；尚未落盘（接收确认阶段）时，首条图片条目
+   * 条目缩略图定位：文件已写入磁盘用其自身路径；尚未写入（接收确认阶段）时，首条图片条目
    * 以发送端提供的预览图顶替——协议只提供一张缩略图，故只用于首条图片条目。
    */
   private thumbPathOf(ri: RepeatItem<SessionFile>): string {

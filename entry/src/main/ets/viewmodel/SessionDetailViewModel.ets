@@ -50,7 +50,7 @@ import {
   getAdapter,
   isTextSessionDescriptor
 } from '../service/transfer/adapters/SessionAdapter';
-// 来源标签、方向文案与历史结果 → 统一状态映射与任务列表同源（同一套纯函数，避免两处口径分叉）
+// 来源标签、方向文案与历史结果 → 统一状态映射与任务列表同源（同一套纯函数，避免两处规则分叉）
 import { directionLabelFor, sourceLabelForSession, stageForOutcome } from './TransferCenterViewModel';
 import { isTextFile } from '../utils/MimeUtils';
 import { isLargeTransfer } from '../utils/LargeTransferUtil';
@@ -105,9 +105,9 @@ export function decidePreviewMode(files: Array<SessionFile>): SessionPreviewMode
  * 详情页完整信息（对实时会话与历史条目统一取数）。
  * 缺省字段以空串/0 表示，由展示层统一降级。
  *
- * 改为可观测类：详情展示子组件直接读取本实例上的 `@Trace` 字段（依赖由 ArkUI 追踪），
+ * 详情展示子组件直接读取本实例上的 `@Trace` 字段（依赖由 ArkUI 追踪）；
  * 刷新时**原地更新同一实例**（不替换对象），使「传输详情」区块的耗时/速度随进度与墙钟变化，
- * 并避免切换会话或实时退化为历史时子组件残留上一会话数据。
+ * 避免切换会话或实时退化为历史时子组件残留上一会话数据。
  */
 @ObservedV2
 export class SessionDetailMeta {
@@ -121,12 +121,12 @@ export class SessionDetailMeta {
   createdAt: number = 0
   startedAt: number = 0
   @Trace finishedAt: number = 0
-  // 耗时：任务耗时（创建 → 结束）与传输耗时（首个字节进度 → 结束），终态回落归档口径
+  // 耗时：任务耗时（创建 → 结束）与传输耗时（首个字节进度 → 结束），终态回落归档数据
   @Trace taskDurationMs: number = 0
   @Trace transferDurationMs: number = 0
   // 传输性能
   @Trace totalBytes: number = 0
-  // 平均速度：进行中为「已传字节 ÷ 传输耗时」（实时口径），终态回落归档平均速度
+  // 平均速度：进行中为「已传字节 ÷ 传输耗时」（实时数据），终态回落归档平均速度
   @Trace averageSpeedBps: number = 0
   @Trace peakSpeedBps: number = 0
   // 结果与错误
@@ -204,9 +204,9 @@ function timelineTimeOf(events: Array<SessionTimelineEvent>, kind: SessionEventK
 }
 
 /**
- * 进行中实时耗时（毫秒）：当前时刻 − 起点（秒级截断口径）。
+ * 进行中实时耗时（毫秒）：当前时刻 − 起点（秒级截断规则）。
  * 起点缺失或窗口不足 1 秒时返回 0，由展示层降级为统一占位符——
- * 实时口径不补足 1 秒，避免用被抬高的时长低估实时速度。
+ * 实时计算不补足 1 秒，避免用被抬高的时长低估实时速度。
  */
 function liveElapsedMs(start: number, now: number): number {
   if (start <= 0 || now <= start) {
@@ -219,7 +219,7 @@ function liveElapsedMs(start: number, now: number): number {
  * 按实时会话原地更新详情信息（不替换实例）：
  * 任务耗时取「会话创建 → 当前/终结」、传输耗时取「首个字节进度 → 当前/终结」、
  * 平均速度取「已传字节 ÷ 传输耗时」、峰值速度取会话实时维护的 2 秒窗口峰值；
- * 未开始传输时传输耗时与平均速度保持占位（0）；会话进入终态后耗时与平均速度切换为归档口径，
+ * 未开始传输时传输耗时与平均速度保持占位（0）；会话进入终态后耗时与平均速度切换为归档数据，
  * 与随后从历史条目进入时看到的结果一致。
  *
  * `syncAverageSpeed` 控制实时平均速度是否写入：该值随每个进度事件变化，逐事件刷新会持续跳动，
@@ -240,7 +240,7 @@ function applyLiveMeta(target: SessionDetailMeta, session: TransferSession,
   let transferDurationMs: number = 0;
   let averageSpeedBps: number = 0;
   if (terminal) {
-    // 终态回落归档口径：任务耗时为创建 → 终结，传输耗时为首个字节进度 → 终结
+    // 终态回落归档数据：任务耗时为创建 → 终结，传输耗时为首个字节进度 → 终结
     taskDurationMs = displayDurationMs(session.startedAt, session.finishedAt);
     transferDurationMs = displayDurationMs(session.transferStartedAt, session.finishedAt);
     averageSpeedBps = session.averageSpeedBps;
@@ -280,7 +280,7 @@ function applyLiveMeta(target: SessionDetailMeta, session: TransferSession,
 
 /**
  * 按持久化历史条目原地更新详情信息（不替换实例），字段面与实时入口完全一致，
- * 保证实时态与历史态同口径：任务耗时按创建 → 终结推导，传输耗时与平均/峰值速度取归档值。
+ * 保证实时态与历史态同规则：任务耗时按创建 → 终结推导，传输耗时与平均/峰值速度取归档值。
  */
 function applyHistoryMeta(target: SessionDetailMeta, entry: SessionHistoryEntry): void {
   let createdAt: number = timelineTimeOf(entry.timeline, SessionEventKind.created);
@@ -486,7 +486,7 @@ export class SessionDetailViewModel {
     return this.historyEntry !== undefined;
   }
 
-  /** 当前统一状态（实时会话取展示口径，历史条目取结果映射）。 */
+  /** 当前统一状态（实时会话取展示规则，历史条目取结果映射）。 */
   currentStage(): SessionStage {
     return this.session !== undefined ? displayStageOf(this.session) : this.historyStage();
   }
@@ -894,7 +894,7 @@ export class SessionDetailViewModel {
 
   /**
    * 文件清单的当前展示切片：只返回前 visibleFileCount 行（分页展示）。
-   * 完整清单仍由 detailFiles() 提供（预览判定、总数统计等口径不受影响）。
+   * 完整清单仍由 detailFiles() 提供（预览判定、总数统计等规则不受影响）。
    */
   detailFilesForDisplay(): Array<SessionFile> {
     let files: Array<SessionFile> = this.displaySourceFiles();
@@ -994,7 +994,7 @@ export class SessionDetailViewModel {
       return;
     }
     this.historyEntry = entry;
-    // 与会话被回收前的实时口径共用同一实例：切换为归档口径时不出现「先有值又退回占位符」的跳变
+    // 与会话被回收前的实时数据共用同一实例：切换为归档数据时不出现「先有值又退回占位符」的跳变
     applyHistoryMeta(this.meta, entry);
     let historyFiles: Array<SessionFile> = [];
     for (let i = 0; i < entry.files.length; i++) {
@@ -1006,7 +1006,7 @@ export class SessionDetailViewModel {
     let display: SessionDisplayDescriptor = emptyDisplayDescriptor();
     display.peerTitle = entry.peerName;
     display.peerSubtitle = '';
-    // 设备类型取归档值（不再硬编码 'mobile'）：保证历史态设备图标与进行中一致
+    // 设备类型取归档值：保证历史态设备图标与进行中一致
     display.deviceType = entry.peerDeviceType;
     let archivedBrandId: number = entry.peerMtaBrandId !== undefined ? entry.peerMtaBrandId : -1;
     let archivedBrandName: string = '';
@@ -1111,7 +1111,7 @@ export class SessionDetailViewModel {
     if (!this.capabilities.hasByteProgress || this.session === undefined) {
       return false;
     }
-    // 准备态以准备进度判定（分母为 prepTotalBytes），其余维持传输口径
+    // 准备态以准备进度判定（分母为 prepTotalBytes），其余维持传输规则
     return this.session.totalBytes > 0 || isPreparing(this.session);
   }
 
@@ -1138,7 +1138,7 @@ export class SessionDetailViewModel {
       if (this.historyEntry.textMessage === true) {
         return true;
       }
-      // 兼容旧版本误写的 false：应用私有文本目录只存文本消息，按路径兜底识别；
+      // 兼容契约：应用私有文本目录只存文本消息，历史误标为 false 的条目按路径回退识别；
       // 普通 .txt 文件位于 Download 或用户选择器路径，不会命中该目录。
       let files = this.detailFiles();
       return files.length === 1 && isTextFile(files[0].fileType, files[0].fileName) &&
@@ -1195,7 +1195,7 @@ export class SessionDetailViewModel {
   }
 
   /**
-   * 某条目是否为应用私有文本（收发文本落盘目录内的文件）：私有目录无文件管理器可导航位置，
+   * 某条目是否为应用私有文本（收发文本写入目录内的文件）：私有目录无文件管理器可导航位置，
    * 故「打开所在位置」无合理语义，由菜单层置灰；「用其他应用打开」走应用文件分享机制（隐式 Want +
    * 只读 URI 授权，沙箱自有文件属可分享目录），不受影响。
    */
@@ -1279,8 +1279,8 @@ export class SessionDetailViewModel {
   }
 
   /**
-   * 可复制的会话文本（文件优先、描述符兜底）与是否截断：
-   * 落盘路径可得时读文件本身（缺省 200KB 上限，与多文件清单/接收历史同口径），超限截断并置位；
+   * 可复制的会话文本（文件优先、描述符回退）与是否截断：
+   * 写入路径可得时读文件本身（缺省 200KB 上限，与多文件清单/接收历史同规则），超限截断并置位；
    * 无路径（待确认预预览等）时回退描述符携带的文本。显示仍以 128KB 内联预览为准，两档分工不变。
    */
   copyableTextMessage(): CopyableTextMessage {
@@ -1299,7 +1299,7 @@ export class SessionDetailViewModel {
     return result;
   }
 
-  /** 会话整体进度百分比（准备态取准备进度口径）。 */
+  /** 会话整体进度百分比（准备态取准备进度规则）。 */
   percent(): number {
     if (this.session === undefined) {
       return 0;

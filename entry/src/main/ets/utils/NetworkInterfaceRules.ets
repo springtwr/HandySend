@@ -1,6 +1,6 @@
 import { NetworkInterface, NetworkType } from '../model/Types';
 
-// 网络接口分类与启用判定规则：类型推断、白/黑名单默认策略的唯一来源。
+// 网络接口分类与启用规则：类型推断、白/黑名单默认策略的单一事实源（SSOT，Single Source of Truth）。
 // AppCore（枚举）、DeviceRepository / ServerRepository（过滤）、NetworkSettingsViewModel（展示）共用。
 
 // 容器网桥接口前缀：本机是网段网关、对端位于 NAT 之后，局域网设备无法主动访问，

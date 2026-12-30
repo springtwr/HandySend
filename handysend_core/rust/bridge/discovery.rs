@@ -1,7 +1,7 @@
 //! 发现生命周期 + 扫描 + 设备查询。
 //!
 //! 事件通过 `state.event_tx`（mpsc::Sender<BridgeEvent>）输出。
-//! 事件循环 task 的 JoinHandle 存入 `state.discovery_event_task`，
+//! 事件循环后台任务的 JoinHandle 存入 `state.discovery_event_task`，
 //! `stop_discovery` 时 abort。
 
 use crate::bridge::config;
@@ -25,8 +25,6 @@ use crate::bridge::adapter::multicast::adapt_discovery_event;
 use crate::bridge::event::{send_event, BridgeError};
 use crate::bridge::identity;
 use crate::bridge::state::BridgeState;
-
-// ── 发现生命周期 ──────────────────────────────────────────────────────
 
 /// 以完整配置启动发现。
 ///
@@ -147,8 +145,6 @@ pub fn stop_discovery(state: &Mutex<BridgeState>) {
     s.discovery_handle.take();
 }
 
-// ── 扫描 / 定向发现 ────────────────────────────────────────────────────
-
 /// 扫描指定网卡的 /24 子网。
 pub async fn discovery_scan_subnet(
     state: &Mutex<BridgeState>,
@@ -190,7 +186,7 @@ pub async fn discovery_scan_subnet(
 /// `force_subnet_scan` 用于用户手动刷新、启动首扫与网络变化后的扫描：局域网内
 /// 可能存在完全不响应组播、只能通过 HTTP 探测发现的设备（如 PC 防火墙拦截入站
 /// 组播），此时任何组播/register 确认都不足以证明“没有漏设备”，必须完整扫描。
-/// 强制扫描时跳过宽限期（扫描本身就是兜底，无需再等待回应收集）。
+/// 强制扫描时跳过宽限期（扫描本身即为后备手段，无需再等待回应收集）。
 #[allow(clippy::too_many_arguments)]
 pub async fn discovery_discover_staged(
     state: &Mutex<BridgeState>,
@@ -374,8 +370,6 @@ pub async fn discovery_add_device(
     Ok(())
 }
 
-// ── 设备查询 ────────────────────────────────────────────────────────────
-
 /// 按指纹以 JSON 获取单个设备（无设备时返回 "null"）。
 pub fn discovery_get_device(state: &BridgeState, fingerprint: &str) -> String {
     match state.discovery_handle.as_ref() {
@@ -412,8 +406,6 @@ pub fn discovery_multicast_error(state: &BridgeState) -> String {
         None => String::new(),
     }
 }
-
-// ── 单元测试 ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {

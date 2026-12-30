@@ -1,15 +1,14 @@
 //! 上传会话（浏览器 → 本机，每客户端独立槽）。
 //!
-//! 与下载对称：token 键代替旧 v2 全局单槽，多浏览器同传不 409。
-//! 字节落盘由服务端直接写暂存目录（测试）/接收目录（生产接线时
-//! ArkTS 指定）；完成路径经进度事件上报，由 ArkTS 归档到
-//! Download 与接收历史。接受即全量（不再逐文件挑）。
+//! 上传会话以浏览器 token 分槽，支持多浏览器并发上传；接受时整批接收，
+//! 不逐文件选择。字节由服务端直接写入接收临时区（`.handysend-temp/web/`，
+//! 与最终文件同父目录；测试写临时目录，生产接线时由 ArkTS 指定接收目录），
+//! 完成后同目录原子改名；完成路径经进度事件上报，由 ArkTS 归档到 Download
+//! 与接收历史。
 //!
-//! 未完成的字节写在目标目录下的应用保留子目录
-//! `.handysend-temp/web/`，完成后同目录原子改名。会话终结时删除未完成文件并
-//! 移除已空的子目录；网页协议子目录由本应用独占，进程被强制终止时遗留的
-//! 半成品在下次接受上传时清理，不会触碰其他协议临时文件或用户文件。旧名
-//! `.handysend-upload-part/` 作为 legacy 目录 best-effort 清理。
+//! 会话终结时删除未完成文件并移除已空的子目录；网页协议子目录由本应用独占，
+//! 进程被强制终止时遗留的半成品在下次接受上传时尽力清理（best-effort），
+//! 不会触碰其他协议临时文件或用户文件；旧版（legacy）目录清理见 `temp_workspace`。
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -23,7 +22,7 @@ use crate::bridge::web::session::{SessionEndReason, SessionTimeouts};
 /// 上传失败/终结原因（HTTP JSON、SSE 与墓碑共用原因码，页面据此展示具体提示）。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UploadEndReason {
-    /// 应用端拒绝接收（含确认前落盘目标准备失败）。
+    /// 应用端拒绝接收（含确认前接收目标准备失败）。
     Declined,
     /// 等待确认超时。
     PendingTimeout,
@@ -39,7 +38,7 @@ pub enum UploadEndReason {
     ShareEnded,
     /// 网页上传入口未开启。
     UploadDisabled,
-    /// 接收端落盘失败（写盘/改名失败或上传目录不可用）。
+    /// 接收端写入最终路径失败（写盘/改名失败或上传目录不可用）。
     SaveFailed,
     /// 文件大小与声明不一致。
     SizeMismatch,
@@ -134,12 +133,12 @@ pub enum UploadState {
     Accepted,
 }
 
-/// 单个待上传文件（服务端落盘进度）。
+/// 单个待上传文件（服务端写入进度）。
 #[derive(Clone, Debug)]
 pub struct UploadFile {
     /// 客户端侧文件标识（浏览器生成，上传 URL 复用它）。
     pub file_id: String,
-    /// 文件名（落盘时清洗分隔符）。
+    /// 文件名（写入时清洗分隔符）。
     pub file_name: String,
     /// 声明类型（展示用）。
     pub file_type: String,
@@ -149,7 +148,7 @@ pub struct UploadFile {
     pub size: u64,
     /// 已接收字节。
     pub received: u64,
-    /// 最终落盘路径（确认前由 ArkTS 指定；缺省为上传目录）。
+    /// 最终写入路径（确认前由 ArkTS 指定；缺省为上传目录）。
     /// 完成前写保留子目录中的同名临时文件，完成后改名（同目录原子操作）。
     pub path: String,
     /// 是否已完成。
@@ -181,7 +180,7 @@ pub struct UploadSession {
     pub state: UploadState,
     /// 本次允许上传的文件表。
     pub files: HashMap<String, UploadFile>,
-    /// 建会话时声明的文件数（文件条目可能因 413/落盘失败被移除，用于判定清单是否完整）。
+    /// 建会话时声明的文件数（文件条目可能因 413/写入失败被移除，用于判定清单是否完整）。
     pub declared_files: usize,
     /// 是否已开始上传（任一文件收到首字节）。
     pub download_started: bool,
@@ -244,7 +243,7 @@ impl UploadStore {
         );
     }
 
-    /// 移除会话并记录终结原因（调用方负责清理已落盘的临时文件）。
+    /// 移除会话并记录终结原因（调用方负责清理已写入的临时文件）。
     pub fn end(&mut self, token: &str, reason: UploadEndReason) -> Option<UploadSession> {
         let session = self.sessions.remove(token)?;
         self.record_end(&session, reason, Instant::now());
@@ -316,11 +315,11 @@ impl UploadStore {
         }
     }
 
-    /// 设置落盘目标（确认前由 ArkTS 指定最终路径；未知条目忽略）。
+    /// 设置写入目标（确认前由 ArkTS 指定最终路径；未知条目忽略）。
     /// 返回实际生效条目数（调用方可据此发现标识漂移）。
     ///
-    /// 接受新一批上传前顺带清理目标目录内应用保留临时区的遗留文件：
-    /// 进程被强制终止时这些半成品不会走到过期/拒绝路径，只能在此兜底；
+    /// 接受新一批上传前一并清理目标目录内应用保留临时区的遗留文件：
+    /// 进程被强制终止时这些半成品不会走到过期/拒绝路径，只能在此补偿清理；
     /// 清理范围仅限网页协议子目录 `.handysend-temp/web/` 内且不属于任何
     /// 活跃上传会话的文件，不会删除最终交付文件、其他协议临时文件或用户文件。
     pub fn set_targets(&mut self, token: &str, targets: &[(String, String)]) -> usize {
@@ -356,7 +355,7 @@ impl UploadStore {
             }
         }
         for dir in dirs {
-            // 只清理网页协议自己的临时子目录与旧版本 legacy 目录，
+            // 只清理网页协议自己的临时子目录与旧版（legacy）目录，
             // 不触碰 LocalSend/MTA 正在写入的临时文件。
             temp_workspace::cleanup_namespace(&dir, temp_workspace::TEMP_SUBDIR_WEB, &active);
             temp_workspace::cleanup_legacy(&dir, &active);
@@ -392,7 +391,7 @@ impl UploadStore {
                     }
                     // 已开始上传后长时间无活动：即使有请求正在写盘（`uploading`）
                     // 也要按最近活动时刻回收——持续传输会随进度刷新活动时刻，
-                    // 只有真正卡死/断网的 uploading 会话才会落入这里。
+                    // 只有真正停滞或断网的 uploading 会话才会命中该分支。
                     UploadState::Accepted
                         if session.download_started
                             && now.duration_since(session.last_activity) >= timeouts.idle =>
@@ -441,7 +440,7 @@ pub(crate) fn cleanup_session_parts(session: &UploadSession) {
 /// 删除未完成的临时文件，并尝试移除已空的临时目录。
 ///
 /// 用于上传失败分支：文件条目可能随后被移出会话，届时无法再从清单
-/// 反推临时目录，因此在这里顺手清理。
+/// 反推临时目录，因此在该失败分支中一并清理。
 pub(crate) fn remove_part_file_and_dir(path: &Path) {
     temp_workspace::remove_temp_file(path);
 }

@@ -130,7 +130,7 @@ function localDraftSessionId(sessionId: string): string {
   return unified !== undefined ? unified.id : sessionId;
 }
 
-/** 单文件文本消息判定（与接收历史口径一致）。 */
+/** 单文件文本消息判定（与接收历史规则一致）。 */
 function isLocalTextMessage(entries: Array<ReceivedFileEntry> | undefined): boolean {
   return entries !== undefined && entries.length === 1 &&
     entries[0].fileType === 'text/plain' && entries[0].preview !== undefined &&
@@ -462,7 +462,7 @@ function ingestIncomingRequest(
   return true;
 }
 
-// 自动接收失败/异常的统一收口：落终态、清理草稿与请求追踪，避免会话与登记表残留。
+// 自动接收失败/异常的统一收尾：落终态、清理草稿与请求追踪，避免会话与登记表残留。
 function failAutoReceive(sid: string, errorText: string): void {
   if (receiveSessionStates[sid] === 'sending') {
     receiveSessionStates[sid] = 'failed';
@@ -605,13 +605,13 @@ export function handleSessionEndEventTyped(event: NativeSessionEndEvent): void {
     // reason === 'Finished'：Rust 侧会话已结束。可能是成功完成（全部文件
     // 到位），也可能是失败（网络中断/写入或提交失败导致文件未全部完成）。
     // 正常路径 Rust 提交成功后先发 100% 再回结果 Ok，上游随后才返回本次请求 200；会话全部文件终态时才发出 SessionEnd
-    // （仍受既有 1 秒事件通道超时影响）；保留 3 秒延迟判定作为事件通道超时/调度边界兜底：
+    // （仍受既有 1 秒事件通道超时影响）；保留 3 秒延迟判定作为事件通道超时/调度边界保障：
     // 期间会话完成导出则视为成功，否则按失败处理并清理未完成文件。
     scheduleSessionEndFinishedCheck(sessionId);
   }
 }
 
-// 延迟判定 SessionEnd(Finished)：为既有事件通道 1 秒超时/调度边界保留的 3 秒兜底。
+// 延迟判定 SessionEnd(Finished)：为既有事件通道 1 秒超时/调度边界保留的 3 秒保障。
 let sessionEndCheckTimers: Record<string, number> = {};
 
 // 已成功完成导出的会话标记。finishReceiveSession 结尾会同步清理各状态
@@ -684,10 +684,9 @@ function fileIdRecordWithoutSessions<T>(source: Record<string, T>,
 }
 
 // 会话状态表键数超阈值时剔除已终结会话的全部状态条目，防止键无界增长。
-// 剔除 ''（已清理）/ 'finished'（成功终态，正常由延迟回收处理，此处兜底）
+// 剔除 ''（已清理）/ 'finished'（成功终态，正常由延迟回收处理，此处作为残留收敛）
 // / 'failed' / 'canceledBySender' 的会话；
-// waiting/sending 等进行中会话条目保留，不受影响。
-// 旧实现为按计数全量重置，会波及进行中会话：sessionTotalFiles 被清后
+// 不变式：waiting/sending 等进行中会话条目必须保留，否则 sessionTotalFiles 被清后
 // total=0，该会话所有文件传完也无法判定完成。
 function pruneTerminalSessionState(): void {
   let ids: Array<string> = Object.keys(receiveSessionStates);
@@ -792,7 +791,7 @@ export function handleProgressUpdateTyped(event: NativeProgressEvent): void {
   let bytesSent: number = Math.floor(progress * size);
   let filePath: string = sessionFilePaths[key] !== undefined ? sessionFilePaths[key] : '';
   if (filePath.length === 0) {
-    // 兜底：接收文件保存路径 = 保存目录 + 文件名
+    // 路径回退：接收文件保存路径 = 保存目录 + 文件名
     let entries = sessionFileMap[sessionId];
     if (entries !== undefined) {
       for (let i = 0; i < entries.length; i++) {
@@ -825,7 +824,7 @@ export function handleProgressUpdateTyped(event: NativeProgressEvent): void {
     handleRecvProgress(progressEntry, false);
   }
 
-  // 接收方向进度日志：与发送方向同一口径（进行中按会话每 5 秒最多 1 条、终态必发）；
+  // 接收方向进度日志：与发送方向同一规则（进行中按会话每 5 秒最多 1 条、终态必发）；
   // 无字节进度的会话（totalBytes 为 0，如纯文本消息）不输出
   if (totalBytes > 0) {
     let progressKey: string = sessionId + ':progress';
@@ -1115,7 +1114,7 @@ function collectSessionFileIds(sessionId: string): Array<string> {
 
 // ── 请求响应 ──
 
-// 落盘前存储预留检查：按请求声明的文件大小汇总判定落盘卷可用空间
+// 写入前存储预留检查：按请求声明的文件大小汇总判定目标存储卷可用空间
 // （文本条目落沙箱、普通文件落接收目录，按同卷合并判定）。
 // 大小均未知（轮询路径未登记）或目录/查询不可得时跳过检查、记录后放行；
 // 不足时返回可直接展示的原因，调用方拒绝会话。
@@ -1185,7 +1184,7 @@ function transferInterruptedMessage(): string {
 }
 
 /**
- * 接收传输中断时的终态：已有文件完成则按部分失败收口，否则整批失败。
+ * 接收传输中断时的终态：已有文件完成则按部分失败收尾，否则整批失败。
  * 已完成文件由中断清理计划保留并补记接收历史，故部分失败与实际交付一致。
  */
 export function interruptedReceiveStage(completedFiles: number): SessionStage {
@@ -1259,7 +1258,7 @@ async function acceptWithTargets(sessionId: string, fileIds: Array<string>): Pro
     }
     return recvPrepareErrorMessage(RecvPrepareError.tooMany);
   }
-  // 落盘前存储预留检查：可用空间不足时直接拒绝，避免写坏文件与半成品残留
+  // 写入前存储预留检查：可用空间不足时直接拒绝，避免写坏文件与半成品残留
   let storageError: string = await checkStorageBeforeAccept(sessionId, fileIds);
   if (storageError.length > 0) {
     logger.warn('存储预留检查失败，拒绝会话：' + storageError);
@@ -1296,7 +1295,7 @@ async function acceptWithTargets(sessionId: string, fileIds: Array<string>): Pro
     if (entries !== undefined) {
       for (let e = 0; e < entries.length; e++) {
         if (entries[e].fileId === fileId) {
-          // 描述符里的原始名可能带相对前缀或未去重：回写实际落盘名
+          // 描述符里的原始名可能带相对前缀或未去重：回写实际写入名
           targetNames[fileId] = entries[e].fileName;
           break;
         }
@@ -1325,7 +1324,7 @@ async function acceptWithTargets(sessionId: string, fileIds: Array<string>): Pro
     return acceptPrepareFailedMessage();
   }
   // 接收已放行：再校验一次目录，纯文本接收不落普通目录，但也要让用户感知保存目录失效。
-  // 此步骤失败不影响已放行的接收，单独兜底。
+  // 此步骤失败不影响已放行的接收，单独保护。
   try {
     let receiveDir: string = await ensureReceiveDirectory();
     if (receiveDir.length > 0 && consumeReceiveDirectoryFallbackNotice()) {
@@ -1453,7 +1452,7 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
     sizes.push(declaredSize !== undefined ? declaredSize : files[i].filePath.length > 0 ?
       fileSizeOf(files[i].filePath) : 0);
   }
-  // 先构建全部条目再一次性落盘：逐条写入会让每次追加都全量序列化整个历史。
+  // 先构建全部条目再一次性持久化：逐条写入会让每次追加都全量序列化整个历史。
   // 文件夹批次按根一条摘要；混合批次的独立文件仍逐条记录。
   let paths: Array<string> = [];
   for (let i = 0; i < files.length; i++) {
@@ -1509,7 +1508,7 @@ function recordReceiveHistory(sessionId: string, files: Array<ReceivedFileEntry>
         // 回退：保持 0
       }
     }
-    // isMessage 判断：与文本消息口径一致，仅整批恰好一条带 preview 的文本条目；
+    // isMessage 判断：与文本消息规则一致，仅整批恰好一条带 preview 的文本条目；
     // 混合批次中的文本条目按普通文本文件记录。
     let isMsg: boolean = isTextMessageBatch && f.fileType === 'text/plain' &&
       f.preview !== undefined && f.preview.length > 0;
@@ -1539,7 +1538,7 @@ export interface InterruptedReceiveCleanupPlan {
 
 /**
  * 规划接收会话中断（取消/失败）时的文件清理（纯函数）。
- * completed 的键口径与 completedFileIds 一致（sessionId:fileId）；
+ * completed 的键规则与 completedFileIds 一致（sessionId:fileId）；
  * 只有该表中登记的文件才视为已完成，未登记的一律按半成品清理。
  */
 export function planInterruptedReceiveCleanup(sessionId: string,
@@ -1588,7 +1587,7 @@ function cleanupSessionReceiveFiles(sessionId: string): void {
   if (plan.completedEntries.length > 0 && sessionPartialHistoryRecorded[sessionId] !== true) {
     sessionPartialHistoryRecorded[sessionId] = true;
     logger.info('会话中断时保留已完成文件 ' + plan.completedEntries.length + ' 个', { sessionId: sessionId });
-    // 历史写入失败不得中断清理：已完成文件已落盘，半成品仍需删除
+    // 历史写入失败不得中断清理：已完成文件已写入磁盘，半成品仍需删除
     try {
       recordPartialReceiveHistory(sessionId, plan.completedEntries);
     } catch (e) {

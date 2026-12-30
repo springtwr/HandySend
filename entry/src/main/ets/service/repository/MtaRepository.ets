@@ -3,9 +3,9 @@
  *
  * 汇聚主流程所需的 MTA 关注点：
  * - 发现扫描：惰性创建并复用单个仅用于扫描的 MtaBleClient 实例（模块级常驻，停止只停扫不释放），
- *   把发现的 MTA 设备按 BLE 标识去重合并，供发送页并入统一设备列表；
+ * 把发现的 MTA 设备按 BLE 标识去重合并，供发送页并入统一设备列表；
  * - 接收服务单例：持有 MtaReceiveService，按「允许接收」设置与应用前后台
- *   生命周期启停（前台自动运行，后台停止）；
+ * 生命周期启停（前台自动运行，后台停止）；
  * - 事件总线：把接收请求到达与状态快照转成订阅通知，供页面导航与渲染；
  * - 命令门面：accept/reject/cancel 转发给接收服务；
  * - 收发互斥：维护并发发送配对计数，发送前暂停接收服务，全部发送结束后按需恢复。
@@ -76,7 +76,7 @@ const logger = getLogger(LogDomains.MTA, 'HandySend:MtaRepository', '互传');
 /** 扫描期间陈旧条目剔除检查间隔（毫秒）：定时剔除超时未再广播的设备 */
 const MTA_STALE_PRUNE_INTERVAL_MS: number = 15000;
 
-/** 设备存活时长（毫秒）：超过该时长未再收到广播即视为离线并从列表剔除 */
+/** 设备存活 TTL（Time To Live，毫秒）：超过该时长未再收到广播即视为离线并从列表剔除 */
 const MTA_DEVICE_TTL_MS: number = 30000;
 
 /**
@@ -89,7 +89,7 @@ const MTA_RESCAN_SETTLE_MS: number = 3000;
 const MTA_SCAN_RETRY_COOLDOWN_MS: number = 10000;
 
 /**
- * 发现扫描自愈重试间隔（毫秒）：页面期望扫描却未在扫描时（起扫失败进入冷却、蓝牙/权限瞬时
+ * 发现扫描自动重试间隔（毫秒）：页面期望扫描却未在扫描时（起扫失败进入冷却、蓝牙/权限瞬时
  * 不可用、可见性事件时序未触发等），按此间隔重试起扫，直至起扫成功或不再期望扫描，
  * 避免设备列表长期不刷新、只能靠用户手动刷新或切页才恢复。
  */
@@ -142,7 +142,7 @@ let scanSendSuspended: boolean = false;
 let scanRetryBlockedUntil: number = 0;
 // 陈旧条目剔除定时器 id（扫描期间运行，停止扫描时清理）
 let stalePruneTimer: number = -1;
-// 发现扫描自愈重试定时器 id（-1 表示未安排）
+// 发现扫描自动重试定时器 id（-1 表示未安排）
 let scanRearmTimer: number = -1;
 // 主动刷新确认定时器 id（-1 表示未安排）与刷新基准时刻（0 表示未布置确认）
 let rescanSettleTimer: number = -1;
@@ -266,7 +266,7 @@ function mergeScannedDevice(device: MtaDiscoveredDevice): void {
     updated.push(device);
   }
   scannedDevices = updated;
-  // 已收藏的互传设备上线时同步实时名称/品牌/最近地址（内部仅在字段变化时落盘）
+  // 已收藏的 MTA 设备上线时同步实时名称/品牌/最近地址（内部仅在字段变化时持久化）
   syncMtaFavoriteFromDiscovery(mtaDeviceToDiscoveredDevice(device, device.lastSeen));
   notifyChange();
 }
@@ -303,7 +303,7 @@ function emitMtaClearDiagnostic(reason: MtaDeviceListClearReason, countBefore: n
   }
 }
 
-/** 清空互传设备列表：仅在确有「非空→空」跃迁时经统一诊断出口记录 */
+/** 清空 MTA 设备列表：仅在确有「非空→空」跃迁时经统一诊断出口记录 */
 function clearScannedDevices(reason: MtaDeviceListClearReason, scene: MtaDeviceListClearScene): void {
   let countBefore = scannedDevices.length;
   scannedDevices = [];
@@ -437,7 +437,7 @@ export function startMtaDiscoveryScan(): void {
     return;
   }
   if (Date.now() < scanRetryBlockedUntil) {
-    // 失败冷却中：安排自愈重试，冷却结束后无需用户手动刷新/切页即可自动起扫
+    // 失败冷却中：安排自动重试，冷却结束后无需用户手动刷新/切页即可自动起扫
     logger.debug('发现扫描处于失败冷却，安排自愈重试');
     scheduleScanRearm();
     return;
@@ -584,7 +584,7 @@ export function rescanMtaDiscovery(): void {
   armRescanSettle();
 }
 
-/** 安排「发现扫描自愈重试」（幂等）：期望扫描却未在扫描时按间隔重试起扫 */
+/** 安排「发现扫描自动重试」（幂等）：期望扫描却未在扫描时按间隔重试起扫 */
 function scheduleScanRearm(): void {
   if (scanRearmTimer >= 0) {
     return;
@@ -594,7 +594,7 @@ function scheduleScanRearm(): void {
   }, MTA_SCAN_REARM_INTERVAL_MS);
 }
 
-/** 自愈重试一次：不再期望扫描/已扫描中即停表；蓝牙确认关闭也停表（交蓝牙状态事件恢复） */
+/** 自动重试一次：不再期望扫描/已扫描中即停表；蓝牙确认关闭也停表（交蓝牙状态事件恢复） */
 function runScanRearm(): void {
   if (!shouldScanDesired() || scanning) {
     clearScanRearm();
@@ -612,7 +612,7 @@ function runScanRearm(): void {
   beginScan();
 }
 
-/** 清除发现扫描自愈重试定时器 */
+/** 清除发现扫描自动重试定时器 */
 function clearScanRearm(): void {
   if (scanRearmTimer >= 0) {
     clearInterval(scanRearmTimer);
@@ -623,7 +623,7 @@ function clearScanRearm(): void {
 /** 真正起扫：蓝牙三态预检 → 重置扫描会话基准 → 启动 BLE 扫描 → 启动周期性健康检查 */
 function beginScan(): void {
   let client = ensureScanClient();
-  // 仅「确认关闭」时才跳过起扫；「不可确定」不视为关闭，仍尝试起扫（起扫失败有既有兜底）
+  // 仅「确认关闭」时才跳过起扫；「不可确定」不视为关闭，仍尝试起扫（起扫失败有既有回退）
   if (queryMtaBluetoothStatus() === MtaBluetoothStatus.DISABLED) {
     scanRetryBlockedUntil = Date.now() + MTA_SCAN_RETRY_COOLDOWN_MS;
     scanning = false;
@@ -632,7 +632,7 @@ function beginScan(): void {
     return;
   }
   // 蓝牙权限未授予时不发起注定失败的起扫（BLE 扫描会直接返回 201），也不进入失败冷却：
-  // 直接安排自愈重试，授权一到（≤ 一个重试间隔）即起扫。权限由首次启动引导弹窗或设置页经用户点击申请，
+  // 直接安排自动重试，授权一到（≤ 一个重试间隔）即起扫。权限由首次启动引导弹窗或设置页经用户点击申请，
   // 扫描侧不能假设授权已就绪。
   if (!isBluetoothPermissionGranted()) {
     scanRetryBlockedUntil = 0;
@@ -650,14 +650,14 @@ function beginScan(): void {
   scanning = true;
   notifyChange();
   client.startScan().then((): void => {
-    // 扫描成功：清除失败冷却与自愈重试，恢复正常即时行为
+    // 扫描成功：清除失败冷却与自动重试，恢复正常即时行为
     scanRetryBlockedUntil = 0;
     clearScanRearm();
     logger.debug('发现扫描已启动');
   }).catch((e: Object): void => {
     scanning = false;
     clearStalePruneTimer();
-    // 失败后进入冷却，通知引发的刷新不会立即再次起扫；同时安排自愈重试，
+    // 失败后进入冷却，通知引发的刷新不会立即再次起扫；同时安排自动重试，
     // 使冷却结束（如蓝牙权限随后授予）后能自动起扫，无需用户手动刷新或切页
     scanRetryBlockedUntil = Date.now() + MTA_SCAN_RETRY_COOLDOWN_MS;
     scheduleScanRearm();
@@ -828,7 +828,7 @@ function handleBluetoothEnabled(): void {
 
 /**
  * 本机蓝牙开关三态（已开启 / 已关闭 / 不可确定）。
- * 供发送页互传分组 gate 与空态文案使用：不可确定不得按「已关闭」处理。
+ * 供发送页 MTA 分组 gate 与空态文案使用：不可确定不得按「已关闭」处理。
  */
 export function getMtaBluetoothStatus(): MtaBluetoothStatus {
   // 惰性创建扫描客户端并注册蓝牙开关监听，保证后续开关变化能推送刷新
@@ -881,7 +881,7 @@ function enrichMtaReceiverPeerBrand(state: ReceiverState): void {
     for (let i = 0; i < scannedDevices.length; i++) {
       let device = scannedDevices[i];
       if (mtaSenderIdsMatch(senderId, device.senderIdHex)) {
-        // 广播缺品牌时继续用收藏记录兜底，避免把已保存的已知品牌降级为未知
+        // 广播缺品牌时继续用收藏记录回退，避免把已保存的已知品牌降级为未知
         if (device.brandId >= 0) {
           state.peerBrandId = device.brandId;
           state.peerBrandName = device.brandName;
@@ -908,7 +908,7 @@ function enrichMtaReceiverPeerBrand(state: ReceiverState): void {
       }
     }
   }
-  // 发送者 ID 缺失或品牌未知时按 GATT 对端地址回退（地址可能轮换，仅作兜底）
+  // 发送者 ID 缺失或品牌未知时按 GATT 对端地址回退（地址可能轮换，仅作回退）
   let peerId: string = normalizeSenderId(state.connectedPeerId);
   if (peerId.length > 0) {
     for (let i = 0; i < scannedDevices.length; i++) {
@@ -1136,7 +1136,7 @@ export function getMtaSendClickedMs(): number {
  * 收发互斥解耦：本函数立即启动接收服务的暂停，并返回「接收对外服务已释放」的凭据（Promise）；
  * 调用方无需等待其结算即可推进与对端无关的发送本地准备（建组、起本地服务器），
  * 仅在启动发送伴随外设前等待该凭据，实现「并行切换、可复用即复用」。
- * 返回的 Promise 保证不 reject（停止异常已被吞掉并按已释放处理），避免门失败阻断发送。
+ * 返回的 Promise 保证不 reject（停止异常已被捕获并按已释放处理），避免门失败阻断发送。
  */
 export async function suspendMtaReceiveForSend(): Promise<void> {
   sendActiveCount++;
@@ -1249,7 +1249,7 @@ export function getMtaReceiveSnapshot(): ReceiverState {
   return receiveState;
 }
 
-/** MTA 接收任务是否进行中（建链/下载/落盘；不含等待用户确认阶段） */
+/** MTA 接收任务是否进行中（建链/下载/写入磁盘；不含等待用户确认阶段） */
 export function isMtaReceivingActive(): boolean {
   return isMtaReceivingStage(receiveState.stage);
 }
@@ -1280,7 +1280,7 @@ setMtaReceiveInvokers(
   }
 );
 
-// 「文本已落盘（带路径）」通知入口：接收服务落盘成功后上抛真实路径，由本仓库转发给
+// 「文本已写入磁盘（带路径）」通知入口：接收服务写入成功后上抛真实路径，由本仓库转发给
 // MTA 接收适配器回填当前活跃统一会话的逐文件路径（仓库负责转发，服务不反向依赖适配器）
 setMtaReceiveTextSavedNotifier((savedPath: string): void => {
   notifyMtaTextSaved(savedPath);

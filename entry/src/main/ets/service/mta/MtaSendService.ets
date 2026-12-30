@@ -229,7 +229,7 @@ export class MtaSendService {
   private wsConnectedSeen: boolean = false;
   /** 建链计时起点（sendToDevice 进入时刻） */
   private linkStartMs: number = 0;
-  /** 建链阶段耗时记录（发送侧口径：用户点击发送起，覆盖「点击→各阶段」） */
+  /** 建链阶段耗时记录（发送侧统计规则：用户点击发送起，覆盖「点击→各阶段」） */
   private linkTiming: MtaLinkTiming = new MtaLinkTiming();
   /** 用户点击发送的时刻（毫秒；0 表示未记录），由发送适配器注入 */
   private userClickMs: number = 0;
@@ -237,7 +237,7 @@ export class MtaSendService {
   private sessionSeq: number = 0;
   /**
    * 接收对外服务释放门（收发互斥解耦）：发起发送后不等待接收服务完全停用，
-   * 本地准备（建组/起服）与其并行；仅在该门结算后启动发送伴随外设，避免争用广播/GATT 句柄。
+   * 本地准备（建组/启动服务）与其并行；仅在该门结算后启动发送伴随外设，避免争用广播/GATT 句柄。
    */
   private peripheralReleaseGate: Promise<void> = Promise.resolve();
   /** P2pInfo 写回完成时刻（用于计算等待对端 WS 连接耗时） */
@@ -292,7 +292,7 @@ export class MtaSendService {
     this.sessionEndListener = listener;
   }
 
-  /** 注入用户点击发送的时刻（发送适配器在发起发送前调用），用于统一「点击→各阶段」耗时口径 */
+  /** 注入用户点击发送的时刻（发送适配器在发起发送前调用），用于统一「点击→各阶段」耗时统计规则 */
   setUserClickMs(ms: number): void {
     this.userClickMs = ms;
   }
@@ -322,7 +322,7 @@ export class MtaSendService {
     this.stopCompanionPeripheral().then((): void => {
       this.notifySessionEnd();
     }, (e: Object): void => {
-      // 兜底：停止流程自身已吞异常，正常不会走到这里；仍保证终态监听被通知一次
+      // 终态收敛：确保终态监听恰好通知一次（停止流程已捕获异常，正常不会走到此分支）
       logger.warn('停止发送伴随外设异常：' + String(e));
       this.notifySessionEnd();
     });
@@ -522,8 +522,8 @@ export class MtaSendService {
 
   /**
    * 构造发送伴随外设对外提供的 DeviceInfo（CHAR_STATUS 读返回值）。
-   * key 使用发送会话公钥（与写回对端的 P2pInfo.key 同源，保持一致身份）；公钥缺失时以合法占位兜底。
-   * state/mac/catShare 与接收服务口径一致，保证对端读到可解析内容。
+   * key 使用发送会话公钥（与写回对端的 P2pInfo.key 同源，保持一致身份）；公钥缺失时以合法占位回退。
+   * state/mac/catShare 与接收服务规则一致，保证对端读到可解析内容。
    */
   private buildCompanionDeviceInfo(localPublicKey: string): string {
     let info = new DeviceInfoJson();
@@ -573,7 +573,7 @@ export class MtaSendService {
 
   /**
    * 建立发送链路并启动传输：GATT 连接 → 读对端 DeviceInfo（含公钥）→ 建 WiFi Direct 组
-   * → 打开直读 fd（文件直读源 URI，不复制；文本条目走落盘文本文件）→ 启动 Rust TLS
+   * → 打开直读 fd（文件直读源 URI，不复制；文本条目走写入的文本文件）→ 启动 Rust TLS
    * 服务器取真实端口 → 加密凭据并写回 P2pInfo → 等待对端协商/下载。
    */
   async sendToDevice(device: MtaDiscoveredDevice, files: Array<MtaSendFile>,
@@ -589,7 +589,7 @@ export class MtaSendService {
       return;
     }
     this.linkStartMs = Date.now();
-    // 建链阶段耗时口径：起点取用户点击时刻（适配器注入），缺失时退回进入时刻
+    // 建链阶段耗时统计规则：起点取用户点击时刻（适配器注入），缺失时退回进入时刻
     this.linkTiming.begin(this.userClickMs > 0 ? this.userClickMs : this.linkStartMs);
     this.sessionSeq++;
     this.p2pInfoWrittenMs = 0;
@@ -659,7 +659,7 @@ export class MtaSendService {
     }
 
     // 1.5) 并行启动与对端无关的本地准备：本地传输服务（含直读 fd 与预览生成）不占用无线资源，
-    //      点击后即可推进，并与接收对外服务收尾、后续 BLE 凭据交换并行。
+    // 点击后即可推进，并与接收对外服务收尾、后续 BLE 凭据交换并行。
     let preparation = new MtaSendPreparation();
     preparation.groupName = randomGroupName();
     preparation.passphrase = randomPassphrase();
@@ -667,7 +667,7 @@ export class MtaSendService {
     let serverPromise = this.runServerPreparation(preparation, session, effectiveFiles, textValue);
 
     // 1.6) 收发互斥并行切换：等待接收对外服务释放门（该门与上述本地服务准备并行推进），
-    //      结算后即可启动建组与发送伴随外设，避免两者争用 P2P 状态机与广播/GATT 句柄。
+    // 结算后即可启动建组与发送伴随外设，避免两者争用 P2P 状态机与广播/GATT 句柄。
     await this.peripheralReleaseGate;
     if (await this.checkSessionAborted()) {
       return;
@@ -678,9 +678,9 @@ export class MtaSendService {
     let groupPromise = this.runGroupCreation(preparation, device);
 
     // 2) 启动发送伴随 BLE 外设（广播 + GATT Server）：对端（如中兴）会反连发送方的外设，
-    //      该反连是其处理本机 P2pInfo 写回的前置；本外设与发送会话隔离——对端的读写仅记录并
-    //      回响应、不接入接收会话。须在对端 GATT 连接之前启动（越早越利于对端反连），
-    //      且此时接收服务已释放，不会与外设争用广播/GATT 句柄。DeviceInfo.key 用本会话公钥。
+    // 该反连是其处理本机 P2pInfo 写回的前置；本外设与发送会话隔离——对端的读写仅记录并
+    // 回响应、不接入接收会话。须在对端 GATT 连接之前启动（越早越利于对端反连），
+    // 且此时接收服务已释放，不会与外设争用广播/GATT 句柄。DeviceInfo.key 用本会话公钥。
     await this.startCompanionPeripheral(session.localPublicKey);
     if (await this.checkSessionAborted()) {
       return;
@@ -762,11 +762,11 @@ export class MtaSendService {
     this.linkTiming.mark('对端信息读取', Date.now());
 
     // 4.5) 对端忙判定：对端（如小米互传）在上一会话结束后的收尾期内仍处于忙状态，
-    //      其 DeviceInfo.state 会变为非就绪值且不再返回 mac；此时对端不会加入新的 WiFi Direct
-    //      组，后续写回的 P2pInfo 也会被其静默丢弃，只能干等到超时。故在建组前提前收束，
-    //      不建组、不起服、不写凭据。判定为严格「非就绪即忙」，就绪值不改变任何既有流程。
-    //      本机在对端弹出确认前取消时，对端已持有凭据并进入忙态，收尾期内会短暂残留；
-    //      故对「明确冲突」以外（含未知原因）的忙按间隔复读，就绪即继续，窗口用尽才收束。
+    // 其 DeviceInfo.state 会变为非就绪值且不再返回 mac；此时对端不会加入新的 WiFi Direct
+    // 组，后续写回的 P2pInfo 也会被其静默丢弃，只能干等到超时。故在建组前提前收束，
+    // 不建组、不启动服务、不写凭据。判定为严格「非就绪即忙」，就绪值不改变任何既有流程。
+    // 本机在对端弹出确认前取消时，对端已持有凭据并进入忙态，收尾期内会短暂残留；
+    // 故对「明确冲突」以外（含未知原因）的忙按间隔复读，就绪即继续，窗口用尽才收束。
     let busyAttempts = 0;
     while (shouldRetryPeerBusy(remoteInfo.state, remoteInfo.reason) &&
       busyAttempts < MtaConstants.PEER_BUSY_RETRY_MAX_ATTEMPTS) {
@@ -800,7 +800,7 @@ export class MtaSendService {
     }
 
     // 5) 取并行建组结果：非 Samsung 且对端支持 5GHz 时显式优先请求 5GHz（有界就绪探测），
-    //    超时/请求抛错即快速回退 2.4GHz；就绪后以实际群点为准，请求 5GHz 而实际落 2.4GHz 时按实际接受
+    // 超时/请求抛错即快速回退 2.4GHz；就绪后以实际群点为准，请求 5GHz 而实际落 2.4GHz 时按实际接受
     this.setStage(MtaSenderStage.GROUP_CREATING);
     let groupResult: MtaGroupCreationResult = await groupPromise;
     if (await this.checkSessionAborted()) {
@@ -888,7 +888,7 @@ export class MtaSendService {
     try {
       usedNoResponseWrite = await this.ble.writeRemoteP2pInfo(p2pInfoText);
     } catch (e) {
-      // 写回失败：记录结果、耗时与原因（与 MtaBleClient 的细粒度写诊断口径一致）
+      // 写回失败：记录结果、耗时与原因（与 MtaBleClient 的细粒度写诊断规则一致）
       this.appendLog('GATT',
         `写回 P2pInfo 结果=失败 耗时=${Date.now() - writeStartMs}ms 原因=${String(e)}`, LogLevels.WARN);
       await this.failSend('写入 P2pInfo 失败: ' + String(e));
@@ -899,7 +899,7 @@ export class MtaSendService {
     }
     this.p2pWriteDone = true;
     this.p2pWriteUsedNoResponse = usedNoResponseWrite;
-    // 群组口令按打码输出；key 只记录长度，避免原始报文进入日志
+    // 群组口令按脱敏输出；key 只记录长度，避免原始报文进入日志
     this.appendLog('GATT',
       `已写回 P2pInfo id=${p2pInfo.id} ssid=${p2pInfo.ssid} psk=${maskSecret(p2pInfo.psk)}` +
         ` mac=${p2pInfo.mac} port=${p2pInfo.port} key长度=${p2pInfo.key.length}`,
@@ -915,14 +915,14 @@ export class MtaSendService {
       this.appendLog('GATT', '写回 P2pInfo 结果=成功（收到带响应写回调）', LogLevels.DEBUG);
     }
     this.appendLog('计时', `写回 P2pInfo 耗时=${Date.now() - writeStartMs}ms`, LogLevels.DEBUG);
-    // 阶段耗时口径：点击→写回凭据（对端可在此后开始处理并弹出确认）
+    // 阶段耗时定义：点击→写回凭据（对端可在此后开始处理并弹出确认）
     let clickBaseMs = this.userClickMs > 0 ? this.userClickMs : this.linkStartMs;
     this.appendLog('计时',
       `点击→写回凭据耗时=${Date.now() - clickBaseMs}ms 发送建链阶段=[${this.linkTiming.summary()}]`,
       LogLevels.DEBUG);
-    // 写回后主动复读对端公开信息（D-probe）改为非阻塞诊断：与「等待对端入组」并行采集，
-    // 结果仅用于收束归因，不阻断阶段推进（对端「读正常、写无响应」时，本地写返回成功不能证明
-    // 对端已处理；复读成败与内容变化是「写回是否被对端处理」的直接判定依据）。
+    // 写回后主动复读对端公开信息（D-probe）与「等待对端入组」并行采集，仅用于收束归因、
+    // 不阻断阶段推进（对端「读正常、写无响应」时，本地写返回成功不能证明对端已处理；
+    // 复读成败与内容变化是「写回是否被对端处理」的直接判定依据）。
     this.startPeerInfoRecheckInBackground(firstDeviceInfoRaw, remoteInfo.state, this.sessionSeq);
     // 写回期间对端可能已抢先接入（写路径含服务发现重试与写等待，最长数十秒）：阶段已被迟到
     // 事件推进到更后阶段，此时不得回退阶段、也不得再武装等待 WS 超时（否则传输中会误判超时）
@@ -974,7 +974,7 @@ export class MtaSendService {
           break;
         }
         // 建组前有界处置上一会话残留群组：确认其消失，避免平台因旧组仍在而忽略本次建组；
-        // 超时未消失不阻断建组，改由下述建组身份校验兜底
+        // 超时未消失不阻断建组，改由下述建组身份校验保障
         try {
           await this.p2p.removeGroup();
         } catch (e) {
@@ -1090,7 +1090,7 @@ export class MtaSendService {
 
   /**
    * 与对端无关的本地传输服务准备（并行任务）：打开直读 fd → 生成预览 → 启动 Rust TLS 服务器取端口。
-   * 绑定 0.0.0.0（由系统分配端口），不依赖 P2P 接口先就绪即可起服；会话终止或失败时回收迟到资源并返回 -1。
+   * 绑定 0.0.0.0（由系统分配端口），不依赖 P2P 接口先就绪即可启动服务；会话终止或失败时回收迟到资源并返回 -1。
    */
   private async runServerPreparation(prep: MtaSendPreparation, session: MtaSendSession,
     effectiveFiles: Array<MtaSendFile>, textValue: string): Promise<number> {
@@ -1126,7 +1126,7 @@ export class MtaSendService {
     try {
       let port = await this.startServer(session, sendFiles, textValue);
       if (!this.sessionActive) {
-        // 会话在起服期间终结：回收迟到启动的服务器资源（避免残留无人回收的服务器与暂存文件）
+        // 会话在启动服务期间终结：回收迟到启动的服务器资源（避免残留无人回收的服务器与暂存文件）
         await this.stopInFlightServerResources();
         return -1;
       }
@@ -1165,7 +1165,7 @@ export class MtaSendService {
     for (let i = 0; i < files.length; i++) {
       let entry: NativeMtaFileEntry = {
         // 文件条目透传下载直读 fd（fdSend >= 0 时 Rust 直读源文件，path 仅作容错回退）；
-        // 文本条目 fd 缺省 -1，走 path 指向的落盘文本文件
+        // 文本条目 fd 缺省 -1，走 path 指向的已写入文本文件
         path: files[i].uri,
         entryName: files[i].entryName,
         lastModifiedMs: files[i].lastModified,
@@ -1186,7 +1186,7 @@ export class MtaSendService {
       senderId: session.senderIdHex,
       senderName: session.senderName,
       files: entries,
-      // 顶层 MIME 按三档口径聚合（单文件真实 / 同类大类 / 跨类 `*/*`）：
+      // 顶层 MIME 按三档分类规则聚合（单文件真实 / 同类大类 / 跨类 `*/*`）：
       // 对端以该字段判定预览能力，固定值会让其判定失真
       mimeType: aggregateMtaMimeType(sendMimeTypes)
     };
@@ -1203,7 +1203,7 @@ export class MtaSendService {
       config.senderBrandId = brandId;
       config.senderBrand = resolveMtaBrandName(brandId);
     }
-    // 超时兜底：服务器启动仅覆盖端口绑定与 TLS 初始化，正常为快操作；
+    // 超时保护：服务器启动仅覆盖端口绑定与 TLS 初始化，正常为快操作；
     // 超时后底层 promise 可能迟到 resolve/reject，挂空 catch 防 unhandled rejection，
     // 迟到成功的服务器由 failSend → releaseSendResources 统一回收
     // 移交点：config 移交即 fd 所有权移交——无论启动成败，全部 fd 均由 Rust 收尾。
@@ -1230,7 +1230,7 @@ export class MtaSendService {
    * 生成并挂载发送侧预览缩略图（可选能力：任何失败都按「不提供」降级，不中断发送）。
    *
    * 仅在**全部文件都是媒体**（图片/视频）时提供——混类型不提供预览，与参考实现一致；
-   * 取首个文件生成，等比缩放至目标框内（不放大）后以 JPEG 落盘，路径随配置移交 Rust，
+   * 取首个文件生成，等比缩放至目标框内（不放大）后以 JPEG 持久化，路径随配置移交 Rust，
    * 由 `removeThumbnailTempFile` 在资源释放时回收。
    */
   private async attachSendThumbnail(config: NativeMtaServerConfig, files: Array<MtaSendFile>,
@@ -1291,7 +1291,7 @@ export class MtaSendService {
     }
   }
 
-  /** 删除本次会话的预览缩略图暂存文件（幂等；Rust 起服时已读入内存，此后不再需要） */
+  /** 删除本次会话的预览缩略图暂存文件（幂等；Rust 启动服务时已读入内存，此后不再需要） */
   private removeThumbnailTempFile(): void {
     if (this.thumbnailTempPath.length === 0) {
       return;
@@ -1304,7 +1304,7 @@ export class MtaSendService {
     this.thumbnailTempPath = '';
   }
 
-  /** 文本发送：把文本内容写入落盘目录的文本文件，返回待暂存条目 */
+  /** 文本发送：把文本内容写入发送文本目录的文本文件，返回待暂存条目 */
   private writeSharedTextFile(taskId: string, text: string): MtaSendFile {
     // 文本即文件：写入应用私有持久目录下的发送文本目录（filesDir/text_send/），
     // 由「清空任务历史」统一清理；对端可见的条目名保持 MTA_SHARED_TEXT_FILE_NAME 不变（协议行为不变）
@@ -1324,7 +1324,7 @@ export class MtaSendService {
     return out;
   }
 
-  /** 发送文本的落盘目录：应用私有持久目录下的发送文本目录（写入与清空共用同一路径来源） */
+  /** 发送文本的写入目录：应用私有持久目录下的发送文本目录（写入与清空共用同一路径来源） */
   private textSendDir(): string {
     return sendTextDir();
   }
@@ -1338,7 +1338,7 @@ export class MtaSendService {
     info.id = session.senderIdHex;
     info.ssid = ssid;
     info.psk = psk;
-    // 兜底归一：本机 P2P 地址统一为小写后再写入 P2pInfo（正常路径已在读取处归一，
+    // 回退归一：本机 P2P 地址统一为小写后再写入 P2pInfo（正常路径已在读取处归一，
     // 此处防御后续来源变化）。接收端比对地址的大小写策略不同（中兴严格相等、小米不敏感），
     // 统一小写可同时满足两者。
     info.mac = normalizeMtaP2pMac(mac);
@@ -1503,7 +1503,7 @@ export class MtaSendService {
         this.setStage(MtaSenderStage.WAITING_WS);
         this.appendLog('WS', '对端已建立 WS 连接', LogLevels.DEBUG);
         this.linkTiming.mark('对端接入', Date.now());
-        // 建链阶段耗时口径：点击→对端接入（对端此时已取得凭据并建立传输通道）
+        // 建链阶段耗时统计规则：点击→对端接入（对端此时已取得凭据并建立传输通道）
         let wsClickBaseMs = this.userClickMs > 0 ? this.userClickMs : this.linkStartMs;
         this.appendLog('计时',
           `点击→对端接入耗时=${Date.now() - wsClickBaseMs}ms 发送建链阶段=[${this.linkTiming.summary()}]`,
@@ -1556,7 +1556,7 @@ export class MtaSendService {
         progress.sentBytes = event.sentBytes;
         progress.totalBytes = event.totalBytes;
         progress.percent = Math.max(0, Math.min(100, Math.floor(event.percent)));
-        // 网络字节口径：压缩生效时出网字节少于已读源字节，速率以此为准
+        // 网络字节统计规则：压缩生效时出网字节少于已读源字节，速率以此为准
         progress.networkBytes = event.networkBytes;
         this.state.progress = progress;
         // 每次进度到达即刷新看门狗：正常传输不会触发，只有真正停滞才判失败
@@ -1699,7 +1699,7 @@ export class MtaSendService {
       return;
     }
     this.resourcesReleased = true;
-    // 兜底结算在途地址短扫（幂等）：正常完成路径为空操作，异常/失败提前释放时清理并停止本次扫描
+    // 收尾结算在途地址短扫（幂等）：正常完成路径为空操作，异常/失败提前释放时清理并停止本次扫描
     this.ble.cancelFreshAddress();
     this.clearWaitingWsTimeout();
     this.clearPeerAcceptTimeout();
@@ -1711,7 +1711,7 @@ export class MtaSendService {
     // 尚未移交 Rust 的发送直读 fd 在此关闭；已移交的（pendingSendFileHandles 已清空）
     // 由 Rust 侧负责收尾，本处不会重复关闭
     this.closePendingSendFds();
-    // 预览缩略图暂存文件：Rust 起服时已读入内存，此后不再需要，随会话释放删除
+    // 预览缩略图暂存文件：Rust 启动服务时已读入内存，此后不再需要，随会话释放删除
     this.removeThumbnailTempFile();
     try {
       await nativeMtaStopServer();
@@ -1761,7 +1761,7 @@ export class MtaSendService {
     this.cancelledThisSession = true;
     this.setStage(MtaSenderStage.CANCEL_NOTIFYING);
     // 服务器运行中即对端仍可能接入（已写回 P2pInfo）：保留链路并等待对端被通知；
-    // 更早阶段（GATT/建组/起服前）对端尚未取得凭据、无法接入，按未通知直接收尾
+    // 更早阶段（GATT/建组/启动服务前）对端尚未取得凭据、无法接入，按未通知直接收尾
     let notified = false;
     if (this.state.serverRunning) {
       let registered = true;
@@ -1897,7 +1897,7 @@ export class MtaSendService {
     }
   }
 
-  // ── 等待对端开始接收窗口（对端拒绝但静默时兜底） ──
+  // ── 等待对端开始接收窗口（对端拒绝但静默时超时收尾） ──
 
   /**
    * 武装"等待对端开始接收"窗口：在已发出 sendRequest 且对端尚未开始下载时生效。
@@ -1928,13 +1928,13 @@ export class MtaSendService {
     }
   }
 
-  // ── 传输阶段看门狗（对端静默消失兜底） ──
+  // ── 传输阶段看门狗（对端静默消失超时） ──
 
   /**
    * 武装/重置传输阶段看门狗：进入传输后持续无进展超过阈值即判定对端静默中止。
    * 正常传输会持续上报进度（每次进度都会重置），故不会误伤慢速大文件；
-   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形兜底；Rust 侧为 180s 无进展超时
-   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短兜底。
+   * 仅作为下载连接断开（Rust 立即终止）之外的静默情形超时收尾；Rust 侧为 180s 无进展超时
+   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短超时。
    */
   private resetTransferStallWatchdog(): void {
     this.clearTransferStallWatchdog();
@@ -2186,7 +2186,7 @@ export class MtaSendService {
     this.stopRustLogPolling();
     this.stopGroupClientPolling();
     this.unsubscribeNativeEvents();
-    // 页面退出兜底：关闭尚未移交 Rust 的发送直读 fd（已移交的由 Rust 收尾）
+    // 页面退出收尾：关闭尚未移交 Rust 的发送直读 fd（已移交的由 Rust 收尾）
     this.closePendingSendFds();
     nativeMtaStopServer().catch((): void => {
     });

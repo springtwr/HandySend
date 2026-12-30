@@ -21,15 +21,15 @@ import { MoreSettingsSection } from '../views/settings/MoreSettingsSection';
 @ComponentV2
 export struct SettingsContent {
   @Local viewModel: SettingsViewModel = new SettingsViewModel();
-  // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
+  // 滚动控制器由应用外壳下传：应用外壳需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
-  // 滚动内容内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
+  // 滚动内容内层左右留白（vp）：应用外壳按内容限宽居中偏移 + 断点页边距下发，Scroll 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
-  // 壳层触发的服务器重启（待生效卡片）：用于设置页状态行同步显示重启动画
+  // 应用外壳触发的服务器重启（待生效卡片）：用于设置页状态行同步显示重启动画
   @Param externalRestarting: boolean = false
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
-  // 打开诊断日志页意图：本组件不持有导航栈，继续上抛由壳层执行
+  // 打开诊断日志页意图：本组件不持有导航栈，继续上抛由应用外壳执行
   @Event onOpenDiagnosticLogs: () => void = () => {
   }
 

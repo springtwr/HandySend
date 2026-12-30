@@ -21,7 +21,7 @@ import {
 @ComponentV2
 export struct WebAccessEntryCard {
   @Param url: string = ''
-  // 本次分享的访问码：仅用于裸地址手动输入，点击可复制
+  // 本次分享的访问码：仅用于无令牌地址手动输入，点击可复制
   @Param accessCode: string = ''
   // 二维码边长：随窗口断点放大，避免大屏上过小
   @Param qrSize: number = DesignTokens.size.qrCodeSize
@@ -60,7 +60,7 @@ export struct WebAccessEntryCard {
     };
   }
 
-  /** 手动访问用的裸地址：去掉二维码链接里的能力令牌参数。 */
+  /** 手动访问用的无令牌地址：去掉二维码链接里的能力令牌参数。 */
   private manualUrl(): string {
     let index: number = this.url.indexOf('?t=');
     return index >= 0 ? this.url.substring(0, index) : this.url;
@@ -273,7 +273,7 @@ export struct WebAccessEntryCard {
   qrGroup() {
     Column() {
       Column() {
-        // 二维码前景/背板固定黑白两态同值：不随深浅模式变化，避免深色主题 token 导致二维码发白不可扫
+        // 二维码前景/背板固定黑白两态同值（约束见 WebQrCodeCard 文件头），避免深色主题下二维码发白不可扫
         QRCode(this.url)
           .width(this.qrSize)
           .height(this.qrSize)

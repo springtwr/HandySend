@@ -238,7 +238,7 @@ struct LocalDeviceInfoRow {
   @Require @Param label: ResourceStr
   @Require @Param displayValue: string
 
-  /** 整行合并朗读：标签 + 当前值，与长值行保持同一套信息项播报口径。 */
+  /** 整行合并朗读：标签 + 当前值，与长值行保持同一套信息项播报规则。 */
   private infoAccessibilityText(): string {
     let value: string = this.displayValue.length > 0 ? this.displayValue :
       getStringSync(this.getUIContext(), $r('app.string.session_detail_placeholder'));

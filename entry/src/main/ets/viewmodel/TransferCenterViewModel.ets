@@ -64,7 +64,6 @@ export function sessionSourceKey(protocolKey: string): string {
   return idx > 0 ? protocolKey.substring(0, idx) : protocolKey;
 }
 
-/** 分组结果。 */
 export interface TransferCenterGroups {
   active: Array<TransferSession>
   pending: Array<TransferSession>
@@ -154,7 +153,7 @@ export const WEB_SOURCE_KEY: string = 'web';
  *
  * 浏览器上传产生的入站会话走局域网接收协议（协议键形如 localsend-receive），
  * 仅按协议键解析会得到 LocalSend；引入「对端设备类型」维度后，网页接收与网页发送
- * 口径一致，普通 LocalSend / 互传来源不受影响。
+ * 规则一致，普通 LocalSend / MTA 来源不受影响。
  */
 export function sourceLabelForSession(protocolKey: string, peerDeviceType: string): ResourceStr {
   if (peerDeviceType === WEB_SOURCE_KEY) {
@@ -179,7 +178,7 @@ function percentOfBytes(bytesSent: number, totalBytes: number): number {
 
 /**
  * 行模型文件数量文案（纯函数，无副作用）：只有文本消息会话使用本地化「文本」标签，
- * 普通文本类文件（如用户选择发送或接收的 .txt）仍按文件数量展示；实时行与历史行共用同一口径。
+ * 普通文本类文件（如用户选择发送或接收的 .txt）仍按文件数量展示；实时行与历史行共用同一规则。
  */
 function fileCountTextOf(fileCount: number, isTextMessage: boolean): ResourceStr {
   if (isTextMessage) {
@@ -219,7 +218,7 @@ export function composeSessionRowAccessibilityText(parts: SessionRowAccessibilit
  * 统一会话行：注册表内可见会话（进行中/待确认/终态窗口）与持久化历史条目同构。
  * 稳定展示值（时间戳/方向/来源/昵称/排序键）在构建时预计算；
  * 实时会话行持有统一会话对象引用，状态/进度/阶段文案直接读其 @Trace 字段，
- * 与详情页同源同口径（不再缓存易变快照，从根本上消除「条目传输中而详情已完成」的分叉）。
+ * 与详情页同源同规则，不缓存易变快照，消除「条目传输中而详情已完成」的分叉。
  * 历史条目行无实时对象，保留终态快照用于状态徽标。
  */
 export interface SessionRowModel {
@@ -234,7 +233,7 @@ export interface SessionRowModel {
   // 传输方向（inbound=接收 / outbound=发送），供条目方向图标判定
   dataFlow: SessionDataFlow
   sourceLabel: ResourceStr
-  // 文件数量文案（复用统一资源口径）
+  // 文件数量文案（复用统一资源规则）
   fileCountText: ResourceStr
   // 排序用时间戳（创建时间，缺失回退完成时间）
   timestamp: number
@@ -262,7 +261,7 @@ export function liveSessionRow(session: TransferSession): SessionRowModel {
   if (isText && descriptor !== undefined && descriptor.textPreview !== undefined) {
     preview = descriptor.textPreview;
   }
-  // 文件数量文案：文本消息用「文本」标签；普通文本类文件仍按文件数量展示（与历史行同口径）。
+  // 文件数量文案：文本消息用「文本」标签；普通文本类文件仍按文件数量展示（与历史行同规则）。
   // 逐文件清单不可用时取协议声明值（如 MTA 接收下载前只有占位条目），不按占位条目数展示
   let isTextMessage: boolean = session.textMessage || isText;
   return {
@@ -286,7 +285,7 @@ export function liveSessionRow(session: TransferSession): SessionRowModel {
 /** 由持久化历史条目构建行模型（无实时对象，保留终态快照）。 */
 export function historyEntryRow(entry: SessionHistoryEntry): SessionRowModel {
   let ts: number = sessionTimestamp(entry.startedAt, entry.finishedAt);
-  // 文件数量文案与实时行同口径：历史条目的文本消息标记决定是否使用「文本」标签
+  // 文件数量文案与实时行同规则：历史条目的文本消息标记决定是否使用「文本」标签
   return {
     key: entry.sessionId,
     sessionId: entry.sessionId,
@@ -360,7 +359,7 @@ export interface CurrentFileInfo {
 
 /**
  * 放大卡片当前文件信息（纯函数，覆盖进行中与待确认两类放大卡片）：
- * 文件选取顺序为「首个传输中文件 → 首个等待中文件 → 末尾文件（文件均已结束但会话尚未收口）」；
+ * 文件选取顺序为「首个传输中文件 → 首个等待中文件 → 末尾文件（文件均已结束但会话尚未收尾）」；
  * 真实待确认（stage=awaitingConfirmation）尚未开始传输时自然落到首个文件；
  * 右侧计数只统计已完成文件数（与当前文件选取无关，不随传输切换跳动）；
  * 文本消息会话由当前文件行的文本分支展示，不在此返回；终态行与无文件清单的会话不返回。
@@ -454,7 +453,7 @@ export function rowTotalBytes(row: SessionRowModel): number {
 
 /**
  * 行总大小文案（纯函数）：文本消息会话不展示大小，未知（<=0）返回空串；
- * 其余按 formatSizeDetailed 统一口径格式化（1000 进制，B/KB/MB/GB）。
+ * 其余按 formatSizeDetailed 统一规则格式化（1000 进制，B/KB/MB/GB）。
  */
 export function rowTotalSizeText(row: SessionRowModel): string {
   if (row.textMessage) {
@@ -470,7 +469,7 @@ export function rowAwaitingConfirm(row: SessionRowModel): boolean {
 }
 
 /**
- * 行动作可用性：与详情页共用统一动作规则（单一事实源）。
+ * 行动作可用性：与详情页共用统一动作规则；该规则以单一事实源（SSOT，Single Source of Truth）为准。
  * 历史行无实时会话，恒不可用；文本会话仅影响按钮标签，不影响可用性判定。
  */
 export function rowActions(row: SessionRowModel): SessionActionAvailability {
@@ -495,7 +494,7 @@ export function rowNeedsLargeHint(row: SessionRowModel): boolean {
 
 /**
  * 行是否可勾选删除（纯函数，无副作用）。
- * 可勾选范围与「清空任务历史」的清空口径同源：持久化历史行（终态）与已终态可见会话行可勾选，
+ * 可勾选范围与「清空任务历史」的清空规则同源：持久化历史行（终态）与已终态可见会话行可勾选，
  * 进行中与待确认会话不可勾选——这两类会话尚在运行，「删除」对其无意义（对应动作是取消 / 拒绝）。
  * 入参为可选：行缺失（如虚拟滚动期间行数据不可得）时按不可勾选处理。
  */
@@ -525,7 +524,7 @@ export function rowHasByteProgress(row: SessionRowModel): boolean {
   return row.session.totalBytes > 0 && row.session.bytesSent > 0;
 }
 
-/** 行整体进度百分比（实时行按会话对象实时计算，历史行恒为 0）；准备态取准备进度口径。 */
+/** 行整体进度百分比（实时行按会话对象实时计算，历史行恒为 0）；准备态取准备进度规则。 */
 export function rowPercent(row: SessionRowModel): number {
   if (row.session === undefined) {
     return 0;
@@ -562,9 +561,9 @@ export function mergeSessionRows(live: Array<SessionRowModel>,
 }
 
 /**
- * 按会话标识兜底去重（纯函数，无副作用）：同一会话标识只保留首次出现者。
+ * 按会话标识二次去重（纯函数，无副作用）：同一会话标识只保留首次出现者。
  * 输入为「合并去重」后的行序列（实时条目在前），保留首现即保留实时条目，
- * 与合并阶段同口径维持「实时条目优先」；作为行序列构建期的第二道防重复保障，
+ * 与合并阶段同规则维持「实时条目优先」；作为行序列构建期的第二道防重复保障，
  * 从结构上保证「同一会话最多一行」。
  */
 export function dedupeSessionRows(rows: Array<SessionRowModel>): Array<SessionRowModel> {
@@ -638,7 +637,7 @@ export function validateSessionRows(rows: Array<SessionRowModel>,
 }
 
 // 扁平列表行类别：会话条目行与空态行由单一 Repeat 承载
-// （列表标题与入口已迁入外层标题栏，行序列不再包含标题行）
+// （列表标题与入口由外层标题栏承载，行序列不包含标题行）
 export const ROW_SESSION: string = 'session';
 
 export const ROW_EMPTY: string = 'empty';
@@ -653,7 +652,7 @@ export interface CenterRow {
 /**
  * 行序列描述（纯函数，无副作用）：输出「行数 + 每行摘要」字符串，
  * 每行含 索引 / 会话标识 / 时间文案 / 阶段 / 来源标记（实时或历史）。
- * 条目身份即会话标识（二者同值），故不再重复输出「键」字段。
+ * 条目身份即会话标识（二者同值），不重复输出「键」字段。
  * 把数据变更后实际构建出的行序列固化为可检索证据：若摘要各行互不相同而界面仍相同，
  * 即为渲染侧错位；若摘要本身相同，则问题回到数据侧。
  * 本函数输出完整序列，仅供异常信号触发时使用。
@@ -849,7 +848,7 @@ export class TransferCenterViewModel {
       this.cachedHistoryIds = historyIds;
       this.lastHistoryRevision = revision;
     }
-    // 行序列构建流水线（固定顺序）：合并去重 → 兜底去重 → 确定性排序 → 可进入性校验 → 组装。
+    // 行序列构建流水线（固定顺序）：合并去重 → 二次去重 → 确定性排序 → 可进入性校验 → 组装。
     // 去重与排序先于校验，使「同一会话最多一行」与「不可解析条目零展示」两条不变式同时成立。
     let merged: Array<SessionRowModel> = mergeSessionRows(liveRows, historyRows);
     let deduped: Array<SessionRowModel> = dedupeSessionRows(merged);
@@ -873,7 +872,7 @@ export class TransferCenterViewModel {
       this.lastRowDump = rowDump;
       logger.debug(rowDump);
     }
-    // 置灰口径与清除动作同源：可清除计数为零 ⇔ 入口置灰
+    // 置灰规则与清除动作同源：可清除计数为零 ⇔ 入口置灰
     this.clearableCount = getClearableCount();
     this.pruneSelection();
   }
@@ -952,7 +951,7 @@ export class TransferCenterViewModel {
   }
 
   /**
-   * 行剩余时间文案（mm:ss；空串表示不展示）：与实时速度同口径，速度不可用时同样不展示。
+   * 行剩余时间文案（mm:ss；空串表示不展示）：与实时速度同规则，速度不可用时同样不展示。
    * 读取 liveClockMs 以随走时定时器刷新。
    */
   liveEtaText(row: SessionRowModel): string {
@@ -1024,7 +1023,7 @@ export class TransferCenterViewModel {
       this.selectedIds = kept;
     }
     // 列表中不再有会话行时退出多选：此时只剩空态行，无任何条目可操作。
-    // 注意不能以 rows.length 判定——空态本身也占一行（见 composeRows）。
+    // 不变式：不能以 rows.length 判定——空态本身也占一行（见 composeRows）。
     // 仅剩进行中 / 待确认会话时保留多选：行仍在，只是全部不可勾选，
     // 用户可借此进入多选后勾选后续转为可删的会话。
     if (!this.hasSessionRow()) {
@@ -1149,8 +1148,8 @@ export class TransferCenterViewModel {
 
   /**
    * 清空任务历史：清空持久化历史 + 移除已终态可见会话条目；不触碰进行中与待确认会话。
-   * 清空同时删除这些记录对应的应用自建文件（发送文本落盘副本），使其不残留为孤儿；
-   * 用户 picker 选中的原始文件与接收落盘文件均不在此列（后者删除权归文件接收历史页）。
+   * 清空同时删除这些记录对应的应用自建文件（发送文本写入副本），使其不残留为孤儿；
+   * 用户 picker 选中的原始文件与接收写入文件均不在此列（后者删除权归文件接收历史页）。
    * 清空动作自身会发布变更总线通知，列表与标题栏入口的置灰状态随通知自动重算。
    */
   clearHistory(): void {
@@ -1159,7 +1158,7 @@ export class TransferCenterViewModel {
 
   /**
    * 删除已勾选的任务记录（批量），完成后退出多选模式。
-   * 与「清空任务历史」同一语义口径：移除持久化历史条目 + 移除已终态可见会话条目，
+   * 与「清空任务历史」同一语义规则：移除持久化历史条目 + 移除已终态可见会话条目，
    * 并删除这些记录对应的应用自建文件；进行中与待确认会话既不可勾选、
    * 也在领域动作层被跳过，故不受影响。
    * 列表与标题栏入口的置灰状态随变更通知自动重算。

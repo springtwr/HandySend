@@ -216,7 +216,7 @@ export function getServerFingerprint(): string {
 // Rust 服务器 save_dir（{filesDir}/HandySend/，持久目录）：
 // Rust 层用于 TLS 身份持久化（identity.pem，见 handysend_core/rust/bridge/identity.rs），
 // 接收文件不落此处（普通文件按预注册目标提交到用户设置的接收目录，文本消息落 filesDir/text_recv/）。
-// 带 context 的纯路径函数与运行期读取共用同一口径，供冷启动清理等显式传参调用方复用（不依赖 AppCore 当前 context）。
+// 带 context 的纯路径函数与运行期读取共用同一规则，供冷启动清理等显式传参调用方复用（不依赖 AppCore 当前 context）。
 function receiveSaveDirOf(context: common.Context): string {
   return context.filesDir + '/HandySend/';
 }
@@ -249,8 +249,8 @@ export function getReceiveCacheDir(): string {
 // 显式传入 context；Ability 重建不重复执行）：
 // 1. {cacheDir}/receive/：接收临时/回退目录，首次冷启动无进行中会话，全量删除安全；
 // 2. {filesDir}/HandySend/：当前用于 TLS 身份持久化（identity.pem/identity.key），
-//    同时清理旧版本遗留的接收临时残留；身份文件必须保留，两者缺一即失效，
-//    见 handysend_core/rust/bridge/identity.rs。
+// 同时清理历史版本遗留的接收临时残留；身份文件必须保留，两者缺一即失效，
+// 见 handysend_core/rust/bridge/identity.rs。
 export function cleanupReceiveCacheDirWithContext(context: common.UIAbilityContext): void {
   let cacheDir: string = receiveCacheDirOf(context);
   try {
@@ -621,7 +621,7 @@ export async function stopLocalServer(): Promise<void> {
   try {
     await nativeStopServer();
   } catch (e) {
-    // 停止失败仍继续清理本地状态（保持两侧一致性由下次启动收口），
+    // 停止失败仍继续清理本地状态（保持两侧一致性由下次启动收尾），
     // 但必须留痕：Rust 侧服务器可能仍在运行占用端口，否则无从排查
     logger.warn('停止原生服务器失败：' + String(e));
   }

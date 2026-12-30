@@ -14,8 +14,6 @@ use localsend::model::discovery::ProtocolType;
 use crate::bridge::event::SessionEndReason;
 use crate::bridge::identity::device_type_to_string;
 
-// ── 桥接层 DTO ────────────────────────────────────────────────────────
-
 /// 文件元数据 DTO。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -67,8 +65,6 @@ pub struct SenderInfoDto {
     pub protocol: String,
 }
 
-// ── 基础字符串转换 ────────────────────────────────────────────────────
-
 /// ProtocolType → 协议字符串（"http" / "https"）。
 pub fn protocol_to_string(p: &ProtocolType) -> &'static str {
     match p {
@@ -76,8 +72,6 @@ pub fn protocol_to_string(p: &ProtocolType) -> &'static str {
         ProtocolType::Https => "https",
     }
 }
-
-// ── 上游 → DTO 转换 ───────────────────────────────────────────────────
 
 /// StatefulDevice → DeviceDto（含全部 HTTP 通道）。
 pub fn device_to_dto(d: &StatefulDevice) -> DeviceDto {
@@ -149,8 +143,6 @@ pub fn session_end_reason_from_upstream(r: SessionEndReasonV2) -> SessionEndReas
         SessionEndReasonV2::Cancelled => SessionEndReason::Cancelled,
     }
 }
-
-// ── 单元测试 ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {

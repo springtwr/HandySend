@@ -32,12 +32,12 @@ use crate::bridge::throttle::ProgressThrottle;
 
 /// 下载响应体分块通道容量（块）；满时暂停读取响应体形成背压
 const BODY_CHANNEL_CAPACITY: usize = 8;
-/// 落盘写缓冲大小（1 MiB）：目标目录常位于共享存储（FUSE），大缓冲减少小写放大
+/// 写盘缓冲：目标目录常位于共享存储（FUSE），大缓冲减少小写放大
 const WRITE_BUFFER_SIZE: usize = 1024 * 1024;
-/// 网络数据块合并阈值（256 KiB）：小块累积到阈值再整体交付解析线程，
-/// 减少逐小块拷贝与线程交接；取值为写盘缓冲的约数以保持数据粒度一致
+/// 网络数据块合并阈值：小块累积到阈值再整体交付解析线程，
+/// 减少逐小块拷贝与线程交接；与写盘缓冲同量级以保持数据粒度一致
 const BODY_MERGE_THRESHOLD: usize = 256 * 1024;
-/// 接收诊断日志最小输出间隔（约 10 s）：逐秒速率对排障价值低，终态另有汇总
+/// 接收诊断日志最小输出间隔：逐秒速率对排障价值低，终态另有汇总
 const DIAG_LOG_INTERVAL: Duration = Duration::from_secs(10);
 /// 字节速率换算用的每 MiB
 const BYTES_PER_MIB: f64 = 1024.0 * 1024.0;
@@ -48,7 +48,7 @@ pub const DEFAULT_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// 缺省等待响应头超时（连接建立后至收到响应头/首字节；与连接/停滞同量级）
 pub const DEFAULT_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// 落盘条目元数据（返回给 ArkTS 用于接收历史、相册与展示）。
+/// 已提交条目元数据（返回给 ArkTS 用于接收历史、相册与展示）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceivedEntry {
@@ -58,7 +58,7 @@ pub struct ReceivedEntry {
     pub size: u64,
     /// 条目修改时间（Unix 毫秒；不可用时为 0）
     pub modified_unix_ms: i64,
-    /// 落盘后的完整路径（可能因重名带 `(n)` 后缀）
+    /// 写入最终路径后的完整路径（可能因重名带 `(n)` 后缀）
     pub saved_path: String,
 }
 
@@ -106,10 +106,10 @@ impl Default for ReceiveTimeouts {
 }
 
 /// 从已就绪的 ZIP 读取器把条目写入目标目录下的应用临时区，提交后原子改名，
-/// 返回落盘元数据。
+/// 返回已提交条目元数据。
 ///
 /// 失败（含取消、超限、损坏）时只删除未提交临时文件；已完成条目保留为部分
-/// 交付物，不删除最终路径。与网络层解耦，便于对解析/落盘/清理做单元测试。
+/// 交付物，不删除最终路径。与网络层解耦，便于对解析/提交/清理做单元测试。
 /// `progress` 累计解压产出字节，`written` 累计实际写盘字节（均供接收诊断）。
 pub fn extract_zip_to_dir<R: Read>(
     reader: R,
@@ -163,7 +163,7 @@ pub fn extract_zip_to_dir_with<R: Read, F: FnMut(&ReceivedEntry)>(
 
 /// Rust 主导的接收下载：请求 `/download`、流式解压并写入 `target_dir`。
 ///
-/// 成功返回落盘元数据；失败（响应码异常、停滞、取消、解压/写盘失败）返回
+/// 成功返回已提交条目元数据；失败（响应码异常、停滞、取消、解压/写盘失败）返回
 /// 可读错误，未提交临时文件已清理，已提交条目保留在 `target_dir` 并随
 /// `PartialExtractError`（及 [`receive_download_result`] 的 `entries`）返回。
 #[allow(clippy::too_many_arguments)]
@@ -245,7 +245,7 @@ pub async fn receive_download(
     });
     let parse_dir = target.clone();
     let entry_tx_parse = entry_tx.clone();
-    // 解析/写盘为阻塞操作，走 spawn_blocking；输入数据经通道按到达顺序喂入
+    // 解析/写盘为阻塞操作，走 spawn_blocking；输入数据经通道按到达顺序送入
     let parse_task = tokio::task::spawn_blocking(move || {
         let reader = ChannelReader::new(rx);
         let mut on_committed = move |entry: &ReceivedEntry| {
@@ -269,7 +269,7 @@ pub async fn receive_download(
     let mut diag = ReceiveDiagnostics::new(task_id);
     let mut network_bytes: u64 = 0;
     let mut failure: Option<String> = None;
-    // 网络字节是否已全部读入（响应体正常结束）；true 时仍在解压/落盘
+    // 网络字节是否已全部读入（响应体正常结束）；true 时仍在解压/提交
     let mut network_finished = false;
 
     loop {
@@ -325,7 +325,7 @@ pub async fn receive_download(
         }
     }
 
-    // 网络数据已全部读入、解析任务仍在解压/落盘：上报一次终值并把网络收完标记送达
+    // 网络数据已全部读入、解析任务仍在解压/提交：上报一次终值并把网络收完标记送达
     // 展示层（阶段文案切换为「解压/保存中」，此后不再以网络速率呈现）。
     if network_finished {
         report_receive_progress(
@@ -368,7 +368,7 @@ pub async fn receive_download(
 
     match parsed {
         // 解析任务成功即代表全部条目已处理（结束于中央目录/EOCD）；
-        // 此刻即使出现晚到的中断信号，落盘结果也完整，按成功返回
+        // 此刻即使出现晚到的中断信号，提交结果也完整，按成功返回
         Ok(entries) => {
             let received = progress.load(Ordering::Relaxed);
             report_receive_progress(
@@ -452,7 +452,7 @@ pub async fn receive_download_result(
 ///
 /// `percent_override` 为 `Some` 时使用给定百分比（完成态无条件 100%）。
 /// `network_bytes` 为网络读入字节累计（网络口径，供展示层计算速率）；
-/// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/落盘）。
+/// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/提交）。
 async fn report_receive_progress(
     event_tx: &Option<tokio::sync::mpsc::Sender<BridgeEvent>>,
     received_bytes: u64,
@@ -498,7 +498,7 @@ fn build_client(connect_timeout: Duration) -> anyhow::Result<reqwest::Client> {
 
 /// 拉取发送端提供的缩略图：`GET /thumbnail?taskId=<任务 ID>`，与下载走同一 TLS 通道
 /// （自签名证书跳过校验）。响应为 `application/octet-stream`（不携带格式），故按魔数识别
-/// 图片格式并以对应扩展名写入 `target_dir`，成功时返回落盘路径。
+/// 图片格式并以对应扩展名写入 `target_dir`，成功时返回最终路径。
 ///
 /// 仅用于接收确认阶段的预览：任何失败都返回错误文本，由调用方按「无预览」处理，
 /// 不阻断接收主流程。
@@ -604,7 +604,7 @@ struct FileEntryHandler<'a, F: FnMut(&ReceivedEntry)> {
     dir: PathBuf,
     /// 本次未提交的临时文件（失败/取消时删除；已提交条目保留）
     created: Vec<PathBuf>,
-    /// 已落盘条目元数据
+    /// 已提交条目元数据
     entries: Vec<ReceivedEntry>,
     /// 条目处理复用的写盘缓冲（大缓冲避免共享存储下的小写放大）
     buffer: Vec<u8>,
@@ -1161,7 +1161,7 @@ mod tests {
         assert_eq!(fs::read(out.join("second.txt")).unwrap(), small);
         assert_eq!(fs::read(out.join("third.bin")).unwrap(), b"tail");
         assert_eq!(entries[0].size, big.len() as u64);
-        // 写盘计数与实际落盘字节一致
+        // 写盘计数与实际写入字节一致
         assert_eq!(
             written.load(Ordering::Relaxed),
             (big.len() + small.len() + 4) as u64

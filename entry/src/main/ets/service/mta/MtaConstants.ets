@@ -1,9 +1,7 @@
 /**
  * MtaConstants.ets — MTA 协议常量
  *
- * 集中定义 MTA 协议涉及的全部常量：BLE 广播/GATT UUID、WebSocket 与下载路径、
- * 协议版本、WiFi Direct 默认网关、AES 参数、超时与安全上限。
- * 数值逐字节对齐 docs/mta 逆向结论，禁止在此之外散落魔法值。
+ * 集中定义 MTA 协议常量，数值对齐 docs/mta 逆向结论，禁止在此之外散落魔法值。
  */
 
 export class MtaConstants {
@@ -15,17 +13,12 @@ export class MtaConstants {
   static readonly ADV_DATA_UUID: string = '000001ff-0000-1000-8000-00805f9b34fb';
   /** 扫描响应 serviceData UUID（27 字节：设备 ID 尾段 + 设备名 + 0x01） */
   static readonly SCAN_RSP_UUID: string = '0000ffff-0000-1000-8000-00805f9b34fb';
-  /** 主广播 serviceData 长度（字节） */
   static readonly ADV_DATA_LENGTH: number = 6;
-  /** 扫描响应 serviceData 长度（字节） */
   static readonly SCAN_RSP_LENGTH: number = 27;
-  /** 扫描响应中设备 ID 尾段起始偏移（[0..10) 承载设备 ID 第 6..16 字节，对齐厂商扫描端合并记录偏移 35..45 的读取口径） */
+  /** 扫描响应中设备 ID 尾段起始偏移（[0..10) 承载设备 ID 第 6..16 字节，对齐厂商扫描端合并记录偏移 35..45 的读取规则） */
   static readonly SCAN_RSP_ID_TAIL_OFFSET: number = 0;
-  /** 扫描响应中设备 ID 尾段长度（字节） */
   static readonly SCAN_RSP_ID_TAIL_LENGTH: number = 10;
-  /** 扫描响应中设备名字段起始偏移 */
   static readonly SCAN_RSP_NAME_OFFSET: number = 10;
-  /** 扫描响应中设备名字段长度（字节） */
   static readonly SCAN_RSP_NAME_LENGTH: number = 16;
   /** 发送者/设备 ID 长度（字节）：16 字节，对齐厂商逆向规格（主广播前 6 字节 + 扫描响应尾段 10 字节拼接还原） */
   static readonly SENDER_ID_LENGTH: number = 16;
@@ -39,7 +32,6 @@ export class MtaConstants {
   static readonly SCAN_RSP_TAIL_FLAG: number = 0x01;
   // ── GATT 凭据通道 ──
 
-  /** GATT 服务 UUID */
   static readonly GATT_SERVICE_UUID: string = '00009955-0000-1000-8000-00805f9b34fb';
   /** CHAR_STATUS 特征 UUID（读 → DeviceInfo JSON） */
   static readonly CHAR_STATUS_UUID: string = '00009954-0000-1000-8000-00805f9b34fb';
@@ -47,10 +39,10 @@ export class MtaConstants {
   static readonly CHAR_P2P_UUID: string = '00009953-0000-1000-8000-00805f9b34fb';
   /** prepared write 会话缓冲上限（字节） */
   static readonly MAX_WRITE_BUFFER: number = 4096;
-  /** DeviceInfo 兜底蓝牙 MAC（三方应用无法获取可靠真实蓝牙 MAC） */
+  /** DeviceInfo 回退蓝牙 MAC（三方应用无法获取可靠真实蓝牙 MAC） */
   static readonly FALLBACK_MAC: string = '02:00:00:00:00:00';
   /**
-   * 发送伴随外设 DeviceInfo 的公钥兜底占位（合法的 P-256 SPKI DER Base64，可被对端解析导入）。
+   * 发送伴随外设 DeviceInfo 的公钥回退占位（合法的 P-256 SPKI DER Base64，可被对端解析导入）。
    * 正常路径始终使用发送会话公钥（与 P2pInfo.key 同源）；仅当公钥意外缺失时以此占位，
    * 保证外设对外设备信息为合法可解析内容（本外设仅记录对端行为，不参与任何凭据解密）。
    */
@@ -79,11 +71,9 @@ export class MtaConstants {
   static readonly P2P_PROTOCOL_MIOV_HTTP: number = 2;
   // ── 加解密 ──
 
-  /** ECDH 曲线算法名 */
   static readonly ECC_ALGORITHM: string = 'ECC256';
   /** AES 算法名（AES-256-CTR，无填充） */
   static readonly AES_ALGORITHM: string = 'AES256|CTR|NoPadding';
-  /** AES 对称密钥生成器算法名 */
   static readonly AES_SYM_ALGORITHM: string = 'AES256';
   /** AES 固定 IV 文本（16 字节 ASCII，非 8 字节） */
   static readonly AES_IV_TEXT: string = '0102030405060708';
@@ -91,15 +81,13 @@ export class MtaConstants {
   static readonly SHARED_KEY_LENGTH: number = 32;
   // ── 网络端点 ──
 
-  /** WebSocket 路径 */
   static readonly WS_PATH: string = '/websocket';
-  /** WiFi Direct 默认 GO 网关地址（获取失败时兜底） */
+  /** WiFi Direct 默认 GO 网关地址（获取失败时回退） */
   static readonly DEFAULT_GO_IP: string = '192.168.49.1';
-  /** P2pInfo 未提供端口时的兜底端口 */
+  /** P2pInfo 未提供端口时的回退端口 */
   static readonly DEFAULT_TRANSFER_PORT: number = 43210;
   // ── WS 应用层协议 ──
 
-  /** 协议版本 */
   static readonly PROTOCOL_VERSION: number = 1;
   /** catShareText 随 sendRequest 走 WS 单帧传输的字节上限（超大文本仍可经 ZIP 文件条目完整发送） */
   static readonly MAX_SHARE_TEXT_BYTES: number = 256 * 1024;
@@ -108,25 +96,20 @@ export class MtaConstants {
   /** 接收端主动消息 ID 起始值（MTA 协议 status 消息固定 99） */
   static readonly STATUS_MESSAGE_ID: number = 99;
   /**
-   * 接收端 status 回执帧号：对齐可用的第三方实现（捷传）取 100。
-   * 注意与 vivo 口径（99）不同；小米端实测接受 100 并判成功。
+   * 接收端 status 回执帧号：与第三方实现（捷传）对齐（详见 docs/mta），
+   * 不与其他厂商帧号混用。
    */
   static readonly STATUS_MESSAGE_ID_RECEIVER: number = 100;
-  /** status 成功类型 */
   static readonly STATUS_TYPE_OK: number = 1;
-  /** status 拒绝类型 */
   static readonly STATUS_TYPE_REFUSE: number = 3;
-  /** status 成功原因文本 */
   static readonly STATUS_REASON_OK: string = 'ok';
-  /** status 拒绝原因文本 */
   static readonly STATUS_REASON_REFUSE: string = 'user refuse';
-  /** 回送成功状态后等待发送方收尾的时间（毫秒，对端 MTA 设备收到后约 1s 删组停服） */
+  /** 回送成功状态后等待发送方收尾的时间（毫秒，对端 MTA 设备收到后约 1s 删组并停止服务） */
   static readonly STATUS_SETTLE_DELAY_MS: number = 1500;
   // ── 超时与安全上限 ──
 
-  /** P2P 连接等待超时（毫秒） */
   static readonly P2P_CONNECT_TIMEOUT_MS: number = 15000;
-  /** P2P 连接确认轮询间隔（毫秒，p2pConnectionChange 事件未达时兜底查询 P2P 链路状态） */
+  /** P2P 连接确认轮询间隔（毫秒，p2pConnectionChange 事件未达时回退查询 P2P 链路状态） */
   static readonly P2P_POLL_INTERVAL_MS: number = 200;
   /** WS 单次连接尝试超时上限（毫秒，早期探测超时由此封顶） */
   static readonly WS_CONNECT_TIMEOUT_MS: number = 3000;
@@ -134,11 +117,10 @@ export class MtaConstants {
   static readonly WS_PROBE_TIMEOUT_MS: number = 1000;
   /** 每次尝试的超时递增步长（毫秒，封顶 WS_CONNECT_TIMEOUT_MS，容忍较慢握手） */
   static readonly WS_PROBE_TIMEOUT_STEP_MS: number = 500;
-  /** WS 连接失败后的重试间隔（毫秒） */
   static readonly WS_RETRY_DELAY_MS: number = 200;
   /** WS 连接总窗口（毫秒）：窗口内持续重试，超时才判定失败（取代固定等待与固定尝试次数） */
   static readonly WS_CONNECT_DEADLINE_MS: number = 20000;
-  /** 版本协商完成后等待接收请求的超时（毫秒，对端静默失联时避免无限期卡死） */
+  /** 版本协商完成后等待接收请求的超时（毫秒，对端静默失联时避免无限期阻塞） */
   static readonly REQUEST_WAIT_TIMEOUT_MS: number = 30000;
   /**
    * 接收端等待用户确认接收的超时（毫秒）：须短于发送端 PEER_ACCEPT_TIMEOUT_MS（35000），
@@ -155,7 +137,7 @@ export class MtaConstants {
   static readonly MAX_THUMBNAIL_BYTES: number = 1024 * 1024;
   /** 接收端进入待确认界面前预取缩略图的等待预算（毫秒）：超时即放行，避免拖延待确认详情页展示 */
   static readonly THUMBNAIL_PREFETCH_BUDGET_MS: number = 600;
-  /** 接收解压后允许的总大小上限（字节，防 zip bomb；作为参数传入 Rust；对端官方口径无大小限制，本上限仅作炸弹防线，落地前另有存储预留检查） */
+  /** 接收解压后允许的总大小上限（字节，防 zip bomb；作为参数传入 Rust；对端官方无大小限制，本上限仅作炸弹防线，写入前另有存储预留检查） */
   static readonly MAX_UNZIP_TOTAL_BYTES: number = 1024 * 1024 * 1024 * 1024;
   /** 接收单条目解压后允许的大小上限（字节，防 zip bomb；作为参数传入 Rust；同上，仅作炸弹防线） */
   static readonly MAX_UNZIP_ENTRY_BYTES: number = 256 * 1024 * 1024 * 1024;
@@ -165,9 +147,9 @@ export class MtaConstants {
   static readonly UNZIP_TOLERANCE_MIN_BYTES: number = 1024 * 1024;
   /** 解压总量容差比例：允许声明值 1% 的额外偏差 */
   static readonly UNZIP_TOLERANCE_RATIO: number = 0.01;
-  /** 对端声明总大小缺失/非正时的解压总量兜底上限（字节） */
+  /** 对端声明总大小缺失/非正时的解压总量回退上限（字节） */
   static readonly UNZIP_FALLBACK_TOTAL_BYTES: number = 1024 * 1024 * 1024;
-  /** 落盘前要求的额外可用空间（字节，覆盖解压与元数据开销） */
+  /** 写入磁盘前要求的额外可用空间（字节，覆盖解压与元数据开销） */
   static readonly STORAGE_RESERVE_BYTES: number = 256 * 1024 * 1024;
   // ── 发送端：GATT Client ──
 
@@ -209,13 +191,13 @@ export class MtaConstants {
   /** 发送端 5GHz 候选就绪探测上限（毫秒，超时即快速回退 2.4GHz，避免固定长等待） */
   static readonly GROUP_READY_TIMEOUT_5GHZ_MS: number = 3000;
   /**
-   * 发送端建组就绪的事件兜底轮询步长（毫秒）：以 P2P 连接/群组事件为主判据，
-   * 事件缺失时仅以此短步长兜底，避免固定长步长给每次建组引入额外等待。
+   * 发送端建组就绪的回退轮询步长（毫秒）：以 P2P 连接/群组事件为主判据，
+   * 事件缺失时仅以该短步长轮询复查，避免固定长步长给每次建组引入额外等待。
    */
   static readonly GROUP_READY_FALLBACK_POLL_MS: number = 100;
   /**
    * 发送端建组前等待上一会话残留群组消失的有界超时（毫秒）：确认旧组已拆除，
-   * 避免平台因旧组仍在而忽略本次建组；超时未消失不阻断建组，改由建组身份校验兜底。
+   * 避免平台因旧组仍在而忽略本次建组；超时未消失不阻断建组，改由建组身份校验保障。
    */
   static readonly GROUP_RESIDUAL_CLEAR_TIMEOUT_MS: number = 3000;
   /**
@@ -247,15 +229,15 @@ export class MtaConstants {
 
   /** 发送端默认端口（0 = 由系统随机分配） */
   static readonly DEFAULT_SEND_PORT: number = 0;
-  /** bindIp 绑定失败时的兜底绑定地址 */
+  /** bindIp 绑定失败时的回退绑定地址 */
   static readonly DEFAULT_BIND_IP: string = '0.0.0.0';
   /** 启动 Rust 服务器等待超时（毫秒，仅覆盖端口绑定与 TLS 初始化；ZIP 由响应体流式生成） */
   static readonly SERVER_START_TIMEOUT_MS: number = 10000;
   /** P2pInfo 写回后等待对端 WS 连接的超时（毫秒，覆盖对端解密凭据、p2pConnect 入组与 WS 握手重试链路的最大时长） */
   static readonly WAITING_WS_TIMEOUT_MS: number = 60000;
   /**
-   * 传输阶段无进展看门狗阈值（毫秒，对端静默消失时兜底终止）；Rust 侧状态等待为 180s 无进展超时
-   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短兜底。
+   * 传输阶段无进展看门狗阈值（毫秒，对端静默消失时终止会话）；Rust 侧状态等待为 180s 无进展超时
+   * （持续有源读取/出网字节进展会续期），本看门狗仅作更短超时。
    */
   static readonly TRANSFER_STALL_TIMEOUT_MS: number = 30000;
   /**

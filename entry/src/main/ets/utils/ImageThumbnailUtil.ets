@@ -1,4 +1,4 @@
-// ImageThumbnailUtil：生成发送侧预览缩略图（等比缩放至目标框，JPEG 落盘）
+// ImageThumbnailUtil：生成发送侧预览缩略图（等比缩放至目标框，JPEG 持久化）
 // 供 MTA 发送流程在对端确认阶段展示预览用；图片走 ImageSource 解码，
 // 视频复用 VideoThumbnailUtil 取帧，二者统一编码为 JPEG。
 

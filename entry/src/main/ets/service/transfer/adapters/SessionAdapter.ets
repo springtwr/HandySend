@@ -85,8 +85,8 @@ export function hasDisplayText(value: ResourceStr): boolean {
 
 /**
  * 是否为携带文本内容的会话（文本消息会话）。
- * 判定唯一来源：展示描述符声明支持文本预览且内容非空；
- * 供详情页与任务列表行共用，避免两处口径分叉。
+ * 判定以单一事实源（SSOT，Single Source of Truth）为准：展示描述符声明支持文本预览且内容非空；
+ * 供详情页与任务列表行共用，避免两处规则分叉。
  */
 export function isTextSessionDescriptor(descriptor: SessionDisplayDescriptor): boolean {
   if (!descriptor.supportsTextPreview) {
@@ -96,7 +96,7 @@ export function isTextSessionDescriptor(descriptor: SessionDisplayDescriptor): b
   return text.length > 0;
 }
 
-/** 空展示描述符（对端信息缺失时的兜底）。 */
+/** 空展示描述符（对端信息缺失时的回退）。 */
 export function emptyDisplayDescriptor(): SessionDisplayDescriptor {
   return {
     peerTitle: '',

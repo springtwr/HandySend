@@ -2,49 +2,9 @@
 #
 # setup-worktree.sh —— 为新创建的 git worktree 补齐本地（不入库）配置
 #
-# 背景：这几个文件/目录没有入库，原因分两类：
-#       · 含本机路径、签名或密钥，每人各不相同：build-profile.json5、.env
-#       · 只有部分人使用，不是项目必需：.opencode（OpenCode 的本地 MCP 配置；命令已入库）、
-#         .codegraph（索引数据）、codegraph.json（索引排除规则）
-#       `git worktree add` 出来的新工作树只有仓库内容，不会有它们，本脚本负责补齐。
-#
-# 做的事：
-#   1. 复制主工作树根目录的 build-profile.json5 到目标 worktree 根目录
-#      （该文件含本地签名/路径信息，已在 .gitignore 中忽略，IDE 构建需要它）
-#   2. 将主工作树的 .env 软链接到目标 worktree 根目录
-#   3. 补齐主工作树 .opencode 目录中的本地文件到目标 worktree（可选，见下）
-#      （命令目录已入库，目标可能存在同名目录；只补齐本地文件，不覆盖已有且不同的文件）
-#      （内容基本是固定的 MCP 配置，很少改动，复制比软链接省事）
-#   4. 若主工作树有 codegraph.json（索引排除配置），一并复制
-#   5. 在目标 worktree 中执行 `codegraph init`，建好独立的索引（可用 -s 跳过）
-#      （.codegraph/ 是每台机器/每个工作树各自的本地数据，不能共享）
-#
-# 谁需要执行：
-#   - 只是 clone 或切分支开发：不需要，本脚本不执行就对仓库没有任何影响
-#   - 用 git worktree 且需要 IDE 构建：执行（至少需要 build-profile.json5）
-#   - 不用 OpenCode：主工作树里没有 .opencode 时会自动跳过，无需额外参数
-#   - 不用 codegraph：加 -s 跳过索引；本机没装 codegraph 时脚本也只告警并继续
-#   - 本脚本只补齐"本机已有"的东西，不会替任何人创建 OpenCode / codegraph 配置
-#
-# 用法：
-#   tools/setup-worktree.sh <worktree 路径> [-f|--force] [-s|--skip-codegraph] [-n|--dry-run]
-#
-# 位置：
-#   tools/setup-worktree.sh，随仓库同步；脚本本身不修改仓库内容，只写目标 worktree。
-#
-# 说明：
-#   - 脚本可在主工作树或任意 worktree 中运行；主工作树根目录通过
-#     `git rev-parse --git-common-dir` 解析，因此不依赖当前工作目录。
-#   - 已存在且内容一致的 build-profile.json5 / .opencode 本地文件 / codegraph.json 会被跳过。
-#   - 已存在但内容不同的文件默认不覆盖，加 --force 才覆盖；.opencode 按文件逐个补齐。
-#   - 旧版本脚本留下的 .opencode 软链接会被自动替换为真实目录（仅此一处例外）。
-#   - 对已存在的 .env“真实文件”（非软链接）不删除、不覆盖，
-#     避免误删实际内容；请手动处理后重跑。
-#   - codegraph init 较慢（本仓库索引约 150MB）；索引失败只告警不中断，可手动重跑。
-#   - codegraph 正常在 PATH 上（~/.local/bin 或 mise shims），但脚本可能被 IDE /
-#     非交互 shell 调起，因此仍按 CODEGRAPH_BIN → PATH → mise shims → ~/.local/bin →
-#     系统目录 的顺序探测；也可用 CODEGRAPH_BIN=/path/to/codegraph 显式指定。
-#   - --dry-run（-n）只打印将要执行的操作，不写入任何文件，可用于改脚本后自测。
+# 用法见 --help；可在主工作树或任意 worktree 中运行，只写目标 worktree，不修改仓库内容。
+# 易错约束：已存在且内容不同的文件默认不覆盖（--force 才覆盖）；.env 的真实文件不删除、不覆盖。
+# worktree 说明见 docs/DEVELOPMENT_WORKFLOW.md §4.5。
 #
 set -euo pipefail
 
@@ -83,7 +43,6 @@ info() {
   printf '%s\n' "$*"
 }
 
-# ---------- 参数解析 ----------
 while [ $# -gt 0 ]; do
   case "$1" in
     -f|--force)
@@ -124,7 +83,6 @@ if [ -z "$TARGET" ]; then
   exit 2
 fi
 
-# ---------- 定位源（主工作树）与目标 ----------
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 COMMON_GIT_DIR=$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
@@ -170,7 +128,7 @@ info "源目录:   $SRC_ROOT"
 info "目标目录: $TARGET"
 info ""
 
-# 预演模式：打印将要执行的动作，不落盘
+# 预演模式：只打印动作，不写入任何文件
 skip_if_dry_run() {
   if [ "$DRY_RUN" -eq 1 ]; then
     info "[预演] 未执行: $*"
@@ -179,7 +137,6 @@ skip_if_dry_run() {
   return 1
 }
 
-# ---------- 1. 复制 build-profile.json5 ----------
 copy_file() {
   local src=$1 dst=$2 name
   name=$(basename -- "$dst")
@@ -202,7 +159,6 @@ copy_file() {
   cp -f -- "$src" "$dst"
 }
 
-# ---------- 2. 软链接 .env ----------
 link_path() {
   local src=$1 dst=$2 name
   name=$(basename -- "$dst")
@@ -231,15 +187,14 @@ link_path() {
   ln -s -- "$src" "$dst"
 }
 
-# ---------- 3. 同步 .opencode 目录 ----------
 # 自定义命令 handysend-release.md 已入库，目标 worktree 中 .opencode 目录可能已存在；
-# 这里逐个补齐主工作树中缺失的本地文件，已有且内容不同的文件默认不覆盖。
+# 逐个补齐主工作树中缺失的本地文件，已有且内容不同的文件默认不覆盖。
 copy_dir() {
   local src=$1 dst=$2 name rel sfile dfile
   name=$(basename -- "$dst")
 
   if [ -L "$dst" ]; then
-    # 旧版脚本建的软链接：不是用户数据，直接换成真实目录
+    # 旧版脚本创建的符号链接（symlink）：不是用户数据，直接换成真实目录
     skip_if_dry_run "rm -f $dst（旧软链接）&& cp -a $src $dst" && return 0
     rm -f -- "$dst"
     info "[替换] $name 原软链接改为真实目录"
@@ -287,24 +242,21 @@ copy_dir() {
 copy_file "$SRC_ROOT/build-profile.json5" "$TARGET/build-profile.json5"
 link_path "$SRC_ROOT/.env" "$TARGET/.env"
 
-# ---------- 3. 复制 .opencode 目录（可选：不是所有人都用 OpenCode） ----------
+# .opencode 可选：不是所有人都用 OpenCode
 if [ -d "$SRC_ROOT/.opencode" ]; then
   copy_dir "$SRC_ROOT/.opencode" "$TARGET/.opencode"
 else
   info "[跳过] 主工作树没有 .opencode（不使用 OpenCode 时正常）"
 fi
 
-# ---------- 4. 复制 codegraph.json（索引排除配置） ----------
 if [ -f "$SRC_ROOT/codegraph.json" ]; then
   copy_file "$SRC_ROOT/codegraph.json" "$TARGET/codegraph.json"
 else
   warn "主工作树没有 codegraph.json，跳过（索引将不套用排除规则）"
 fi
 
-# ---------- 5. 在目标 worktree 中初始化 codegraph ----------
-# codegraph 现在装在 ~/.local/bin（npm --prefix ~/.local），与 node 版本无关；
-# mise 的 shim 也指向稳定路径。仍按"显式路径优先、PATH 兜底"的顺序探测，
-# 因为脚本可能被 IDE / 非交互 shell 调起，拿不到完整 PATH：
+# codegraph 按「显式路径优先、PATH 等回退」的顺序探测：脚本可能被 IDE 或
+# 非交互 shell 调起，PATH 不完整；mise shim 与 ~/.local/bin 均指向稳定路径。
 #   1. 环境变量 CODEGRAPH_BIN 指定的路径
 #   2. PATH 中的 codegraph
 #   3. mise shims（~/.local/share/mise/shims）
@@ -392,7 +344,7 @@ init_codegraph() {
 
 init_codegraph
 
-# ---------- 收尾：确认没有在 git 中留下“变化” ----------
+# 确认没有在 git 中留下“变化”
 if [ "$DRY_RUN" -eq 0 ] && [ -n "$TARGET_COMMON" ]; then
   leftover=$(git -C "$TARGET" status --porcelain -- .env .opencode build-profile.json5 codegraph.json .codegraph 2>/dev/null || true)
   if [ -n "$leftover" ]; then

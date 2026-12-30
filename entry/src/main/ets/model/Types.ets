@@ -302,8 +302,8 @@ export interface ReceiveHistoryEntry {
   fileCount?: number
   // 文件夹内失败文件数（普通文件条目缺省为 0）
   failedCount?: number
-  // 旧版 Web 上传文本消息曾把正文写入此字段；新数据不再写入。
-  // 消费方一律按 path 读取文件本身，该字段仅保留供读取旧历史时识别并清理。
+  // 兼容契约：仅历史 Web 上传文本消息读取此字段，当前写入路径不产生该字段；
+  // 消费方一律按 path 读取文件本身，读取旧历史时识别并清理。
   textContent?: string
 }
 

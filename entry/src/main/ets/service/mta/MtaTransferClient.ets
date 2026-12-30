@@ -2,9 +2,9 @@
  * MtaTransferClient.ets — MTA 接收端传输客户端
  *
  * 负责与发送方建立 WebSocket 连接、完成版本协商、接收 sendRequest 并回 ack，
- * 以及驱动接收下载：下载、解压与落盘全部由 Rust 完成（`nativeMtaReceiveDownload`），
+ * 以及驱动接收下载：下载、解压与持久化全部由 Rust 完成（`nativeMtaReceiveDownload`），
  * 本类仅调用入口、订阅 `mtaReceiveProgress` / `mtaEntryCommitted` 事件并消费
- * 返回的落盘元数据与已提交条目。
+ * 返回的写入元数据与已提交条目。
  * WS 使用 skipServerCertVerification 跳过自签名证书校验；消息格式 `type:id:name?json`。
  */
 
@@ -43,7 +43,7 @@ import { errorText } from '../../utils/FormatUtil';
 
 const logger = getLogger(LogDomains.MTA, 'HandySend:MtaTransfer', '互传传输');
 
-/** 下载并保存结果（由 Rust 返回的落盘元数据构造） */
+/** 下载并保存结果（由 Rust 返回的写入元数据构造） */
 export class DownloadResult {
   /** 是否成功（失败时仍可能携带已提交条目） */
   success: boolean = true;
@@ -53,15 +53,15 @@ export class DownloadResult {
   savedFiles: Array<string> = [];
   /** 逐文件条目（文件名 + 解压后大小），与 savedFiles 一一对应 */
   files: Array<ReceivedFileEntry> = [];
-  /** 落盘的条目数 */
+  /** 写入的条目数 */
   entryCount: number = 0;
-  /** 落盘总字节数 */
+  /** 写入总字节数 */
   totalBytes: number = 0;
   /** 有效条目时间的文件数（无有效条目时间时为 0） */
   restoredTimeCount: number = 0;
 }
 
-/** Rust 返回的单个落盘条目元数据 */
+/** Rust 返回的单个写入条目元数据 */
 class ReceivedEntryMeta {
   /** 文件名（仅文件名） */
   name: string = '';
@@ -69,11 +69,11 @@ class ReceivedEntryMeta {
   size: number = 0;
   /** 条目修改时间（Unix 毫秒；不可用为 0） */
   modifiedUnixMs: number = 0;
-  /** 落盘后的完整路径（重名时带 `(n)` 后缀） */
+  /** 写入后的完整路径（重名时带 `(n)` 后缀） */
   savedPath: string = '';
 }
 
-/** MTA 接收端传输客户端（WS 协商 + Rust 主导下载/解压/落盘） */
+/** MTA 接收端传输客户端（WS 协商 + Rust 主导下载/解压/写入磁盘） */
 export class MtaTransferClient {
   /** WebSocket 实例 */
   private ws: webSocket.WebSocket | null = null;
@@ -426,7 +426,7 @@ export class MtaTransferClient {
 
   /**
    * 上报接收进度：分子为已解压字节、分母为接收请求声明的原始总大小；
-   * 同时透传网络读入字节累计与「网络已收完」标记（速率口径与阶段切换）。
+   * 同时透传网络读入字节累计与「网络已收完」标记（速率规则与阶段切换）。
    * 按时间节流；完成事件与阶段切换信号无条件上报（不受节流限制）。
    */
   private reportProgress(receivedBytes: number, total: number, isComplete: boolean,
@@ -434,7 +434,7 @@ export class MtaTransferClient {
     if (this.handlers === null) {
       return;
     }
-    // 阶段切换信号（网络已收完、仍在解压/落盘）必须及时送达，与完成事件同等优先
+    // 阶段切换信号（网络已收完、仍在解压/写入磁盘）必须及时送达，与完成事件同等优先
     if (!this.progressThrottle.shouldReport(Date.now(), isComplete || networkDone)) {
       return;
     }
@@ -475,7 +475,7 @@ export class MtaTransferClient {
     return result;
   }
 
-  /** 由落盘条目构造结果（文件名/大小/类型在 ArkTS 按文件名解析）。 */
+  /** 由写入条目构造结果（文件名/大小/类型在 ArkTS 按文件名解析）。 */
   private buildResultFromMetas(metas: Array<ReceivedEntryMeta>): DownloadResult {
     let result = new DownloadResult();
     for (let i = 0; i < metas.length; i++) {
@@ -495,7 +495,7 @@ export class MtaTransferClient {
     return result;
   }
 
-  /** 解析 Rust 返回的落盘元数据 JSON，跳过非法项 */
+  /** 解析 Rust 返回的写入元数据 JSON，跳过非法项 */
   private parseReceivedMetas(json: string): Array<ReceivedEntryMeta> {
     let metas: Array<ReceivedEntryMeta> = [];
     try {

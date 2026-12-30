@@ -158,9 +158,9 @@ export function sessionDraftLogPath(sessionId: string): string {
 }
 
 /**
- * 完成记录先写内存，再按 50 条或 1 秒批量落盘：
+ * 完成记录先写内存，再按 50 条或 1 秒批量持久化：
  * 上千文件逐条 open/write/close 会长时间占用主线程；批量写保持 append-only，
- * 最坏只丢最后约 1 秒的完成记录，恢复时按最终路径兜底。
+ * 最坏只丢最后约 1 秒的完成记录，恢复时按最终路径回退。
  */
 let draftAppendCount: number = 0;
 let draftFlushTimer: number = -1;
@@ -230,7 +230,7 @@ export function appendSessionDraftRecord(sessionId: string, record: SessionDraft
     pendingDraftLines.set(sessionId, lines);
   }
   lines.push(JSON.stringify(record) + '\n');
-  // 每 50 条落盘并 fsync，兼顾掉电窗口与写入放大；进程强杀不依赖此调用。
+  // 每 50 条持久化并 fsync，兼顾掉电窗口与写入放大；进程强杀不依赖此调用。
   draftAppendCount++;
   if (draftAppendCount >= 50) {
     draftAppendCount = 0;
@@ -287,7 +287,7 @@ export function flushAllSessionDraftLogs(): void {
 
 /** 读取并解析完成日志；坏行跳过，不影响会话头恢复。 */
 export function loadSessionDraftRecords(sessionId: string): Array<SessionDraftRecord> {
-  // 内存暂存记录先落盘，读取结果才与最近一次 append 一致
+  // 内存暂存记录先持久化，读取结果才与最近一次 append 一致
   writePendingDraftLines(sessionId);
   let path: string = sessionDraftLogPath(sessionId);
   if (path.length === 0) {
@@ -357,7 +357,7 @@ export function saveSessionDraft(draft: SessionDraft): boolean {
       fs.OpenMode.TRUNC);
     try {
       fs.writeSync(file.fd, json);
-      // 立即落盘：强杀可能发生在保存调用后的极短窗口内，不能依赖后续 flush。
+      // 立即持久化：强杀可能发生在保存调用后的极短窗口内，不能依赖后续 flush。
       fs.fsyncSync(file.fd);
     } finally {
       fs.closeSync(file);

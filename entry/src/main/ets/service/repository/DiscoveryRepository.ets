@@ -74,7 +74,7 @@ function addDeviceToNativeDiscovery(device: NativeDiscoveredDevice, source: stri
   });
 }
 
-// 组播错误兜底日志：错误非空且与上次记录值不同时写入统一诊断日志（已导出「诊断日志」页）。
+// 组播错误记录日志：错误非空且与上次记录值不同时写入统一诊断日志（已导出「诊断日志」页）。
 // 错误清空时复位记录值，使同一错误再次出现时可再次记录；避免重复刷新刷屏。
 function logMulticastErrorIfChanged(): void {
   let current = getMulticastError();
@@ -235,7 +235,7 @@ export function handleRegisterEventTyped(event: NativeRegisterEvent): void {
   let port: number = info.port;
 
   // 自身过滤：探测本机地址时，register 请求体携带的是本机信息。必须在合并列表与
-  // 写回 Rust store 之前拦截，否则自身会被当作已确认设备，干扰扫描兜底判定。
+  // 写回 Rust store 之前拦截，否则自身会被当作已确认设备，干扰扫描回退规则。
   if (isSelfFingerprint(fingerprint)) {
     logger.debug('忽略本机自身的注册事件: alias=' + info.alias + ' fp=' + fingerprint +
       ' host=' + ip + ':' + port);
@@ -274,7 +274,7 @@ export function handleRegisterEventTyped(event: NativeRegisterEvent): void {
     channels: []
   };
   // register 路径的发现日志：deviceFound 日志只覆盖 discovery 事件，
-  // 缺少这里无法区分设备是组播回写还是 register 回写发现的
+  // 缺少该日志无法区分设备是组播回写还是 register 回写发现的
   let existing: DiscoveredDevice | undefined = findDeviceByFingerprint(fingerprint);
   let isChanged: boolean = existing === undefined || deviceInfoChanged(existing, device);
   mergeDeviceIntoList(device);
@@ -296,7 +296,7 @@ export function handleRegisterEventTyped(event: NativeRegisterEvent): void {
 // force=true 时始终执行子网扫描（用户刷新 / 启动首扫 / 网络变化后），用于发现
 // 完全不响应组播、只能通过 HTTP 探测发现的设备。
 export function triggerStagedDiscover(force: boolean = false): void {
-  // 发现入口先做组播错误兜底记录（错误信号统一进诊断日志）
+  // 发现入口先记录组播错误（错误信号统一进诊断日志）
   logMulticastErrorIfChanged();
   if (isScanning) {
     logger.debug('扫描进行中（scanStartTime=' + scanStartTime + '），合并排队等待补扫' +
@@ -413,7 +413,7 @@ function runStagedDiscover(force: boolean): void {
       }
     }
   }
-  // 子网扫描兜底：组播不可靠时（AP 禁组播/WiFi 隔离）通过 HTTP 探测 /24 子网发现设备。
+  // 子网扫描回退：组播不可靠时（AP 禁组播/WiFi 隔离）通过 HTTP 探测 /24 子网发现设备。
   // force=true 或本次扫描没有任何探测外确认（组播应答 / server register 回写）时触发：
   // 已知设备探测成功只说明 HTTP 可达，不能证明组播可用，不能作为跳过依据。
   // 扫描由原生层同时覆盖主协议与备用协议（局域网内可能只有一种协议的设备）。

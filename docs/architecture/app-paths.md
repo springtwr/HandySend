@@ -26,7 +26,7 @@
 当前例外：动态照片缓存的 `live_photo_send` / `live_photo_save` / `live_photo_inbox` 及 `split_*` 临时子目录、
 设置页微信赞赏码临时文件 `cacheDir/wechat_sponsor.png` 与诊断日志导出临时目录/ZIP（带时间戳）仍由调用处直接拼接；
 改动这些目录约定时需同步全部引用位置。只读的容量查询可直接使用 `filesDir` / `cacheDir` 本身，不涉及子目录拼接。
-运行期读取与冷启动清理共用带 `context` 的纯路径变体，避免两套口径：
+运行期读取与冷启动清理共用带 `context` 的纯路径变体，避免两套判定规则：
 
 - `ServerRepository` 文件内的 `receiveSaveDirOf(context)` / `receiveCacheDirOf(context)`；
 - `SendRepository` 文件内的 `sendThumbnailDirOf(context)` / `legacySendDirOf(context)`。

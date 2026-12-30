@@ -7,11 +7,10 @@
 //   2. 取哈希的前 16 字节（32 个十六进制字符）
 //   3. 计算结果长度：ceil(32 * 4 * ln(2) / ln(260))
 //   4. BigInt 式 base-260 转换：反复将 hex 除以 260，
-//      收集余数（低位优先），再反转成最终数组
+// 收集余数（低位优先），再反转成最终数组
 //   5. 结果：16 个图标，用于 4×4 网格展示
 //
-// 注意：ArkTS 禁止 BigInt。我们使用以下方式模拟 BigInt 除法
-// 十六进制长除法（divideHexByDecimal），逐位处理。
+// 平台约束：ArkTS 禁止 BigInt，故以十六进制长除法（divideHexByDecimal）逐位模拟。
 
 import { nativeComputeFingerprintHash } from '../service/NativeBridge';
 

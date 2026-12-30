@@ -1,18 +1,11 @@
 /**
  * DialogService.ets — 统一对话框管理服务
- * 封装 UIContext.getPromptAction().openCustomDialog() + ComponentContent + wrapBuilder 模式
  *
- * 仅承载 C 类弹窗（标准确认/提示/输入类弹窗由调用点组件经 DialogV2 + openCustomDialog 实现）：
- * - showPinDialog（输入控件 + 错误提示；经 onWillDismiss 在交互式关闭时执行取消逻辑，
- *   防止用户点击弹窗外空白/返回键后 PIN 等待方挂起）。
- * - showProtocolDisableConfirmDialog（协议总开关关闭前的活跃传输二次确认；
- *   经 onWillDismiss 在交互式关闭时按取消处理，避免误关中断传输）。
- *
- * 另提供 showCenterToast：非 UI 层（Repository/Service）发起的屏幕中央短提示，
- * 复用同一份 UIContext。
- *
- * 关键修复: closeCustomDialog 必须使用与 openCustomDialog 相同的 ComponentContent 实例,
- * 因此将 contentNode 引用存储在 params 对象中, 在 onClick 回调中复用同一实例关闭弹窗.
+ * 封装 openCustomDialog + ComponentContent + wrapBuilder，仅承载 C 类弹窗
+ * （标准确认/提示/输入类弹窗由调用点组件经 DialogV2 实现），另提供非 UI 层短提示 showCenterToast。
+ * 契约：closeCustomDialog 必须复用 openCustomDialog 传入的同一 ComponentContent 实例
+ * （contentNode 存储在 params 对象中）；弹窗经 onWillDismiss 在交互式关闭时按取消语义回调，
+ * 避免 PIN 等待方挂起或误关中断传输。
  */
 
 import { ComponentContent, PromptAction, promptAction } from '@kit.ArkUI';
@@ -374,7 +367,7 @@ function buildPinDialog(params: PinParams) {
   .backgroundColor($r('app.color.card_background'))
   .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
   .width('85%')
-  // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽不受影响）
+  // 宽屏封顶，避免铺满过宽；手机端保持 85% 屏宽
   .constraintSize({ maxWidth: DIALOG_WIDTH_STANDARD_VP })
 }
 

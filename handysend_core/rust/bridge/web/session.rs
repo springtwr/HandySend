@@ -1,14 +1,12 @@
-//! Token 会话与文件表（一浏览器一 token，多标签不互踢）。
+//! Token 会话与文件表（一浏览器一 token，同 IP 多标签独立会话）。
 //!
-//! 取代旧按 IP 单槽：token 区分同 IP 的不同浏览器/标签页，
-//! token 绑定创建时的对端 IP（换 IP 视为新客户端）。
+//! 会话以浏览器 UUID token 为键，并绑定创建时对端 IP（换 IP 视为新客户端）。
 //! 换表只影响新会话：建会话时冻结当时文件表快照，被删文件的
 //! 内容源为活跃会话保留到宽限结束；快照 metadata 随会话走，
 //! 服务端只按快照提供内容。
 //!
-//! 上传活动超时（与 ArkTS 侧超时口径一致）：待确认 60s、已授首包
-//! 120s、传输中无数据 120s；只终结上传会话，不碰分享。线上用默认
-//! 值，测试注入短值。
+//! 上传活动超时与 ArkTS 侧定义一致（见 `SessionTimeouts`）：只终结上传会话，
+//! 不碰分享。线上用默认值，测试注入短值。
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -32,7 +30,7 @@ pub struct TokenSession {
     pub last_used: Instant,
     /// 建会话时出示的文件快照。
     pub offered_files: HashMap<String, OfferedFile>,
-    /// 建会话时的展示顺序（与 ArkTS 暂存列表一致）。
+    /// 建会话时的展示顺序（与 ArkTS 待发送文件列表一致）。
     pub offer_order: Vec<String>,
     /// 建会话时冻结的文件表版本。
     pub file_revision: u64,
@@ -56,11 +54,11 @@ pub struct OfferedFile {
 /// 仅用于上传会话；下载会话使用 [`SessionStore`] 的绝对 TTL，不使用这套活动超时。
 #[derive(Clone, Copy, Debug)]
 pub struct SessionTimeouts {
-    /// 待确认超时（默认 60s；超时后移除会话，页面经状态查询 404 或 SSE 获知 `pending_timeout`）。
+    /// 待确认超时（超时后移除会话，页面经状态查询 404 或 SSE 获知 `pending_timeout`）。
     pub pending: Duration,
-    /// 已接受但始终未开始上传的超时（默认 120s）。
+    /// 已接受但始终未开始上传的超时。
     pub wait_first_file: Duration,
-    /// 上传开始后长时间无新数据的超时（默认 120s；上传字节进度或状态查询会刷新活动时刻）。
+    /// 上传开始后长时间无新数据的超时（上传字节进度或状态查询会刷新活动时刻）。
     pub idle: Duration,
 }
 
@@ -95,6 +93,8 @@ impl FileSource {
     pub fn duplicate(&self) -> Option<Self> {
         match self {
             Self::Fd(fd) => {
+                // SAFETY: *fd 为调用方持有的有效描述符（共享文件表 fd 长期有效，dup 副本在关闭前有效）；
+                // dup 成功返回的新 fd 归返回的 Self::Fd 持有并由 close 关闭，失败返回负值。
                 let dup = unsafe { libc::dup(*fd) };
                 if dup < 0 {
                     log::warn!(
@@ -113,6 +113,7 @@ impl FileSource {
     /// 关闭本副本持有的 fd（仅 `Fd` 有效；`Path` 无操作）。
     pub fn close(&self) {
         if let Self::Fd(fd) = self {
+            // SAFETY: 本副本持有独立 dup fd，只在此处关闭一次；调用方不得在关闭后再访问该副本。
             unsafe {
                 libc::close(*fd);
             }

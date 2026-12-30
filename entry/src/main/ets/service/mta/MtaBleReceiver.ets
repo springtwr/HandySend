@@ -35,7 +35,7 @@ function encodeNameField(deviceName: string): Uint8Array {
   if (deviceName.length === 0) {
     return field;
   }
-  // 编码口径与「本机信息」展示共用 mtaBroadcastName
+  // 编码规则与「本机信息」展示共用 mtaBroadcastName
   let name = mtaBroadcastName(deviceName);
   let encoded = new util.TextEncoder().encodeInto(name);
   field.set(encoded, 0);

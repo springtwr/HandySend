@@ -34,7 +34,7 @@ export default function PreferencesUtilTest() {
       expect(threw).assertFalse()
     })
 
-    // 未初始化实例的兜底语义：读返回默认值（has 返回 false），写/删/刷盘不抛异常。
+    // 未初始化实例的回退语义：读返回默认值（has 返回 false），写/删/刷盘不抛异常。
     // 用独立实例而非单例，避免依赖其它用例是否已调用 init。
     it('uninitialized_instance_falls_back_without_throwing', 0, () => {
       let util: PreferencesUtil = new PreferencesUtil('__prefutil_uninitialized_store__')

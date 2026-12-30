@@ -1,12 +1,12 @@
 /**
  * TempWorkspaceSweep.ets — 接收临时区清扫
  *
- * 统一清理 `<目标目录>/.handysend-temp/` 下各协议子目录、旧版协议子目录与
- * 旧版临时区中的未完成文件，完成后移除空目录。活跃会话登记的临时路径一律
+ * 统一清理 `<目标目录>/.handysend-temp/` 下各协议子目录、历史版本协议子目录与
+ * 历史版本临时区中的未完成文件，完成后移除空目录。活跃会话登记的临时路径一律
  * 保留，避免误删仍在写入的半成品。
  *
  * 与 Rust 侧 `bridge/temp_workspace.rs` 的目录规则保持一致；本模块负责
- * ArkTS 启动恢复阶段的兜底清扫。
+ * ArkTS 启动恢复阶段的补充清扫。
  */
 
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -48,13 +48,12 @@ export function sweepTempWorkspaceDir(targetDir: string, keep: Set<string>): num
   for (let i = 0; i < TEMP_SUBDIRS.length; i++) {
     removed += sweepFlatDir(root + '/' + TEMP_SUBDIRS[i], keep);
   }
-  // 旧版协议子目录：新版本不再写入，全部视为遗留
   for (let i = 0; i < LEGACY_TEMP_SUBDIRS.length; i++) {
     removed += sweepFlatDir(root + '/' + LEGACY_TEMP_SUBDIRS[i], keep);
   }
-  // 旧版根目录直接存放的临时文件（协议子目录之前的结构）
+  // 历史版本在根目录直接存放的临时文件（协议子目录之前的结构）
   removed += sweepRootFiles(root, keep);
-  // 旧版临时区目录
+  // 历史版本临时区目录
   for (let i = 0; i < LEGACY_TEMP_DIR_NAMES.length; i++) {
     removed += sweepFlatDir(targetDir + '/' + LEGACY_TEMP_DIR_NAMES[i], keep);
   }
@@ -146,7 +145,7 @@ export function collectDraftTempDirs(drafts: Array<SessionDraft>): Array<string>
 }
 
 /**
- * 启动清扫：先同步清扫草稿涉及的目录，再异步解析接收目录后兜底清扫。
+ * 启动清扫：先同步清扫草稿涉及的目录，再异步解析接收目录后补充清扫。
  *
  * 同步部分在首次 await 之前完成，保证调用方紧接着执行恢复逻辑时草稿目录
  * 已被清扫；接收目录解析完成后补扫无草稿可推导的残留。
@@ -208,7 +207,7 @@ function sweepFlatDir(dir: string, keep: Set<string>): number {
   return removed;
 }
 
-/** 清扫临时区根目录下直接存放的旧版临时文件；子目录由调用方分别处理。 */
+/** 清扫临时区根目录下直接存放的历史版本临时文件；子目录由调用方分别处理。 */
 function sweepRootFiles(root: string, keep: Set<string>): number {
   let removed: number = 0;
   try {

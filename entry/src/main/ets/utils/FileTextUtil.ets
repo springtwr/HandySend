@@ -91,7 +91,7 @@ export async function readTextOfLocationAsync(location: string,
  * 经文件描述符读取（其沙箱路径不可直接读）。失败返回 undefined 表示不可用。
  *
  * @param maxBytes 可选读取上限（字节）：预览场景传入预览阈值，使判定与读取同源；
- *                 缺省或非正值时沿用缺省上限
+ * 缺省或非正值时沿用缺省上限
  */
 export function readTextOfLocation(location: string, maxBytes?: number): string | undefined {
   if (location.length === 0) {

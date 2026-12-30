@@ -1,8 +1,8 @@
 // LoopbackTransferTest：回环文件传输端到端链路测试
 //
 // 单设备条件下验证完整传输链路（不依赖第二台设备/浏览器/人工操作）：
-//   写真实文件到沙箱 → nativeSendFiles 发送到本机服务器 → 订阅事件收到
-//   prepareUpload → nativeRespondTransfer 接受 → Rust 自动落盘到接收目录
+// 写真实文件到沙箱 → nativeSendFiles 发送到本机服务器 → 订阅事件收到
+//   prepareUpload → nativeRespondTransfer 接受 → Rust 自动持久化到接收目录
 //   → 校验接收文件字节内容与发送一致 → sessionEnd(Finished) 会话正常结束。
 //
 // 覆盖此前仅靠人工验证的"发送→接收→保存→完成"应用级链路。
@@ -93,7 +93,7 @@ function dumpRustLogs(): string {
 
 // 预注册接收目标并接受会话：路径目标模式要求 accept 前创建最终目录与空临时文件，
 // 然后注册 fd = -1（最终路径）；Rust 在上传到达时用 O_NOFOLLOW 打开临时文件，
-// 写入完成后 rename 到最终路径，否则服务器无落盘目标，上传以 500 失败。
+// 写入完成后 rename 到最终路径，否则服务器无写入目标，上传以 500 失败。
 function acceptWithRecvTargets(e: NativeEvent, recvDir: string): void {
   if (e.type !== 'prepareUpload') {
     return
@@ -116,7 +116,7 @@ function acceptWithRecvTargets(e: NativeEvent, recvDir: string): void {
   nativeRespondTransfer(pe.sessionId, true, ids)
 }
 
-/// 完整"发送→事件接受→落盘验证→会话结束"链路（参数化 target/目录/内容）。
+/// 完整"发送→事件接受→持久化验证→会话结束"链路（参数化 target/目录/内容）。
 async function sendLoopbackAndVerify(
   target: NativeTargetDevice,
   recvDir: string,
@@ -158,7 +158,7 @@ async function sendLoopbackAndVerify(
   }]
   let result: NativeSendResult = await nativeSendFiles(target, 'HandySendTest', files, 'loopback_transfer_1')
 
-  // 轮询落盘（最多 10s）
+  // 轮询持久化（最多 10s）
   let recvPath: string = recvDir + fileName
   let saved: boolean = false
   let deadline: number = Date.now() + 10000
@@ -272,7 +272,7 @@ export default function LoopbackTransferTest() {
       }]
       let result: NativeSendResult = await nativeSendFiles(target, 'HandySendTest', files, 'loopback_transfer_2')
 
-      // 4. 等待接收文件落盘（轮询，最多 10s）
+      // 4. 等待接收文件持久化（轮询，最多 10s）
       let recvPath: string = getRecvDir() + SEND_FILE_NAME
       let saved: boolean = false
       let deadline: number = Date.now() + 10000
@@ -320,7 +320,7 @@ export default function LoopbackTransferTest() {
 
     it('loopback_path_failure_keeps_other_files', 0, async (done: Function) => {
       // 路径模式：一个文件路径不可读不应拖垮整批；其余文件照常上传，
-      // 结果以 partialFailure 收口并只报告失败文件。
+      // 结果以 partialFailure 收尾并只报告失败文件。
       let fileName: string = 'e2e_path_ok_' + Date.now().toString() + '.txt'
       let content: string = 'PATH-OK-' + Date.now().toString()
       let sendPath: string = writeTestFileToSandbox(fileName, content)
@@ -543,8 +543,7 @@ export default function LoopbackTransferTest() {
     })
 
     it('loopback_transfer_fd_content_matches', 0, async (done: Function) => {
-      // 回归：fd 读取走 Rust pread，从文件头开始，不依赖共享偏移。
-      // 先把句柄偏移推到末尾：旧实现（顺序 read）会从末尾读到 0 字节。
+      // 回归：fd 读取走 Rust pread，不依赖共享偏移；先将句柄偏移推到末尾，仍须从文件头读出完整内容。
       let fileName: string = 'e2e_fd_' + Date.now().toString() + '.txt'
       let content: string = 'FD-PREAD-' + Date.now().toString() + '-0123456789abcdef'
       let sendPath: string = writeTestFileToSandbox(fileName, content)

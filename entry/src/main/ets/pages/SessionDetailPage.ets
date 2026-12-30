@@ -91,9 +91,7 @@ const ACTION_AREA_CLEARANCE: number = 96;
 
 @ComponentV2
 export struct SessionDetailPage {
-  // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Param pageParam: Object = new Object()
   @Local viewModel: SessionDetailViewModel = new SessionDetailViewModel()
@@ -227,7 +225,7 @@ export struct SessionDetailPage {
     if (context === undefined) {
       return;
     }
-    // 与「打开所在位置」同口径：点击时探测源文件，缺失则明确提示，不打开无意义的保存弹窗
+    // 与「打开所在位置」同规则：点击时探测源文件，缺失则明确提示，不打开无意义的保存弹窗
     if (isFileMissing(normalizeFileLocation(file.path))) {
       this.showToast($r('app.string.history_open_file_missing'));
       return;
@@ -705,7 +703,7 @@ export struct SessionDetailPage {
     }
   }
 
-  /** 内联预览文件是否为应用私有文本（沙箱落盘，仅目录出口无意义）。 */
+  /** 内联预览文件是否为应用私有文本（沙箱写入，仅目录出口无意义）。 */
   private isInlineFileSandboxText(): boolean {
     let file = this.inlinePreviewFile();
     return file !== undefined && this.viewModel.isSandboxTextFile(file);
@@ -713,7 +711,7 @@ export struct SessionDetailPage {
 
   /** 复制文本消息内容：写剪贴板成功后由协议适配器完成收尾（对照原 MTA 文本接收流程）。 */
   private copyTextMessage(): void {
-    // 复制口径与多文件清单/接收历史一致：文件优先（200KB 上限截断）、描述符兜底
+    // 复制规则与多文件清单/接收历史一致：文件优先（200KB 上限截断）、描述符回退
     let result = this.viewModel.copyableTextMessage();
     if (result.text.length === 0) {
       return;
@@ -844,7 +842,7 @@ export struct SessionDetailPage {
     return formatDuration(this.viewModel.etaSeconds);
   }
 
-  /** 总进度与速度/剩余时间（字节口径；无字节进度协议回退离散阶段文案）。 */
+  /** 总进度与速度/剩余时间（按字节计；无字节进度协议回退离散阶段文案）。 */
   @Builder
   progressBlock() {
     if (this.viewModel.hasByteProgress()) {
@@ -866,7 +864,7 @@ export struct SessionDetailPage {
         .width('100%')
         .alignItems(VerticalAlign.Center)
 
-        // 准备态（校验和计算中）：追加阶段文案行，不渲染传输速度/剩余时间（此时口径无意义）；
+        // 准备态（校验和计算中）：追加阶段文案行，不渲染传输速度/剩余时间（此时规则无意义）；
         // 其余进行中会话展示实时速度 + 预计剩余时间（不可用时占位符）
         if (this.viewModel.isPreparingState()) {
           Text(this.stageTextOf())
@@ -1108,19 +1106,16 @@ export struct SessionDetailPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
   private getSidebarInsetVp(): number {
     return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
   private getTitlePadding(): PageTitlePadding {
     return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
@@ -1173,7 +1168,7 @@ export struct SessionDetailPage {
 
               if (this.viewModel.isInlinePreview()) {
                 // ── 会话仅一个文本类文件：文本消息卡（与文件条目同款卡片结构，不渲染逐文件清单与字节进度）；
-                //    正常/超限/不可用共用同一张卡 ──
+                // 正常/超限/不可用共用同一张卡 ──
                 this.sectionTitle($r('app.string.session_detail_files'))
                 this.textMessageCard()
               } else {

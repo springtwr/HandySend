@@ -1,6 +1,6 @@
 # HandySend（便捷快传）架构文档
 
-> 当项目结构、核心模块、API 接口等发生变更时，必须同步更新本文件及相关子文档。
+> 架构决策、跨层契约或模块职责变更时，更新对应概述与子文档链接；字段与函数清单以代码为准。
 
 ## 1. 项目概述
 
@@ -16,6 +16,11 @@ HandySend 是基于 [LocalSend](https://github.com/localsend/localsend) v2 协�
 ![HandySend 分层架构与三条传输链路](images/architecture-overview.png)
 
 > 应用分层与三条传输链路：ArkTS 经 NAPI 调用 Rust 核心，分别对接 LocalSend 客户端、互传联盟设备与浏览器。
+
+缩略语：MTA（互传联盟，Mobile Transfer Alliance）、SSOT（事实源，Single Source of Truth）、
+UDMF（统一数据管理框架，Unified Data Management Framework）、UTD（统一数据类型，Uniform Data Type）、
+OHRS（OpenHarmony Rust 工具链）、NAPI（Native API，原生接口）、HAR（HarmonyOS Archive，HarmonyOS 归档包）、
+SSE（Server-Sent Events，服务端推送事件）。
 
 ## 2. 技术栈
 
@@ -61,7 +66,7 @@ HandySend/
 │   │       └── utils/               # 工具函数（Logger、格式化、校验、偏好读写等）
 │   └── build-profile.json5          # 模块构建配置（不含签名，纳入版本控制）
 ├── handysend_core/                   # Rust 原生 HAR 模块
-│   ├── Cargo.toml                    # ★ 版本号唯一来源（crate-type=cdylib+lib，napi feature flag）
+│   ├── Cargo.toml                    # ★ 版本号事实源（SSOT，crate-type=cdylib+lib，napi feature flag）
 │   ├── rust/                         # Rust 源码（详见 architecture/native-bridge.md）
 │   ├── tests/                        # OHRS 集成测试（独立 crate，详见 §7.2）
 │   ├── package/                      # DevEco HAR 包结构
@@ -73,7 +78,7 @@ HandySend/
 └── oh-package.json5                  # 全局依赖
 ```
 
-> 应用沙箱目录的唯一来源、尾斜杠约定与冷启动清理入口见
+> 应用沙箱目录的事实源（SSOT）、尾斜杠约定与冷启动清理入口见
 > [architecture/app-paths.md](architecture/app-paths.md)。
 
 ## 4. 核心模块
@@ -82,8 +87,7 @@ HandySend/
 
 `entry/src/main/ets/entryability/EntryAbility.ets`
 
-- 处理系统分享 Intent（`ohos.want.action.sendData/sendMultipleData`）：未消费 pending 与本次新增合并去重后截断（文件/文件夹各 500 条，对齐 Share Kit 条目上限；文本 20 条、20 万字符上限。Share Kit 同时限制单次分享的数据描述总量不超过 200KB，实际设备可能在少于 500 条时因体积隐藏应用图标；
-  系统分享面板的可选数量还受设备/选择器限制，模拟器上为 100。代码侧在合并超过上限时防御性截断并提示：文件/文件夹与文本的截断条数分别统计、分别展示独立横幅，日志同时记录总数与分项；单条文本超过字符上限时至少保留 1 条，不产生文本截断计数）
+- 处理系统分享 Intent（`ohos.want.action.sendData/sendMultipleData`）：未消费 pending 与本次新增合并去重后，按 Share Kit 条目数与体积上限、文本字符上限做防御性截断，文件/文件夹与文本的截断条数分别统计并展示独立横幅，日志同时记录总数与分项；单条文本超过字符上限时至少保留 1 条，不产生文本截断计数；上限以代码常量为准
 - 分享内容有效时置位一次性导航信号（`NAV_TARGET_SEND`）：主页面消费后收起弹层、清空子页面路由栈、切到发送页并回到顶部，与拖入落点一致；冷启动本就落在发送页，只有 Ability 仍存活的热启动需要该跳转
 - 始终加载 `MainTabFloating` 页面
 - 启动页使用简易启动页：`startWindowIcon` 取 `$media:start_window_icon`（512×512，透明背景），`startWindowBackground` 取 `$color:start_window_background`（与页面背景 `page_background` 同值）；不配置增强启动页 `startWindow` profile
@@ -97,10 +101,9 @@ HandySend/
 - 2in1 设备上约束窗口最小尺寸（480×640vp），并经 `windowStage.setWindowRectAutoSave(true)` 启用系统主窗口尺寸与位置记忆：关闭时记住窗口状态，下次启动按上次关闭时的状态恢复（自由窗口保留大小与位置、超出工作区回弹；最大化/沉浸式/最小化沿用之前状态）
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
   - `onCreate` 初始化 `BackgroundTransferService`
-  - `onBackground`：MTA 接收活跃（`isMtaReceivingActive()`）则跳过停止 MTA 接收，并启动后台传输任务（同步 `AppCore.setAppForeground(false)`）
+  - `onBackground`：MTA 接收活跃（`isMtaReceivingActive()`）则跳过停止 MTA 接收；启动后台传输任务并同步 `AppCore.setAppForeground(false)`，随后同步一次后台关注通知，补发前台期间已存在的待确认请求
   - `onForeground`：延迟 3 秒停止后台传输任务（期间重新退后台则取消停止并复用），停止保活任务，按主窗口焦点状态重算后台关注通知并恢复前台状态（`setAppForeground(true)`）
-  - `onBackground`：启动后台传输任务后同步一次后台关注通知，补发前台期间已存在的待确认请求
-  - `onDestroy` 兜底停止并撤回后台关注通知/角标
+  - `onDestroy`：生命周期终止时保障停止长时任务并撤回后台关注通知/角标
 - 2in1 设备注册 `windowStageClose` 拦截（API 14+）：标题栏点 X 时同步判断聚合传输快照——无活跃传输返回 false 正常退出；有活跃传输同步返回 true 阻止关闭，并异步弹出应用内二次确认（继续/退出），选"退出"主动终止应用（平台无主窗口隐藏能力，不接入状态栏托盘、也不最小化窗口）
 - 2in1 设备注册主窗口 `windowStatusChange` 与 `windowEvent` 监听（API 11+）：把窗口最小化与焦点状态同步给后台关注层，用于主窗口最小化或被其他窗口遮挡、但 UIAbility 未必进入 `onBackground` 的场景下补发/撤回通知与角标；窗口恢复且获得焦点时撤回
 
@@ -120,7 +123,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 从 `handysend_core` HAR 导入 Rust NAPI 函数，封装为 `native*` 函数并做类型转换。HAR 接口参数为 JSON 字符串，NativeBridge 负责 `JSON.stringify` + 类型映射。完整函数清单及 Rust NAPI 层结构详见 [architecture/native-bridge.md](architecture/native-bridge.md)。
 
 **事件订阅模型**：NativeBridge 提供类型化事件订阅 `onBridgeEvent(eventType, handler)` / `offBridgeEvent(eventType, handler)`，内部维护事件表；NAPI 回调收到 Rust 事件 JSON（`{"type":"...","payload":{...}}`，camelCase type）后解析并按 type 分发给订阅者。Repository 按类型订阅事件。
-一次性操作统一为 Promise 接口。
+跨层操作同时包含 Promise 与同步接口；耗时 I/O 与远端请求以 Promise 为主，轻量状态读写、会话/服务控制及动态照片本地处理存在同步接口，签名以 `index.d.ts` 为准。
 
 ### 4.4 DialogService — 弹窗服务
 
@@ -129,7 +132,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 统一管理自定义弹窗，使用 `@Builder` + `openCustomDialog`（ComponentContent + wrapBuilder）模式。
 
 - **A/B 类弹窗**（标准确认/提示/输入）使用 DialogV2 系统预置组件，在各调用点组件内打开
-- **C 类弹窗**由 DialogService 承载：`showPinDialog`（autoCancel:false 禁止点击外部关闭，DialogV2 无等价能力）、`showCloseConfirmDialog`（PC 关闭二次确认）、`showProtocolDisableConfirmDialog`（协议总开关关闭前的活跃传输确认，`ProtocolDisableGuard` 调用）与 `showWebServiceRestartConfirmDialog`（修改网页加密/端口时的重启确认）；操作列表、通用重命名等弹窗由各调用点组件自行实现
+- **C 类弹窗**由 DialogService 承载，仅覆盖 DialogV2 无等价能力的场景：禁止点击外部关闭的 PIN 输入、PC 关闭二次确认、协议总开关关闭前的活跃传输确认（`ProtocolDisableGuard` 调用）与修改网页加密/端口时的重启确认；操作列表、通用重命名等弹窗由各调用点组件自行实现
 - **轻提示**：`showCenterToast`（`showToast` + `Alignment.Center`）供非 UI 层告知一次即时结果，与弹窗复用同一份 UIContext
 
 ### 4.5 Logger — 统一日志模块
@@ -138,7 +141,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 封装 hilog，提供双层输出（hilog 系统日志 + addLog 应用内日志），按业务域细分 domain，支持模块标签（label）与结构化上下文（LogContext）。仅依赖 `@kit.PerformanceAnalysisKit`（hilog）和 `entry/BuildProfile`（编译时常量），addLog 回调通过运行时注入。
 
-日志消息统一为 `[模块标签] [上下文] 内容`：模块标签由 `LoggerInstance` 集中前置，上下文由 `LogFormat` 的 `composeLogMessage` 拼接，调用点只保留正文；未传标签时退化为 `[上下文] 内容`。
+日志消息统一为 `[模块] [上下文] 内容`（带上下文时）或 `[模块] 内容`；模块标签由 `LoggerInstance` 集中前置，上下文由 `LogFormat` 的 `composeLogMessage` 拼接，调用点只保留正文；Rust 来源为 `[模块] Rust: 内容`。模块标签集中前置，保证 `grep '\[模块\]'` 无歧义过滤；正文数据方括号（如 `[wlan0]`）保留不影响过滤。日志消息不得含换行符。
 
 | 导出函数 | 说明 |
 |----------|------|
@@ -146,42 +149,23 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 | `registerAddLog(fn)` | 注入 addLog 回调（运行时注入，避免编译期循环依赖） |
 | `initLogger(persistedDebug?)` | 初始化日志级别：优先使用用户持久化选择；未保存过时 Debug 构建默认 DEBUG，Release 默认 INFO |
 | `setDebugEnabled(on)` | 运行时切换 Debug 开关（内存 + hilog 级别）；持久化由诊断日志页负责 |
-| `logger.log(level, msg, ctx?)` | 通用分级出口：按 `LogLevels` token 分发到对应 hilog 级别，未知 token 兜底 info |
+| `logger.log(level, msg, ctx?)` | 通用分级出口：按 `LogLevels` token 分发到对应 hilog 级别，未知 token 默认映射 info |
 
 **初始化链路**：`EntryAbility.onCreate()` → `startDiagnosticLogging(context)`（返回持久化详细日志选择）→ `registerAddLog(addLog)` → `initLogger(persistedDebug)`，在首帧前建立文件日志与 Logger；`initLogger()` 只生效一次，Ability 重建不会重置 DEBUG 状态。
 
-**业务域常量**（`LogDomains`）：
+按业务域划分 domain，模块标签由 `LoggerInstance` 集中前置；消息格式、域值、过滤方式与级别规则见 `docs/DEBUG_LOG_INVENTORY.md`，各模块 TAG、标签与 `getLogger()` 注册点以源码为事实源（SSOT）。
 
-| 域 | 值 | 适用模块 |
-|----|----|----------|
-| GENERAL | 0x0000 | AppService、EntryAbility、EntryBackupAbility、DialogService、ReceiveHistoryService、NativeBridge、NativeTypes、EventBus、HttpLogsViewModel、PermissionService 等 |
-| DISCOVERY | 0x0001 | DiscoveryRepository, DeviceRepository, MainTabViewModel |
-| TRANSFER | 0x0002 | SendRepository, ReceiveRepository, ReceiveTargets,<br>ReceiveDirectory, SendViewModel, SendContent, WebShareRepository 等（完整清单见注 1） |
-| NETWORK | 0x0003 | AppCore, NetworkSettingsSection |
-| SERVER | 0x0004 | ServerRepository |
-| SETTINGS | 0x0005 | SettingsRepository, PreferencesUtil, service/repository/FavoritesService, service/repository/PortalSiteRepository, SettingsViewModel |
-| MTA | 0x0006 | service/mta/*、MtaRepository |
+**规范约束**：全项目仅 Logger.ets 可直接 import hilog，其他文件必须通过 `getLogger()` 使用日志功能；禁止 `console.*` 输出。
 
-> GENERAL 域另含 ImmersiveTitleBar、MainTabFloating、FileLocationUtil、FileTextUtil、UriPermission、CacheCleanupService、AccessibilityUtil、OverlayCloseBus。
->
-> **注 1**：TRANSFER 域适用模块完整清单：SendRepository, ReceiveRepository,
-> ReceiveTargets, ReceiveDirectory, SendViewModel, SendContent, SendTargetZone, WebShareRepository,
-> ShareLinkViewModel, RustWeb（网页传输 Rust 日志归并）, ChecksumRepository, GallerySaveService,
-> LivePhotoPreparer, LivePhotoService, VideoThumbnailUtil, ImageThumbnailUtil, FileEntryThumb,
-> service/transfer/*（会话引擎与协议适配器）, TransferCenterViewModel,
-> SessionDetailViewModel, SessionDetailPage, BackgroundTransferService, BackgroundAttentionNotifier。
+**文件日志与诊断页**：`service/log/DiagnosticLogService.ets` 写入沙箱双通道文件，每个通道各保留 current/previous 两段并限制容量（`EVENTS_MAX_BYTES` / `DETAIL_MAX_BYTES`）：
+- `events`：始终只写 info 及以上，绝不写 debug，作为关键日志隔离通道，避免 debug 洪泛挤掉关键日志。
+- `detail`：始终写 info 及以上，详细日志开启时额外写 debug；页面固定读 `detail`，开关切换不换数据源，关闭时仍有 info。
 
-**消息格式**：`[模块] 内容`；带上下文为 `[模块] [sid=.. dir=..] 内容`；Rust 来源为 `[模块] Rust: 内容`。模块标签集中前置，保证 `grep '\[模块\]'` 无歧义过滤；正文数据方括号（如 `[wlan0]`）保留不影响过滤。日志消息不得含换行符。
+写入用内存队列 + 批量 append，退后台、窗口销毁与正常退出时主动 flush；`EntryAbility.onCreate` 第一行初始化，覆盖首帧前的启动链路。启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。
+`AppCore` 仅保留固定条数上限的内存回退（见 `service/repository/AppCore.ets`），文件不可用时仍能显示临时日志。debug 写入受全局令牌桶限制（`DEBUG_BUDGET_PER_SECOND` / `DEBUG_BUDGET_BURST`），超限丢弃并在 detail 写入压制汇总，防止热点日志刷爆文件。
 
-**规范约束**：全项目仅 Logger.ets 可直接 import hilog，其他文件必须通过 `getLogger()` 使用日志功能；禁止 `console.*` 输出。模块标签、TAG、域与级别规则的完整清单见 `docs/DEBUG_LOG_INVENTORY.md`。
-
-**文件日志与诊断页**：日志以 `service/log/DiagnosticLogService.ets` 写入沙箱双通道文件——`events`（始终只写 info 及以上，绝不写 debug）与 `detail`（始终写 info 及以上，详细日志开启时额外写 debug），各保留 current/previous 两段并限制容量（`EVENTS_MAX_BYTES` / `DETAIL_MAX_BYTES`）。
-`events` 作为关键日志兜底，debug 洪水不会挤掉它；页面固定读 `detail`，因此关闭详细日志时仍有 info，打开后继续追加 debug，不会切换数据源或变空。写入采用内存队列 + 批量 append，退后台、窗口销毁和正常退出时主动 flush；`EntryAbility.onCreate` 第一行初始化，覆盖首帧前的启动链路。
-启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。`AppCore` 仅保留固定条数上限的内存回退（见 `service/repository/AppCore.ets`），文件不可用时仍能显示临时日志。debug 写入受全局令牌桶限制（`DEBUG_BUDGET_PER_SECOND` / `DEBUG_BUDGET_BURST`），超限丢弃并在 detail 写入压制汇总，防止热点日志刷爆文件。
-
-诊断日志页只读文件尾部，按偏移增量刷新并滚动跟随（上滑暂停时浮出「回到底部」主色胶囊控件）。标题栏保留导出图标与溢出菜单；溢出菜单提供「日志设置」和「清空日志」。「日志设置」弹层内只有一个持久化 Toggle「记录详细日志」及说明，选择在重启后继续生效，可覆盖下次启动阶段的详细日志采集。
-导出把 events/detail 的 current/previous 四份文件 + `metadata.json`/`README.txt` 用 zlib 打包为 ZIP，Page 层仅调命令 + 按结果弹 Toast（严格 MVVM：VM 不碰 UIContext/fs/picker）。
-同一打包流程也供反馈邮件使用：联系开发者弹窗勾选「附带诊断日志」后，ZIP 保留在 cacheDir，随邮件扩展面板以只读 URI 授权附带；下一次打包时清理上一份。
+诊断日志页只读文件尾部，按偏移增量刷新并滚动跟随（上滑暂停时浮出「回到底部」主色胶囊控件）；溢出菜单提供「日志设置」与「清空日志」，「日志设置」内只有一个持久化 Toggle「记录详细日志」，选择在重启后继续生效，可覆盖下次启动阶段的详细日志采集。
+导出把 events/detail 的 current/previous 四份文件 + `metadata.json`/`README.txt` 用 zlib 打包为 ZIP，Page 层仅调命令 + 按结果弹 Toast（严格 MVVM：VM 不碰 UIContext/fs/picker）；反馈邮件勾选「附带诊断日志」复用同一打包流程，ZIP 保留在 cacheDir 并以只读 URI 授权附带，下一次打包时清理上一份。
 
 ### 4.6 GallerySaveService — 相册保存服务
 
@@ -191,13 +175,13 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 **相册保存流程**：
 
-1. 接收会话成功终结 → 壳层 `MainTabFloating` 在「保存到相册」开启且会话声明 `canSaveToGallery` 时自动弹出保存弹窗（同一会话只提示一次；文本消息会话不提示）
+1. 接收会话成功终结 → 应用外壳 `MainTabFloating` 在「保存到相册」开启且会话声明 `canSaveToGallery` 时自动弹出保存弹窗（同一会话只提示一次；文本消息会话不提示）
 2. 媒体来源优先取协议适配器的 `getGalleryMediaFiles`（MTA 接收与网页上传），适配器未提供该能力时回退到接收侧一次性媒体信号（`ReceiveRepository.finishReceiveSession` 写入的 `pendingRecvMediaFiles`）
 3. 用户点击 SaveButton 授权后经 `GallerySaveService.saveMediaToGallery` 从接收目录的最终位置读取媒体文件保存到相册（接收目录由 `ReceiveDirectory` 统一提供；默认 `Download/<包名>/`，可在设置中自定义）
-4. 保存结果回写接收历史（接收文件按预注册目标由 Rust Stream 写入临时区并按需校验后提交到最终路径，无沙箱副本，文件即交付物、保留于接收目录）：
+4. 保存结果回写接收历史（接收文件按预注册目标由 Rust Stream 写临时区并按需校验后原子提交到最终路径，无沙箱副本，文件即交付物、保留于接收目录）：
    整会话自动保存按会话前缀标记（`updateGallerySavedStatus`）；
    任务详情文件清单与接收历史条目的单文件菜单保存按条目 id（`updateGallerySavedStatusById`）或文件路径（`updateGallerySavedStatusByPath`）精确标记，避免同会话中未保存的文件被误标
-5. 单文件保存入口仅在**接收方向**、文件已成功落盘的图片 / 视频且非图库来源时提供；已保存过的条目保留该项但置灰为「已保存到相册」。点击保存项时与「打开所在位置」同口径探测源文件，文件缺失则提示「文件已被移动或删除」并中止。
+5. 单文件保存入口仅在**接收方向**、文件已原子提交到最终路径的图片 / 视频且非图库来源时提供；已保存过的条目保留该项但置灰为「已保存到相册」。点击保存项时与「打开所在位置」按同一文件定位规则探测源文件，文件缺失则提示「文件已被移动或删除」并中止。
    标记只表示曾经保存成功：应用未申请相册读取权限，无法检测用户随后是否从图库删除副本，源文件与相册副本相互独立
 
 媒体库旧版标题校验拒绝标题中的点号等字符，而网页发送的 Android 截图文件名常带 `com.xxx.yyy`。此类文件改走「按扩展名创建资产 + 引用原文件」：标题中的非法字符替换为下划线，文件本身不复制、不改名。
@@ -208,8 +192,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 `entry/src/main/ets/service/BackgroundTransferService.ets`
 
-后台传输保护（手机/平板/PC 通用）：应用处于后台且存在活跃传输（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）时申请独立的 `dataTransfer` 传输长时任务；「允许后台接收」开启、通知权限已开启且网页服务或 LocalSend 服务器运行时，另申请独立的 5 分钟空闲保活长时任务，两条任务各有通知、互不重置；
-通知权限未开启时设置项置灰，后台长时任务不申请。数据源唯一为统一会话注册表的协议无关聚合快照（待确认不计入活跃），服务为模块级单例、由 EntryAbility 生命周期驱动。
+后台传输保护（手机/平板/PC 通用）：应用处于后台、存在活跃传输（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）且通知权限已开启时，申请独立的 `dataTransfer` 传输长时任务；「允许后台接收」开启、通知权限已开启且网页服务或 LocalSend 服务器运行时，另申请独立的 5 分钟空闲保活长时任务，两条任务各有通知、互不重置；
+通知权限未开启时设置项置灰，两类长时任务均不申请。数据源唯一为统一会话注册表的协议无关聚合快照（`getOverallSnapshot`，待确认不计入活跃），服务为模块级单例、由 EntryAbility 生命周期驱动。
 
 启停驱动、终态处理、前台状态与通知权限、删除通知取消等实现细节详见 [architecture/background-transfer.md](architecture/background-transfer.md)。
 
@@ -219,9 +203,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 应用退到后台、PC 主窗口最小化或失去焦点（可能被其他窗口遮挡）时，把需要用户关注的事件收敛为**一条**可点击回到前台的系统通知
 （独立通知 id，与实况进度通知区分）：只展示待确认请求（LocalSend / MTA 接收、Web 上传）。
-网页访问/网页下载不进入该通知：网页访问只写诊断日志（不延长进入后台时开启的固定 5 分钟保活窗口，仅在保活任务空闲且窗口未过期时补启动任务）；
-网页下载批次由传输长时任务（实况聚合通知）承载，与保活任务独立。
-通知按统一注册表的待确认计数驱动发布/撤回，回到前台且窗口获得焦点、窗口恢复或相关会话结束即撤回；单条待确认点击直达该请求详情，多条合并回到任务中心。PC/2in1 上同时设置应用角标（`setBadgeNumber`，数量与通知同源），撤回时清空；手机/平板只保留后台通知，不设置系统角标。
+网页访问/网页下载不进入该通知：网页访问只写诊断日志，网页下载批次由传输长时任务（实况聚合通知）承载，与保活任务独立；保活窗口判定见 [architecture/background-transfer.md](architecture/background-transfer.md) §1.2。
+通知按统一注册表的待确认计数驱动发布/撤回，回到前台且窗口获得焦点、窗口恢复或相关会话结束即撤回；单条待确认点击直达该请求详情，多条合并回到任务中心。PC/2in1 上同时设置应用角标（`setBadgeNumber`，数量由同一待确认计数派生），撤回时清空；手机/平板只保留后台通知，不设置系统角标。
 
 详见 [architecture/background-transfer.md](architecture/background-transfer.md) §2。
 
@@ -229,8 +212,8 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 
 `entry/src/main/ets/service/transfer/`
 
-把六条传输路径（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）的会话与待确认请求统一到**唯一的会话注册表（SSOT）**，协议差异下沉到**协议适配器**；Web 下载以“下载批次”建模：单文件一批、多文件一个 zip 批，一个批次一个任务；网页访问不建任务。
-核心不变式：UI（任务、通用详情页）、后台长时任务与通知聚合、批量操作一律从注册表读取；取消/确认/拒绝/重试动作按适配器能力声明分发；终态判定权归适配器，注册表负责终态之后的可见窗口、归档与回收；接收类协议的文件清单在落盘完成后由适配器整体替换；
+把六条传输路径（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）的会话与待确认请求统一到**会话注册表（事实源 SSOT，Single Source of Truth）**，协议差异下沉到**协议适配器**；Web 下载以“下载批次”建模：单文件一批、多文件一个 zip 批，一个批次一个任务；网页访问不建任务。
+核心不变式：UI（任务、通用详情页）、后台长时任务与通知聚合、批量操作一律从注册表读取；取消/确认/拒绝/重试动作按适配器能力声明分发；终态判定权归适配器，注册表负责终态之后的可见窗口、归档与回收；接收类协议的文件清单在原子提交到最终路径后由适配器整体替换；
 LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进度严格分离；任务历史（`SessionHistoryStore`）独立持久化，与文件级接收历史相互独立。强杀恢复：传输会话（接收/发送）在创建/文件完成时写应用沙箱草稿（`filesDir/session_drafts/`），启动时按最终文件大小补写任务历史与接收历史；
 发送方向只补任务历史并标记中断；MTA 逐条目提交后失败按已提交文件记录部分完成；接收临时区按协议分子目录。恢复只读，不自动续传（详见 `architecture/session-engine.md` §5.1）。
 
@@ -281,7 +264,7 @@ Rust 核心层采用三层测试架构，由 `napi` feature flag 控制编译范
 
 > **注 2**：事件管道（server_flow/client_flow/discovery_flow/mta_flow，event_tx/event_rx 直接消费）；
 > 配置矩阵（config_matrix：HTTPS/PIN/校验和开关、多接收者、多文件、进度序列、协议安全边界）；
-> 浏览器面（web：四态 caps、单页、待确认/拒绝/过期、能力令牌换取与 IP/UA 绑定、访问码门禁、token 并发、revision 刷新、Range 分片、上传落盘与大小 enforcement）；无 mock。
+> 浏览器面（web：四态 caps、单页、待确认/拒绝/过期、能力令牌换取与 IP/UA 绑定、访问码门禁、token 并发、revision 刷新、Range 分片、上传写临时区与原子提交及大小约束）；无 mock。
 >
 > **注 3**：纯函数覆盖：adapter 适配、engine 状态变更、identity 身份/安全/哈希、
 > server/client/discovery 编排逻辑。
@@ -343,9 +326,9 @@ Rust 桥接层测试（单元 + 集成）与 ArkTS 静态检查（codelinter）�
 
 ### 8.2 主页面结构
 
-三大主页面顶部统一显示标题栏（标题随页签切换，层叠于内容之上；毛玻璃随内容滚动渐显），页内不重复标题与页面级入口；主入口持有三个页签的真实滚动控制器、发送页视图模型与任务视图模型，经参数下传给内容组件。
+三大主页面顶部统一显示标题栏（标题随页签切换，层叠于内容之上；毛玻璃随内容滚动渐显），页内不重复标题与页面级入口；应用外壳持有三个页签的真实滚动控制器、发送页视图模型与任务视图模型，向下传递参数给内容组件。
 
-主页面首帧只构建壳层（导航 + 标题栏 + 空页签容器）：`aboutToAppear` 仅做形态相关的轻量同步（偏好读取、深链消费），三个页签的重量级内容与 `initAppService`、接收服务器启动、视图模型订阅、页签滚动绑定经 `onPageShow` 首次触发的一次性守卫延后到首帧之后执行。
+主页面首帧只构建应用外壳骨架（导航 + 标题栏 + 空页签容器）：`aboutToAppear` 仅做形态相关的轻量同步（偏好读取、深链消费），三个页签的重量级内容与 `initAppService`、接收服务器启动、视图模型订阅、页签滚动绑定经 `onPageShow` 首次触发的一次性守卫延后到首帧之后执行。
 `initAppService` 返回的启动准备 Promise 用于衔接首次启动权限引导的展示时机，详见 §4.11。
 
 主页面按窗口形态选择首页栏内容，页面根容器与三个页签的内容组件树共用：
@@ -378,8 +361,8 @@ MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与�
 
 根 `Stack` 在两种形态下均承载导航容器（`HdsNavigation`），窗口形态只切换其首页栏内容，宽屏额外叠加常驻侧边栏覆盖层；宽屏侧边栏形态下子页面不全屏、在右侧内容列内推入，侧边栏与标题栏避让、标题下发规则见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §3。
 
-宽屏侧边栏选中项与内容区页签索引同源（`currentTabIndex`）：点击导航项经侧边栏视图组件上抛，子页面内点击先清空子页面栈，再保存旧页签滚动位置、调用页签控制器切换索引（切换动画开始时恢复目标页签滚动位置）并同步互传发现扫描可见性，与底部页签栏切换行为一致；点击当前模块回到当前模块根页面。
-侧边栏「任务」项角标由 `MainTabViewModel.activeTransferCount` 驱动，口径为**非终态会话数**（进行中 + 待确认，与窄屏底部页签同源），为 0 时不显示。形态判定见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §2。
+宽屏侧边栏选中项与内容区页签索引共用同一状态（`currentTabIndex`）：点击导航项经侧边栏视图组件向上回调，子页面内点击先清空子页面栈，再保存旧页签滚动位置、调用页签控制器切换索引（切换动画开始时恢复目标页签滚动位置）并同步互传发现扫描可见性，与底部页签栏切换行为一致；点击当前模块回到当前模块根页面。
+侧边栏「任务」项角标由 `MainTabViewModel.activeTransferCount` 驱动，判定规则为**非终态会话数**（进行中 + 待确认，窄屏底部页签由同一字段派生），为 0 时不显示。形态判定见 [architecture/shell-and-titlebar.md](architecture/shell-and-titlebar.md) §2。
 
 主页根容器另承载两处全局行为：**新传输直达详情**——应用前台时收到新的待确认接收请求，直接逐条推入会话详情页（接收任务优先级高于当前页面，后到请求覆盖先到页面，用户逐条处理）；**通知深链**——点击后台传输终态或待确认通知时，仅一个任务的通知直达该任务详情、多任务合并的通知回到任务中心。
 两种落点都先清空路由栈回到根、切到任务页签，详情落点再压入会话详情页。队列去重、前后台边界、弹层让位与深链解析细则见 [architecture/session-engine.md](architecture/session-engine.md) §10 与 [architecture/background-transfer.md](architecture/background-transfer.md) §3。
@@ -392,15 +375,15 @@ MainTabFloating（@Entry，页面根容器为 Stack，承载 HdsNavigation 与�
 | 页签 | 标题栏内容 | 动作实现 |
 |------|-----------|---------|
 | 发送 | 标题「发送」+ 结束端「更多」溢出入口（收纳「本机信息 / 常见问题 / 诊断日志」三项） | 本机信息 → 半模态；常见问题与诊断日志 → 路由栈 |
-| 任务 | 标题「任务」+ 文字型「多选」+「更多」溢出菜单；多选时切换为「未选择 / 已选择 n 项」+「全选 / 取消全选、删除」 | 文件接收历史 → 路由栈；清空任务历史 → 视图模型；多选 → 视图模型 / 壳层确认弹窗；返回 → 退出多选 |
+| 任务 | 标题「任务」+ 文字型「多选」+「更多」溢出菜单；多选时切换为「未选择 / 已选择 n 项」+「全选 / 取消全选、删除」 | 文件接收历史 → 路由栈；清空任务历史 → 视图模型；多选 → 视图模型 / 应用外壳确认弹窗；返回 → 退出多选 |
 | 设置 | 标题「设置」，无入口 | — |
 
 设置页顶部显示标题栏，页内保留分组标题与既有分区顺序；分组构成、分区组件与半屏弹窗见 [architecture/settings-ui.md](architecture/settings-ui.md)。
 
-发送页的设备展示与收藏口径、协议禁用提示分级、网页分享面板与远程传输入口见 [architecture/send-page-ui.md](architecture/send-page-ui.md)。
+发送页的设备展示与收藏判定规则、协议禁用提示分级、网页分享面板与远程传输入口见 [architecture/send-page-ui.md](architecture/send-page-ui.md)。
 
-应用主页根容器作为全应用拖放目标接收统一拖拽数据（统一数据管理框架 UDMF）：根容器声明 `allowDrop`，任意页签与子页面拖入均可生效，放下后回到发送页并展示新加入的暂存内容；拖入文件夹经与文件夹选择、系统分享同源的扫描链路聚合为单个暂存条目；
-拖入记录经 `model/DragDropParser.ets` 纯函数按 UTD 分流后由 `SendViewModel.applyDroppedContent` 复用既有暂存链路，与系统分享链路行为一致。解析分流规则、暂存去重、容错反馈与授权可靠性提示详见 [architecture/drag-drop.md](architecture/drag-drop.md)。
+应用主页根容器作为全应用拖放目标接收统一拖拽数据（统一数据管理框架 UDMF）：根容器声明 `allowDrop`，任意页签与子页面拖入均可生效，放下后回到发送页并展示新加入的暂存区内容；拖入文件夹经与文件夹选择、系统分享共用的扫描链路聚合为单个暂存条目；
+拖入记录经 `model/DragDropParser.ets` 纯函数按统一数据类型（UTD，Uniform Data Type）分流后由 `SendViewModel.applyDroppedContent` 复用既有暂存链路，与系统分享链路行为一致。解析分流规则、暂存去重、容错反馈与授权可靠性提示详见 [architecture/drag-drop.md](architecture/drag-drop.md)。
 
 MTA（互传联盟）主流程接入复用上述统一列表：发现的互传联盟设备经 `DiscoveredDevice` 统一形状（`protocol = 'mta'`）合并进统一设备集，发送经 `MtaSendAdapter`、接收经 `MtaReceiveAdapter` 登记到统一注册表，对外身份品牌取自设置项「模拟品牌」。
 接收支持三档自动确认（关闭 / 仅收藏设备 / 始终接收），配对判定按接收请求的发送者 ID 与收藏键 `mta:<发送者 ID>` 匹配；互传设备可收藏并在收藏面板管理与发送。发现扫描策略、来源标签与警告横幅、收发编排、自动确认与收藏、模拟品牌与文件信息保真详见 [architecture/mta.md](architecture/mta.md)。
@@ -422,62 +405,22 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 ### 8.5 文件类型图标
 
-发送页暂存列表（`SendContent`）与接收历史列表（`ReceiveHistoryPage`）的文件类型图标统一由 `utils/FileTypeIconUtil.ets` 的纯函数 `getFileTypeIconResource(isMessage, fileName, fileType)` 映射，判定链依次为：
+发送页暂存列表（`SendContent`）与接收历史列表（`ReceiveHistoryPage`）共用 `utils/FileTypeIconUtil.ets` 的纯函数 `getFileTypeIconResource(isMessage, fileName, fileType)`，保证同一文件图标一致；MIME 缺失或为通用二进制时按文件名扩展名回退识别，未知类型映射默认图标。图片/视频条目优先显示缩略图，类型图标仅在缩略图缺失或未就绪时回退。具体判定链与资源清单以代码和资源目录为准。
 
-1. 纯文本消息（isMessage）
-2. image/video/audio MIME 前缀
-3. MIME 精确匹配表（PDF / Office 与 WPS 文档 / OFD / 流程图 / 思维导图 / 压缩包 / 文本 / 代码 / APK / 可执行文件等分类）
-4. MIME 缺失或为 `application/octet-stream` 时经 `MimeUtils.getMimeForFileName` 按文件名扩展名回退重试
-5. 未知类型兜底
+### 8.6 公共 UI 组件
 
-两处列表共用同一函数，保证同一文件图标一致。
+#### 8.6.1 警告与错误横幅
 
-图标资源为 `entry/src/main/resources/base/media/` 下的彩色 PNG，命名 `ic_file_*`（message/image/video/audio/pdf/word/excel/ppt/ofd/flow/mindmap/archive/txt/code/apk/exe/unknown 共 17 个），仅放 `base` 限定符目录、无 dark 变体（彩色图标自带底色）：
+警告/错误/信息横幅统一由 `components/NoticeBanner.ets` 的 `NoticeBanner` 组件承载，按 `NoticeBannerTone`（warning / danger / info）取语义配色；调用点只传标题、正文/补充说明、操作文案与回调、关闭开关、是否自绘卡片表面（置于自定义弹窗背板上时关闭）与是否带浮层阴影。视觉契约与描边 token 见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §3。
 
-- 发送页暂存列表中非媒体图标 40vp 直接显示（无灰底容器）
-- 接收历史沿用 `DesignTokens.size.thumbSm` 尺寸居中
-- 图片/视频条目优先显示缩略图，类型图标仅作缩略图缺失或未就绪时的回退
+#### 8.6.2 空态
 
-`MimeUtils.getMimeForExt` 的映射表覆盖常见文件格式及流程图/图表格式的识别（pom/vsd/vsdx/drawio/eddx/pos，六者统一显示流程图图标 `ic_file_flow`）。
+空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载，不引用视图模型、页面或业务服务；调用点只传文案、开关、焦点与入口配置，不各自内联视觉参数。
 
-### 8.6 空态
-
-空态（列表或内容为空时的提示）统一由 `components/EmptyState.ets` 的 `EmptyState` 组件承载。
-该组件不引用视图模型、页面或业务服务，依赖 `common/DesignTokens.ets`、`common/Typography.ets`、`common/TypographyStore.ets`、
-`utils/ResourceUtil.ets`、`utils/AccessibilityUtil.ets` 等通用模块、颜色资源与 `model/Types.ets` 的通用类型；
-调用点只传文案、开关、焦点与入口配置，不各自内联字号、颜色、内边距与对齐。
-
-- **视觉基准**：主标题 `DesignTokens.regularFont.subtitleM` + `FontWeight.Medium` + `text_primary`；副提示 `DesignTokens.regularFont.bodyS` + `text_secondary`（条件引导类提示由 `hintColor` 传入语义色），两者间距 `DesignTokens.space.tiny`；水平方向始终居中，副提示缺省时不渲染
-- **占满高度**：`fillHeight` 开启时占满可用高度并垂直居中（诊断日志页整页空态、收藏面板空态与发送页宽屏设备区空态使用）；空态需与列表首行同位时，由调用点在组件外挂该页的左右页边距与首元素顶部间距（文件接收历史页取 16vp，与主页、发送页、设置页同一口径）
-- **面板高度统一**：卡片型空态的面板最小高度统一取 `DesignTokens.size.emptyStateMinHeight`(120vp)，使高度不随文案行数与窗口宽度（窄屏折行）变化。非卡片型空态不套卡片，由所在容器按内容高度或整段居中排布（如 Web 分享页整段居中、会话详情时间线按内容高度）
-- **可选地址入口**：`linksHint` 提供说明文案，`links` 传入地址条目（名称 + 完整地址）；地址区在操作入口之后（无操作入口时位于空态文案之后），以说明文案 + 每条地址两行（名称在上、完整地址在下）展示，说明文案与名称用三级文字色、地址用蓝色、长地址允许任意字符折行，整块可点击；
-  打开方式由调用点通过 `onLinkClick` 决定。`EmptyState` 另支持可选分区 `sections`（`EmptyStateSection`：图标、标题、副提示、主操作与地址入口），设置后替代单区 `hintText`/`actionText`/`links`，
-  各分区以分隔线相隔，供多方式并列的空态使用。发送页来源空态由来源描述符提供可选主操作（`actionText`/`actionIcon`/`action`，如互传权限缺失时的「开启权限」）；
-  空态的副提示分行列出可能原因，并在语义边界显式换行、不在句中折行。发送页多来源全空总空态按传输方式分区：网页传输不依赖设备发现固定排第一段，
-  LocalSend 分区给出同网络说明与客户端下载入口（标签「下载 LocalSend」及国内加速地址，下载页内同时声明可访问时优先从官方地址下载），互传联盟分区按当前权限/蓝牙状态展示对应提示与「开启权限」操作；
-  分区顺序由 `combinedEmptyStateSectionKeys` 给出。无已启用设备来源的总空态不附下载入口，副提示与顶部禁用提示同义或互补
-- **卡片按该页条目形态跟随**：`useCard` 开启时套用与同页条目同款卡片（`radius.lg` + 1vp `border_light` 边框 + `card_background` 背景）；左右内边距与条目文字对齐取 16vp，上下取 32vp。条目是卡片的场景（任务页、设置页与网页设置的网络接口半模态、文件接收历史页、发送页设备区常规空态）开启；
-  条目非卡片的场景（诊断日志页、收藏面板）、页面背景上的整段空态（Web 分享页）、已被卡片包裹的空态（会话详情时间线）与宽屏设备区外层已绘制卡片的空态保持关闭，避免第二层卡片与双重内边距。
-
-调用点：
-
-| 位置 | 文件 | useCard | fillHeight |
-|------|------|---------|------------|
-| 任务页列表行级空态 | `views/transfer/TransferCenterList.ets` | 是 | 否 |
-| 设置页网络接口半模态空态 | `views/settings/NetworkSettingsSection.ets` | 是 | 否 |
-| 网页设置网络接口半模态空态 | `views/settings/WebSettingsSection.ets` | 是 | 否 |
-| 文件接收历史页空态（与列表首行同位） | `pages/ReceiveHistoryPage.ets` | 是 | 否 |
-| 诊断日志页整页空态 | `pages/HttpLogsPage.ets` | 否 | 是 |
-| 发送页设备区常规空态（带条件引导）与无来源空态 | `components/send/SendTargetZone.ets` | 是 | 否 |
-| 发送页设备区宽屏空态（外层自绘满栏卡片） | `components/send/SendTargetZone.ets` | 否 | 是 |
-| 收藏面板空态 | `views/FavoriteDevicesSheet.ets` | 否 | 是 |
-| Web 分享页段落内空态 | `pages/ShareLinkPage.ets` | 否 | 否 |
-| 会话详情时间线空态 | `views/transfer/SessionTimeline.ets` | 否 | 否 |
-
-### 8.6.1 警告与错误横幅
-
-警告/错误/信息横幅统一由 `components/NoticeBanner.ets` 的 `NoticeBanner` 组件承载：按 `NoticeBannerTone`（warning / danger / info）取语义前景色、浅底色与柔和描边色；
-调用点只传标题、正文/补充说明、操作文案与回调、关闭开关、是否自绘卡片表面（置于自定义弹窗背板上时关闭）与是否带浮层阴影。视觉契约与新增描边 token 见 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §3。
+- **卡片形态跟随**：`useCard` 使空态套用与同页条目同款卡片，避免第二层卡片与双重内边距；`fillHeight` 使空态占满可用高度并垂直居中，具体调用点以代码为准。
+- **分区与地址入口**：`sections` 用于多方式并列的空态，`links`/`linksHint` 提供地址入口，`onLinkClick` 由调用点决定打开方式；地址区排在操作入口之后。
+- **多来源空态判定规则**：分区顺序由 `combinedEmptyStateSectionKeys` 给出（网页传输固定第一段，LocalSend 分区给出同网络说明与客户端下载入口，互传联盟分区按当前权限/蓝牙状态展示提示与「开启权限」操作）；
+  无已启用设备来源时不附下载入口，副提示与顶部禁用提示同义或互补。详见 [architecture/session-engine.md](architecture/session-engine.md) §7.1 与 [architecture/send-page-ui.md](architecture/send-page-ui.md) §1。
 
 ### 8.7 色彩体系
 
@@ -486,11 +429,11 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 语义色按 `success_*`、`warning_*`（含 `warning_border`）、`danger_text`/`danger_solid`/`danger_bg`/`danger_border` 使用，组件不得在语义角色之外内联色值，不含独立的网页第二强调色。
 内置网页分享页 CSS 变量按 [design/COLOR_SYSTEM.md](design/COLOR_SYSTEM.md) §4 的角色映射与 App 颜色资源同步取值
 （网页端警告横幅使用 1px 实色 `--harmony-warning` 描边，不使用 App 的柔和语义描边 token）；
-完整角色表、对比度口径与「已知坑」见该文档。
+完整角色表、对比度判定规则与已知平台限制和设计约束见该文档。
 
 ### 8.8 无障碍与适老化
 
-无障碍语义、分组与嵌套聚焦约定、主动播报与去重、焦点管理、键盘激活、触控热区、字体缩放配置与适老化约定、三语资源及验收清单见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
+无障碍语义、分组与嵌套聚焦约定、主动播报与去重、焦点管理、键盘激活、触控热区、字体缩放配置与适老化约定、三语资源见 [design/ACCESSIBILITY.md](design/ACCESSIBILITY.md)。
 响应式字号按设备/窗口显示档与页面内容密度分档（密集档 `DesignTokens.font`、常规档 `DesignTokens.regularFont`），由 `common/Typography.ets` 与 `common/TypographyStore.ets` 提供；
 应用级字体缩放通过 `AppScope/app.json5` 引用 `AppScope/resources/base/profile/configuration.json` 启用跟随系统并设置最大放大档位，
 构建说明见 [BUILD.md](BUILD.md) §10.3。
@@ -504,25 +447,24 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 - 子组件回调：`@Event`
 - 列表渲染：`Repeat` + `.each()/.key()`
 - 弹窗：DialogV2（ConfirmDialogV2/AlertDialogV2/CustomContentDialogV2）经 `openCustomDialog({ builder })` 打开；C 类自定义弹窗保留 DialogService（`@Builder` + `openCustomDialog`）
-- 业务/共享状态：ViewModel 属性（@ObservedV2 + @Trace）+ Repository 模块变量（SSOT）
-- 跨组件通知：Repository 事件总线（`subscribe`/`unsubscribe`/`notifyChange`）+ FavoritesService 回调（`FavoritesService` 另导出 `renameFavorite`/`restoreDefaultAlias`/`removeFavorites`/`canRestoreDefaultAlias` 等收藏管理接口，供收藏面板消费）
-- 统一会话状态：`TransferSessionRegistry` 为唯一事实源；`TransferSession`/`SessionFile` 为 `@ObservedV2` 且进度/状态字段标 `@Trace`，列表条目按行内刷新（`Repeat` 键稳定，避免整行重建）
-- 会话生命周期通知：注册表复用 `AppCore` 变更总线发布 UI 变化；接收完成的交付信号（相册保存与文本展示）仍经一次性读取接口由 AppService 暴露给 ViewModel（详见 [architecture/session-engine.md](architecture/session-engine.md) §3「唯一通知入口」）
-- 任务：`TransferCenterViewModel` 从注册表读取全部会话与任务历史并合并为单一列表（进行中/待确认/终态可见窗口/历史按会话时间倒序、按统一会话标识去重），按会话状态展示与操作；行序列构建、行内展示与多选口径见 [architecture/transfer-center-ui.md](architecture/transfer-center-ui.md)
-- 新会话感知与通知深链：`MainTabViewModel` 经 `start()`/`stop()` 订阅同一变更总线（与任务列表同源同时机刷新任务入口数量与待确认计数），出现新待确认会话即通知主页面在应用前台逐条推入会话详情页；
+- 业务/共享状态：ViewModel 属性（@ObservedV2 + @Trace）+ Repository 模块变量（事实源 SSOT）
+- 跨组件通知：领域变更总线（changeBus，`subscribe`/`unsubscribe`/`notifyChange`）+ FavoritesService 回调（`FavoritesService` 另导出 `renameFavorite`/`restoreDefaultAlias`/`removeFavorites`/`canRestoreDefaultAlias` 等收藏管理接口，供收藏面板消费）
+- 统一会话状态：`TransferSessionRegistry` 为事实源（SSOT）；`TransferSession`/`SessionFile` 为 `@ObservedV2` 且进度/状态字段标 `@Trace`，列表条目按行内刷新（`Repeat` 键稳定，避免整行重建）
+- 会话生命周期通知：注册表复用 `AppCore` 领域变更总线（changeBus）发布 UI 变化，与跨层事件分发（`BridgeEvent` 按 type）区分；接收完成的交付信号（相册保存与文本展示）仍经一次性读取接口由 AppService 暴露给 ViewModel（详见 [architecture/session-engine.md](architecture/session-engine.md) §1「唯一通知入口」）
+- 任务：`TransferCenterViewModel` 从注册表读取全部会话与任务历史并合并为单一列表（进行中/待确认/终态可见窗口/历史按会话时间倒序、按统一会话标识去重），按会话状态展示与操作；行序列构建、行内展示与多选判定规则见 [architecture/transfer-center-ui.md](architecture/transfer-center-ui.md)
+- 新会话感知与通知深链：`MainTabViewModel` 经 `start()`/`stop()` 订阅同一变更总线（与任务列表由同一状态同时机刷新任务入口数量与待确认计数），出现新待确认会话即通知主页面在应用前台逐条推入会话详情页；
   通知点击意图经 Want 参数承载，冷启动与热启动统一解析后置位 `AppService` 一次性导航信号，落点按「单任务进详情、多任务回任务中心」选择；系统分享接收复用同一信号（目标 `send`，落点为发送页，见 §4.1）。
-  队列去重、前后台边界、弹层让位与信号消费细则见 [architecture/session-engine.md](architecture/session-engine.md) §10，通知点击目标与落点口径见 [architecture/background-transfer.md](architecture/background-transfer.md) §3
-- 任务入口数量：`MainTabViewModel.activeTransferCount` 取 `TransferSessionRegistry.getUnfinishedCount()`（非终态 = 进行中 + 待确认），窄屏底部页签与宽屏侧边栏共用同一字段，口径一致
-- 会话动作口径：`model/transfer/TransferSession.resolveSessionActions(stage, capabilities, isText)` 为唯一事实源，任务列表行（`TransferCenterViewModel.rowActions`）与会话详情页（`SessionDetailViewModel.canConfirm`/`canDecline`/`canCancel`）共用；
-  待确认文件会话为「确认/拒绝」、待确认文本消息会话为「关闭/复制」、任意方向进行中（含发送「等待对端接收/确认」）为「取消」（判定细节见 [architecture/session-engine.md](architecture/session-engine.md) §3「会话动作口径」）
+  队列去重、前后台边界、弹层让位与信号消费细则见 [architecture/session-engine.md](architecture/session-engine.md) §10，通知点击目标与落点判定规则见 [architecture/background-transfer.md](architecture/background-transfer.md) §3
+- 任务入口数量：`MainTabViewModel.activeTransferCount` 取 `TransferSessionRegistry.getUnfinishedCount()`（非终态 = 进行中 + 待确认），窄屏底部页签与宽屏侧边栏由同一字段派生
+- 会话动作判定规则：`model/transfer/TransferSession.resolveSessionActions(stage, capabilities, isText)` 为唯一判定入口，任务列表行（`TransferCenterViewModel.rowActions`）与会话详情页（`SessionDetailViewModel.canConfirm`/`canDecline`/`canCancel`）共用；
+  待确认文件会话为「确认/拒绝」、待确认文本消息会话为「关闭/复制」、任意方向进行中（含发送「等待对端接收/确认」）为「取消」（判定细节见 [architecture/session-engine.md](architecture/session-engine.md) §1「会话动作判定规则」）
 - 通用详情页：`SessionDetailViewModel` 读注册表会话 + 适配器展示描述符/能力声明 + 时间线，速度/ETA 由 `SpeedEstimator` 派生（不可用时以占位符呈现），`meta` 汇总完整传输信息且实时会话与历史条目统一取数；
   会话回收、历史只读摘要等降级规则见 [architecture/session-detail-ui.md](architecture/session-detail-ui.md) §1
 - 发送页：`SendViewModel` 点击设备即创建会话并发送，不维护单/多目标模式与内联进度；暂存内容默认保留（可选「发送成功后自动清空暂存」与「点击设备发送后自动进入任务详情」）
 - 跨页面共享 URIs：`setPendingSharedUris`/`consumePendingSharedUris` inbox
 - 持久化偏好：`PreferencesUtil` 按用途分三个**相互独立的存储文件**——应用设置（含设备身份、网络名单、收藏）`handysend_settings`、任务历史 `handysend_session_history`、文件接收历史 `handysend_receive_history`（历史为高频写且体积随条目增长，与设置的低频小写入隔离）；
-  除诊断日志页的「记录详细日志」独立持久化开关（默认值由 `DiagnosticLogService.ets` 的持久化读取与 `Logger.ets` 的 `BuildProfile.DEBUG` 回退决定）外，其余设置项默认值集中定义于 `model/SettingsDefaults.ets`（默认值唯一事实来源，Repository 初始值/回退值、ViewModel 初始值与「恢复默认」、视图层非默认值判断均引用该常量）
-- 历史保留容量与存储：任务历史目标 `SESSION_HISTORY_CAPACITY`（条）、硬上限 `SESSION_HISTORY_MAX_ENTRIES`，文件接收历史 `RECEIVE_HISTORY_CAPACITY`（文件），集中定义于 `model/HistoryCapacity.ets`（唯一事实源）；
-  两者**计数单位不同且不可换算**（任务历史按会话、接收历史按文件），接收历史定位为「最近文件快捷入口」而非完整传输档案。分段存储的段键布局、裁剪与旧布局兼容、内容版本号 `getHistoryRevision` 的语义见 [architecture/session-engine.md](architecture/session-engine.md) §5
+  除诊断日志页的「记录详细日志」独立持久化开关（默认值由 `DiagnosticLogService.ets` 的持久化读取与 `Logger.ets` 的 `BuildProfile.DEBUG` 回退决定）外，其余设置项默认值集中定义于 `model/SettingsDefaults.ets`（默认值事实源 SSOT，Repository 初始值/回退值、ViewModel 初始值与「恢复默认」、表现层非默认值判断均引用该常量）
+- 历史保留容量与存储：段大小、目标容量与硬上限集中定义于 `model/HistoryCapacity.ets`（事实源 SSOT）；任务历史按**会话**计数、接收历史按**文件**计数，两者独立裁剪且不可换算，接收历史定位为「最近文件快捷入口」而非完整传输档案。分段存储的段键布局、裁剪与旧布局兼容、内容版本号 `getHistoryRevision` 的语义见 [architecture/session-engine.md](architecture/session-engine.md) §5
 
 ## 10. 权限
 
@@ -546,21 +488,17 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 
 ## 11. 功能特性
 
-- **传输**：文件传输、图片传输、剪贴板共享、文本发送、传输取消、HTTPS 加密传输、校验和（SHA-256）、传输保真（局域网与互传联盟两条链路均采集并在接收端还原源文件修改时间）、后台续传（后台存在活跃传输时申请或保持 dataTransfer 长时任务并以实况通知展示聚合进度，覆盖 LocalSend 收发、MTA 收发与 Web 下载批次/上传；
-  网页访问不延长进入后台时开启的固定 5 分钟保活窗口（仅在保活任务空闲且窗口未过期时补启动）；删通知即取消全部传输，见 §4.7）
-- **发现**：UDP 组播 + HTTP 子网扫描设备发现、收藏设备
-- **用户文件访问**：各入口单次选择上限由 `MAX_PICK_SELECT_NUMBER` 统一控制（文件、图库两个 Picker 入口），Picker URI 选择后持久化授权、访问前激活，暂存句柄在发送、校验和与网页分享间复用（详见 [architecture/user-file-access.md](architecture/user-file-access.md)）
-- **网页**：网页传输总开关 + 允许上传子开关（总开关控制自研网页服务，与 LocalSend 服务器生命周期无关）、二维码 + Web Send 浏览器下载（网页鸿蒙高保真风格 + 手动文本内联预览；页头可切换主题与语言，偏好保存在浏览器本地）、Web Upload（浏览器上传文件 / 发送文本，支持把文件拖入页面；
-  仅文本按文本消息、混合内容按文本文件发送）、网页独立加密传输（HTTPS）、本次访问码（6 位数字，分享面板展示）、仅影响展示地址的网络接口筛选与面板地址选择器（多接口时区分热点与 Wi-Fi，并提示所选网络接口需与他人处于同一网络）、端口（默认 53310，可自定义，占用时回退临时端口且实际端口仅在本次进程内复用）；
-  网页下载批次经统一会话注册表展示，扫码或通过访问码的下载直接放行（只记访问日志），下载批次可在任务页结束；网页上传仍按上传免确认开关在任务页确认
-- **远程传输**：发送页站点导航页汇集随包内置与用户添加的第三方传文件站点（可添加、编辑、删除与恢复默认），点击卡片经确认后交给系统浏览器打开；站点数据全部本地，应用不承载网页内容也不代理文件（详见 [architecture/portal-sites.md](architecture/portal-sites.md)）
-- **接收**：自动确认请求（off/paired/on，文本消息同样按模式决策，纯文本消息自动接收时复制到剪贴板并在屏幕中央提示，文本与文件混合的请求不写剪贴板）、相册保存（SaveButton 安全控件 + MediaAssetChangeRequest，无需 WRITE_IMAGEVIDEO 权限）、接收历史（含 savedToGallery 标记）、指纹验证（Material Icons 图标体系 + SHA-256 哈希对齐 LocalSend v1.18）
-- **互传联盟（MTA）**：基础收发（发送页按设备来源标签发现并单目标发送互传联盟设备，含原生文本；
-  应用前台按「允许接收」开关接收互传联盟设备传输，自动确认三档（关闭 / 仅收藏设备 / 始终接收）决定是否跳过确认，落盘并按真实类型写入接收历史）、互传设备收藏（收藏键为发送者 ID，收藏面板在线直发、离线需附近重新发现）
-- **系统集成**：深色模式、外部分享、文件中转站拖入（跨应用统一拖拽 UDMF，文件/文件夹/图片/文本/链接）、PC 关闭二次确认（2in1 有传输点 X 弹出继续/退出确认，无传输直接退出，见 §4.1）
+| 能力 | 详见 |
+|---|---|
+| LocalSend 文件与文本收发、自动确认、相册保存、接收历史、指纹验证 | §4.6、[architecture/repositories.md](architecture/repositories.md)、[architecture/session-detail-ui.md](architecture/session-detail-ui.md) |
+| 互传联盟（MTA，Mobile Transfer Alliance）发现、收发、自动确认与收藏 | §8.2、[architecture/mta.md](architecture/mta.md) |
+| 网页分享下载与上传、远程传输站点导航 | §8.2、[architecture/native-bridge.md](architecture/native-bridge.md) §Web Share 架构、[architecture/portal-sites.md](architecture/portal-sites.md) |
+| 设备发现、用户文件访问与跨应用拖放 | [architecture/native-bridge.md](architecture/native-bridge.md) §Discovery、[architecture/user-file-access.md](architecture/user-file-access.md)、[architecture/drag-drop.md](architecture/drag-drop.md) |
+| 统一会话、后台传输与通知、动态照片 | §4.7～§4.10、[architecture/session-engine.md](architecture/session-engine.md)、[architecture/background-transfer.md](architecture/background-transfer.md)、[architecture/live-photo.md](architecture/live-photo.md) |
 
-统一会话详情页向对端会话展示（接收显示发送方/来自、发送显示接收方/发送到），列出文件清单与逐文件独立进度条及状态（等待/传输中/已完成）；发送页设备条目只承担发现与选择、不内联展示进度（进度与状态只在任务与详情页呈现）；
-接收端因 LocalSend v2 协议单活动上传会话限制，向并发发送方呈现"对方忙，请稍后重试"的可操作反馈。
+- 指纹验证采用 Material Icons 图标体系，SHA-256 哈希与 LocalSend v1.18 对齐，保证跨客户端指纹一致。
+- 接收端因 LocalSend v2 协议单活动上传会话限制，向并发发送方呈现「对方忙，请稍后重试」的可操作反馈。
+- 发送页设备条目只承担发现与选择，不内联展示进度；进度与状态仅在任务列表与统一会话详情页呈现。
 
 ## 12. 注意事项
 

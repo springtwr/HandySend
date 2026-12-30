@@ -1,7 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium'
 import { LogLevels, isValidLevel, normalizeLevel } from '../../../../main/ets/common/LogLevels'
 
-// LogLevels 纯函数测试：校验与归一（含 Rust trace 与未知兜底）。
+// LogLevels 纯函数测试：校验与归一（含 Rust trace 与未知回退）。
 export default function LogLevelsTest() {
   describe('LogLevelsTest', () => {
     // ── isValidLevel ──

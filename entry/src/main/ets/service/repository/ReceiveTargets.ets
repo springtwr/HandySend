@@ -42,7 +42,7 @@ export interface ReceivedFileEntry {
   preview?: string
 }
 
-// 「接收文本」目录：接收文本消息的落盘目录，位于应用私有持久目录（filesDir/text_recv/）下，
+// 「接收文本」目录：接收文本消息的写入目录，位于应用私有持久目录（filesDir/text_recv/）下，
 // 与发送文本目录（filesDir/text_send/）分目录存放、清理判据共用同一前缀集合。
 // 文本落沙箱后文件名仅为内部实现细节，UI 不再向用户展示。应用上下文缺失时返回空串，由调用方拒绝会话。
 export function recvTextDir(): string {
@@ -72,7 +72,7 @@ let recvTargetTempPaths: Map<string, Record<string, string>> = new Map<string, R
 
 /**
  * 删除空目录；非空目录保留。
- * 注意：OHOS `fs.rmdirSync` 会递归删除目录及全部内容，不能直接用于“尝试移除空目录”，
+ * 平台约束：OHOS `fs.rmdirSync` 递归删除目录及全部内容，不可用于“尝试移除空目录”，
  * 否则会误删同目录其他会话/协议的临时文件。
  */
 export function removeDirectoryIfEmpty(path: string): void {
@@ -109,14 +109,14 @@ function tempNameReserved(dir: string, fileName: string): boolean {
       return true;
     }
   }
-  // 旧版协议子目录中的残留同样视为占用，避免覆盖尚未清理的半成品
+  // 历史版本协议子目录中的残留同样视为占用，避免覆盖尚未清理的半成品
   for (let i = 0; i < LEGACY_TEMP_SUBDIRS.length; i++) {
     let candidate: string = dir + '/' + TEMP_DIR_NAME + '/' + LEGACY_TEMP_SUBDIRS[i] + '/' + fileName;
     if (fileExistsAtPath(candidate)) {
       return true;
     }
   }
-  // 旧版临时目录中的残留同样视为占用，避免覆盖尚未清理的半成品
+  // 历史版本临时目录中的残留同样视为占用，避免覆盖尚未清理的半成品
   for (let i = 0; i < LEGACY_TEMP_DIR_NAMES.length; i++) {
     let candidate: string = dir + '/' + LEGACY_TEMP_DIR_NAMES[i] + '/' + fileName;
     if (fileExistsAtPath(candidate)) {
@@ -193,7 +193,7 @@ export function ensureRecvTextDir(): string {
   } catch (_e) {
     return '';
   }
-  // recvTextDir 恒带尾斜杠，去掉后与 Download 路径口径一致
+  // recvTextDir 恒带尾斜杠，去掉后与 Download 路径规则一致
   if (dir.endsWith('/')) {
     dir = dir.substring(0, dir.length - 1);
   }
@@ -220,7 +220,7 @@ function needsTextDir(fileIds: Array<string>, textMessageBatch: boolean): boolea
   return fileIds.length > 0 && textMessageBatch;
 }
 
-// 同一批内同名文件（来自不同目录）各自落盘：在 uniquePath 的基础上再避开本批
+// 同一批内同名文件（来自不同目录）各自持久化：在 uniquePath 的基础上再避开本批
 // 已占用的路径与已规划的目录，避免两遍式准备中临时文件尚未创建时选中同一最终路径，
 // 或与同批次新建的目录（含根目录改名后的路径）重名。
 function uniqueBatchPath(dir: string, fileName: string,
@@ -266,7 +266,7 @@ export class RecvPrepareOutcome {
 let recvTargetCreatedDirs: Map<string, Array<string>> = new Map<string, Array<string>>();
 
 // 目标规划/占位创建的串行队列：大批次准备会在两遍之间让出事件循环，
-// 跨调用串行化避免并发准备看到尚未落盘的临时占位而选中同名目标。
+// 跨调用串行化避免并发准备看到尚未持久化的临时占位而选中同名目标。
 let prepareRecvTargetsQueue: Promise<void> = Promise.resolve();
 
 /** 路径解析错误 → 接收准备错误。 */
@@ -314,7 +314,7 @@ interface RecvTargetPlan {
   dirs: Array<string>
 }
 
-// 预注册某会话待接收文件的落盘目标：解析/净化相对路径 → 根目录同名整体改名 →
+// 预注册某会话待接收文件的写入目标：解析/净化相对路径 → 根目录同名整体改名 →
 // 每个目录内唯一命名 → 先把路径写回条目并由调用方落草稿 → 创建最终目录与空临时文件
 // → 注册路径目标。
 //

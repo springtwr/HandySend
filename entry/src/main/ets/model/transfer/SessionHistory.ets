@@ -4,6 +4,9 @@
  * 会话级历史台账（方向、来源协议、对端设备、逐文件清单、时间与耗时、性能、
  * 结果与错误、时间线、本机标识），有界 FIFO 保留、按会话标识幂等归档；
  * 与文件级接收历史相互独立。存储后端抽象为接口，本期由应用偏好存储实现。
+ *
+ * 读取时清洗契约：文本消息统一落在应用私有文本目录，单文件、文本类且路径命中对应私有目录的
+ * 历史条目必为文本消息；条目缺失或误标 `textMessage`/`isMessage` 时按此归一（幂等，仅内存修正）。
  */
 
 import { SESSION_HISTORY_CAPACITY } from '../HistoryCapacity';
@@ -18,15 +21,13 @@ import {
 } from './TransferSession';
 
 /**
- * 当前任务历史 schema 版本（单一当前版本，读写均按此版本；不实现版本迁移）。
- * v3 新增可选对端 MTA 品牌标识（`peerMtaBrandId`）；读取不校验版本，旧条目缺省该字段，
- * 按「非 MTA / 无品牌」降级，故无需迁移逻辑。
- * v4 时间线落盘形态剥离逐事件的会话标识与 detail（见 persistedTimelineOf）：
- * 沿用「读取不校验版本」策略，旧条目仍带这两个字段，直接忽略即可，无需迁移。
- * v5 新增可选文本消息标记 `textMessage`（区分手输文本消息与 .txt 文本文件）；
- * 旧条目缺省该字段，展示层按非文本消息降级。
- * v6 新增文件夹/大批次摘要字段（contentKind/folder/counts/failedFiles）；
- * 旧条目缺省按普通文件批次处理，files 仍保留全量。
+ * 当前任务历史 schema 版本（单一当前版本，读写均按此版本；读取不校验版本、不实现迁移）。
+ * 可选字段读取兼容契约：
+ * - `peerMtaBrandId` 缺省按「非 MTA / 无品牌」降级；
+ * - `textMessage` 缺省按非文本消息降级（文本消息标记清洗见文件头）；
+ * - 文件夹/大批次摘要字段（`contentKind`/`folder`/`counts`/`failedFiles`）缺省按普通文件批次处理，
+ *   `files` 仍保留全量；
+ * - 持久化时间线剥离逐事件的会话标识与 detail（见 persistedTimelineOf），旧条目携带的这两个字段直接忽略。
  */
 export const SESSION_HISTORY_SCHEMA_VERSION: number = 6;
 
@@ -151,11 +152,11 @@ export function boundTimeline(timeline: Array<SessionTimelineEvent>): Array<Sess
 }
 
 /**
- * 落盘形态的时间线：只保留展示与读侧真正读取的字段。
+ * 持久化形态的时间线：只保留展示与读侧真正读取的字段。
  *
  * 会话标识在所属历史条目上已有一份，逐事件重复存储纯属冗余；detail 目前
  * 无任何展示或读侧消费者。二者按事件数成倍放大持久化体积（每条约数十字节，
- * 单条历史可达数十 KB），故落盘前剥离——保留在内存中的活跃会话时间线不受影响。
+ * 单条历史可达数十 KB），故写入前剥离——保留在内存中的活跃会话时间线不受影响。
  */
 export function persistedTimelineOf(timeline: Array<SessionTimelineEvent>): Array<SessionTimelineEvent> {
   let result: Array<SessionTimelineEvent> = [];
@@ -163,7 +164,7 @@ export function persistedTimelineOf(timeline: Array<SessionTimelineEvent>): Arra
     let event: SessionTimelineEvent = {
       kind: timeline[i].kind,
       timestamp: timeline[i].timestamp,
-      // 会话标识与所属条目一致，落盘形态以空串占位保持字段形状稳定
+      // 会话标识与所属条目一致，持久化形态以空串占位保持字段形状稳定
       sessionId: ''
     };
     result.push(event);
@@ -197,10 +198,10 @@ export function upsertHistory(entries: Array<SessionHistoryEntry>,
  * 判定历史条目中的某个文件路径是否为应用自建文本产物。
  *
  * 以**路径前缀**而非传输方向为判据：`sendTextDir`（filesDir/text_send/）与可选的 `recvTextDir`
- * （filesDir/text_recv/）是应用为发送/接收文本落盘的目录（文件名仅为内部实现细节，UI 不向用户展示）。
+ * （filesDir/text_recv/）是应用为发送/接收文本持久化的目录（文件名仅为内部实现细节，UI 不向用户展示）。
  * 方向不可靠——发送方向既可能是自建文本也可能是 picker 选中的用户原始文件。
  *
- * 判据天然排除两类不可删文件：picker 原始文件（用户数据）与接收目录落盘文件
+ * 判据天然排除两类不可删文件：picker 原始文件（用户数据）与接收目录写入文件
  * （其删除权归文件接收历史页，与本页不重合）。清理策略由调用方按目录选择：
  * 任务历史删除只清理发送文本目录（调用方不传 `recvTextDir`），接收文本目录由接收历史管理，不在此处删除。
  *
@@ -245,7 +246,7 @@ export function collectSelfBuiltFilePaths(entries: Array<SessionHistoryEntry>,
 
 /**
  * 按会话标识集合移除历史条目（纯函数，无副作用）：命中即剔除，保留其余条目的原有相对顺序；
- * 集合为空或无命中时原样返回，便于调用方免判空直接落盘。
+ * 集合为空或无命中时原样返回，便于调用方免判空直接写入。
  */
 export function removeHistoryByIds(entries: Array<SessionHistoryEntry>,
   ids: Array<string>): Array<SessionHistoryEntry> {
@@ -282,7 +283,7 @@ export function queryHistory(entries: Array<SessionHistoryEntry>,
 }
 
 /**
- * 清洗历史列表（读取即自愈）：按会话标识去重（同标识保留 finishedAt 最新一条），
+ * 清洗历史列表（读取时清洗）：按会话标识去重（同标识保留 finishedAt 最新一条），
  * 逐条以逐文件清单为准重建聚合字段（fileCount = files.length、totalBytes = Σ files.size），
  * files 为空但 fileCount>0 的脏条目不参与展示。纯函数，可独立测试。
  */

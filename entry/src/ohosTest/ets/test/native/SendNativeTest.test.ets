@@ -1,7 +1,7 @@
 // SendNativeTest：发送 NativeBridge 函数测试
 // 覆盖 nativeSendFiles/nativeCancelTransfer/nativeCancelTransferLocal/
 //        nativeCancelLocalSession/nativeGetCurrentSendSessionId
-// 注意：大部分用例使用无效 ID，验证异常行为
+// 测试边界：大部分用例使用无效 ID，验证异常行为
 import { describe, it, expect } from '@ohos/hypium'
 import { socket } from '@kit.NetworkKit'
 import {
@@ -98,7 +98,7 @@ export default function SendNativeTest() {
     // 前置条件：
     //   1. PC 启动 CLI：localsend-cli（默认监听 53317 端口，接收模式）
     //   2. 预配对 CLI：将设备 fingerprint 写入 ~/.config/localsend/paired-v2.json
-    //      使 CLI 自动接受传输请求（无需手动按 Y）
+    // 使 CLI 自动接受传输请求（无需手动按 Y）
     //      paired-v2.json 格式：
     //      { "version": 1, "devices": { "<FINGERPRINT>": { "alias": "HandySend", "channels": [] } } }
     //   3. PC 和设备在同一局域网（PC IP 默认 192.168.2.4）
@@ -114,7 +114,7 @@ export default function SendNativeTest() {
       // 否则 nativeSendFiles 会等到 TCP 连接超时（约 3s）
       let reachable: boolean = await canReachTcp(pcIp, pcPort, 500)
       if (!reachable) {
-        // CLI 不可达：跳过端到端发送，但仍验证进程可用（与异常分支同口径）
+        // CLI 不可达：跳过端到端发送，但仍验证进程可用（与异常分支同规则）
         let sessionId: string = nativeGetCurrentSendSessionId()
         expect(sessionId !== undefined).assertTrue()
         done()

@@ -170,7 +170,7 @@ export function handleWebDownloadFileDone(batchId: string, fileId: string,
   markFileStage(sessionId, fileId, SessionFileStage.completed);
 }
 
-/** 批次终态：成功/失败/取消（有已完成文件的部分失败按 partiallyFailed 收口）。 */
+/** 批次终态：成功/失败/取消（有已完成文件的部分失败按 partiallyFailed 收尾）。 */
 export function handleWebDownloadEnded(batchId: string, outcome: string,
   error?: string): void {
   let sessionId = batches.get(batchId);

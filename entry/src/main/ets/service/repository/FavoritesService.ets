@@ -73,7 +73,7 @@ export function getFavorites(): Array<FavoriteDevice> {
 }
 
 /**
- * 按发送者 ID 查找收藏的互传设备（兼容部分对端短 ID 前缀）。
+ * 按发送者 ID 查找收藏的 MTA 设备（兼容部分对端短 ID 前缀）。
  * 用于接收会话/历史记录在协议载荷缺品牌时回填已知品牌，无副作用。
  */
 export function findMtaFavoriteBySenderId(senderId: string): FavoriteDevice | undefined {
@@ -257,7 +257,7 @@ export function syncFavoriteFromDiscovery(fingerprint: string, newAlias: string,
 
 /**
  * 已收藏的 MTA 设备上线时同步实时属性：广播别名（受自定义别名保护）、最近 BLE 地址、
- * 品牌标识/名称与发送者 ID。MTA 扫描按广播高频回调，故仅在字段实际变化时落盘并通知。
+ * 品牌标识/名称与发送者 ID。MTA 扫描按广播高频回调，故仅在字段实际变化时持久化并通知。
  */
 export function syncMtaFavoriteFromDiscovery(device: DiscoveredDevice): void {
   if (!isMtaDevice(device)) {

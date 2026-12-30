@@ -3,13 +3,13 @@
 // Rust 进度事件仅携带 progress（0.0~1.0），ArkTS 侧从会话文件
 // 映射补齐 bytesSent/totalBytes/filePath（ReceiveRepository.handleProgressUpdateTyped
 // + SendRepository.registerSendFileInfo）。本测试验证该补齐逻辑：
-// - recv 方向：progress × size → bytesSent，filePath 从映射/兜底路径补齐
+// - recv 方向：progress × size → bytesSent，filePath 从映射/回退路径补齐
 // - 多文件部分完成：completed 标记正确且不误触发会话完成收尾
 // - send 方向：使用 SendRepository 注册的文件信息，不抛异常
 // - SendFileInfo 注册/覆盖/清除语义
 //
 // 不依赖服务器运行、不依赖 UIAbilityContext（getReceiveSaveDir 无 context
-// 时返回空串，兜底路径退化为文件名，断言仅要求非空）。
+// 时返回空串，回退为文件名，断言仅要求非空）。
 import { describe, it, expect } from '@ohos/hypium'
 import {
   handlePrepareUploadEventTyped,
@@ -99,7 +99,7 @@ export default function ProgressLogicTest() {
       }
       expect(entry.bytesSent === 500).assertTrue()
       expect(entry.totalBytes === 1000).assertTrue()
-      // filePath 从会话文件映射兜底（保存目录 + 文件名）；无 context 时退化为文件名
+      // filePath 从会话文件映射回退（保存目录 + 文件名）；无 context 时回退为文件名
       expect(entry.filePath.length > 0).assertTrue()
     })
 

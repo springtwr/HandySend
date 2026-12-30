@@ -1,5 +1,5 @@
 /**
- * SettingsPendingChip.ets — 壳层设置待生效提示
+ * SettingsPendingChip.ets — 应用外壳设置待生效提示
  *
  * 提供“重启服务”动作；存在 LocalSend 传输时不禁用，
  * 点击后先确认 LocalSend 传输将中断，确认后再重启。

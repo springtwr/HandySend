@@ -143,7 +143,7 @@ export default function MtaSendProtocolTest() {
         // 尺寸来源：句柄 stat（与 openSendFds 一致），与实际内容长度一致
         let stat = fs.statSync(handle.fd)
         expect(stat.size).assertEqual(content.length)
-        // 修改时间可自句柄读出并换算为 Unix 毫秒（与 openSendFds 的换算口径一致）
+        // 修改时间可自句柄读出并换算为 Unix 毫秒（与 openSendFds 的换算规则一致）
         let lastModifiedMs = Math.floor(stat.mtime * 1000)
         expect(lastModifiedMs > 0).assertTrue()
         // 同源一致性：句柄声明尺寸应等于实际可读字节数（声明尺寸即实际将发送的字节），
@@ -171,7 +171,7 @@ export default function MtaSendProtocolTest() {
     })
 
     it('peer_abandoned_text_does_not_change_reject_reason_mapping', 0, () => {
-      // 新增的「对方已放弃接收」文案常量与既有「对方拒绝接收」文案相互独立
+      // 两种拒绝结局文案相互独立，不可互相覆盖
       expect(MTA_PEER_ABANDONED_TEXT).assertEqual('对方已放弃接收')
       expect(MTA_PEER_ABANDONED_TEXT !== MTA_PEER_REJECTED_TEXT).assertTrue()
       // 拒绝原因映射语义不变：四类原因仍各自映射到既有文案
@@ -208,7 +208,7 @@ export default function MtaSendProtocolTest() {
     })
 
     it('peer_ready_does_not_short_circuit', 0, () => {
-      // 就绪基准与判定口径一致：state 等于 DEVICE_INFO_STATE 时判定为非忙，不进入失败短路
+      // 就绪基准与判定规则一致：state 等于 DEVICE_INFO_STATE 时判定为非忙，不进入失败短路
       expect(MtaConstants.DEVICE_INFO_STATE).assertEqual(0)
       expect(isMtaPeerBusy(MtaConstants.DEVICE_INFO_STATE)).assertFalse()
       // 忙原因码常量语义稳定，供日志映射使用
@@ -401,7 +401,7 @@ export default function MtaSendProtocolTest() {
       let requested = randomGroupName()
       expect(matchMtaGroupIdentity(requested, requested).matched).assertTrue()
       expect(matchMtaGroupIdentity(requested, randomGroupName()).matched).assertFalse()
-      // Samsung 仅有单个候选频段：其兜底依赖有界身份尝试次数
+      // Samsung 仅有单个候选频段：其回退依赖有界身份尝试次数
       expect(resolvePreferredGroupBands(70, true).length).assertEqual(1)
       expect(MtaConstants.GROUP_CREATE_IDENTITY_MAX_ATTEMPTS >= 1).assertTrue()
       expect(MtaConstants.GROUP_RESIDUAL_CLEAR_TIMEOUT_MS > 0).assertTrue()
@@ -536,7 +536,7 @@ export default function MtaSendProtocolTest() {
     // ── 品牌注册表：无专属图标品牌与未知标识回退默认 ──
 
     it('brand_registry_phone_brand_icon_absent_for_fallback_brands', 0, () => {
-      // Smartisan / Easy Share / NIO / 第三方：已注册但无专属图标，解析回退默认兜底（仍为有效资源）
+      // Smartisan / Easy Share / NIO / 第三方：已注册但无专属图标，解析回退默认图标（仍为有效资源）
       let fallbackIds: Array<number> = [90, 114, 120, MTA_BRAND_ID_THIRD_PARTY]
       for (let i = 0; i < fallbackIds.length; i++) {
         let entry = mtaBrandEntryOf(fallbackIds[i])
@@ -546,7 +546,7 @@ export default function MtaSendProtocolTest() {
         }
         expect(resolveMtaPhoneBrandIcon(fallbackIds[i]) !== undefined).assertTrue()
       }
-      // 未知标识：未命中注册表，解析同样回退默认兜底
+      // 未知标识：未命中注册表，解析同样回退默认图标
       expect(mtaBrandEntryOf(999) === undefined).assertTrue()
       expect(resolveMtaPhoneBrandIcon(999) !== undefined).assertTrue()
     })
@@ -603,7 +603,7 @@ export default function MtaSendProtocolTest() {
       expect(bytesToHex(result.nameBytes)).assertEqual('4a6f7963650000000000000000000000')
       expect(result.brandId).assertEqual(140)
       expect(result.brandName).assertEqual('Honor')
-      // 标记字节 0x03 的 bit0=1：按最低有效位判定为支持 5GHz（旧实现按整字节相等会漏判）
+      // 标记字节 0x03 的 bit0=1：按最低有效位判定 5GHz 支持
       expect(result.is5GhzFlagByte).assertEqual(3)
       expect(result.is5Ghz).assertTrue()
       expect(result.is5GhzBasis).assertEqual('bit0=1 判定支持5GHz')

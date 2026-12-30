@@ -95,7 +95,7 @@ function entry(id: string, finishedAt: number): SessionHistoryEntry {
   }
 }
 
-/** 构造逐文件清单与聚合字段一致的条目（非脏条目，供去重/自愈用例按源摆放）。 */
+/** 构造逐文件清单与聚合字段一致的条目（非脏条目，供去重/清洗用例按源摆放）。 */
 function cleanEntry(id: string, finishedAt: number, sizes: Array<number>): SessionHistoryEntry {
   let files: Array<SessionHistoryFileEntry> = []
   let totalBytes: number = 0
@@ -206,7 +206,7 @@ export default function SessionHistoryStoreTest() {
   describe('SessionHistoryStoreTest', () => {
     beforeAll(() => {
       // 初始化偏好存储（测试环境未走 App 主流程，preferences 未初始化；
-      // 内存缓存与落盘一致性用例依赖它）
+      // 内存缓存与持久化一致性用例依赖它）
       let ctx = getTestAppContext()
       if (ctx !== undefined) {
         initAllPreferences(ctx)
@@ -263,7 +263,7 @@ export default function SessionHistoryStoreTest() {
 
     it('segments_survivesColdReloadAcrossSegmentBoundary', 0, () => {
       clearSessionHistory()
-      // 条目数跨过段边界：强制落盘后失效内存缓存，由偏好存储重新读回
+      // 条目数跨过段边界：强制写入后失效内存缓存，由偏好存储重新读回
       let total = SESSION_HISTORY_SEGMENT_SIZE + 3
       for (let i = 0; i < total; i++) {
         let s = createSession(terminalInput())
@@ -273,7 +273,7 @@ export default function SessionHistoryStoreTest() {
       resetSessionHistoryCache()
       let reloaded = getSessionHistory()
       expect(reloaded.length).assertEqual(total)
-      // getSessionHistory 按时间倒序返回（展示口径）：分段拼接不引入重复或丢失
+      // getSessionHistory 按时间倒序返回（展示规则）：分段拼接不引入重复或丢失
       let seen: Set<string> = new Set()
       for (let i = 0; i < reloaded.length; i++) {
         expect(seen.has(reloaded[i].sessionId)).assertFalse()
@@ -350,7 +350,7 @@ export default function SessionHistoryStoreTest() {
       let s = createSession(terminalInput())
       finish(s.id, SessionStage.succeeded)
       expect(getSessionHistory().length).assertEqual(1)
-      // 落盘形态为段键；老单键不再写入
+      // 持久化形态为段键；老单键不再写入
       expect(sessionHistoryPreferencesUtil.has(segmentKey('transferSessionHistory', 0))).assertTrue()
       expect(sessionHistoryPreferencesUtil.has('transferSessionHistory')).assertFalse()
       clearSessionHistory()
@@ -392,7 +392,7 @@ export default function SessionHistoryStoreTest() {
       // 模拟崩溃窗口残留：分段已存在时老键仍在（迁移写入后、删老键前退出）
       sessionHistoryPreferencesUtil.setObject('transferSessionHistory', emptyHistoryFile())
       expect(sessionHistoryPreferencesUtil.has('transferSessionHistory')).assertTrue()
-      // 下次读取以段为准并顺手删除老键，避免清空后老键复活历史
+      // 下次读取以分段为准并清理遗留单键（一次性迁移），防止清空后历史复现
       resetSessionHistoryCache()
       expect(getSessionHistory().length).assertEqual(1)
       expect(sessionHistoryPreferencesUtil.has('transferSessionHistory')).assertFalse()
@@ -421,7 +421,7 @@ export default function SessionHistoryStoreTest() {
         finish(s.id, SessionStage.succeeded)
         ids.push(s.id)
       }
-      // 删除跨越段边界的条目：变更区间覆盖多段，须全部落盘
+      // 删除跨越段边界的条目：变更区间覆盖多段，须全部写入
       expect(removeSessionHistoryByIds([ids[0], ids[SESSION_HISTORY_SEGMENT_SIZE]])).assertEqual(2)
       resetSessionHistoryCache()
       let reloaded = getSessionHistory()
@@ -483,7 +483,7 @@ export default function SessionHistoryStoreTest() {
       expect(sessionHistoryPreferencesUtil.has('transferSessionHistory')).assertFalse()
     })
 
-    // ── 清洗前后等价判定：驱动「仅在清洗确有改动时回写」的落盘分支 ──
+    // ── 清洗前后等价判定：驱动「仅在清洗确有改动时回写」的持久化分支 ──
 
     it('isSameEntries_identicalRefs_true', 0, () => {
       let list: Array<SessionHistoryEntry> = [entry('a', 1), entry('b', 2)]
@@ -552,12 +552,12 @@ export default function SessionHistoryStoreTest() {
       expect(isSelfBuiltFilePath(dir + 'text_1.txt', dir)).assertTrue()
       // 自建接收文本目录内的文件：同样可随记录删除
       expect(isSelfBuiltFilePath(recvDir + 'text_1.txt', dir, recvDir)).assertTrue()
-      // 未传入接收目录时接收文本目录不命中（旧调用口径不变）
+      // 未传入接收目录时接收文本目录不命中（旧调用判定行为不变）
       expect(isSelfBuiltFilePath(recvDir + 'text_1.txt', dir)).assertFalse()
       // picker 选中的用户原始文件：绝不删除
       expect(isSelfBuiltFilePath('file://media/Photo/100001.jpg', dir, recvDir)).assertFalse()
       expect(isSelfBuiltFilePath('/storage/Users/me/Documents/report.pdf', dir, recvDir)).assertFalse()
-      // 接收落盘文件：删除权归文件接收历史页，此处不删
+      // 接收写入文件：删除权归文件接收历史页，此处不删
       expect(isSelfBuiltFilePath('/storage/Users/me/Download/HandySend/a.png', dir, recvDir)).assertFalse()
       // 目录前缀相同但仅字符前缀（无斜杠边界）不算命中，避免误判同级目录
       expect(isSelfBuiltFilePath('/data/.../files/text_send_backup/a.txt', dir, recvDir)).assertFalse()
@@ -573,7 +573,7 @@ export default function SessionHistoryStoreTest() {
       let recvDir = '/data/.../files/text_recv/'
       let list: Array<SessionHistoryEntry> = [
         entryWithPaths('a', 1, [dir + 't1.txt']),
-        // 混合：自建文本 + picker 原始文件 + 接收落盘文件
+        // 混合：自建文本 + picker 原始文件 + 接收写入文件
         entryWithPaths('b', 2, ['file://media/Photo/1.jpg', dir + 't2.txt',
           '/storage/Users/me/Download/HandySend/x.png']),
         // 同一路径重复出现只保留首次
@@ -628,7 +628,7 @@ export default function SessionHistoryStoreTest() {
       expect(bounded[0].timestamp).assertEqual(10)
     })
 
-    // ── 落盘形态时间线：剥离逐事件的会话标识与 detail ──
+    // ── 持久化形态时间线：剥离逐事件的会话标识与 detail ──
 
     it('persistedTimelineOf_stripsSessionIdAndDetail', 0, () => {
       let events: Array<SessionTimelineEvent> = [
@@ -664,7 +664,7 @@ export default function SessionHistoryStoreTest() {
     })
 
     it('persistedTimelineOf_shrinksSerializedSize', 0, () => {
-      // 剥离的收益随事件数放大：满容量时间线的落盘体积应显著小于内存形态
+      // 剥离的收益随事件数放大：满容量时间线的持久化体积应显著小于内存形态
       let events: Array<SessionTimelineEvent> = []
       for (let i = 0; i < SESSION_HISTORY_TIMELINE_CAPACITY; i++) {
         events.push({ kind: SessionEventKind.started, timestamp: 1700000000000 + i,
@@ -689,7 +689,7 @@ export default function SessionHistoryStoreTest() {
     })
 
     it('sanitize_repairsAggregatesFromFiles', 0, () => {
-      // 聚合字段与逐文件清单不一致（fileCount/totalBytes 被污染）时以清单为准自愈
+      // 聚合字段与逐文件清单不一致（fileCount/totalBytes 被污染）时以清单为准自动恢复
       let bad = cleanEntry('s', 10, [7, 13])
       bad.fileCount = 3
       bad.totalBytes = 999
@@ -1047,7 +1047,7 @@ export default function SessionHistoryStoreTest() {
     it('build_entry_durationMs_matchesTimelineScope', 0, () => {
       resetRegistry()
       let s = createSession(terminalInput())
-      // 复现偏差场景：传输 start=..00.900, end=..02.100 → 时间线口径差 2 秒 → durationMs 应为 2000
+      // 复现偏差场景：传输 start=..00.900, end=..02.100 → 按时间线规则计算差 2 秒 → durationMs 应为 2000
       s.transferStartedAt = 1000000000900
       finish(s.id, SessionStage.succeeded)
       let current = getSession(s.id)
@@ -1122,7 +1122,7 @@ export default function SessionHistoryStoreTest() {
 
     it('archive_failureClass_snapshotMatchesDetail', 0, () => {
       // 失败类终态：逐文件补齐（已完成保持成功、未完成置失败）写进历史快照，
-      // 且与详情页读取的实时会话同口径（无等待中/传输中）
+      // 且与详情页读取的实时会话同规则（无等待中/传输中）
       resetRegistry()
       resetSessionHistoryCache()
       clearSessionHistory()

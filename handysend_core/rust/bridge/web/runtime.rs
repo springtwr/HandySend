@@ -1,7 +1,7 @@
 //! 自研 web 服务运行时（生命周期归属桥接层，NAPI 只做薄封装）。
 //!
 //! - 全局单例（`OnceLock`）：服务状态 + 服务任务 + 转发任务句柄；
-//! - `start` 按配置建表并起服（0.0.0.0 监听全部网卡，优先配置端口、
+//! - `start` 按配置建表并启动服务（0.0.0.0 监听全部网卡，优先配置端口、
 //!   被占用时回退随机端口，与 LocalSend 服务端口独立），`stop` 幂等收尾；
 //! - 转发任务把 `ProgressEvent` 译为 `BridgeEvent` 经统一事件通道推送：
 //!   网页访问（仅新建 token）映射为 `WebAccess`，下载映射为 `WebDownload*`
@@ -33,7 +33,7 @@ pub struct WebServiceConfig {
     /// 本机别名（文件表响应携带，供浏览器页展示）。
     #[serde(default)]
     pub alias: String,
-    /// 本次分享的 6 位访问码（裸地址手动输入时使用；`None`/空串表示旧调用的免访问码模式）。
+    /// 本次分享的 6 位访问码（无令牌地址手动输入时使用；`None`/空串表示免访问码）。
     #[serde(default)]
     pub pin: Option<String>,
     /// 二维码/URL 能力令牌（`None`/空串表示不启用能力门禁）。
@@ -48,7 +48,7 @@ pub struct WebServiceConfig {
     /// 首选监听端口（0 表示由系统随机分配）；被占用时回退随机端口。
     #[serde(default)]
     pub port: u16,
-    /// 上传落盘目录（生产由 ArkTS 传入接收目录）。
+    /// 上传目标目录（生产由 ArkTS 传入接收目录）。
     #[serde(default)]
     pub upload_dir: String,
     /// 挂载的分享文件。
@@ -104,9 +104,9 @@ struct WebRuntime {
     retired_tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
-/// 启动互斥：`start` 全程持锁，避免并发起服相互覆盖运行态。
+/// 启动互斥：`start` 全程持锁，避免并发启动服务相互覆盖运行态。
 static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-/// 停止代际：每次同步 [`stop`] 递增，`start` 登记前复核以识别起服期间收到的停止请求。
+/// 停止代际：每次同步 [`stop`] 递增，`start` 登记前复核以识别启动服务期间收到的停止请求。
 static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn runtime() -> &'static Mutex<WebRuntime> {
@@ -128,7 +128,7 @@ pub fn current_state() -> Option<Arc<WebServiceState>> {
 }
 
 /// 绑定网页监听端口：优先使用首选端口，被占用时回退系统随机端口。
-/// 调用方须先停掉旧实例（`start` 内完成），这里不处理自占用。
+/// 调用方须先停掉旧实例（`start` 内完成），不处理自占用。
 async fn bind_listener(preferred: u16) -> anyhow::Result<tokio::net::TcpListener> {
     if preferred > 0 {
         match tokio::net::TcpListener::bind(("0.0.0.0", preferred)).await {
@@ -179,9 +179,9 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
     if let Some(pin) = config.pin.as_deref() {
         validate_pin(pin)?;
     }
-    // 起服全程互斥：并发 start 交错会覆盖先登记者且不停止其任务。
+    // 启动服务全程互斥：并发 start 交错会覆盖先登记者且不停止其任务。
     let _start_guard = START_LOCK.lock().await;
-    // 在启动处理期间收到同步 stop 时，代际变化会让本次起服在登记前放弃。
+    // 在启动处理期间收到同步 stop 时，代际变化会让本次启动服务在登记前放弃。
     let my_gen = STOP_GEN.load(Ordering::SeqCst);
     let mut files: HashMap<String, SharedFile> = HashMap::new();
     let mut file_order: Vec<String> = Vec::new();
@@ -317,7 +317,7 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
         }
     };
     if stale {
-        // 起服期间已收到停止请求：不登记新实例，回收本次已创建的任务与状态。
+        // 启动服务期间已收到停止请求：不登记新实例，回收本次已创建的任务与状态。
         state.mark_stopped();
         state.shutdown.trigger();
         for task in [server_task.take(), forward_task.take(), sweep_task.take()]
@@ -337,7 +337,7 @@ pub async fn start(config_json: &str) -> anyhow::Result<u16> {
     Ok(port)
 }
 
-/// 停止分享但保留服务 30 秒左右的结束态（仅标记状态，不关闭监听）。
+/// 停止分享但保留服务结束态（仅标记状态，不关闭监听）；由 ArkTS 侧延时后调用 stop 停止服务。
 ///
 /// 由 ArkTS 在停止网页服务时先调用：已打开页面经 SSE caps 事件立即切到
 /// “分享已结束”，短时间内刷新也能拿到 stopped 页面；随后再硬停止服务。
@@ -376,7 +376,7 @@ async fn stop_internal_async() {
         log::info!("服务已停止");
     }
     if let Some(state) = state {
-        // 直接停止/重建路径也必须先收口批次与临时文件，避免绕过 ArkTS mark_stopped 时遗留资源；
+        // 直接停止/重建路径也必须先收尾批次与临时文件，避免绕过 ArkTS mark_stopped 时遗留资源；
         // mark_stopped 内含同步清理与事件入队，放到阻塞线程避免占用异步工作线程。
         let cleanup_state = std::sync::Arc::clone(&state);
         let _ = tokio::task::spawn_blocking(move || cleanup_state.mark_stopped()).await;
@@ -531,7 +531,7 @@ pub fn expire(token: &str, reason: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 设置浏览器上传的落盘目标（确认前调用；返回实际生效条目数）。
+/// 设置浏览器上传的目标路径（确认前调用；返回实际生效条目数）。
 pub fn set_upload_targets(token: &str, targets_json: &str) -> anyhow::Result<u32> {
     #[derive(serde::Deserialize)]
     struct Target {
@@ -718,7 +718,7 @@ mod tests {
             .expect("首次启动失败");
         assert!(first > 0);
         let first_state = super::current_state().expect("首次启动后应有运行态");
-        // 模拟直接重启时仍有活跃上传会话与半成品临时文件，必须被停止收口清理。
+        // 模拟直接重启时仍有活跃上传会话与半成品临时文件，必须被停止收尾清理。
         let temp_root =
             std::env::temp_dir().join(format!("handysend-runtime-stop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_root);
@@ -759,7 +759,7 @@ mod tests {
         let config = format!(r#"{{"port":{first},"uploadDir":""}}"#);
         let second = start(&config).await.expect("同端口重启失败");
         assert_eq!(second, first);
-        // 同端口重建前必须收口旧实例状态（清空会话/文件/上传临时文件并进入 stopped 态）。
+        // 同端口重建前必须收尾旧实例状态（清空会话/文件/上传临时文件并进入 stopped 态）。
         assert_eq!(
             crate::bridge::lock(&first_state.caps).share_state,
             crate::bridge::web::caps::ShareState::Stopped
@@ -774,7 +774,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp_root);
         let second_state = super::current_state().expect("重启后应有运行态");
         stop();
-        // 同步硬停止同样执行收口语义。
+        // 同步硬停止同样执行收尾语义。
         assert_eq!(
             crate::bridge::lock(&second_state.caps).share_state,
             crate::bridge::web::caps::ShareState::Stopped

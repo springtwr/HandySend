@@ -19,9 +19,7 @@ import { formatKeyValueAccessibilityText } from '../utils/AccessibilityUtil';
 
 @ComponentV2
 export struct DeviceDetailsPage {
-  // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: DeviceDetailsViewModel = new DeviceDetailsViewModel();
   // 路由参数（经 DeviceDetailsPageBuilder 传入，结构与旧 pushUrl params 一致）
@@ -51,19 +49,16 @@ export struct DeviceDetailsPage {
     }
   }
 
-  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
   private getSidebarInsetVp(): number {
     return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
   private getTitlePadding(): PageTitlePadding {
     return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);

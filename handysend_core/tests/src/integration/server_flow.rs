@@ -104,12 +104,11 @@ async fn test_server_prepare_upload_flow() {
         s.save_dir = recv_dir.clone();
     }
 
-    // 启动服务器（port 0 → OS 分配实际端口）
+    // port 0 由 OS 分配实际端口
     let port = server::start_server(state.clone(), 0, false, true, None, None)
         .await
         .expect("启动服务器失败");
 
-    // 验证 ServerStarted 事件
     let started = wait_for_event(&mut event_rx, |e| {
         matches!(e, BridgeEvent::ServerStarted { .. })
     })
@@ -119,7 +118,7 @@ async fn test_server_prepare_upload_flow() {
         _ => unreachable!(),
     }
 
-    // 发送方发起 prepare-upload（后台任务——服务器在 accept 后才响应）
+    // prepare-upload 在后台发起：服务器在 accept_transfer 后才响应请求
     let file_a = file_dto("file-a", "照片.jpg", 100_000);
     let client_for_prepare = LsHttpClientV2::try_new_without_cert().unwrap();
     let request_task = tokio::spawn(async move {
@@ -137,7 +136,6 @@ async fn test_server_prepare_upload_flow() {
             .expect("prepare_upload 请求失败")
     });
 
-    // 事件流收到 PrepareUpload 事件
     let prepare = wait_for_event(&mut event_rx, |e| {
         matches!(e, BridgeEvent::PrepareUpload { .. })
     })
@@ -160,18 +158,15 @@ async fn test_server_prepare_upload_flow() {
         _ => unreachable!(),
     };
 
-    // 用户接受传输
     let final_path = std::path::Path::new(&recv_dir).join("照片.jpg");
     super::register_recv_target(&state, &session_id, "file-a", &final_path);
     server::accept_transfer(&state, &session_id, &["file-a".to_string()])
         .expect("accept_transfer 失败");
 
-    // 等待发送方收到 200 + token
     let result = request_task.await.expect("发送任务异常");
     let response = result.response.expect("未收到上传令牌");
     assert_eq!(response.files.len(), 1);
 
-    // 上传文件内容
     let client = LsHttpClientV2::try_new_without_cert().unwrap();
     let bytes: Vec<u8> = (0..100_000u32).map(|i| i as u8).collect();
     let (tx, rx) = mpsc::channel::<bytes::Bytes>(4);
@@ -208,7 +203,6 @@ async fn test_server_prepare_upload_flow() {
         .await
         .expect("上传失败");
 
-    // 事件流收到 SessionEnd(Finished)
     let end = wait_for_event(&mut event_rx, |e| {
         matches!(e, BridgeEvent::SessionEnd { .. })
     })
@@ -224,11 +218,9 @@ async fn test_server_prepare_upload_flow() {
         _ => unreachable!(),
     }
 
-    // 核心断言：Stream 路径提交到最终路径且内容一致
     let saved = std::fs::read(&final_path).expect("接收文件应已提交到最终路径");
     assert_eq!(saved, bytes, "保存文件内容应与发送一致");
 
-    // 清理
     server::stop_server(&state);
     let _ = std::fs::remove_dir_all(&recv_dir);
 }
@@ -277,7 +269,7 @@ async fn test_server_start_idempotent() {
 ///
 /// 回归防护：create_server 的 save_dir 若在 start_server 之后才写入
 /// state，服务器事件循环会捕获空值导致保存路径错误（只有文件名）——
-/// 本测试通过断言落盘位置拦截该类时序缺陷。
+/// 本测试通过断言最终路径位置拦截该类时序缺陷。
 #[tokio::test]
 async fn test_create_server_saves_file_to_save_dir() {
     use futures_util::StreamExt;

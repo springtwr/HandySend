@@ -137,7 +137,7 @@ export default function MimeUtilsTest() {
       expect(getMimeForFileName('file.')).assertEqual('application/octet-stream')
     })
 
-    // ── aggregateMtaMimeType：sendRequest 顶层 MIME 三档口径 ──
+    // ── aggregateMtaMimeType：sendRequest 顶层 MIME 三档分类规则 ──
 
     it('aggregateMtaMimeType_empty_default', 0, () => {
       expect(aggregateMtaMimeType([])).assertEqual('application/octet-stream')
@@ -211,7 +211,7 @@ export default function MimeUtilsTest() {
     })
 
     it('isThumbnailDecodableImage_extension_fallback', 0, () => {
-      // MIME 缺失或为通用二进制时按扩展名兜底（对端元数据不准的图片仍能出缩略图）
+      // MIME 缺失或为通用二进制时按扩展名回退（对端元数据不准的图片仍能出缩略图）
       expect(isThumbnailDecodableImage('application/octet-stream', 'a.PNG')).assertTrue()
       expect(isThumbnailDecodableImage('', 'a.webp')).assertTrue()
       expect(isThumbnailDecodableImage('application/octet-stream', 'a.zip')).assertFalse()

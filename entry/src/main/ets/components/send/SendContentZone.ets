@@ -87,7 +87,7 @@ export struct SendContentZone {
   @Param wideLayout: boolean = false
   // 宽屏 0 文件落地形态：标题下方为内容高度的六列一行入口卡，不撑满整栏
   @Param wideLanding: boolean = false
-  // 壳层滚动控制器：宽屏左栏列表复用，返回发送页顶部时一并复位
+  // 应用外壳滚动控制器：宽屏左栏列表复用，返回发送页顶部时一并复位
   @Param scroller: Scroller = new Scroller()
   // 窗口宽高（vp）：窄屏结合宽度断点、窗口高宽比与窗口高度选择暂存槽可见行数
   @Param windowWidthVp: number = 0
@@ -131,7 +131,7 @@ export struct SendContentZone {
 
   @Monitor('wideLayout')
   onWideLayoutChanged(): void {
-    // 跨形态重建时关闭页内气泡与全量列表，避免旧锚点/旧高度口径残留
+    // 跨形态重建时关闭页内气泡与全量列表，避免旧锚点/旧高度规则残留
     this.isShowPickerPopup = false;
     this.isShowStagedSheet = false;
   }
@@ -553,7 +553,7 @@ export struct SendContentZone {
     })
   }
 
-  /** 暂存汇总（文件夹聚合条目与普通文件共用同一口径）。 */
+  /** 暂存汇总（文件夹聚合条目与普通文件共用同一规则）。 */
   private stagedSummaryText(): ResourceStr {
     if (this.viewModel.stagedFolderCount() > 0) {
       return $r('app.string.send_staged_folder_summary', this.viewModel.stagedFolderCount(),
@@ -563,7 +563,7 @@ export struct SendContentZone {
       this.viewModel.getTotalSizeText());
   }
 
-  /** 暂存条目展示名：与文件名行同口径，供移除按钮拼装无障碍名称。 */
+  /** 暂存条目展示名：与文件名行同规则，供移除按钮拼装无障碍名称。 */
   private stagedRowName(item: StagedFile): string {
     if (item.isFolder === true) {
       return item.fileName;

@@ -8,12 +8,12 @@ import {
 } from '../../../../main/ets/service/transfer/adapters/MtaSendAdapter'
 import { MtaSenderStage } from '../../../../main/ets/model/mta/MtaSendModels'
 
-// 发送会话注册与生命周期修复的确定性用例：
+// 发送会话注册与生命周期竞态的确定性用例：
 // 竞态由适配器导出的两个纯决策函数驱动复现，不依赖真机多次发送。
 export default function SendSessionRegistrationTest() {
   describe('SendSessionRegistrationTest', () => {
     it('mtaSendEvent_staleGenerationIgnored', 0, () => {
-      // 上一次发送（代次 1）的迟到事件在本次发送（代次 2）开始后到达：一律丢弃且零副作用
+      // 上一次发送（世代 1）的迟到事件在本次发送（世代 2）开始后到达：一律丢弃且零副作用
       let stale = decideMtaSendEvent(2, 1, false, false, MtaSenderStage.TRANSFERRING)
       expect(stale.decision).assertEqual(MtaSendEventDecision.ignore)
       expect(stale.ignoreReason).assertEqual(MtaSendEventIgnoreReason.staleGeneration)
@@ -64,11 +64,11 @@ export default function SendSessionRegistrationTest() {
     })
 
     it('mtaSendInstanceEnd_generationAwareTeardown', 0, () => {
-      // 当前代次：归还接收服务记账 + 安排资源延迟回收
+      // 当前世代：归还接收服务记账 + 安排资源延迟回收
       let current: MtaSendEndPlan = decideMtaSendInstanceEnd(3, 3)
       expect(current.resumeReceiveAccounting).assertTrue()
       expect(current.scheduleTeardown).assertTrue()
-      // 旧代次：仍归还记账，但不得安排回收（防旧实例销毁当前生效实例）
+      // 旧世代：仍归还记账，但不得安排回收（防旧实例销毁当前生效实例）
       let stale: MtaSendEndPlan = decideMtaSendInstanceEnd(2, 3)
       expect(stale.resumeReceiveAccounting).assertTrue()
       expect(stale.scheduleTeardown).assertFalse()

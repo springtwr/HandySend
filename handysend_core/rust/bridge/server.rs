@@ -5,7 +5,7 @@
 //! runtime 由调用方提供（NAPI 层 NapiEnv 或测试的 tokio runtime），本模块不创建。
 //!
 //! 事件循环：spawn 后 JoinHandle 存入 `state.server_event_task`，
-//! `stop_server` 时 abort，确保快速 stop→start 无 task 泄漏。
+//! `stop_server` 时 abort，确保快速 stop→start 无后台任务泄漏。
 
 use crate::bridge::config;
 use crate::bridge::lock;
@@ -32,12 +32,10 @@ use crate::bridge::identity;
 use crate::bridge::state::{BridgeState, PendingFileUpload, PendingFileUploadMeta, PendingRequest};
 use crate::bridge::throttle::ProgressThrottle;
 
-/// 从 BridgeState 克隆 event_tx（注入 spawned task）。
+/// 从 BridgeState 克隆 event_tx（注入 spawn 的后台任务）。
 pub(crate) fn clone_event_tx(state: &Mutex<BridgeState>) -> Option<mpsc::Sender<BridgeEvent>> {
     lock(state).event_tx.clone()
 }
-
-// ── 服务器生命周期 ────────────────────────────────────────────────────
 
 /// 启动服务器。
 ///
@@ -261,7 +259,7 @@ pub async fn start_server(
         s.use_https = use_https;
         s.verify_checksums = verify_checksums;
         s.receive_pin = pin.clone();
-        // 注册成功打点：排查端口占用/意外注册类问题的关键线索
+        // 记录注册成功日志，用于排查端口占用/意外注册类问题
         log::info!("服务已注册");
         log::debug!("服务已注册端口 {}", local_port);
     }
@@ -274,7 +272,7 @@ pub async fn start_server(
 
 /// 在上传到达时打开 ArkTS 预创建的临时文件。
 ///
-/// 临时文件由 ArkTS 在 accept 前创建并关闭；这里用 `O_NOFOLLOW` 复用同一个路径
+/// 临时文件由 ArkTS 在 accept 前创建并关闭；使用 `O_NOFOLLOW` 复用同一个路径
 /// 取得写句柄，随后由流式写任务写入、校验并提交到最终路径。
 fn open_recv_temp_path(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -381,7 +379,7 @@ async fn handle_file_upload(
         result_rx,
     };
     if target_tx.send(target).is_err() {
-        // 上游已放弃：句柄随 file drop 关闭，不落盘、不发 100%
+        // 上游已放弃：句柄随 file drop 关闭，不写入最终路径、不发 100%
         log::warn!(
             "文件上传：上游已放弃目标，丢弃接收 session={} file={}",
             session_id,
@@ -482,7 +480,7 @@ enum WriteOutcome {
 /// 接收上传分块写入临时文件，执行 flush、截断与时间戳设置，并按需校验 SHA-256。
 ///
 /// 写盘顺序与上游 `write_file_from_receiver` 对齐（合并写缓冲 → flush → 截断 →
-/// 时间戳 best-effort）；成功路径在返回前关闭文件句柄，供调用方 rename 提交。
+/// 时间戳尽力设置）；成功路径在返回前关闭文件句柄，供调用方 rename 提交。
 #[allow(clippy::too_many_arguments)]
 async fn write_and_verify_received_file(
     file: std::fs::File,
@@ -576,7 +574,7 @@ async fn write_and_verify_received_file(
     WriteOutcome::ReadyToCommit
 }
 
-/// 停止服务器（幂等，abort 事件循环 task）。
+/// 停止服务器（幂等，abort 事件循环后台任务）。
 ///
 /// - 未启动时调用幂等返回 Ok
 /// - 清理所有中间状态
@@ -604,13 +602,13 @@ pub fn stop_server(state: &Mutex<BridgeState>) {
     // 服务器停止：关闭所有尚未消费的接收目标 fd（fd = -1 的路径目标无句柄可关）
     for (_key, recv_fd) in s.recv_target_fds.drain() {
         if recv_fd.fd >= 0 {
+            // SAFETY: 表中 fd 仍由 Rust 持有且未被上传流程消费（消费时会取出并包装为 File），
+            // 此处独占所有权；包装为 File 后立即 drop 即完成关闭。
             let _ = unsafe { std::fs::File::from_raw_fd(recv_fd.fd) };
         }
     }
     s.session_peers.clear();
 }
-
-// ── 传输决策（两阶段交互）────────────────────────────────────────────
 
 /// 接受传输——取出 pending decision 并发送 Accept 决策。
 ///
@@ -671,7 +669,7 @@ pub fn fail_file_upload(
     )))
 }
 
-/// 预注册接收文件的落盘目标（ArkTS 侧在 accept 前逐文件调用）。
+/// 预注册接收文件的最终路径目标（ArkTS 侧在 accept 前逐文件调用）。
 ///
 /// - `fd >= 0`：ArkTS 已打开临时文件并移交写句柄，上传到达后接管写入；
 /// - `fd = -1`：路径目标模式，ArkTS 只预创建空临时文件并关闭，Rust 在上传到达时
@@ -698,6 +696,8 @@ pub fn register_recv_file_fd(
         .remove(&(session_id.to_string(), file_id.to_string()))
     {
         if old.fd >= 0 {
+            // SAFETY: 覆盖注册前取出的旧 fd 尚未被消费，所有权唯一；
+            // 包装为 File 后立即 drop 即完成关闭，避免泄漏。
             let _ = unsafe { std::fs::File::from_raw_fd(old.fd) };
         }
     }
@@ -729,6 +729,8 @@ pub fn close_unconsumed_recv_fds(state: &Mutex<BridgeState>, session_id: &str) {
         if let Some(recv_fd) = entry {
             // 路径目标模式（fd = -1）没有句柄；fd >= 0 时包装进 File 立即释放即完成关闭
             if recv_fd.fd >= 0 {
+                // SAFETY: 该 fd 属于未开始上传且未消费的接收目标，取出后所有权唯一；
+                // 包装为 File 立即 drop 即关闭。
                 let _ = unsafe { std::fs::File::from_raw_fd(recv_fd.fd) };
             }
         }
@@ -741,8 +743,6 @@ pub fn close_unconsumed_recv_fds(state: &Mutex<BridgeState>, session_id: &str) {
 pub fn discard_recv_file_fds(state: &Mutex<BridgeState>, session_id: &str) {
     close_unconsumed_recv_fds(state, session_id);
 }
-
-// ── 服务器状态与查询 ────────────────────────────────────────────────────
 
 /// 获取服务器状态 JSON（{"running", "activeSession", "fingerprint"}）。
 pub fn get_server_status(state: &BridgeState) -> String {
@@ -862,8 +862,6 @@ pub fn cancel_local_session(
     }
 }
 
-// ── 高级 API ──────────────────────────────────────────────────────────
-
 /// 从 JSON 配置创建服务器（含身份初始化）。
 pub async fn create_server(
     state: Arc<Mutex<BridgeState>>,
@@ -903,7 +901,7 @@ pub async fn create_server(
             s.device_model = device_model;
         }
         // 先设置 save_dir/verify_checksums 再启动服务器：
-        // save_dir 供身份持久化等使用（接收落盘路径由 ArkTS 逐文件预注册），
+        // save_dir 供身份持久化等使用（接收最终路径由 ArkTS 逐文件预注册），
         // verify_checksums 同步记录到状态。
         // 空 saveDir 保持为空（不得补成 "/"，否则身份持久化会写到根目录）；
         // 非空时统一补尾斜杠
@@ -936,8 +934,6 @@ pub async fn create_server(
     })
     .to_string())
 }
-
-// ── 单元测试 ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -1280,8 +1276,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    // ── 文件上传失败决策测试 ──
-
     #[test]
     fn test_fail_file_upload_drops_pending() {
         let state = Mutex::new(BridgeState::new());
@@ -1320,8 +1314,6 @@ mod tests {
         assert!(result.is_err());
         assert!(!cancel.is_cancelled(), "单文件失败不应取消会话的活跃传输");
     }
-
-    // ── 接收 Stream 写盘/校验/提交测试 ──
 
     #[test]
     fn test_handle_file_upload_throttles_progress_but_not_completion() {
@@ -1821,6 +1813,8 @@ mod tests {
             drop(target_rx);
             let event_tx = lock(&state).event_tx.clone();
             handle_file_upload(&state, "s-drop", "f-drop", 10, &event_tx, true).await;
+            // SAFETY: raw_fd 为测试创建的合法 fd 号，F_GETFD 仅查询标志无副作用；
+            // 已关闭时返回 EBADF 而非未定义行为。
             let probe = unsafe { libc::fcntl(raw_fd, libc::F_GETFD) };
             assert_eq!(probe, -1, "上游已放弃目标时应收敛并关闭移交的 fd，避免泄漏");
             assert_eq!(
@@ -1880,7 +1874,7 @@ mod tests {
 
     #[test]
     fn test_handle_file_upload_without_registered_fd_fails() {
-        // 未预注册接收目标的文件上传应按失败处理：target_tx 被丢弃、无落盘回退
+        // 未预注册接收目标的文件上传应按失败处理：target_tx 被丢弃、无写入最终路径回退
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let (state, _event_rx) = new_state_with_event_tx();

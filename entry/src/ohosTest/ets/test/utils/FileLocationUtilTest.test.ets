@@ -1,7 +1,7 @@
 // FileLocationUtilTest：文件定位归一的来源判定用例
 // 覆盖图库来源（媒体库图片 / 视频标识）识别、非图库来源识别、图库来源定位归一无须本机路径成立，
-// 以及图库资源不可用时的收口依据与打开结果态映射。
-// 界面层「打开所在位置」置灰依据 isGalleryLocation 与来源判定同源，一并覆盖。
+// 以及图库资源不可用时的判定依据与打开结果态映射。
+// 表现层「打开所在位置」置灰依据 isGalleryLocation 与来源判定同源，一并覆盖。
 // 依赖系统调起与上下文的行为（文件管理器定位）不做自动化断言，由设备端手动 / UI 验证覆盖。
 import { describe, it, expect } from '@ohos/hypium'
 import {
@@ -110,17 +110,17 @@ export default function FileLocationUtilTest() {
       expect(location.isGalleryResource).assertTrue()
     })
 
-    // ── 图库来源不可用与打开结果态收口 ──
+    // ── 图库来源不可用与打开结果态映射 ──
 
     it('gallery_missing_resource_isFileMissing_true', 0, () => {
-      // 不存在的图库资源标识：按资源标识校验不通过，收口依据为「文件缺失」
+      // 不存在的图库资源标识：按资源标识校验不通过，判定依据为「文件缺失」
       let missing: FileLocation = normalizeFileLocation('file://media/Photo/1/IMG_0/not_exist.jpg')
       expect(missing.isGalleryResource).assertTrue()
       expect(isFileMissing(missing)).assertTrue()
     })
 
     it('empty_location_isFileMissing_true', 0, () => {
-      // 空定位无法判定来源，视为不可用（收口为定位不可用 / 缺失）
+      // 空定位无法判定来源，视为不可用（判定为定位不可用 / 缺失）
       let empty: FileLocation = normalizeFileLocation('')
       expect(empty.locatable).assertFalse()
       expect(isFileMissing(empty)).assertTrue()

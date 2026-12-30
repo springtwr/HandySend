@@ -17,8 +17,6 @@ use localsend::model::discovery::{DeviceType, ProtocolType};
 use crate::bridge::event::{BridgeError, BridgeEvent};
 use crate::bridge::state::BridgeState;
 
-// ── 解析工具 ────────────────────────────────────────────────────────────
-
 /// 将协议字符串（"https" / "http"）解析为 ProtocolType，无法识别时默认 Https。
 pub fn parse_protocol(s: &str) -> ProtocolType {
     match s.to_lowercase().as_str() {
@@ -57,8 +55,6 @@ pub fn current_protocol(state: &BridgeState) -> ProtocolType {
         ProtocolType::Http
     }
 }
-
-// ── 初始化 ────────────────────────────────────────────────────────────
 
 /// 身份操作串行化锁：替代长期持有 state 锁来互斥 init/reset，
 /// 使证书生成与磁盘 IO 不阻塞服务器事件循环等其他 state 使用者。
@@ -133,7 +129,7 @@ pub fn init_with_persisted_identity(
                 // 锁外生成证书（RSA 密钥生成可达数百毫秒）
                 let cert = crypto::cert::generate_self_signed()?;
                 if let Some(dir) = persist_dir_opt {
-                    // 锁外写盘持久化；首次写盘失败必须返回错误，避免内存启用新证书而磁盘无身份导致重启后指纹漂移
+                    // 写盘 IO 在 state 锁外执行并持久化；首次写盘失败必须返回错误，避免内存启用新证书而磁盘无身份导致重启后指纹漂移
                     save_persisted_identity(dir, &cert.private_key_pem, &cert.certificate_pem)?;
                 }
                 cert
@@ -152,9 +148,8 @@ pub fn init_with_persisted_identity(
     }
 
     // persist_dir 非空时同步到 save_dir（规范化尾斜杠）：reset_security_context
-    // 依赖 save_dir 写盘持久化身份，若仅在 createServer 时才设置，服务器未
-    // 启动状态下重置身份将不写盘，重启后会被磁盘上的旧身份覆盖。
-    // createServer 随后会用配置中的 saveDir 再次赋值（真实应用中两者相同）。
+    // 依赖 save_dir 写盘持久化身份；服务器未启动时也须能持久化重置后的身份，
+    // 避免重启后被磁盘上的旧身份覆盖。
     if !persist_dir.is_empty() {
         if persist_dir.ends_with('/') {
             s.save_dir = persist_dir.to_string();
@@ -259,8 +254,6 @@ fn save_persisted_identity(dir: &str, key_pem: &str, cert_pem: &str) -> Result<(
     Ok(())
 }
 
-// ── 安全上下文 ──────────────────────────────────────────────────────────
-
 /// 安全上下文 DTO（私钥/公钥/证书/指纹）。
 pub struct SecurityContextDto {
     pub private_key: String,
@@ -269,7 +262,7 @@ pub struct SecurityContextDto {
     pub certificate_hash: String,
 }
 
-/// 读取当前生效的安全上下文。证书尚未生成时返回空公钥（占位不崩溃）。
+/// 读取当前生效的安全上下文。证书尚未生成时返回空公钥占位，不 panic。
 pub fn get_security_context(state: &BridgeState) -> Result<SecurityContextDto, BridgeError> {
     let cert_pem = state.cert_pem.clone();
     let key_pem = state.key_pem.clone();
@@ -283,12 +276,18 @@ pub fn get_security_context(state: &BridgeState) -> Result<SecurityContextDto, B
     })
 }
 
-/// 重置安全上下文：生成新的自签名证书与私钥，
-/// 先覆盖持久化身份文件（save_dir 非空时），再更新 BridgeState 生效状态。
-/// 写盘失败立即返回 Err，内存态保持旧值；写失败时会清理已写入部分避免残留不一致文件，
-/// 但两次 rename 之间崩溃仍可能留下不配对的 key/cert（加载时会校验配对并按无身份重新生成）。
-/// 重载 IO 在 state 锁外执行，由 IDENTITY_LOCK 串行化（与 init 互斥），
-/// 避免写盘锁块与更新锁块之间出现并发分裂窗口。
+/// 重置安全上下文：生成新的自签名证书与私钥，先覆盖持久化身份文件
+/// （save_dir 非空时），再更新 BridgeState 生效状态。
+///
+/// # Errors
+///
+/// 写盘失败立即返回 Err，内存态保持旧值；失败时会清理已写入部分，避免残留不一致文件。
+/// 两次 rename 之间崩溃仍可能留下不配对的 key/cert（加载时会校验配对并按无身份重新生成）。
+///
+/// # 并发
+///
+/// 写盘 IO 在 state 锁外执行，由 IDENTITY_LOCK 串行化（与 init 互斥），避免写盘
+/// 锁块与更新锁块之间出现并发分裂窗口。
 pub fn reset_security_context(
     state: &Mutex<BridgeState>,
 ) -> Result<SecurityContextDto, BridgeError> {
@@ -319,8 +318,6 @@ pub fn reset_security_context(
         certificate_hash: cert.fingerprint,
     })
 }
-
-// ── 网络信息 ────────────────────────────────────────────────────────────
 
 /// 网络接口信息（纯数据，NAPI 层转换为 #[napi(object)] 类型）。
 #[derive(Debug, Clone)]
@@ -353,8 +350,6 @@ pub fn get_network_interfaces() -> Vec<NetworkInterfaceInfo> {
         }
     }
 }
-
-// ── 哈希工具 ────────────────────────────────────────────────────────────
 
 /// 计算内存缓冲区的 SHA-256 哈希（十六进制）。
 pub fn hash_buffer(data: &[u8]) -> String {
@@ -505,8 +500,6 @@ pub fn cancel_hash(state: &Mutex<BridgeState>, cancel_id: &str) -> Result<(), Br
     }
 }
 
-// ── 日志 ──────────────────────────────────────────────────────────────
-
 /// Rust 日志静态缓冲（logger 写入，poll 读取排空）。
 /// 缓冲元素格式为 `level|target|message`（前两个 `|` 为分隔符），供 ArkTS 侧还原原始级别与来源子系统。
 static RUST_LOG_BUF: std::sync::Mutex<std::collections::VecDeque<String>> =
@@ -554,8 +547,8 @@ fn format_log_entry(level: log::Level, target: &str, msg: &str) -> String {
 const NOISY_LOG_TARGETS: [&str; 3] = ["rustls", "tokio_rustls", "reqwest"];
 
 /// 日志是否应记录（按 target 过滤）：命中噪声 target 且级别低于 info 时丢弃。
-/// 注意 `log!` 宏只检查 max_level、不调用 `enabled()`，故过滤须在 `log()` 入口处收口，
-/// 本函数同时供 `enabled()` 使用以保持两处口径一致。
+/// 注意 `log!` 宏只检查 max_level、不调用 `enabled()`，故过滤必须在 `log()` 入口处完成，
+/// 本函数同时供 `enabled()` 使用以保持两处判定一致。
 fn log_enabled(target: &str, level: log::Level) -> bool {
     let noisy = NOISY_LOG_TARGETS
         .iter()
@@ -615,6 +608,8 @@ mod hilog_impl {
             if let Ok(cmsg) = CString::new(msg) {
                 let tag = c"HandySendRust";
                 let fmt = c"%s";
+                // SAFETY: tag 与 fmt 为静态 NUL 结尾字符串，cmsg 为有效 CString 指针；
+                // OH_LOG_Print 只读取这些指针，调用期间均有效。
                 unsafe {
                     OH_LOG_Print(level, 0x0001, tag.as_ptr(), fmt.as_ptr(), cmsg.as_ptr());
                 }
@@ -679,20 +674,14 @@ fn initial_log_level(current: log::LevelFilter) -> log::LevelFilter {
     }
 }
 
-// ── 文件名工具 ──────────────────────────────────────────────────────
-
 /// 将 `name` 重写为当前平台合法的文件名，将非法字符替换为 `_`。
 pub fn sanitize_file_name(name: String) -> String {
     localsend::util::filename::sanitize(&name, localsend::util::filename::Rules::current())
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ── 解析工具测试 ──
 
     #[test]
     fn log_buf_capped_at_max_entries() {
@@ -755,8 +744,6 @@ mod tests {
         assert!(matches!(parse_device_type(""), DeviceType::Mobile));
     }
 
-    // ── 哈希测试 ──
-
     #[test]
     fn hash_buffer_known_value() {
         let empty = hash_buffer(&[]);
@@ -786,8 +773,6 @@ mod tests {
         );
     }
 
-    // ── DER / 指纹测试 ──
-
     #[test]
     fn extract_der_from_pem_invalid() {
         let result = extract_der_from_pem("not a pem");
@@ -807,8 +792,6 @@ mod tests {
         assert!(!der.is_empty(), "合法 PEM 应返回非空 DER");
         assert_eq!(der[0], 0x30, "DER 应以 SEQUENCE 标签开头");
     }
-
-    // ── 初始化 / 证书测试 ──
 
     #[test]
     fn init_with_file_persist_path_returns_error_and_leaves_state_uninitialized() {
@@ -1024,8 +1007,6 @@ mod tests {
         assert_eq!(ctx.certificate_hash, s.fingerprint);
     }
 
-    // ── 取消令牌测试 ──
-
     #[test]
     fn create_cancel_token_returns_unique_ids() {
         let state = Mutex::new(BridgeState::new());
@@ -1058,8 +1039,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    // ── 网络信息测试 ──
-
     #[test]
     fn get_network_interfaces_returns_only_ipv4_non_loopback() {
         let interfaces = get_network_interfaces();
@@ -1091,8 +1070,6 @@ mod tests {
         state.use_https = false;
         assert_eq!(current_protocol(&state), ProtocolType::Http);
     }
-
-    // ── 日志测试 ──
 
     #[test]
     fn initial_log_level_preserves_preset_level() {
@@ -1155,8 +1132,6 @@ mod tests {
         assert!(log_enabled("localsend::http::server", log::Level::Trace));
         assert!(log_enabled("reqwest::connect", log::Level::Warn));
     }
-
-    // ── 文件名测试 ──
 
     #[test]
     fn sanitize_file_name_removes_invalid_chars() {

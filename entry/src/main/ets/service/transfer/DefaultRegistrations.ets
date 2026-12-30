@@ -81,11 +81,11 @@ function mtaDevices(): Array<DiscoveredDevice> {
   return getMtaDiscoveredDevices();
 }
 
-// 互传空态权限流程防重入：快速连点只执行一次
+// MTA 空态权限流程防重入：快速连点只执行一次
 let mtaPermissionRequestInFlight: boolean = false;
 
 /**
- * 互传空态「开启权限」用户主动操作：申请蓝牙权限，被拒后播报并引导到权限设置；
+ * MTA 空态「开启权限」用户主动操作：申请蓝牙权限，被拒后播报并引导到权限设置；
  * 授权成功后补启 MTA 接收与发现扫描并刷新页面（自动/事件路径不调用此入口）。
  */
 async function requestMtaBluetoothPermissionFromEmptyState(): Promise<void> {
@@ -219,7 +219,7 @@ export function registerDefaultMethods(): void {
     icon: $r('app.media.ic_tab_send'),
     group: TransferMethodGroup.other,
     order: 40,
-    // 收藏可包含 LocalSend 与互传设备：任一来源开启即可打开面板（面板内按开关过滤）
+    // 收藏可包含 LocalSend 与 MTA 设备：任一来源开启即可打开面板（面板内按开关过滤）
     available: (): boolean => getLocalSendEnabled() || getMtaEnabled(),
     action: (): void => {
       dispatch('favorites');
@@ -232,7 +232,7 @@ export function registerDefaultMethods(): void {
 
 /**
  * 注册默认设置分组：按使用频率顺序排列——
- * 本机 → 传输方式 → 接收与发送 → LocalSend → 互传联盟（MTA）→ 网页传输 → 外观 → 更多。
+ * 本机 → 传输方式 → 接收与发送 → LocalSend → MTA（互传联盟）→ 网页传输 → 外观 → 更多。
  * 通用组与协议组共用同一 order 序列（见 SettingsGroupRegistry.listSettingsGroups）。
  */
 export function registerDefaultSettingsGroups(): void {

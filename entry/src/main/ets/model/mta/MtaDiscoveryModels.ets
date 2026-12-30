@@ -1,8 +1,8 @@
 /**
- * MtaDiscoveryModels.ets — 互传(MTA)发现纯逻辑模型
+ * MtaDiscoveryModels.ets — MTA（互传联盟）发现纯逻辑模型
  *
  * 仅包含无设备、无系统 API 依赖的纯数据类型与判定函数：
- * 蓝牙开关三态映射、互传分组整组清空的原因分类与诊断事件、发现意图解析、
+ * 蓝牙开关三态映射、MTA 分组整组清空的原因分类与诊断事件、发现意图解析、
  * 发现扫描健康度与停顿判定、条目存活期判定。
  * 供 MtaRepository 等运行时模块复用，并可被设备端 Instrument Test 直接覆盖。
  */
@@ -47,14 +47,14 @@ export function mapMtaBluetoothObservation(observation: MtaBluetoothObservation)
   }
 }
 
-/** 是否应由蓝牙状态触发互传分组清空（纯函数）：仅「确认关闭」为真，不可确定与已开启均不得清空 */
+/** 是否应由蓝牙状态触发 MTA 分组清空（纯函数）：仅「确认关闭」为真，不可确定与已开启均不得清空 */
 export function shouldClearMtaOnBluetoothStatus(status: MtaBluetoothStatus): boolean {
   return status === MtaBluetoothStatus.DISABLED;
 }
 
 // ── 发现意图（可见性期望 与 发送暂停） ──
 
-/** 互传发现意图快照：可见性期望与发送暂停为两个相互独立的意图 */
+/** MTA 发现意图快照：可见性期望与发送暂停为两个相互独立的意图 */
 export class MtaDiscoveryIntent {
   /** 页面可见性期望（用户在该页且互传总开关开启时为真） */
   visibilityDesired: boolean = false;
@@ -88,7 +88,7 @@ export function withMtaSendSuspended(intent: MtaDiscoveryIntent, suspended: bool
 
 // ── 整组清空原因分类与诊断事件 ──
 
-/** 互传分组整组清空的原因分类（互斥且可区分） */
+/** MTA 分组整组清空的原因分类（互斥且可区分） */
 export enum MtaDeviceListClearReason {
   /** 蓝牙真实关闭 */
   BLUETOOTH_DISABLED = 'bluetooth_disabled',
@@ -256,7 +256,7 @@ export function shouldPruneStaleDevices(health: MtaScanHealth): boolean {
 }
 
 /**
- * 自愈重试是否可尝试起扫（纯函数）：蓝牙非「确认关闭」（确认关闭时起扫必然失败，
+ * 自动重试是否可尝试起扫（纯函数）：蓝牙非「确认关闭」（确认关闭时起扫必然失败，
  * 交由蓝牙状态事件在开启后恢复），且已过上次失败冷却。
  * 调用方另行判定「是否仍期望扫描」「是否已在扫描」两个前置。
  */

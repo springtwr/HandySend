@@ -1,6 +1,6 @@
 // MtaToggleGateTest：MTA 总开关门禁测试
 // 覆盖总开关关闭时 startMtaReceiveIfEnabled / resumeMtaReceiveAfterSend 不拉起接收。
-// 断言口径：入口直接返回且接收服务运行态保持 false（不触达蓝牙资源）。
+// 断言方式：入口直接返回且接收服务运行态保持 false（不触达蓝牙资源）。
 import { describe, it, expect, beforeAll } from '@ohos/hypium'
 import {
   getMtaEnabled,

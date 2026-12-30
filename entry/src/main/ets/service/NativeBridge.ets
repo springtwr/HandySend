@@ -132,9 +132,7 @@ export function getLocalSendProtocolVersion(): string {
   return getProtocolVersion();
 }
 
-// ════════════════════════════════════════════════════════════
 // 类型化事件订阅（Promise 操作 + on/off 类型化订阅）
-// ════════════════════════════════════════════════════════════
 
 // 事件处理器表：事件 type → 处理器列表
 const nativeEventHandlers: Map<string, Array<(event: NativeEvent) => void>> = new Map();
@@ -144,8 +142,7 @@ let nativeEventListenerRegistered = false;
 
 /**
  * 订阅桥接层事件。
- * @param eventType 事件类型（如 'prepareUpload' / 'sessionEnd' / 'deviceFound'）
- * @param handler 事件处理器，接收类型化事件对象
+ * eventType 为事件类型（如 'prepareUpload' / 'sessionEnd' / 'deviceFound'），handler 接收类型化事件对象。
  */
 export function onBridgeEvent(eventType: string, handler: (event: NativeEvent) => void): void {
   let list = nativeEventHandlers.get(eventType);
@@ -157,11 +154,7 @@ export function onBridgeEvent(eventType: string, handler: (event: NativeEvent) =
   ensureNativeEventListener();
 }
 
-/**
- * 取消订阅桥接层事件。
- * @param eventType 事件类型
- * @param handler 之前注册的处理器
- */
+/** 取消订阅桥接层事件；eventType 为事件类型，handler 为之前注册的处理器。 */
 export function offBridgeEvent(eventType: string, handler: (event: NativeEvent) => void): void {
   let list = nativeEventHandlers.get(eventType);
   if (list !== undefined) {
@@ -216,9 +209,7 @@ function dispatchNativeEvent(eventJson: string): void {
   }
 }
 
-// ════════════════════════════════════════════════════════════
 // 一次性操作（Promise）
-// ════════════════════════════════════════════════════════════
 
 /**
  * 初始化桥接层（不显式指定持久化目录，不保证跨启动保留 TLS 身份）。
@@ -314,7 +305,7 @@ export function nativeSetWebServiceUploadEnabled(enabled: boolean): void {
   setWebServiceUploadEnabled(enabled);
 }
 
-/** 设置浏览器上传的落盘目标（确认前调用；返回实际生效条目数）。 */
+/** 设置浏览器上传的写入目标（确认前调用；返回实际生效条目数）。 */
 export function nativeSetWebUploadTargets(token: string, targetsJson: string): number {
   return setWebUploadTargets(token, targetsJson);
 }
@@ -345,7 +336,7 @@ export function nativeRespondTransfer(sessionId: string, accept: boolean,
   respondTransfer(sessionId, accept, acceptedFileIds);
 }
 
-// 预注册接收文件的落盘目标（respondTransfer 前逐文件调用）。
+// 预注册接收文件的写入目标（respondTransfer 前逐文件调用）。
 // fd >= 0：ArkTS 已打开的临时文件写句柄，所有权移交 Rust；
 // fd = -1：路径目标模式，ArkTS 只预创建空临时文件并关闭，Rust 在上传到达时打开。
 export function nativeRegisterRecvFileFd(sessionId: string, fileId: string, fd: number,
@@ -400,7 +391,7 @@ export function nativeGetCurrentSendSessionId(): string {
 /**
  * 轮询 Rust 日志缓冲并按原始级别输出到 hilog（非 MTA 链路的统一入口）。
  * 缓冲元素为 `level|target|message`（前两个 `|` 为分隔符，target 用于按子系统归并），
- * 级别 token 与 common/LogLevels.ets 一致；无前缀的旧格式按 info 兜底。
+ * 级别 token 与 common/LogLevels.ets 一致；无前缀的旧格式按 info 回退。
  */
 export function nativeFlushRustLogs(): void {
   let lines: Array<string> = pollDebugLog();
@@ -659,7 +650,7 @@ export function nativeGetInterfaceMac(interfaceName: string): string {
 /**
  * 拉取 MTA 发送端提供的缩略图（接收确认阶段的图片预览）：Rust 请求
  * `/thumbnail?taskId=<任务 ID>`（与下载同一 TLS 通道，跳过自签名证书校验），
- * 按魔数识别格式后写入 `targetDir`，成功返回落盘路径（含扩展名）；失败返回空串。
+ * 按魔数识别格式后写入 `targetDir`，成功返回写入路径（含扩展名）；失败返回空串。
  * 属可选增强：不抛错、不阻断接收主流程。
  */
 export async function nativeMtaFetchThumbnail(goIp: string, port: number, taskId: string,
@@ -700,7 +691,7 @@ export function nativeMtaRejectPeer(): void {
 
 /**
  * 接收端 Rust 主导下载：Rust 直接请求 `/download`、流式解压并写入 `targetDir`。
- * 返回落盘元数据 JSON `[{name,size,modifiedUnixMs,savedPath}]`。
+ * 返回写入元数据 JSON `[{name,size,modifiedUnixMs,savedPath}]`。
  * `maxEntryBytes` 为单条目解压上限（0 表示不限制）；`maxTotalBytes` 为解压总量上限。
  * `cancelTokenId` 为兼容保留参数：当前 Rust 侧忽略该值，MTA 接收取消按 `taskId` 独立处理
  * （不与 LocalSend 共享取消令牌）。`connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs`

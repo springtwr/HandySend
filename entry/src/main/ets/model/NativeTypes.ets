@@ -16,7 +16,7 @@ export interface NativeFileToSend {
   preview?: string
   sha256?: string
   // 发送方源文件修改时间（Unix 毫秒，可缺省）；Rust 桥接层据其填充上传 DTO 的
-  // metadata.modified（RFC 3339），接收端落盘后应用。
+  // metadata.modified（RFC 3339），接收端写入后应用。
   lastModified?: number
 }
 
@@ -120,9 +120,9 @@ export interface NativeMtaServerConfig {
   senderName: string
   /** 待发送文件清单 */
   files: Array<NativeMtaFileEntry>
-  /** sendRequest 顶层 MIME（可选；三档口径聚合结果，缺省回退 application/zip） */
+  /** sendRequest 顶层 MIME（可选；三档分类规则聚合结果，缺省回退 application/zip） */
   mimeType?: string
-  /** 发送侧预览缩略图源路径（可选；Rust 起服时读取一次） */
+  /** 发送侧预览缩略图源路径（可选；Rust 启动服务时读取一次） */
   thumbnailPath?: string
   /** 缩略图宽度（可选，与 thumbnailPath 同时提供） */
   thumbnailWidth?: number
@@ -370,7 +370,7 @@ export interface NativeWebUploadPrepareEvent {
   files: Array<NativeTransferFileInfo>
 }
 
-// 浏览器上传进度：字节口径（与 WebSendProgress 的字节语义一致）
+// 浏览器上传进度：按字节计（与 WebSendProgress 的字节语义一致）
 export interface NativeWebUploadProgressEvent {
   type: 'webUploadProgress'
   token: string
@@ -379,7 +379,7 @@ export interface NativeWebUploadProgressEvent {
   totalBytes: number
 }
 
-// 浏览器上传文件落盘完毕：携带最终路径
+// 浏览器上传文件写入完毕：携带最终路径
 export interface NativeWebUploadDoneEvent {
   type: 'webUploadDone'
   token: string
@@ -430,7 +430,7 @@ export interface NativeMtaSendProgressEvent {
   sentBytes: number
   totalBytes: number
   percent: number
-  /** 出网字节累计（网络口径，用于速率） */
+  /** 出网字节累计（网络字节，用于速率） */
   networkBytes: number
 }
 
@@ -459,9 +459,9 @@ export interface NativeMtaReceiveProgressEvent {
   receivedBytes: number
   totalBytes: number
   percent: number
-  /** 网络读入字节累计（网络口径，用于速率） */
+  /** 网络读入字节累计（网络字节，用于速率） */
   networkBytes: number
-  /** 网络数据是否已全部读入（true 表示仍在解压/落盘） */
+  /** 网络数据是否已全部读入（true 表示仍在解压/写入磁盘） */
   networkDone: boolean
 }
 

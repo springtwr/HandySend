@@ -1,5 +1,5 @@
 /**
- * TransferTempPaths.ets — 接收落盘临时区的路径规则
+ * TransferTempPaths.ets — 接收写入临时区的路径规则
  *
  * 与 Rust 侧 `bridge/temp_workspace.rs` 的 `.handysend-temp/` 规则保持一致：
  * 未完成文件写在最终文件同父目录的应用独占隐藏目录中，完成后 rename 到最终路径。
@@ -17,7 +17,7 @@ export const TEMP_SUBDIR_WEB: string = 'web';
 export const TEMP_SUBDIRS: Array<string> =
   [TEMP_SUBDIR_LOCAL_SEND, TEMP_SUBDIR_MTA, TEMP_SUBDIR_WEB];
 
-/** 旧版本协议子目录名：只用于清理升级前遗留的临时文件。 */
+/** 历史版本协议子目录名：只用于清理升级前遗留的临时文件。 */
 export const LEGACY_TEMP_SUBDIRS: Array<string> = ['local-send'];
 
 export const LEGACY_TEMP_DIR_NAMES: Array<string> = ['.handysend-upload-part'];
@@ -53,12 +53,12 @@ export function tempPathForFinal(finalPath: string, subdir: string): string {
   return tempDirForFinal(finalPath, subdir) + '/' + baseNameOf(finalPath);
 }
 
-/** 目录名是否为当前或旧版本的协议临时子目录。 */
+/** 目录名是否为当前或历史版本的协议临时子目录。 */
 export function isProtocolTempSubdir(name: string): boolean {
   return TEMP_SUBDIRS.indexOf(name) >= 0 || LEGACY_TEMP_SUBDIRS.indexOf(name) >= 0;
 }
 
-/** 最终路径在所有协议临时子目录下的候选临时路径（用于恢复时兜底清理）。 */
+/** 最终路径在所有协议临时子目录下的候选临时路径（用于恢复时补偿清理）。 */
 export function tempPathsForFinal(finalPath: string): Array<string> {
   let result: Array<string> = [];
   for (let i = 0; i < TEMP_SUBDIRS.length; i++) {

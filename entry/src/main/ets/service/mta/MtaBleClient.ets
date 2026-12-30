@@ -3,7 +3,7 @@
  *
  * 发送端在 MTA 协议中承担 BLE 扫描 + GATT Client 角色：
  * - 按 MTA 主广播 serviceUuid 过滤扫描接收端广播，解析扫描响应中的发送者 ID / 设备名
- *   与品牌 UUID 中的 5GHz 标识 / 品牌 ID，按 deviceId 去重并按 RSSI 变化限流上报；
+ * 与品牌 UUID 中的 5GHz 标识 / 品牌 ID，按 deviceId 去重并按 RSSI 变化限流上报；
  * - 作为 GATT Client 连接对端 GATT Server，读 CHAR_STATUS 取 DeviceInfo，写 CHAR_P2P 回 P2pInfo。
  * 本服务只采集/转发数据，不持有页面状态；错误统一文本化上抛。
  */
@@ -85,7 +85,7 @@ class ScanParseResult {
 
 /**
  * 解码扫描响应中的设备名字段。
- * 按对端实现的口径：名称区以**首个 0x00** 为终止（其后为填充）；名称被截断时末字节为
+ * 按对端实现的规则：名称区以**首个 0x00** 为终止（其后为填充）；名称被截断时末字节为
  * \t 标记，二者都在解码前剔除，再按 UTF-8 解码（非法序列按容错处理，不因此丢弃设备）。
  */
 function decodeNameField(bytes: Uint8Array): string {
@@ -435,7 +435,7 @@ export class MtaBleClient {
     });
   }
 
-  /** 等待 GATT 连接就绪：先立即检查，随后轮询兜底，超时返回 false */
+  /** 等待 GATT 连接就绪：先立即检查，随后轮询复查，超时返回 false */
   async waitGattConnected(timeoutMs: number): Promise<boolean> {
     if (this.destroyed) {
       return false;

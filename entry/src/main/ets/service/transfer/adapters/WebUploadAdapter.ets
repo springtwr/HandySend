@@ -1,14 +1,14 @@
 /**
  * WebUploadAdapter.ets — Web 上传适配器（浏览器 → 本机）
  *
- * 一次浏览器上传 = 一个统一会话（token 键，多浏览器不互踢）。
- * 与下载对称：服务端是决策与落盘的事实源，字节级进度经
+ * 一次浏览器上传 = 一个统一会话（按 token 键隔离，多浏览器会话互不干扰）。
+ * 与下载对称：服务端是决策与写入的事实源，字节级进度经
  * `WebUploadProgress` 事件推进，终态判定策略：
- * - 成功：声明清单内全部文件都收到完成事件并回填最终路径后立即成功收口，
- *   不再依据已知文件子集或静默窗口猜测；
+ * - 成功：声明清单内全部文件都收到完成事件并回填最终路径后立即成功收尾，
+ * 不再依据已知文件子集或静默窗口猜测；
  * - 无活动超时：待确认/等首包/传输中长时间无活动则终结会话并同步通知原生清理。
- * 对端以客户端 IP 描述符兜底（网页来源由来源徽标表达）。
- * 落盘位置由服务端在完成事件中给出（暂存目录），归档到 Download
+ * 对端以客户端 IP 描述符回退（网页来源由来源徽标表达）。
+ * 写入位置由服务端在完成事件中给出（暂存目录），归档到 Download
  * 与接收历史由仓库在终态后承接（见 WebShareRepository）。
  */
 
@@ -44,7 +44,7 @@ export const WEB_UPLOAD_KEY: string = 'web-upload';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SessionAdapter', '协议适配');
 
-// 与下载侧同口径（待确认 60s / 等首包 120s / 传输中无活动 120s）
+// 与下载侧同规则（待确认 60s / 等首包 120s / 传输中无活动 120s）
 const PENDING_CONFIRM_TIMEOUT_MS: number = 60000;
 const WAIT_FIRST_FILE_TIMEOUT_MS: number = 120000;
 const UPLOAD_IDLE_TIMEOUT_MS: number = 2 * 60 * 1000;
@@ -101,7 +101,7 @@ function clearTimers(ctx: BurstContext): void {
 }
 
 /**
- * 声明清单内的文件是否全部落盘完成。
+ * 声明清单内的文件是否全部写入完成。
  * 浏览器在建会话时一次性声明本批全部文件，服务端也会拒绝未声明的 fileId，
  * 故清单即完整集合；必须每个声明文件都完成且已回填最终路径，不能用已知文件子集提前判定成功。
  */
@@ -112,7 +112,7 @@ function allDeclaredFilesDone(ctx: BurstContext): boolean {
   }
   for (let i = 0; i < session.files.length; i++) {
     let record = ctx.knownFiles.get(session.files[i].fileId);
-    // 路径由完成事件回填：没有最终路径说明落盘事件尚未到齐，不能提前收口
+    // 路径由完成事件回填：没有最终路径说明写入完成事件尚未到齐，不能提前收尾
     if (record === undefined || !record.done || session.files[i].path.length === 0) {
       return false;
     }
@@ -120,7 +120,7 @@ function allDeclaredFilesDone(ctx: BurstContext): boolean {
   return true;
 }
 
-/** 声明清单全部落盘即成功终结（文件状态与路径均已定型）。 */
+/** 声明清单全部写入完成即成功终结（文件状态与路径均已定型）。 */
 function finishIfAllDone(ctx: BurstContext): void {
   if (!allDeclaredFilesDone(ctx)) {
     return;
@@ -152,9 +152,9 @@ function scheduleIdleTimeout(ctx: BurstContext): void {
 }
 
 /**
- * 空闲/等待超时收口（定时器回调与测试直接驱动共用）。
- * 三个超时分支都必须通知原生侧收口/清理上传会话与临时文件；
- * 否则卡死请求体会一直占用服务端会话、临时文件与连接资源。
+ * 空闲/等待超时收尾（定时器回调与测试直接驱动共用）。
+ * 三个超时分支都必须通知原生侧收尾/清理上传会话与临时文件；
+ * 否则请求体会一直占用服务端会话、临时文件与连接资源。
  */
 export function handleWebUploadIdleTimeout(token: string): void {
   let ctx = bursts.get(token);
@@ -220,7 +220,7 @@ export function beginWebUploadBurst(token: string, needsConfirm: boolean,
   let existing = bursts.get(token);
   if (existing !== undefined) {
     let session = getSession(existing.unifiedId);
-    // 与全局终态口径一致（isTerminalStage）
+    // 与全局终态规则一致（isTerminalStage）
     if (session !== undefined && !isTerminalStage(session.stage)) {
       return existing.unifiedId;
     }
@@ -254,7 +254,7 @@ export function beginWebUploadBurst(token: string, needsConfirm: boolean,
   };
   bursts.set(token, ctx);
   if (previewText.length > 0) {
-    // 文本消息在落盘前即可用浏览器声明的正文预览，避免先显示 message.txt
+    // 文本消息在写入前即可用浏览器声明的正文预览，避免先显示 message.txt
     textPreviewCache.set(session.id, previewText);
   }
   // 待确认与已接受阶段均安排无活动超时
@@ -291,7 +291,7 @@ export function handleWebUploadProgress(token: string, fileId: string, receivedB
     return;
   }
   if (ctx.knownFiles.size === 0) {
-    // 首个文件开始：清除「等待上传」阶段文案，改为字节进度展示
+    // 首个文件开始：清除「等待上传」阶段文案，切换为字节进度展示
     setStageProgress(ctx.unifiedId, '');
   }
   updateFileProgress(ctx.unifiedId, fileId, receivedBytes, totalBytes);
@@ -317,8 +317,8 @@ export function handleWebUploadProgress(token: string, fileId: string, receivedB
 }
 
 /**
- * 上传完成事件：服务端落盘完毕（携带最终路径），回填本地路径并记完成。
- * 文本消息预览来自浏览器声明内容，落盘后继续保留，不回读文件（回读会把普通 .txt 也当成文本消息）。
+ * 上传完成事件：服务端写入完毕（携带最终路径），回填本地路径并记完成。
+ * 文本消息预览来自浏览器声明内容，写入后继续保留，不回读文件（回读会把普通 .txt 也当成文本消息）。
  */
 export function handleWebUploadDone(token: string, fileId: string, path: string): void {
   let ctx = resolveCtx(token);
@@ -351,7 +351,7 @@ export function handleWebUploadDone(token: string, fileId: string, path: string)
   finishIfAllDone(ctx);
 }
 
-/** 终态收口后释放适配器上下文与定时器（不清文本预览缓存，归档仍可能读取文本标记）。 */
+/** 终态收尾后释放适配器上下文与定时器（不清文本预览缓存，归档仍可能读取文本标记）。 */
 export function cleanupWebUploadBurst(token: string): void {
   let ctx = bursts.get(token);
   if (ctx !== undefined) {
@@ -386,8 +386,8 @@ export function markWebUploadDeclined(token: string): void {
 }
 
 /**
- * 服务端终结通知：声明清单已全部落盘即按成功收尾。
- * 完成回执与惰性打扫都可能先于最后一次落盘事件到达，此时文件其实已经全部就绪。
+ * 服务端终结通知：声明清单已全部写入完成即按成功收尾。
+ * 完成回执与惰性打扫都可能先于最后一次写入完成事件到达，此时文件其实已经全部就绪。
  * @returns 是否已按成功终结
  */
 export function finishWebUploadIfAllDone(token: string): boolean {
@@ -452,7 +452,7 @@ const adapter: SessionAdapter = {
       expireInvoker(key, 'user_cancelled');
     }
     textPreviewCache.delete(sessionId);
-    // 服务端会话移除后必须同步收口统一会话，否则任务会一直停留在进行中
+    // 服务端会话移除后必须同步终结统一会话，否则任务会一直停留在进行中
     finish(sessionId, SessionStage.cancelled, '已结束任务', 'user_cancelled');
   },
   retry: (): void => {
@@ -465,7 +465,7 @@ const adapter: SessionAdapter = {
     let mediaFiles: Array<MediaFileInfo> = [];
     for (let i = 0; i < session.files.length; i++) {
       let file = session.files[i];
-      // 落盘路径由完成事件回填：没有路径的条目尚未交付，不参与相册保存
+      // 写入路径由完成事件回填：没有路径的条目尚未交付，不参与相册保存
       if (file.path.length === 0) {
         continue;
       }

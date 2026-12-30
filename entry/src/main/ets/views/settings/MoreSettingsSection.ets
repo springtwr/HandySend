@@ -393,7 +393,7 @@ export struct MoreSettingsSection {
   }
 
   /**
-   * 保存微信赞赏码到图库：SaveButton 已完成临时授权，这里把内置图片写入缓存并复用
+   * 保存微信赞赏码到图库：SaveButton 已完成临时授权，本方法把内置图片写入缓存并复用
    * saveMediaToGallery 写库，结束后清理缓存副本。
    */
   private async saveWechatSponsorCode(result: SaveButtonOnClickResult): Promise<void> {

@@ -1,4 +1,4 @@
-// @ts-nocheck – HarmonyOS template file, only used when copied into a DevEco project
+// @ts-nocheck – HarmonyOS 模板文件，仅在复制到 DevEco 工程时使用（模板生成，勿改）
 import { appTasks } from '@ohos/hvigor-ohos-plugin';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
@@ -41,6 +41,6 @@ function ensureDepsInstalled(projectRoot: string): void {
 ensureDepsInstalled(process.cwd());
 
 export default {
-  system: appTasks, /* Built-in plugin of Hvigor. It cannot be modified. */
+  system: appTasks, /* Hvigor 内置插件，不可修改（模板生成）。 */
   plugins: []
 }

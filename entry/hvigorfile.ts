@@ -1,7 +1,7 @@
-// @ts-nocheck – HarmonyOS template file, only used when copied into a DevEco project
+// @ts-nocheck – HarmonyOS 模板文件，仅在复制到 DevEco 工程时使用（模板生成，勿改）
 import { hapTasks } from '@ohos/hvigor-ohos-plugin';
 
 export default {
-  system: hapTasks, /* Built-in plugin of Hvigor. It cannot be modified. */
-  plugins: []       /* Custom plugin to extend the functionality of Hvigor. */
+  system: hapTasks, /* Hvigor 内置插件，不可修改（模板生成）。 */
+  plugins: []       /* 扩展 Hvigor 功能的插件（模板生成）。 */
 }

@@ -280,7 +280,7 @@ export default function MtaMainFlowTest() {
       expect(buildMtaReceiveIdentityToken('A', 1) === buildMtaReceiveIdentityToken('A', 2)).assertFalse()
     })
 
-    // ── 建链阶段耗时口径（发送/接收同口径） ──
+    // ── 建链阶段耗时统计规则（发送/接收同规则） ──
 
     it('link_timing_records_relative_elapsed_and_is_idempotent', 0, () => {
       let timing = new MtaLinkTiming()

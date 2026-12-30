@@ -40,7 +40,7 @@ pub struct ZipLayout {
     /// 是否需要主动设置空的 Zip64 extensible data sector。
     ///
     /// zip crate 自身用 `>` 判断归档级 Zip64；恰好 4GB 时会写出 0xFFFFFFFF
-    /// 但没有 Zip64 EOCD。这里在 `>=` 时主动强制，保证归档有效。
+    /// 但没有 Zip64 EOCD。在 `>=` 时主动强制，保证归档有效。
     pub force_zip64: bool,
 }
 
@@ -105,7 +105,7 @@ pub fn layout(entries: &[SizeEntry]) -> Result<ZipLayout, &'static str> {
 /// 提供但非法、超出 DOS 可表示年份（1980–2107）或本地时间转换失败时退回
 /// `zip::DateTime::default()`（1980-01-01）。
 ///
-/// ZIP 的 DOS 时间没有时区，只有 2 秒精度；这里使用本地年月日时分秒，
+/// ZIP 的 DOS 时间没有时区，只有 2 秒精度；使用本地年月日时分秒，
 /// 使解压端显示的墙钟时间与手机一致。
 pub fn entry_date_time(last_modified_ms: Option<u64>) -> zip::DateTime {
     let ms = last_modified_ms
@@ -147,6 +147,7 @@ pub fn zip_file_name() -> String {
 #[allow(deprecated)]
 fn local_parts(ms: u64) -> Option<(i32, u32, u32, u32, u32, u32)> {
     let seconds = (ms / 1000) as libc::time_t;
+    // SAFETY: libc::tm 是 POD 结构，全零是合法初始值，随后由 localtime_r 写入。
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: localtime_r 只写调用方提供的 tm；seconds 是合法值。
     let result = unsafe { libc::localtime_r(&seconds, &mut tm) };

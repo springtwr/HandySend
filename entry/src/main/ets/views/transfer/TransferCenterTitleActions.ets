@@ -1,8 +1,8 @@
 /**
  * TransferCenterTitleActions.ets — 标题栏入口装配
  *
- * 任务标题栏菜单与「本机信息」半模态参数集中于此，主入口页签与路由外壳共用同一份装配，
- * 避免两个壳层各自内联造成行为与参数漂移。
+ * 任务标题栏菜单与「本机信息」半模态参数集中于此，主入口页签与路由页面外壳共用同一份装配，
+ * 避免两个外壳各自内联造成行为与参数漂移。
  */
 
 import { getSheetLayout, SheetLayout } from '../../common/PopupLayout';
@@ -14,7 +14,7 @@ import {
   TextStyleMode
 } from '@kit.UIDesignKit';
 
-/** 标题栏菜单动作注入（由壳层提供，模块本身不持有任何状态）。 */
+/** 标题栏菜单动作注入（由应用外壳提供，模块本身不持有任何状态）。 */
 export interface TransferCenterTitleActions {
   onOpenFileHistory: () => void
   onClearSessionHistory: () => void
@@ -82,7 +82,7 @@ export interface TransferCenterSelectionActions {
  * 文字型菜单项的 label 需传字符串：组件不解析 Resource。
  * @param uiContext 用于解析本地化文案
  * @param selectedCount 当前勾选条数
- * @param allSelected 可勾选行是否已全部勾选，是则首项文案改为「取消全选」
+ * @param allSelected 可勾选行是否已全部勾选，是则首项文案为「取消全选」
  */
 export function buildTransferCenterSelectionMenu(uiContext: UIContext, selectedCount: number,
   allSelected: boolean, actions: TransferCenterSelectionActions): HdsNavigationMenuContentOptions {

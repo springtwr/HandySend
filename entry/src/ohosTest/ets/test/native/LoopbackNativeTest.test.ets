@@ -73,7 +73,7 @@ export default function LoopbackNativeTest() {
       }
       // 服务器发出 prepareUpload 后必须由调用方决策，否则发送侧会一直等到
       // 决策超时（约 10s）。本用例只验证返回结构的完整性，故收到即拒绝，
-      // 不需要真实落盘。
+      // 不需要真实写入文件。
       let decideHandler = (e: NativeEvent): void => {
         if (e.type === 'prepareUpload') {
           let pe = e as NativePrepareUploadEvent

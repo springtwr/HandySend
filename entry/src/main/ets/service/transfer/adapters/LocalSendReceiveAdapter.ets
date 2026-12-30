@@ -170,7 +170,7 @@ export function updateReceiveProgress(protocolSessionId: string, fileId: string,
   updateFileProgress(unifiedId, fileId, bytesSent, totalBytes);
 }
 
-/** 单文件完成：按会话内已知大小补齐字节与完成阶段（进度事件缺大小时兜底）。 */
+/** 单文件完成：按会话内已知大小补齐字节与完成阶段（进度事件缺大小时回退）。 */
 export function markReceiveFileCompleted(protocolSessionId: string, fileId: string): void {
   let unifiedId = unifiedByProtocol.get(protocolSessionId);
   if (unifiedId === undefined) {

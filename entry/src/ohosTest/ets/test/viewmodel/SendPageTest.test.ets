@@ -326,7 +326,7 @@ export default function SendPageTest() {
         }])
       let countBefore = getAllSessions().length
 
-      // 未完成拦截：真实入口明确返回被拦截（视图层据此给出可见提示），且新增条目数为 0
+      // 未完成拦截：真实入口明确返回被拦截（表现层据此给出可见提示），且新增条目数为 0
       let viewModel = new SendViewModel()
       let blocked = await viewModel.sendToMultipleDeviceInline(target)
       expect(blocked).assertEqual(SendInitiateResult.blocked)

@@ -130,7 +130,7 @@ function withByteProgress(hasProgress: boolean): SessionCapabilities {
 
 /**
  * 复位会话域状态：清空注册表与持久化历史。
- * resetSessionHistoryCache 只失效内存缓存、不清除已落盘数据，故须先 clearSessionHistory 再失效缓存。
+ * resetSessionHistoryCache 只失效内存缓存、不清除已持久化数据，故须先 clearSessionHistory 再失效缓存。
  */
 function resetSessionDomain(): void {
   resetRegistry()
@@ -370,7 +370,7 @@ export default function TransferCenterTest() {
       resetRegistry()
       let s = createSession(input('localsend-send', 'a'))
       let row = liveSessionRow(s)
-      // 实时行直接绑定会话对象：未重建行模型即可反映后续状态变化（同源同口径）
+      // 实时行直接绑定会话对象：未重建行模型即可反映后续状态变化（同源同规则）
       expect(rowIsTerminal(row)).assertFalse()
       expect(rowStage(row)).assertEqual(SessionStage.active)
       finish(s.id, SessionStage.succeeded)
@@ -699,7 +699,7 @@ export default function TransferCenterTest() {
       let merged = mergeSessionRows([liveRow], [historyRow])
       expect(merged.length).assertEqual(1)
       expect(merged[0].session !== undefined).assertTrue()
-      // 兜底去重：同标识重复行（含实时/历史同源）只保留首现，即实时条目
+      // 二次去重：同标识重复行（含实时/历史同源）只保留首现，即实时条目
       let deduped = dedupeSessionRows([liveRow, historyRow, liveRow])
       expect(deduped.length).assertEqual(1)
       expect(deduped[0].session !== undefined).assertTrue()
@@ -771,7 +771,7 @@ export default function TransferCenterTest() {
       sizeHist.totalBytes = 1000
       expect(rowTotalBytes(historyEntryRow(sizeHist))).assertEqual(1000)
       expect(rowTotalSizeText(historyEntryRow(sizeHist))).assertEqual('1.0 KB')
-      // 文本消息会话不展示大小（实时与历史同口径）
+      // 文本消息会话不展示大小（实时与历史同规则）
       let textInput = input('localsend-send', 'size-text')
       textInput.textMessage = true
       textInput.files = [{
@@ -978,7 +978,7 @@ export default function TransferCenterTest() {
       updateFileProgress(send.id, 'f', 10, 100)
       expect(displayStageOf(send)).assertEqual(SessionStage.active)
 
-      // 未收到确认事件时，首个字节进度作为兜底同样切为传输中
+      // 未收到确认事件时，首个字节进度作为回退同样切为传输中
       resetSessionDomain()
       let fallbackInput = input('localsend-send', 'fallback-send')
       fallbackInput.files = [{
@@ -1026,7 +1026,7 @@ export default function TransferCenterTest() {
       let web = createSession(webInput)
       expect(displayStageOf(web)).assertEqual(SessionStage.active)
 
-      // 真实待确认与终态不受展示口径影响
+      // 真实待确认与终态不受展示规则影响
       resetSessionDomain()
       let pendingInput = input('localsend-receive', 'pending-stage')
       pendingInput.dataFlow = SessionDataFlow.inbound
@@ -1146,7 +1146,7 @@ export default function TransferCenterTest() {
       vm.toggleSelect(done.id)
       expect(vm.selectedCount).assertEqual(1)
       expect(vm.isSelected(done.id)).assertTrue()
-      // 点击不可勾选行不产生勾选（提示由视图层给出）
+      // 点击不可勾选行不产生勾选（提示由表现层给出）
       vm.toggleSelect(active.id)
       expect(vm.isSelected(active.id)).assertFalse()
       expect(vm.selectedCount).assertEqual(1)
@@ -1358,7 +1358,7 @@ export default function TransferCenterTest() {
       expect(fileCountTextId(liveSessionRow(pending)))
         .assertEqual($r('app.string.transfer_center_file_count', 2).id)
 
-      // 终态未回填：回退占位清单条数，与归档历史同口径
+      // 终态未回填：回退占位清单条数，与归档历史同规则
       resetRegistry()
       let failedInput = input('mta-receive', 'mta-declared-failed')
       failedInput.dataFlow = SessionDataFlow.inbound
@@ -1411,7 +1411,7 @@ export default function TransferCenterTest() {
       // 任务列表实时行文件数量文案 = 真实文件数（3）
       expect(fileCountTextId(liveSessionRow(multi)))
         .assertEqual($r('app.string.transfer_center_file_count', 3).id)
-      // 归档后历史行与实时行同口径
+      // 归档后历史行与实时行同规则
       finish(multi.id, SessionStage.succeeded)
       let entries = getHistory()
       let matched = false

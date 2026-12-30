@@ -22,7 +22,7 @@ export const NAV_TARGET_SESSION_DETAIL: string = 'sessionDetail';
 /**
  * 构建点击通知回前台的 WantAgent（拉起主 Ability 并置前）。
  * @param navigationTarget 可选深链目标：非空时写入 Want 参数，供 EntryAbility 解析后置位导航信号；
- *   缺省（不传）时不携带任何参数，保持既有无参调用兼容。
+ * 缺省（不传）时不携带任何参数，保持既有无参调用兼容。
  * @param sessionId 目标为任务详情页时的会话标识：空串或缺省时不写入该参数，由 EntryAbility 回退任务中心。
  */
 export function buildBackToFrontWantAgent(context: common.UIAbilityContext,

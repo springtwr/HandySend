@@ -103,8 +103,8 @@ export struct AppearanceSettingsSection {
         this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType));
   }
 
-  // 滚动隐藏页签开关仅对底部浮动页签栏生效：宽屏侧边栏形态壳层隐藏页签栏、滚动联动直接跳过，
-  // 判定口径与 MainTabFloating.useWidescreenSideBar 一致（能力缺失回退浮动页签时仍须显示）
+  // 滚动隐藏页签开关仅对底部浮动页签栏生效：宽屏侧边栏形态应用外壳隐藏页签栏、滚动联动直接跳过，
+  // 判定规则与 MainTabFloating.useWidescreenSideBar 一致（能力缺失回退浮动页签时仍须显示）
   private shouldShowHideTabBarSetting(): boolean {
     return !isWidescreenSideBarActive(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);

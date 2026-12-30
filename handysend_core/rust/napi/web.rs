@@ -88,7 +88,7 @@ pub fn cancel_web_download(batch_id: String) -> Result<()> {
     Ok(())
 }
 
-/// 设置浏览器上传的落盘目标（确认前调用；返回实际生效条目数）。
+/// 设置浏览器上传的目标路径（确认前调用；返回实际生效条目数）。
 #[napi]
 pub fn set_web_upload_targets(token: String, targets_json: String) -> Result<u32> {
     let applied = runtime::set_upload_targets(&token, &targets_json)

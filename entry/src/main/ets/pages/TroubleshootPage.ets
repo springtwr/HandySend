@@ -39,9 +39,7 @@ interface FaqItem {
 
 @ComponentV2
 export struct TroubleshootPage {
-  // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限宽用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   // 内容滚动控制器：绑定到子页面容器以驱动标题栏滚动模糊
   private scroller: Scroller = new Scroller()
@@ -135,19 +133,16 @@ export struct TroubleshootPage {
     return resolveTextSync(this.getUIContext(), title);
   }
 
-  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
   private getSidebarInsetVp(): number {
     return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
   private getTitlePadding(): PageTitlePadding {
     return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);
@@ -254,7 +249,7 @@ export struct TroubleshootPage {
               .width('100%')
             }, (item: FaqItem, index: number) => `${index}`)
           }
-          // 页面左右页边距按断点取值，与其它子页面及主页面同一口径；卡片内部水平内边距固定 16vp
+          // 页面左右页边距按断点取值，与其它子页面及主页面同一规则；卡片内部水平内边距固定 16vp
           .padding({
             left: getPageMargin(this.breakpointInfo.widthBreakpoint),
             right: getPageMargin(this.breakpointInfo.widthBreakpoint),

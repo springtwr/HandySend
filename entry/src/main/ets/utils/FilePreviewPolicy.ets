@@ -1,7 +1,7 @@
 /**
  * FilePreviewPolicy.ets — 文本预览阈值与可预览性判定（纯函数模块，无 UI、无状态）
  *
- * 会话详情页与文件接收历史页共用同一套判定，避免两页口径分叉；
+ * 会话详情页与文件接收历史页共用同一套判定，避免两页规则分叉；
  * 阈值同时作为预览场景的文本读取上限，判定与读取共用同一数值。
  */
 
@@ -15,7 +15,7 @@ export const TEXT_PREVIEW_MAX_BYTES: number = 128 * 1024;
 /** 阈值回退值（字节）：仅在实测 128KB 仍有可感知卡顿时下调使用。 */
 export const TEXT_PREVIEW_MAX_BYTES_FALLBACK: number = 64 * 1024;
 
-/** 预览场景的文本读取上限（字节）：与阈值同源，避免判定与读取口径分叉。 */
+/** 预览场景的文本读取上限（字节）：与阈值同源，避免判定与读取规则分叉。 */
 export const TEXT_PREVIEW_READ_MAX_BYTES: number = TEXT_PREVIEW_MAX_BYTES;
 
 /** 文本可预览性三态结论。 */
@@ -31,7 +31,7 @@ export enum TextPreviewVerdict {
 /**
  * 可预览性判定（纯函数，无副作用）。
  *
- * @param isText 是否为文本类文件（判定经 MimeUtils.isTextFile 唯一来源）
+ * @param isText 是否为文本类文件（判定经 MimeUtils.isTextFile 单一事实源（SSOT，Single Source of Truth））
  * @param location 文件定位串（空串表示不可定位）
  * @param sizeBytes 文件大小（字节）；0、负数或不可得一律按「可预览」处理，不因缺信息而误禁
  * @returns 三态结论（可预览 / 超阈值不可预览 / 不可预览）

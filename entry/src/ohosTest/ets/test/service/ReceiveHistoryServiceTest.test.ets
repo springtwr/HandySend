@@ -47,7 +47,7 @@ export default function ReceiveHistoryServiceTest() {
     })
 
     it('repairTextMessageFlags_fixesMessagesInTextDirOnly', 0, () => {
-      // 接收文本消息目录内的 text/plain 条目：旧版本误写为 false，读取时修复
+      // 数据兼容契约：私有文本目录下的 text/plain 条目读取时归一为文本消息
       let textMessage = makeEntry('h-repair-1', 'message.txt')
       textMessage.fileType = 'text/plain'
       textMessage.path = '/app/files/text_recv/message.txt'
@@ -69,7 +69,7 @@ export default function ReceiveHistoryServiceTest() {
     it('addEntries_exceeds_max_removes_oldest', 0, () => {
       clearAll()
       // 单批超过上限一条：保留最新的 RECEIVE_HISTORY_CAPACITY 条，最旧一条被 FIFO 丢弃。
-      // 用单批追加而非逐条循环：5000 条逐条落盘会让每个用例产生 O(n²) 的序列化开销。
+      // 用单批追加而非逐条循环：5000 条逐条持久化会让每个用例产生 O(n²) 的序列化开销。
       let batch: Array<ReceiveHistoryEntry> = []
       for (let i = 0; i < RECEIVE_HISTORY_CAPACITY + 1; i++) {
         batch.push(makeEntry('h-max-' + i, 'file-' + i + '.png'))
@@ -146,7 +146,7 @@ export default function ReceiveHistoryServiceTest() {
         .assertEqual('h-exact-' + (RECEIVE_HISTORY_CAPACITY - 1))
     })
 
-    // ── 批量追加：一次传输的多个文件只落盘一次，结果与逐条追加一致 ──
+    // ── 批量追加：一次传输的多个文件只写入一次，结果与逐条追加一致 ──
 
     it('addEntries_batch_appends_all_in_order', 0, () => {
       clearAll()
@@ -271,7 +271,7 @@ export default function ReceiveHistoryServiceTest() {
         expect(true).assertTrue()
         return
       }
-      // 标记更新须落盘：重载后仍可见，否则脏区间引用比对会漏掉原地修改
+      // 标记更新须持久化：重载后仍可见，否则脏区间引用比对会漏掉原地修改
       initHistory(ctx)
       clearAll()
       addEntries([makeEntry('reload_1_0', 'a.jpg')])
@@ -295,7 +295,7 @@ export default function ReceiveHistoryServiceTest() {
       // 模拟崩溃窗口残留：分段已存在时老键仍在
       receiveHistoryPreferencesUtil.setString('receiveHistory', '[]')
       expect(receiveHistoryPreferencesUtil.has('receiveHistory')).assertTrue()
-      // 下次加载以段为准并顺手删除老键，避免清空后老键复活历史
+      // 下次加载以分段为准并清理遗留单键（一次性迁移），防止清空后历史复现
       initHistory(ctx)
       expect(getHistory().length).assertEqual(1)
       expect(receiveHistoryPreferencesUtil.has('receiveHistory')).assertFalse()
@@ -329,7 +329,7 @@ export default function ReceiveHistoryServiceTest() {
       }
       initHistory(ctx)
       clearAll()
-      // 模拟旧版 Web 上传文本消息：接收历史段中带有无消费者的 textContent 正文
+      // 模拟历史 Web 上传文本消息：接收历史段中带有无消费者的 textContent 正文
       let legacy: ReceiveHistoryEntry = makeEntry('legacy_text_1', 'message.txt')
       legacy.fileType = 'text/plain'
       legacy.isMessage = true

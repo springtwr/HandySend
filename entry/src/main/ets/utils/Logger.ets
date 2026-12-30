@@ -1,25 +1,12 @@
 /**
  * Logger.ets — 统一日志模块
  *
- * 封装 hilog 调用，同时输出到 hilog 系统日志和 addLog 应用内日志（诊断日志页）。
- * 按业务域（domain）细分，支持结构化上下文（LogContext）。
- *
- * Logger 零业务依赖（不 import PreferencesUtil / AppCore），所有外部状态通过
- * 运行时注入：registerAddLog 注入 addLog 回调。
- *
- * Debug 开关策略：
- * - Debug 构建默认开启 DEBUG，Release 构建默认仅 INFO 及以上
- * - 用户可在诊断日志设置中切换「记录详细日志」，选择会持久化
- * - 未保存过用户选择时，才使用构建默认值
- *
- * 使用方式：
- *   import { getLogger } from '../utils/Logger';
- *   import { LogDomains } from '../common/LogDomains';
- *   const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SendRepository', '发送');
- *   logger.info('发送完成');
- *
- * 模块标签：getLogger 的第三个参数为模块级稳定短标签，由 Logger 统一前置为 `[标签] `。
- * 输出形态为 `[标签] [上下文] 内容`；未传标签时退化为 `[上下文] 内容`。
+ * 封装 hilog 与 addLog 应用内日志（按业务域 domain 细分，支持结构化上下文 LogContext）；
+ * 零业务依赖，外部状态经 registerAddLog 运行时注入。
+ * Debug 开关：Debug/Release 构建有各自默认级别（前者含 DEBUG，后者仅 INFO 及以上），
+ * 用户选择「记录详细日志」持久化后覆盖构建默认值。
+ * 模块标签：getLogger 第三参数为模块级稳定短标签，输出形态为 `[标签] [上下文] 内容`
+ * （未传标签时退化为 `[上下文] 内容`）。
  */
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -119,7 +106,7 @@ class LoggerInstance {
 
   /**
    * 通用分级出口：按规范级别 token 分发到对应 hilog 级别。
-   * 未知/非法 token 归一并兜底为 info，保证调用方无需自行判空。
+   * 未知/非法 token 归一并回退为 info，保证调用方无需自行判空。
    */
   log(level: string, msg: string, context?: LogContext): void {
     switch (normalizeLevel(level)) {

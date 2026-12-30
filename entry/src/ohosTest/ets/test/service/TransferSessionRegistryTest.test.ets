@@ -408,7 +408,7 @@ export default function TransferSessionRegistryTest() {
       resetRegistry()
       let s = createSession(largeFileInput())
       // 建立首个进度样本后，210ms 内冲入大量字节：2 秒窗口尚未填满，
-      // 这段管线灌充尖峰不得计入峰值（旧实现会按 200ms 差分直接记入）
+      // 这段管线灌充尖峰不得计入峰值（判定规则见 SpeedEstimator）
       updateFileProgress(s.id, 'f1', 1000)
       await sleep(210)
       // 保持小于文件总大小：不触发完成态与发送草稿写入，用例只关注峰值采样
@@ -652,7 +652,7 @@ export default function TransferSessionRegistryTest() {
         notifications++;
       }
       subscribeSessions(cb)
-      // 整体替换：以真实落盘逐文件清单取代创建期的占位条目（保留描述符携带的路径）
+      // 整体替换：以真实写入逐文件清单取代创建期的占位条目（保留描述符携带的路径）
       let replaced = setSessionFiles(s.id, [
         {
           fileId: 'mta-0',
@@ -821,7 +821,7 @@ export default function TransferSessionRegistryTest() {
 
     it('clearHistory_clearsPersistedAndTerminalVisible_notActive', 0, () => {
       resetRegistry()
-      // 显式清空持久化历史，排除其它套件残留，保证计数口径可确定
+      // 显式清空持久化历史，排除其它套件残留，保证计数规则可确定
       clearSessionHistory()
       // 一条已终态：既已归档为历史，又是终态可见条目
       let done = createSession(inputForPeer('Peer', '10.0.0.1', 'localsend-send'))

@@ -146,7 +146,7 @@ export default function ReceiveSessionNameTest() {
         folder: folder
       }
       let session = createSession(input)
-      // 目标已有同名文件夹：根目录整体改名，摘要名称与路径同步为实际落盘位置
+      // 目标已有同名文件夹：根目录整体改名，摘要名称与路径同步为实际写入位置
       let paths: Record<string, string> = {
         'f1': '/tmp/Photos (1)/a.jpg',
         'f2': '/tmp/Photos (1)/b.jpg'

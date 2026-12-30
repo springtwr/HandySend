@@ -66,11 +66,11 @@ export default function BackgroundAggregateTest() {
       expect(resolveTerminalKind(true, false)).assertEqual(TerminalKind.partial)
     })
 
-    // ── 停止决策：有任务 Id 按 Id 停，无 Id 才依赖代次 ──
+    // ── 停止决策：有任务 Id 按 Id 停，无 Id 才依赖世代 ──
     it('stopTarget_byTaskIdOrGeneration', 0, () => {
       // 有任务 Id：即使新周期已启动，也必须停止旧任务
       expect(shouldExecuteStop(7, 2, 3)).assertTrue()
-      // 无任务 Id：代次一致才允许停全部
+      // 无任务 Id：世代一致才允许停全部
       expect(shouldExecuteStop(-1, 2, 2)).assertTrue()
       expect(shouldExecuteStop(-1, 2, 3)).assertFalse()
     })
@@ -150,7 +150,7 @@ export default function BackgroundAggregateTest() {
     })
 
     it('overall_pendingExcludedFromActive', 0, () => {
-      // 仅有待确认请求、无任何已开始传输：活跃口径全部为 0
+      // 仅有待确认请求、无任何已开始传输：活跃会话计数全部为 0
       resetRegistry()
       let pendingInput = input('localsend-receive', 'pending')
       pendingInput.stage = SessionStage.awaitingConfirmation

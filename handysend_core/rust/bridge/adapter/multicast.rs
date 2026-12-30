@@ -65,8 +65,6 @@ fn device_dto_from_discovered(device: &DiscoveredDevice) -> DeviceDto {
     }
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 /**
  * CacheCleanupService.ets — 应用缓存清理
  *
- * 「清除缓存」只清理应用私有缓存目录（cacheDir）中的临时产物，以及旧版本遗留在
+ * 「清除缓存」只清理应用私有缓存目录（cacheDir）中的临时产物，以及历史版本遗留在
  * 持久目录下的发送临时残留；设置、会话草稿、收发文本、接收目录内的文件、TLS 身份
  * 目录与持久诊断日志文件均不在清理范围。存在未终结传输时拒绝清理，避免删除仍在
  * 使用的缩略图或暂存文件。
@@ -65,7 +65,7 @@ export function directoryBytesOf(dirPath: string): number {
   return total;
 }
 
-/** 当前缓存大小（cacheDir 与旧版发送临时目录），供设置页展示。 */
+/** 缓存占用（`cacheDir` 与历史版本发送临时目录），供设置页展示。 */
 export function getAppCacheSize(): number {
   let context: common.UIAbilityContext | undefined = getAppContext();
   if (context === undefined) {
@@ -109,7 +109,7 @@ function sizeOfEntry(path: string, isDirectory: boolean): number {
  * 清空目录内的全部条目并保留目录本身，返回删除的顶层条目数与字节数。
  * 目录不存在或不可读时静默返回空结果；单个条目删除失败不阻断其余条目。
  * 使用 lstat 判断类型，符号链接按文件删除，避免顺链删除缓存目录之外的内容。
- * 注意：OHOS 的 fs.rmdirSync 会递归删除目录及全部内容。
+ * 平台约束：OHOS 的 fs.rmdirSync 会递归删除目录及全部内容。
  */
 export function clearDirectoryContents(dirPath: string): DirectoryClearResult {
   let result: DirectoryClearResult = {
@@ -143,8 +143,8 @@ export function clearDirectoryContents(dirPath: string): DirectoryClearResult {
 /**
  * 清除应用缓存。
  * 缓存根目录整体清空可覆盖发送缩略图、接收回退、MTA 预览、网页上传暂存与
- * 诊断日志导出临时文件；旧版本遗留的发送临时目录复用冷启动清理函数一并回收。
- * 不触碰 filesDir/HandySend/（TLS 身份与旧版接收残留由冷启动清理统一处理）。
+ * 诊断日志导出临时文件；历史版本遗留的发送临时目录复用冷启动清理函数一并回收。
+ * 不触碰 filesDir/HandySend/（TLS 身份与历史版本接收残留由冷启动清理统一处理）。
  */
 export function clearAppCache(): CacheClearResult {
   let context: common.UIAbilityContext | undefined = getAppContext();

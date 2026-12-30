@@ -188,10 +188,12 @@ fn image_extension(path: &Path) -> &'static str {
     }
 }
 
+/// 将路径转为字符串（非 UTF-8 部分替换为 U+FFFD）。
 pub(crate) fn path_to_string(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
 
+/// 在字节切片中查找子串首次出现的偏移。
 pub(crate) fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;

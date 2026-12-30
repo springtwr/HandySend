@@ -1,22 +1,15 @@
 //! MTA 发送端流式 ZIP 写出。
 //!
 //! 按 ArkTS 传入的 `files[{fdSend, path, sizeBytes, entryName}]` 清单，
-//! 边读源文件边把 ZIP 字节流写入目标 writer（下载响应体），不预打包、不落临时 ZIP。
+//! 边读源文件边把 ZIP 字节流写入目标 writer（下载响应体），不预打包、不生成临时 ZIP。
 //!
 //! 条目压缩方法恒为 `Deflate`（无用户开关）：对端解析器只接受压缩方法条目携带
 //! 数据描述符，而无 Seek 流式写出必然产生数据描述符，故不压缩直存会让对端解析失败。
-//! 所有条目统一使用同一个压缩档位（[`COMPRESSION_LEVEL`]，即压缩库允许的最快档），
-//! 不按文件类型区分；原因见该常量的注释。
-//!
-//! ZIP 字节结构（本地头/数据描述符/中央目录/EOCD/ZIP64 五件套）由 `zip` crate
-//! 8.x 的 `ZipWriter::new_stream()` 生成——无 Seek 流式模式适配响应体通道，
-//! ZIP64 在条目大小或总偏移超 32 位时自动启用；CRC 由库在写出后自动计算，
-//! 不再起服预计算（对端 MTA 设备同样不依赖发送端预读，参考实现 EasyShare/CatShare
-//! 的 Java `ZipOutputStream` 亦为写出时计算）。
-//! 进度口径为「已读源字节 ÷ 声明总大小」，每次读源后回调。
+//! 所有条目统一使用同一个压缩档位（见 [`COMPRESSION_LEVEL`]），不按文件类型区分。
+//! ZIP 字节结构由 `zip` crate 在写出时生成，条目时间由本地 `entry_date_time` 计算后传入，CRC 由库计算。
 //!
 //! 数据源为 ArkTS 直传的 content URI 文件描述符（`fd_send`，同进程 `File::from_raw_fd`
-//! 接管读取，参照 LocalSend 路径既有机制）；`fd_send < 0` 时回退 `path`（文本条目等）。
+//! 接管读取）；`fd_send < 0` 时回退 `path`（文本条目等）。
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -66,16 +59,10 @@ const ZIP32_MAX: u64 = 0xFFFF_FFFF;
 /// 条目读写缓冲区大小（字节）
 const IO_BUFFER_SIZE: usize = 256 * 1024;
 
-/// 所有条目统一使用的压缩档位：压缩库允许的最快 Deflated 档。
+/// 所有条目统一使用的压缩档位：压缩库允许的最快 Deflate 档。
 ///
-/// 取值为 1，即 `flate2::Compression::fast()`——既有约束「压缩不得成为传输瓶颈」下
-/// 唯一可用的档位。写出库把 Deflated 档位限制在 `1..=9`，传入更低档位（含"完全不压缩"
-/// 的 0 档）会被库以「不支持的压缩级别」拒绝，因此无法对已压缩类型（flac/图片/压缩包等，
-/// 其 Deflate 压缩比接近 0）再降档以减少无谓 CPU 开销；所有条目统一使用本档位，
-/// 不按文件类型区分。若将来库放开档位下界，可考虑对已压缩类型降档。
-///
-/// 「不设级别」并非"无级别"——库会把它解释为库默认档，因此本设置不可删除或改写，
-/// 删掉即静默退化；本文件以回归断言锁定该取值。
+/// Deflate 档位下限为 1，无法对已压缩类型再降档；本设置不可删除或改写
+/// （「不设级别」会被库解释为默认档，删掉即静默退化），回归测试锁定该取值。
 const COMPRESSION_LEVEL: i64 = 1;
 
 /// 从条目名去掉 "{序号}/" 前缀取显示文件名。
@@ -139,7 +126,7 @@ where
                 entry.fd_send
             );
         }
-        // SAFETY：fd 由 ArkTS 打开并移交所有权；本函数返回的 File 读毕（EOF/错误）时关闭，
+        // SAFETY: fd 由 ArkTS 打开并移交所有权；本函数返回的 File 读毕（EOF/错误）时关闭，
         // 后续不再由 ArkTS 或任何其他路径触碰（server 停止路径仅关闭未消费的 fd，见 mod.rs）。
         let file = unsafe { File::from_raw_fd(entry.fd_send) };
         return Ok(file);
@@ -149,12 +136,8 @@ where
 
 /// 按文件清单把 ZIP 字节流写入 `writer`，返回源文件总大小与条目数。
 ///
-/// 内部用 `zip` crate 的 `ZipWriter::new_stream()`（无 Seek 流式模式）写出标准 ZIP，
-/// 所有条目以 `Deflated` 写出并统一使用同一压缩档位（[`COMPRESSION_LEVEL`]），ZIP64
-/// 在单条目大小或总偏移超 32 位时自动启用；CRC 由库在条目写完时自动计算。
 /// `on_source_bytes` 在条目数据写出过程中被调用，参数为累计已读源字节数，
-/// 供发送进度上报（口径为"已读源字节 ÷ 声明总大小"）。写出失败时向上返回错误，
-/// 由响应体收尾，不挂起连接。
+/// 供发送进度上报。写出失败时向上返回错误，由响应体收尾，不挂起连接。
 pub fn write_zip_stream<W, F>(
     writer: &mut W,
     files: &[MtaFileEntry],
@@ -194,10 +177,7 @@ where
     let mut buffer = vec![0u8; IO_BUFFER_SIZE];
 
     for (entry_index, entry) in files.iter().enumerate() {
-        // 压缩方法恒为 Deflated：对端解析器只接受压缩方法条目携带数据描述符，
-        // 而无 Seek 流式写出必然产生数据描述符，不压缩直存会让对端中止下载。
-        // 所有条目统一使用同一压缩档位、不按文件类型区分——原因（库档位下界约束，
-        // 以及将来若该下界放开可对已压缩类型降档）见 COMPRESSION_LEVEL 的注释。
+        // 压缩方法与档位约束见模块头与 COMPRESSION_LEVEL 注释。
         let compression_level = COMPRESSION_LEVEL;
         let options = SimpleFileOptions::default()
             .compression_method(CompressionMethod::Deflated)
@@ -207,8 +187,8 @@ where
             .last_modified_time(entry_date_time(entry.last_modified_ms));
         zip.start_file(&entry.entry_name, options)?;
 
-        // 单遍读出：大小已由 ArkTS 取自已打开句柄（与将发送字节同源），起服不再预读校验，
-        // 下载阶段顺序读一次；每次读源后回调累计源字节（进度口径：已读源字节 ÷ 声明总大小）
+        // 单遍读出：大小已由 ArkTS 取自已打开句柄（与将发送字节同源），不做预读校验，
+        // 下载阶段顺序读一次；每次读源后回调累计源字节（进度：已读源字节 ÷ 声明总大小）
         let mut source = open_source(entry, entry_index, &mut on_fd_taken)?;
         let mut entry_total: u64 = 0;
         loop {
@@ -226,7 +206,7 @@ where
         if entry_total != entry.size_bytes {
             // 声明尺寸与实际读取不一致：仅记录诊断，按实际读取字节继续产出完整载荷。
             // 不得以中断写出（截断整体 ZIP，含后续条目与中央目录）的方式失败——上游尺寸
-            // 来源已与句柄同源，此处仅作兜底。流式（无 Seek）写出使用数据描述符，声明尺寸
+            // 来源已与句柄同源，此处仅作防御性检查。流式（无 Seek）写出使用数据描述符，声明尺寸
             // 不进入条目头，故继续产出完整载荷是安全的。
             log::warn!(
                 "MTA 条目声明大小与实际读取不一致 entry={} 实际={} 声明={}（按实际字节继续产出）",
@@ -654,7 +634,7 @@ mod tests {
     ///
     /// 与测试内显式指定级别 1 手工写出的 ZIP 逐字节相等。若级别设置被删除，「不设级别」
     /// 会被库解释为库默认级别 6，产物字节随之改变，本断言立即失败；改写为其他档位同理。
-    /// 载荷小于读写缓冲区，生产路径与手工路径喂给 deflate 的分块一致，字节可直接比较。
+    /// 载荷小于读写缓冲区，生产路径与手工路径提供给 deflate 的分块一致，字节可直接比较。
     #[test]
     fn deflate_compression_level_locked_byte_for_byte() {
         let dir = temp_dir("level_bytes");

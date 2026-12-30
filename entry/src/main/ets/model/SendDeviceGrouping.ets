@@ -1,7 +1,7 @@
 /**
  * SendDeviceGrouping.ets — 发送页附近设备按类型分组的纯函数
  *
- * 按设备来源协议把统一设备集合拆分为「局域网（LocalSend）」与「互传联盟（MTA）」两组，
+ * 按设备来源协议把统一设备集合拆分为「局域网（LocalSend）」与「MTA（互传联盟）」两组，
  * 供发送页设备类型标签分别渲染与计数。仅依赖 model/Types 与 model/mta/MtaMainModels，
  * 无 ArkUI / 系统 API 依赖，可脱离运行时单测。
  */

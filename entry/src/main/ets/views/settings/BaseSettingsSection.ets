@@ -172,7 +172,6 @@ export struct BaseSettingsSection {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)
@@ -352,7 +351,7 @@ export struct BaseSettingsSection {
       .alignItems(VerticalAlign.Center)
       .accessibilityGroup(true)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
-      // 不对整行 enabled(false)：会连带禁用设备不支持时用于解释原因的问号气泡，点击由 selectReceiveDirectory 提前返回兜底
+      // 不对整行 enabled(false)：会连带禁用设备不支持时用于解释原因的问号气泡，点击由 selectReceiveDirectory 提前返回处理
       .focusBox(a11yFocusBoxStyle())
       .onKeyEvent((event: KeyEvent): void => {
         handleKeyboardActivation(event, this, 'settings_receive_directory_entry', (): void => {

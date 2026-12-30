@@ -65,7 +65,7 @@ export class MainTabViewModel {
 
   /** 从统一注册表刷新入口角标（会话变化时调用），并感知新到达的待确认会话。 */
   refreshBadges(): void {
-    // 任务入口数量统一为「非终态（进行中 + 待确认）」口径
+    // 任务入口数量统一为「非终态（进行中 + 待确认）」规则
     this.activeTransferCount = getUnfinishedCount();
     this.pendingCount = getPendingCount();
     this.detectNewPendingSession();

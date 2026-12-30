@@ -1,9 +1,8 @@
-//! 接收落盘临时区——应用独占的隐藏目录 + 同文件系统原子改名。
+//! 接收临时区——应用独占的隐藏目录 + 同文件系统原子改名。
 //!
 //! 未完成字节写在最终文件同父目录的 `.handysend-temp/` 中，并按协议使用独立
 //! 子目录（LocalSend/MTA/网页上传）。临时文件存在即表示对应最终文件名已被
 //! 占用，避免不同协议或并发会话的同名文件互相截断；完成后 `rename` 到最终路径。
-//! 旧版本目录 `.handysend-upload-part/` 作为 legacy 名称 best-effort 清理。
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -11,10 +10,13 @@ use std::path::{Path, PathBuf};
 /// 当前临时区根目录名。
 pub const TEMP_DIR_NAME: &str = ".handysend-temp";
 
-/// 各接收协议的临时子目录名。
+/// LocalSend 协议的临时子目录名。
 pub const TEMP_SUBDIR_LOCAL_SEND: &str = "localsend";
+/// MTA 协议的临时子目录名。
 pub const TEMP_SUBDIR_MTA: &str = "mta";
+/// 网页上传协议的临时子目录名。
 pub const TEMP_SUBDIR_WEB: &str = "web";
+/// 当前全部协议临时子目录列表。
 pub const TEMP_SUBDIRS: &[&str] = &[TEMP_SUBDIR_LOCAL_SEND, TEMP_SUBDIR_MTA, TEMP_SUBDIR_WEB];
 
 /// 旧版本协议子目录名，仅用于清理升级前遗留的临时文件。
@@ -117,7 +119,7 @@ pub fn cleanup_namespace(target_dir: &Path, subdir: &str, active: &HashSet<PathB
     let _ = std::fs::remove_dir(target_dir.join(TEMP_DIR_NAME));
 }
 
-/// 只清理 legacy 临时区。
+/// 只清理旧版（legacy）临时区目录。
 pub fn cleanup_legacy(target_dir: &Path, active: &HashSet<PathBuf>) {
     for name in LEGACY_TEMP_DIR_NAMES {
         cleanup_dir(&target_dir.join(name), active);

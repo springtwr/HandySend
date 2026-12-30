@@ -1,5 +1,5 @@
 /**
- * ReceiveDirectory.ets — 接收文件保存目录的唯一来源
+ * ReceiveDirectory.ets — 接收文件保存目录的单一事实源（SSOT，Single Source of Truth）
  *
  * 目录来源：
  * - 用户自定义：设置页经 DocumentViewPicker 以 FOLDER 模式选择，URI 做读写持久化授权；
@@ -59,7 +59,7 @@ export function isReceiveDirectorySelectionSupported(): boolean {
 }
 
 // 文件管理器的特殊目录在 URI 中使用内部名，界面按系统语言展示不同名称。
-// 官方未提供“内部名 → 显示名”的查询接口，这里维护已确认的映射（其余段原样保留）。
+// 官方未提供“内部名 → 显示名”的查询接口，本模块维护已确认的映射（其余段原样保留）。
 function localizedDirectorySegment(segment: string): string {
   let res: Resource | undefined = undefined;
   if (segment === 'Huawei Share') {
@@ -157,7 +157,7 @@ export async function pickReceiveDirectory(context: common.UIAbilityContext): Pr
       return new ReceiveDirectoryPickResult('failed', '');
     }
     // 用户直接选中应用的默认目录时按「恢复默认」处理，避免界面显示 Download/<包名>。
-    // 当前为自定义目录时前面不会解析默认目录，这里兜底解析一次用于路径比较。
+    // 当前为自定义目录时前面不会解析默认目录，此处回退解析一次用于路径比较。
     if (defaultDirPath.length === 0) {
       await ensureDefaultDirectory();
     }

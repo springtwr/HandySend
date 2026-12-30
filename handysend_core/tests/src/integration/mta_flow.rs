@@ -2,9 +2,9 @@
 //!
 //! 覆盖：
 //! - 应用层消息构造/解析、sendRequest JSON、status 分类（纯函数）；
-//! - 发送端流式写出 ZIP（Deflated、fd 直读（path 回退））→ 接收端流式解析/落盘的往返与条目元数据；
+//! - 发送端流式写出 ZIP（Deflated、fd 直读（path 回退））→ 接收端流式解析并写入最终路径的往返与条目元数据；
 //! - 接收端 Rust 主导下载（HTTPS + 跳过证书校验）端到端往返；
-//! - 服务器生命周期（`start_server` 绑定端口、不预打包，`stop_server` 清理）；起服失败路径 fd 收尾；
+//! - 服务器生命周期（`start_server` 绑定端口、不预打包，`stop_server` 清理）；启动服务失败路径 fd 收尾；
 //! - 发送端 WS 会话终止：以**连接终止**结束会话（不发 WebSocket 关闭帧）、结束类指示在终止前
 //!   已写出、对端主动先行关闭走快路径、取消/失败路径有界退出；
 //! - 尺寸一致性：声明与句柄内容不符时不产生截断载荷（挂载点：本文件；ArkTS 侧尺寸契约见
@@ -24,7 +24,7 @@ use handysend_core::bridge::mta::{self, zip_stream};
 use handysend_core::bridge::BridgeEvent;
 use tokio_util::sync::CancellationToken;
 
-/// MTA 服务器为全局单例：串行化所有会启停服务器的用例，避免相互打断。
+/// MTA 服务器为全局单例：串行化所有会启动/停止服务器的用例，避免相互打断。
 /// 用异步锁使 guard 可跨 await 存活（多线程 runtime 下要求 future 为 Send）。
 static SERVER_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -103,7 +103,7 @@ fn zip_stream_written_bytes_extract_with_metadata() {
     assert_eq!(result.total_size, 9);
     assert_eq!(&zip_bytes[0..4], b"PK\x03\x04");
 
-    // 发送端流式写出 → 接收端流式解压并落盘：条目名（仅文件名）、大小、时间与内容均一致
+    // 发送端流式写出 → 接收端流式解压并写入最终路径：条目名（仅文件名）、大小、时间与内容均一致
     let out_dir = dir.join("out");
     let progress = std::sync::atomic::AtomicU64::new(0);
     let written = std::sync::atomic::AtomicU64::new(0);
@@ -215,7 +215,7 @@ fn zip_stream_size_mismatch_does_not_truncate_payload() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 端到端：本地起 MTA 发送端服务器 → Rust 直接 HTTPS 下载（跳过证书校验）→ 落盘。
+/// 端到端：本地启动 MTA 发送端服务器 → Rust 直接 HTTPS 下载（跳过证书校验）→ 写入最终路径。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn receive_download_roundtrip_over_https() {
     let _guard = SERVER_TEST_LOCK.lock().await;
@@ -293,7 +293,7 @@ async fn receive_download_roundtrip_over_https() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn receive_download_fails_on_header_timeout() {
     let dir = temp_dir("header_timeout");
-    // 裸 TCP 监听：接受连接但永不返回响应头，模拟对端在响应头阶段停滞
+    // 原始 TCP 连接监听：接受连接但永不返回响应头，模拟对端在响应头阶段停滞
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("绑定监听失败");
@@ -399,7 +399,7 @@ fn server_config_rejects_empty_task() {
 
 /// 端到端 fd 直读：模拟 ArkTS 每文件 `openSync` 打开读取入口（fdSend）
 /// 随配置 JSON 移交 Rust，经 `start_server` → `receive_download` 完成整链往返，
-/// 断言落盘产物的名称/大小/内容/修改时间与源文件逐项一致。fd 移交后所有权归
+/// 断言最终路径产物的名称/大小/内容/修改时间与源文件逐项一致。fd 移交后所有权归
 /// Rust，测试不再关闭（`from_raw_fd` 是唯一关闭点）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn receive_download_roundtrip_with_file_fds() {
@@ -428,7 +428,7 @@ async fn receive_download_roundtrip_with_file_fds() {
     })
     .to_string();
 
-    // path 回退对照路径（既有 receive_download_roundtrip_over_https）之外的 fd 主路径
+    // fd 主路径（path 回退路径对照见 receive_download_roundtrip_over_https）
     let state = handysend_core::bridge::state::bridge();
     let port = mta::start_server(state, &config_json)
         .await
@@ -469,11 +469,14 @@ async fn receive_download_roundtrip_with_file_fds() {
 ///
 /// 不按「fd 号是否被占用」判断：fd 号是进程级全局资源，本用例断言前若有并发用例
 /// 打开文件/套接字，刚被关闭的号段会被复用，`fcntl(F_GETFD)` 会误判为仍打开。
-/// 改为比对 (st_dev, st_ino) 身份——fd 已关闭（fstat 返回 EBADF）或已被复用为其它
-/// 文件时均返回 false，只有仍指向本用例源文件时才返回 true（真实泄漏）。
-/// SAFETY：fstat 仅查询描述符状态，无副作用；测试运行目标为 host Linux。
+/// 通过 `(st_dev, st_ino)` 比对文件身份：fd 已关闭（fstat 返回 EBADF）或已被复用为
+/// 其它文件时均返回 false，只有仍指向本用例源文件时才返回 true（真实泄漏）。
+/// 测试运行目标为 host Linux。
 fn fd_still_refers_to(fd: i32, path: &std::path::Path) -> bool {
+    // SAFETY: libc::stat 是 POD 结构，全零是合法初始值，随后由 fstat 写入。
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: stat 是本函数独占的合法可写缓冲区；fd 是整数描述符号（可能已关闭），
+    // fstat 只查询状态，已关闭时返回 EBADF 错误而非未定义行为。
     if unsafe { libc::fstat(fd, &mut stat) } != 0 {
         return false;
     }
@@ -499,6 +502,7 @@ fn fd_identity_probe_distinguishes_open_and_closed() {
     );
 
     // 停止引用后（等价于生产失败路径关闭 fd）：不得再被判为指向源文件
+    // SAFETY: fd 由 File::open(...).into_raw_fd() 移交所有权且尚未关闭，此处独占关闭一次。
     unsafe { libc::close(fd) };
     assert!(
         !fd_still_refers_to(fd, &source),
@@ -508,7 +512,7 @@ fn fd_identity_probe_distinguishes_open_and_closed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 起服失败路径 fd 收尾：条目 A 携带真实 fdSend，配置 taskId 为空
+/// 启动服务失败路径 fd 收尾：条目 A 携带真实 fdSend，配置 taskId 为空
 /// → `start_server` 在 fd 所有权移交后即拒绝，必须返回错误且不 panic，
 /// 未消费的 fd 全部由 Rust 关闭，测试侧不再触碰（fd 所有权已移交）。
 #[test]
@@ -645,7 +649,7 @@ async fn peer_download_abort_terminates_sender_ws() {
     let finished = tokio::time::timeout(Duration::from_secs(5), ws_task).await;
     assert!(finished.is_ok(), "对端取消后发送端应在有限时间内终止");
 
-    // 且须以可读原因发射发送失败事件（复用既有事件，不新增变体）
+    // 且须以可读原因发射发送失败事件（MtaSendFailed）
     let mut failure_reason: Option<String> = None;
     while let Ok(event) = event_rx.try_recv() {
         if let BridgeEvent::MtaSendFailed { reason } = event {
@@ -966,7 +970,7 @@ async fn cancel_path_terminates_within_bound_without_grace() {
     let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
     complete_sender_handshake(&mut client).await;
 
-    // 触发本地取消（停服令牌）：状态机应立即经会话终止有界退出
+    // 触发本地取消（停止服务令牌）：状态机应立即经会话终止有界退出
     let start = tokio::time::Instant::now();
     cancel_ctx.cancel.cancel();
     let finished = tokio::time::timeout(Duration::from_secs(5), task).await;
@@ -1071,7 +1075,7 @@ async fn fail_path_terminates_without_close_frame_after_failure_event() {
 }
 
 /// 对端拒绝终态（`type=3` + `user refuse`）：仍以拒绝语义终结（发 MtaSendRejected，不发成功/失败），
-/// 且以连接终止有界结束、不发关闭帧。保护既有取消/拒绝语义不因收尾方式变化而回退。
+/// 且以连接终止有界结束、不发关闭帧；取消/拒绝路径保持先回送结果再收尾的语义。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn refused_status_terminates_with_rejection_without_close_frame() {
     use std::time::Duration;

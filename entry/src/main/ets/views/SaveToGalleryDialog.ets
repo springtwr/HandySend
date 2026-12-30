@@ -127,7 +127,7 @@ export struct SaveToGalleryDialog {
     .backgroundColor($r('app.color.card_background'))
     .borderRadius(DesignTokens.radius.lg)
     .width('85%')
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽（手机 85% 屏宽不受影响）
+    // 宽屏封顶，避免铺满过宽；手机端保持 85% 屏宽
     .constraintSize({
       maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
         this.windowSize.width)

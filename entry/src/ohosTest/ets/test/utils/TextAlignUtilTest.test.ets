@@ -11,7 +11,7 @@ export default function TextAlignUtilTest() {
       expect(hasExplicitLineBreak('第一行\r\n第二行')).assertTrue()
       expect(hasExplicitLineBreak('第一行\u2028第二行')).assertTrue()
       expect(hasExplicitLineBreak('第一行\u2029第二行')).assertTrue()
-      // 空串按单行处理（由可用宽度分支兜底）
+      // 空串按单行处理（由可用宽度分支处理）
       expect(hasExplicitLineBreak('')).assertFalse()
     })
   })

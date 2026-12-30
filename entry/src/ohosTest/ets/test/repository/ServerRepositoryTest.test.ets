@@ -3,7 +3,7 @@
 // - subnetPattern：网段通配生成（真实实现）
 // - computeDiscoveryWhitelistFrom：白名单匹配 / 黑名单优先排除 / 去重
 // - ensureDefaultNetworkLists：首次启动按接口类型初始化白/黑名单
-// 注意：nativeGetServerStatus/nativeCreateServer/nativeStopServer 的异常行为测试
+// 边界：nativeGetServerStatus/nativeCreateServer/nativeStopServer 的异常行为测试
 // 已由 ServerNativeTest 覆盖，此处不重复
 import { describe, it, expect, beforeAll } from '@ohos/hypium'
 import {

@@ -1,5 +1,5 @@
 // FileTypeIconUtil 设备端单测：覆盖文件类型 → 图标资源映射的判定链
-// （isMessage → MIME 前缀 → MIME 精确匹配 → 扩展名回退 → unknown 兜底）
+// （isMessage → MIME 前缀 → MIME 精确匹配 → 扩展名回退 → unknown 回退）
 
 import { describe, it, expect } from '@ohos/hypium'
 import { getFileTypeIconResource } from '../../../../main/ets/utils/FileTypeIconUtil'
@@ -290,7 +290,7 @@ export default function FileTypeIconUtilTest() {
       )
     })
 
-    // ── unknown 兜底 ──
+    // ── unknown 回退 ──
 
     it('octet_stream_no_ext_returns_unknown', 0, () => {
       expectIcon(

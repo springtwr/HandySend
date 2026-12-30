@@ -218,7 +218,7 @@ export default function AdaptersTest() {
 
     it('localsendSend_partialCompletion_finishedWithErrors_isPartiallyFailed', 0, () => {
       resetRegistry()
-      // 部分文件已完成、仍有文件未完成（如源文件被删除后打开失败）：按部分失败收口
+      // 部分文件已完成、仍有文件未完成（如源文件被删除后打开失败）：按部分失败收尾
       let partialId = beginLocalSendSession('partial_1', device(), [
         {
           fileId: 'f1',
@@ -379,7 +379,7 @@ export default function AdaptersTest() {
       if (fileSession !== undefined) {
         expect(fileSession.capabilities.hasByteProgress).assertTrue()
         expect(fileSession.textMessage).assertFalse()
-        // 尚未产生字节时不显示 0% 进度条（改由阶段文案表达），产生字节后进入字节进度口径
+        // 尚未产生字节时不显示 0% 进度条（改由阶段文案表达），产生字节后进入字节进度规则
         expect(rowHasByteProgress(liveSessionRow(fileSession))).assertFalse()
         updateFileProgress(fileId, 'f2', 40, 100)
         expect(rowHasByteProgress(liveSessionRow(fileSession))).assertTrue()
@@ -819,7 +819,7 @@ export default function AdaptersTest() {
       }
       resetRegistry()
 
-      // MTA 接收：对端身份优先接收请求携带的发送端 ID（跨会话稳定，与发送侧同一口径）；
+      // MTA 接收：对端身份优先接收请求携带的发送端 ID（跨会话稳定，与发送侧同一规则）；
       // 未注入品牌补齐时品牌保持未知（-1）
       let state = new ReceiverState()
       state.stage = ReceiverStage.REQUEST_RECEIVED
@@ -964,7 +964,7 @@ export default function AdaptersTest() {
       state.stage = ReceiverStage.DOWNLOADING
       handleMtaReceiveState(state)
 
-      // Rust 逐条目提交了首个文件后失败：保留已提交文件，任务按部分完成收口
+      // Rust 逐条目提交了首个文件后失败：保留已提交文件，任务按部分完成收尾
       let first = new ReceivedFileEntry()
       first.name = 'a.txt'
       first.size = 100
@@ -1033,7 +1033,7 @@ export default function AdaptersTest() {
         expect(downloading.stage).assertEqual(SessionStage.active)
         expect(downloading.bytesSent).assertEqual(150)
       }
-      // 完成时携带真实落盘逐文件元数据（名称/大小/真实类型）与逐文件路径，按下标一一对应：
+      // 完成时携带真实写入逐文件元数据（名称/大小/真实类型）与逐文件路径，按下标一一对应：
       // 首位为文本文件（note.txt），其后为更大的图片文件（photo.jpg）
       let note = new ReceivedFileEntry()
       note.name = 'note.txt'
@@ -1052,7 +1052,7 @@ export default function AdaptersTest() {
       expect(completed !== undefined).assertTrue()
       if (completed !== undefined) {
         expect(completed.stage).assertEqual(SessionStage.succeeded)
-        // 占位条目被真实逐文件清单整体替换：数量/名称/大小/路径与真实落盘一致
+        // 占位条目被真实逐文件清单整体替换：数量/名称/大小/路径与真实写入一致
         expect(completed.files.length).assertEqual(2)
         expect(completed.declaredFileCount).assertEqual(0)
         expect(displayFileCount(completed)).assertEqual(2)
@@ -1108,7 +1108,7 @@ export default function AdaptersTest() {
       handleMtaReceiveState(stateB)
       let b = findByProtocol(MTA_RECEIVE_KEY, 'task-b')
       expect(b !== undefined).assertTrue()
-      // A 到期回收：不得误清 B 的活跃引用，否则 B 的状态信号被丢弃而永久卡死
+      // A 到期回收：不得误清 B 的活跃引用，否则 B 的状态信号被丢弃而永久停滞
       let adapter = getAdapter(MTA_RECEIVE_KEY)
       expect(adapter !== undefined).assertTrue()
       if (adapter !== undefined) {
@@ -1167,7 +1167,7 @@ export default function AdaptersTest() {
       if (completed !== undefined) {
         expect(completed.stage).assertEqual(SessionStage.succeeded)
         expect(completed.files.length).assertEqual(2)
-        // 两条目的名称与大小均与真实落盘一致（不回归）
+        // 两条目的名称与大小均与真实写入一致（不回归）
         expect(completed.files[0].fileName).assertEqual('photo.jpg')
         expect(completed.files[0].totalBytes).assertEqual(200)
         expect(completed.files[0].path).assertEqual('/storage/Download/com.example/photo.jpg')
@@ -1286,7 +1286,7 @@ export default function AdaptersTest() {
         resetSessionHistoryCache()
         return
       }
-      // 完成时填充真实落盘逐文件元数据与路径（一个条目类型留空以覆盖按扩展名兜底）
+      // 完成时填充真实写入逐文件元数据与路径（一个条目类型留空以覆盖按扩展名回退）
       let a = new ReceivedFileEntry()
       a.name = 'a.bin'
       a.size = 120
@@ -1308,14 +1308,14 @@ export default function AdaptersTest() {
           matched = true
           expect(entries[i].fileCount).assertEqual(2)
           expect(entries[i].files.length).assertEqual(2)
-          // 逐文件名称与大小与完成时逐条一致（终态可见期与历史态同口径）
+          // 逐文件名称与大小与完成时逐条一致（终态可见期与历史态同规则）
           expect(entries[i].files[0].fileName).assertEqual('a.bin')
           expect(entries[i].files[0].size).assertEqual(120)
           expect(entries[i].files[0].fileType).assertEqual('application/octet-stream')
           expect(entries[i].files[0].path).assertEqual('/d/a.bin')
           expect(entries[i].files[1].fileName).assertEqual('b.bin')
           expect(entries[i].files[1].size).assertEqual(180)
-          // 类型留空时按文件名扩展名兜底解析
+          // 类型留空时按文件名扩展名回退解析
           expect(entries[i].files[1].fileType).assertEqual('application/octet-stream')
           expect(entries[i].files[1].path).assertEqual('/d/b.bin')
         }
@@ -1369,7 +1369,7 @@ export default function AdaptersTest() {
         fileType: 'text/plain',
         totalBytes: 10
       }])
-      // 小 ZIP 的探测请求会读完整个响应，先按成功收口
+      // 小 ZIP 的探测请求会读完整个响应，先按成功收尾
       handleWebDownloadEnded('batch-merge', 'succeeded')
       expect(getHistory().some((entry) => entry.sessionId === first)).assertTrue()
       // 真正的下载再次请求同一批次：旧的探测任务/历史应被合并掉
@@ -1579,12 +1579,12 @@ export default function AdaptersTest() {
         confirmSession(copyId.id)
         expect(acceptedText).assertEqual(1)
         expect(acceptedDownload).assertEqual(0)
-        // 落盘通知到达前保持进行中：路径尚未归档，不提前终结（否则历史条目缺路径）
+        // 写入完成通知到达前保持进行中：路径尚未归档，不提前终结（否则历史条目缺路径）
         let copying = getSession(copyId.id)
         if (copying !== undefined) {
           expect(copying.stage).assertEqual(SessionStage.active)
         }
-        // 落盘完成通知回填真实路径后，按成功收尾
+        // 写入完成通知回填真实路径后，按成功收尾
         notifyMtaTextSaved('/storage/recv/text_recv/sharedText.txt')
         let copied = getSession(copyId.id)
         if (copied !== undefined) {
@@ -1681,7 +1681,7 @@ export default function AdaptersTest() {
     })
 
     it('textAsFile_renameRule_pathPassthrough_andTextPredicate', 0, () => {
-      // 文本类判定唯一来源（MIME 或扩展名）
+      // 文本类判定的单一事实源（SSOT，Single Source of Truth）：MIME 或扩展名
       expect(isTextFile('text/plain', 'a.bin')).assertTrue()
       expect(isTextFile('', 'note.txt')).assertTrue()
       expect(isTextFile('application/octet-stream', 'a.bin')).assertFalse()
@@ -1765,10 +1765,10 @@ export default function AdaptersTest() {
         resetRegistry()
         return
       }
-      // 初始无路径（协议标识与落盘均未就绪）
+      // 初始无路径（协议标识与持久化均未就绪）
       expect(found.files[0].path).assertEqual('')
 
-      // 落盘路径由接收服务上抛 → 适配器回填：会话文件条目带有该路径（实时态可预览）
+      // 写入路径由接收服务上抛 → 适配器回填：会话文件条目带有该路径（实时态可预览）
       let savedPath = '/storage/Download/com.example/sharedText.txt'
       notifyMtaTextSaved(savedPath)
       let live = getSession(found.id)
@@ -1820,12 +1820,12 @@ export default function AdaptersTest() {
       }
       // 走统一确认入口（与界面一致）：注册表先把阶段推进到进行中，再触发适配器接受文本
       confirmSession(session.id)
-      // 接受后先落盘：通知到达前会话保持进行中，避免在真实路径可得前先行归档
+      // 接受后先持久化：通知到达前会话保持进行中，避免在真实路径可得前先行归档
       let activeSession = getSession(session.id)
       expect(activeSession !== undefined ? activeSession.stage : SessionStage.failed)
         .assertEqual(SessionStage.active)
 
-      // 落盘通知：回填真实路径后按成功收尾，历史条目同样携带该路径（详情页可读取内容）
+      // 写入完成通知：回填真实路径后按成功收尾，历史条目同样携带该路径（详情页可读取内容）
       let savedPath = '/storage/recv/text_recv/sharedText.txt'
       notifyMtaTextSaved(savedPath)
       let done = getSession(session.id)
@@ -1885,7 +1885,7 @@ export default function AdaptersTest() {
         resetRegistry()
         return
       }
-      // 服务决策超时/停止后回到 SERVICE_RUNNING：待确认会话已不可能被接受，应立即按已取消收口
+      // 服务决策超时/停止后回到 SERVICE_RUNNING：待确认会话已不可能被接受，应立即按已取消收尾
       let resetState = new ReceiverState()
       resetState.stage = ReceiverStage.SERVICE_RUNNING
       handleMtaReceiveState(resetState)
@@ -1967,7 +1967,7 @@ export default function AdaptersTest() {
         expect(display.supportsTextPreview).assertTrue()
         expect(display.textPreview).assertEqual('hello')
       }
-      // 落盘完成不能丢弃文本消息标记：接收历史归档仍据此区分文本消息与 .txt 文件
+      // 写入完成不能丢弃文本消息标记：接收历史归档仍据此区分文本消息与 .txt 文件
       handleWebUploadProgress('web-text-1', 'f0', 5, 5)
       handleWebUploadDone('web-text-1', 'f0', '/storage/text_recv/message.txt')
       expect(isWebUploadTextMessage(id)).assertTrue()
@@ -1976,7 +1976,7 @@ export default function AdaptersTest() {
         expect(after.supportsTextPreview).assertTrue()
         expect(after.textPreview).assertEqual('hello')
       }
-      // 落盘完成先回填路径再终结：归档条目携带路径，历史态详情页可读取正文
+      // 写入完成先回填路径再终结：归档条目携带路径，历史态详情页可读取正文
       expect(historyPathOf(id)).assertEqual('/storage/text_recv/message.txt')
       resetRegistry()
     })
@@ -2031,7 +2031,7 @@ export default function AdaptersTest() {
           expect(media[0].isImage).assertTrue()
         }
       }
-      // 声明清单全部落盘即成功，不再等待静默窗口
+      // 声明清单全部写入完成即成功，不再等待静默窗口
       let session = getSession(id)
       expect(session !== undefined).assertTrue()
       if (session !== undefined) {
@@ -2121,7 +2121,7 @@ export default function AdaptersTest() {
         expect(multi.stage).assertEqual(SessionStage.active)
         expect(multi.files[0].path).assertEqual('/storage/Download/a.bin')
       }
-      // 迟到的 UploadDone 到达后，声明清单全部完成才成功收口。
+      // 迟到的 UploadDone 到达后，声明清单全部完成才成功收尾。
       handleWebUploadDone('web-late-done-1', 'f0', '/storage/Download/single.bin')
       let singleDone = getSession(singleId)
       expect(singleDone !== undefined).assertTrue()
@@ -2160,7 +2160,7 @@ export default function AdaptersTest() {
         expect(mid.files[0].stage).assertEqual(SessionFileStage.completed)
         expect(mid.files[0].bytesSent).assertEqual(10)
       }
-      // 服务端会话提前结束：应按已落盘文件数判定为部分失败，而不是整单取消。
+      // 服务端会话提前结束：应按已写入文件数判定为部分失败，而不是整单取消。
       handleWebUploadFinished('web-partial-no-progress-1')
       let done = getSession(id)
       expect(done !== undefined).assertTrue()
@@ -2234,7 +2234,7 @@ export default function AdaptersTest() {
         expect(notStarted.stage).assertEqual(SessionStage.cancelled)
         expect(notStarted.errorCode).assertEqual('peer_no_upload')
       }
-      // 传输中长时无数据：失败并通知原生 expire 释放卡死会话/临时文件。
+      // 传输中长时无数据：失败并通知原生 expire 释放停滞会话/临时文件。
       let idleId = beginWebUploadBurst('web-timeout-idle-1', false, [{
         fileId: 'f0',
         fileName: 'a.bin',
@@ -2254,7 +2254,7 @@ export default function AdaptersTest() {
       expect(expiredReasons[0]).assertEqual('pending_timeout')
       expect(expiredReasons[1]).assertEqual('peer_no_upload')
       expect(expiredReasons[2]).assertEqual('peer_idle')
-      // 已超时终态的 token 再触发收口不应重复通知原生。
+      // 已超时终态的 token 再触发收尾不应重复通知原生。
       handleWebUploadIdleTimeout('web-timeout-idle-1')
       expect(expiredTokens.length).assertEqual(3)
       // 还原为无副作用的默认回调，避免影响同进程其他用例。

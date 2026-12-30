@@ -4,7 +4,7 @@
  * 分段 JSON、有界 FIFO、携带 schemaVersion、按会话标识幂等归档。
  * 与注册表的终态可见窗口回收相互独立。
  *
- * Preferences 实现以**内存权威列表**承载读取：首次访问加载一次，写入先改内存再触发落盘，
+ * Preferences 实现以**内存权威列表**承载读取：首次访问加载一次，写入先改内存再触发持久化，
  * 读取直命中内存，避免高频读取（传输中进度事件触发中心刷新）反复解析全量 JSON。
  */
 
@@ -66,8 +66,7 @@ import { revokeUriAccess } from '../../utils/UriPermission';
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:SessionHistory', '任务历史');
 
 // 独立的任务历史 Preferences 存储（handysend_session_history）中的段键前缀；
-// 段键为「前缀 + # + 段号」，布局契约见 model/HistorySegments.ets。
-// LEGACY_SESSION_HISTORY_KEY 是分段之前的单键，仅在一次性迁移中读取后删除。
+// 键布局与遗留单键契约见 model/HistorySegments.ets。
 const SESSION_HISTORY_PREFIX: string = 'transferSessionHistory';
 const LEGACY_SESSION_HISTORY_KEY: string = 'transferSessionHistory';
 
@@ -278,10 +277,8 @@ export function buildHistoryEntry(session: TransferSession): SessionHistoryEntry
 }
 
 /**
- * 修复历史条目的文本消息标记（读取时自愈）：
- * 收发文本消息统一落在应用私有文本目录，普通文本文件位于 Download 或用户选择器路径；
- * 单文件、文本类且路径命中私有文本目录的条目必为文本消息，据此纠正旧版本误写的 false/缺省。
- * 返回修复条数。
+ * 读取时清洗历史条目的文本消息标记（契约见 model/transfer/SessionHistory.ets 文件头）。
+ * 返回修正条数。
  */
 export function repairHistoryTextMessageFlags(entries: Array<SessionHistoryEntry>,
   sendDir: string, recvDir: string): number {
@@ -311,17 +308,17 @@ export function repairHistoryTextMessageFlags(entries: Array<SessionHistoryEntry
  *
  * 持有**内存权威列表**：首次访问时从偏好存储加载一次并缓存；此后读取直接命中内存，
  * 避免每次注册表变更（传输中进度事件高频触发）都做一次同步读 + 全量 JSON 解析。
- * 写入先更新内存（立即对读取可见）再触发落盘；偏好存储自身对刷盘做防抖合并。
+ * 写入先更新内存（立即对读取可见）再触发持久化；偏好存储自身对刷盘做防抖合并。
  *
- * 落盘按**分段**进行（段键布局见 model/HistorySegments.ets）：偏好存储只能按键整体
+ * 持久化按**分段**进行（段键布局见 model/HistorySegments.ets）：偏好存储只能按键整体
  * 覆写，单键方案每次写入都要序列化全量历史，代价随保留条数线性增长。分段后未超过
- * 硬上限时新增条目只重写当前活跃段；超过硬上限时一次性裁回目标容量，把全量重写
- * 摊薄到约 250 次追加一次。裁剪按条数保留最近目标容量后重新切段。
+ * 硬上限时新增条目只重写当前活跃段；超过硬上限时一次性裁回目标容量，将全量重写
+ * 摊薄到多次追加一次。裁剪按条数保留最近目标容量后重新切段。
  */
 class PreferencesSessionHistoryStore implements SessionHistoryStore {
   // null 表示尚未从偏好存储加载（惰性加载一次）
   private cache: Array<SessionHistoryEntry> | null = null;
-  // 上一次落盘的条目快照：用于比对出变更区间，只重写受影响的段
+  // 上一次持久化的条目快照：用于比对出变更区间，只重写受影响的段
   private lastPersisted: Array<SessionHistoryEntry> = [];
 
   load(): Array<SessionHistoryEntry> {
@@ -336,7 +333,7 @@ class PreferencesSessionHistoryStore implements SessionHistoryStore {
 
   persist(entries: Array<SessionHistoryEntry>): void {
     // 软上限：未超过硬上限时保留全部条目，使追加只写末段；
-    // 超过硬上限时一次性裁回目标容量，把全量重写摊薄到约 250 次追加一次。
+    // 超过硬上限时一次性裁回目标容量，将全量重写摊薄到多次追加一次。
     let next: Array<SessionHistoryEntry> = entries;
     if (next.length > SESSION_HISTORY_MAX_ENTRIES) {
       next = trimHistory(next, SESSION_HISTORY_CAPACITY);
@@ -362,7 +359,7 @@ class PreferencesSessionHistoryStore implements SessionHistoryStore {
     sessionHistoryPreferencesUtil.delete(LEGACY_SESSION_HISTORY_KEY);
     this.lastPersisted = [];
     historyRevision++;
-    // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致冷启动后历史重现
+    // 破坏性操作立即持久化：避免防抖刷盘窗口内进程被杀导致冷启动后历史重现
     sessionHistoryPreferencesUtil.flushNow();
   }
 
@@ -374,11 +371,11 @@ class PreferencesSessionHistoryStore implements SessionHistoryStore {
 
   private readFromPreferences(): Array<SessionHistoryEntry> {
     let entries: Array<SessionHistoryEntry> = this.readAllSegments();
-    // 读取即自愈：修复旧版本丢失的文本消息标记，再做去重与聚合字段重建
+    // 读取时清洗：按契约补齐缺失的文本消息标记，再做去重与聚合字段重建
     let repaired: number = repairHistoryTextMessageFlags(entries, sendTextDir(), recvTextDir());
     let sanitized: Array<SessionHistoryEntry> = sanitizeHistory(entries);
     // 旧数据超过硬上限时读取即裁回目标容量，使上限立即生效；
-    // 未超过硬上限则保留（750-1000 条），避免冷启动把批量裁剪窗口误裁掉。
+    // 未超过硬上限则保留，避免冷启动把批量裁剪窗口误裁掉。
     let trimmed: Array<SessionHistoryEntry> = sanitized;
     if (trimmed.length > SESSION_HISTORY_MAX_ENTRIES) {
       trimmed = trimHistory(trimmed, SESSION_HISTORY_CAPACITY);
@@ -447,10 +444,10 @@ class PreferencesSessionHistoryStore implements SessionHistoryStore {
   /**
    * 只重写变更区间覆盖的段，并删除超出段数的残留段键。
    * 追加（最常见的写入）变更区间落在末段，故通常只序列化一段；
-   * 批量裁剪时变更区间覆盖全部目标段，属每约 250 次追加一次的例外。
+   * 批量裁剪时变更区间覆盖全部目标段，属多次追加一次的例外。
    */
   private writeDirtySegments(entries: Array<SessionHistoryEntry>): void {
-    // 分段按硬上限切分：750-1000 条保留原样，追加只命中新增的末段
+    // 未超过硬上限时不裁剪，追加只命中末段（容量规则见 HistoryCapacity）
     let segments: Array<Array<SessionHistoryEntry>> = planSegments(entries,
       SESSION_HISTORY_MAX_ENTRIES, SESSION_HISTORY_SEGMENT_SIZE);
     let range: DirtyRange | undefined = dirtyRange(this.lastPersisted, entries);
@@ -645,7 +642,7 @@ export function clearSessionHistory(): void {
 
 /**
  * 按会话标识集合移除任务历史（多选删除），并清理这些记录对应的应用自建文件。
- * 与清空同为不可撤销的破坏性操作，故同样立即落盘，避免防抖刷盘窗口内进程被杀导致已删记录重现。
+ * 与清空同为不可撤销的破坏性操作，故同样立即持久化，避免防抖刷盘窗口内进程被杀导致已删记录重现。
  * 集合为空或无命中记录时不产生任何变更（含不清理文件——无记录即无文件归属）。
  * @returns 被移除的条目数
  */

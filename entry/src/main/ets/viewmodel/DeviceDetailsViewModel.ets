@@ -66,7 +66,7 @@ export class DeviceDetailsViewModel {
     return mtaBrandBadgeText(this.mtaBrandName);
   }
 
-  /** 是否可收藏：互传设备必须有发送者 ID（BLE 地址会轮换，不能作稳定身份） */
+  /** 是否可收藏：MTA 设备必须有发送者 ID（BLE 地址会轮换，不能作稳定身份） */
   get canFavoriteDevice(): boolean {
     return !this.isMtaDevice || normalizeSenderId(this.mtaSenderIdHex).length > 0;
   }
@@ -79,7 +79,7 @@ export class DeviceDetailsViewModel {
       return;
     }
     if (this.isMtaDevice && normalizeSenderId(this.mtaSenderIdHex).length === 0) {
-      // 无发送者 ID 无法建立稳定收藏身份：不写入收藏（与附近列表口径一致）
+      // 无发送者 ID 无法建立稳定收藏身份：不写入收藏（与附近列表规则一致）
       return;
     }
     let device: DiscoveredDevice = {

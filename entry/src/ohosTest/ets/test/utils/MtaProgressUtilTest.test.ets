@@ -7,13 +7,13 @@ import {
 import { MtaConstants } from '../../../../main/ets/service/mta/MtaConstants'
 import { MtaSendProgress } from '../../../../main/ets/model/mta/MtaSendModels'
 
-// MTA 进度口径纯逻辑单测（无 UIContext/native 依赖）。
+// MTA 进度规则纯逻辑单测（无 UIContext/native 依赖）。
 export default function MtaProgressUtilTest() {
   describe('MtaProgressUtilTest', () => {
     // ── 解压总量上限（防 zip 炸弹，安全相关）──
 
     it('maxActualBytes_invalid_declared_uses_fallback', 0, () => {
-      // ≤0 / NaN（缺失、非法、非有限）一律取未知声明兜底值
+      // ≤0 / NaN（缺失、非法、非有限）一律取未知声明回退值
       expect(resolveMaxActualBytes(0)).assertEqual(MtaConstants.UNZIP_FALLBACK_TOTAL_BYTES)
       expect(resolveMaxActualBytes(-100)).assertEqual(MtaConstants.UNZIP_FALLBACK_TOTAL_BYTES)
       expect(resolveMaxActualBytes(NaN)).assertEqual(MtaConstants.UNZIP_FALLBACK_TOTAL_BYTES)

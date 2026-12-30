@@ -5,7 +5,7 @@
 //! - `GET /download?taskId=<id>`：按文件清单流式生成 ZIP（条目恒 `Deflated`、chunked、无 `Content-Length`）
 //!   写入响应体并上报发送进度。
 //!
-//! 服务端证书在启动时用核心 `rcgen` 运行时生成（不落盘、不入库）。
+//! 服务端证书在启动时用核心 `rcgen` 运行时生成（不写入磁盘、不入库）。
 
 use std::convert::Infallible;
 use std::io::Write;
@@ -197,7 +197,7 @@ async fn handle_websocket(req: Request<Incoming>, ctx: Arc<MtaContext>) -> Respo
             }
             Err(e) => {
                 // 已有活跃 WS 连接时，本次升级失败来自第三方连接（如对端
-                // 只发握手即断开），不能据此判死进行中的发送会话——
+                // 只发握手即断开），不能据此判定进行中的发送会话失败——
                 // 与 run_ws 的单连接守卫语义保持一致
                 if upgrade_ctx.ws_connected.load(Ordering::SeqCst) {
                     log::warn!("MTA WS 升级失败（已有活跃连接，忽略）：{e}");
@@ -224,7 +224,7 @@ async fn handle_websocket(req: Request<Incoming>, ctx: Arc<MtaContext>) -> Respo
 
 /// `/thumbnail?taskId=`：返回发送端预览缩略图（JPEG）。
 ///
-/// 缩略图在起服时一次性读入内存（`MtaContext.thumbnail`），此处只做定长响应；
+/// 缩略图在启动服务时一次性读入内存（`MtaContext.thumbnail`），此处只做定长响应；
 /// 未提供或 taskId 不匹配一律 404，对端据此按「无预览」处理。与 `/download` 相互独立：
 /// 对端在确认阶段先取缩略图、后下载，故此处不消费 `download_served`。
 async fn handle_thumbnail(req: Request<Incoming>, ctx: Arc<MtaContext>) -> Response<BoxBody> {
@@ -363,7 +363,7 @@ async fn build_download_response(
                         // 索引越界（不应发生）：按接管成功继续，fd 由 File 关闭
                         true
                     }
-                    // 锁中毒：已无兜底关闭路径，按接管成功继续，fd 由 File 关闭
+                    // 锁中毒：已无其他关闭路径，按接管成功继续，fd 由 File 关闭
                     Err(_) => true,
                 }
             },
@@ -516,7 +516,7 @@ struct ProgressReporter {
     task_id: String,
     total: u64,
     last_report: Instant,
-    /// 已记录的下载进度里程碑（25% 步进），避免逐块刷屏
+    /// 已记录的下载进度里程碑（25% 步进），避免逐块日志洪泛
     logged_milestone: u32,
     /// 共享发送诊断（读取累计出网字节）
     net: SharedSendDiagnostics,

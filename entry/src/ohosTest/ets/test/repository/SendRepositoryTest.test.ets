@@ -1,6 +1,6 @@
 // SendRepositoryTest：发送仓库业务逻辑测试
 // 覆盖 sendResultErrorMessage 错误消息映射（纯逻辑，不需要服务器运行）
-// 注意：nativeGetCurrentSendSessionId/nativeCancelTransferLocal/nativeCancelLocalSession
+// 边界：nativeGetCurrentSendSessionId/nativeCancelTransferLocal/nativeCancelLocalSession
 // 的异常行为测试已由 SendNativeTest 覆盖，此处不重复
 //
 // ── 以下业务逻辑因需多设备配合，单设备无法测试 ──

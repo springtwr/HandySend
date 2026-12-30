@@ -2,12 +2,13 @@
  * BackgroundTransferService.ets — 后台长时任务与通知服务
  *
  * 编排两条独立的 dataTransfer 长时任务与系统实况通知（downloadTemplate）：
- * - 传输任务：后台存在活跃传输时申请，1s 节流发布进度；终态发布普通通知后立即停止；
- * - 保活任务：允许后台接收且网页/LocalSend 服务运行时，退后台固定 5 分钟，
- *   每 30 秒推进进度，到期发布 100% 结束帧后停止；
- * - onForeground → 延迟 3 秒停止传输任务（期间重新退后台则复用），立即停止保活任务并撤销终态通知；
+ * - 传输任务：后台存在活跃传输时申请，按 PUBLISH_INTERVAL_MS 节流发布进度；终态发布普通通知后立即停止；
+ * - 保活任务：允许后台接收且网页/LocalSend 服务运行时，退后台固定 WEB_KEEPALIVE_MS，
+ * 按 WEB_KEEPALIVE_HEARTBEAT_MS 推进进度，到期发布结束帧后停止；
+ * - onForeground → 延迟 FOREGROUND_STOP_GRACE_MS 停止传输任务（期间重新退后台则复用），
+ * 立即停止保活任务并撤销终态通知；
  * - 用户删除通知（continuousTaskCancel 用户取消）→ 只影响对应任务；
- *   删除传输任务通知时取消活跃传输。
+ * 删除传输任务通知时取消活跃传输。
  *
  * 数据源：统一会话注册表的协议无关聚合快照（TransferSessionRegistry.getOverallSnapshot）。
  * 模块级单例组织方式与 MtaRepository 一致。
@@ -46,13 +47,12 @@ import {
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:BackgroundTransferService', '后台传输');
 
-// 进度通知发布节流间隔（毫秒）
 const PUBLISH_INTERVAL_MS = 1000;
 // 回前台延迟停止传输任务的宽限时间（毫秒）：快速前后台切换时复用原任务，避免 stop/start 抖动
 const FOREGROUND_STOP_GRACE_MS = 3000;
-// 空闲保活时长（毫秒）：网页服务或 LocalSend 服务器运行且无传输时保留 5 分钟
+// 空闲保活时长（毫秒）：网页服务或 LocalSend 服务器运行且无传输时保持
 const WEB_KEEPALIVE_MS = 5 * 60 * 1000;
-// 保活心跳间隔（毫秒）：每 30 秒更新一次进度；5 分钟后发 100% 并立即结束
+// 保活心跳间隔（毫秒）：周期性更新进度，到期发布结束帧并立即结束
 const WEB_KEEPALIVE_HEARTBEAT_MS = 30 * 1000;
 // 终态普通通知 id（与后台关注通知 10001、长时任务通知 id 区分）
 const TERMINAL_NOTICE_ID = 10002;
@@ -96,7 +96,7 @@ export enum LongTaskKind {
 
 // 传输长时任务
 let state: TransferTaskState = TransferTaskState.idle;
-// 申请代次：stop/新 start 使旧代次的异步回调失效（防启停竞态）
+// 申请世代：stop/新 start 使旧世代的异步回调失效（防启停竞态）
 let startGeneration: number = 0;
 // 长时任务返回的通知 Id 与任务 Id（进度更新必须复用通知 Id）
 let notificationId: number = -1;
@@ -113,7 +113,7 @@ let lastPublishMs: number = -1;
 let pendingTimer: number = -1;
 // 回前台延迟停止定时器（-1 表示未安排）
 let foregroundStopTimer: number = -1;
-// 终态停止代次：新传输出现时使在途的终态停止失效
+// 终态停止世代：新传输出现时使在途的终态停止失效
 let terminalStopGeneration: number = 0;
 // 空闲保活截止时刻、窗口起点（0 表示无）与停止定时器
 let webKeepaliveUntil: number = 0;
@@ -182,7 +182,7 @@ export function isUserCancel(reason: number, detailedReason: number | undefined)
     detailedReason === CANCEL_REASON_USER_REMOVE_NOTIFICATION;
 }
 
-// ── 数据聚合（协议无关：唯一来源为统一会话注册表） ──
+// ── 数据聚合：协议无关，单一事实源（SSOT，Single Source of Truth）为统一会话注册表 ──
 
 /** 当前整体传输快照（协议无关聚合，供长时任务申请与通知渲染）。 */
 function currentOverall(prevPercent: number): OverallSnapshot {
@@ -261,7 +261,7 @@ function finishWebKeepalive(): void {
   stopWebKeepaliveHeartbeat();
   cancelWebKeepaliveTimer();
   webKeepaliveUntil = 0;
-  // 停止放在发布完成之后：发布链中的帧会按代次失效，先停会丢掉这帧 100%
+  // 停止放在发布完成之后：发布链中的帧会按世代失效，先停会丢掉这帧 100%
   let gen: number = keepaliveStartGeneration;
   let stopKeepalive = (): void => {
     // 期间已被新窗口接手（回前台后再次进入后台）：不停止新任务
@@ -348,7 +348,7 @@ function allTerminalFailed(): boolean {
 let cycleSessionIds: Array<string> = [];
 
 // 本轮已终态会话的进度快照：任务完成后其字节不再从聚合分母/分子中移除，
-// 会话被回收后仍用这里的终值，避免完成时或回收时进度跳变。
+// 会话被回收后仍用本轮终值快照，避免完成时或回收时进度跳变。
 interface CycleContribution {
   sent: number
   total: number
@@ -506,7 +506,7 @@ function buildProgressContent(progress: CycleProgress): string {
 }
 
 // 以指定长时任务的通知 Id 发布实况通知帧（downloadTemplate + SYSTEM_LIVE_VIEW）
-// 发布串行执行并携带启停代次：停止/重启后，队列中的旧帧直接跳过，
+// 发布串行执行并携带启停世代：停止/重启后，队列中的旧帧直接跳过，
 // 在途发布也不会再以过期的通知 Id 记录误导性成功/失败日志。
 function publishFrame(kind: LongTaskKind, title: string, content: string,
   progressValue: number): Promise<void> {
@@ -635,7 +635,7 @@ function terminalTitleRes(kind: TransferTerminalKind): number {
 /**
  * 发布终态普通通知（独立 id，可震动响铃；回前台时统一撤销）。
  * 本轮仅一个传输任务时点击直达该任务详情；多个任务合并后点击回到任务中心，
- * 与发送失败浮卡「单条进详情、多条进任务页」的口径一致。
+ * 与发送失败浮卡「单条进详情、多条进任务页」的规则一致。
  */
 function publishTerminalNotice(): Promise<void> {
   let context = getAppContext();
@@ -733,7 +733,7 @@ function scheduleWebKeepaliveStop(): void {
 // ── changeBus 驱动（进度事件 → 通知更新） ──
 
 function onTransferChanged(): void {
-  // 批量取消传输期间由 cancelAllActiveTransfers 统一收口，不响应中间态变化
+  // 批量取消传输期间由 cancelAllActiveTransfers 统一收尾，不响应中间态变化
   if (batchCancelling) {
     return;
   }
@@ -816,7 +816,7 @@ function scheduleForegroundStop(): void {
 function stopTaskInternal(): void {
   // 停止前清理可能存在的回前台延迟定时器
   cancelForegroundStop();
-  // 已处于 idle：可能已有停止在途，重复调用不得递增代次使在途停止失效
+  // 已处于 idle：可能已有停止在途，重复调用不得递增世代使在途停止失效
   if (state === TransferTaskState.idle) {
     return;
   }
@@ -834,7 +834,7 @@ function stopTaskInternal(): void {
     let context: common.UIAbilityContext = ctx;
     let stopTask = (): void => {
       // 有任务 Id 时按 Id 精确停止旧任务，不因新周期启动而丢弃停止动作；
-      // 只有无任务 Id、需要停全部的 fallback 才用代次保护，避免误停新任务
+      // 只有无任务 Id、需要停全部的 fallback 才用世代保护，避免误停新任务
       if (!shouldExecuteStop(taskId, stopGeneration, startGeneration)) {
         return;
       }
@@ -1116,7 +1116,7 @@ export function startWebKeepaliveIfEnabled(context: common.UIAbilityContext): vo
 }
 
 /**
- * 回到前台（EntryAbility.onForeground）或 Ability 销毁（onDestroy 兜底）。
+ * 回到前台（EntryAbility.onForeground）或 Ability 销毁（onDestroy 补偿）。
  * 回前台延迟 3 秒停止传输任务：期间重新退后台则取消停止并复用任务，避免快速切换抖动；
  * Ability 销毁时传 immediate=true，跳过宽限立即停止。
  */

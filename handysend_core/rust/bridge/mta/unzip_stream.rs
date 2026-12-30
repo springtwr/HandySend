@@ -20,8 +20,6 @@ use std::sync::Arc;
 
 use flate2::{Decompress, FlushDecompress, Status};
 
-// ── ZIP 结构常量 ──
-
 /// 本地文件头签名
 const LOCAL_SIG: u32 = 0x0403_4b50;
 /// 中央目录头签名

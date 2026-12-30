@@ -170,8 +170,6 @@ pub fn adapt_server_event(event: ServerEventV2) -> (Option<BridgeEvent>, Vec<Sta
     }
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,5 @@
-// ReceiveTargets.uniquePath 同名文件防覆盖回归测试。
-// 历史问题：接收文件与目标目录已有文件同名时直接覆盖（用户反馈），
-// 修复逻辑为在主干与扩展名之间插入 " (N)" 编号后缀。
+// ReceiveTargets.uniquePath 同名文件防覆盖用例：
+// 命名冲突时在主干与扩展名之间追加 " (N)" 序号后缀。
 import { describe, it, beforeAll, expect } from '@ohos/hypium'
 import { fileIo as fs } from '@kit.CoreFileKit'
 import {

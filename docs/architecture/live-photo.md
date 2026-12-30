@@ -4,7 +4,7 @@
 
 ## 范围
 
-HandySend 只在 HarmonyOS 上运行。动态照片能力用于跨品牌 MTA 传输与 LocalSend/网页兜底，不覆盖鸿蒙设备之间的传输（该场景由华为分享承担），也不生成 Apple Live Photo。
+HandySend 只在 HarmonyOS 上运行。动态照片能力用于跨品牌 MTA 传输与 LocalSend/网页兼容链路，不覆盖鸿蒙设备之间的传输（该场景由华为分享承担），也不生成 Apple Live Photo。
 
 发送能力只覆盖单文件动态照片。双文件动态照片（同目录同名图片 + MP4/MOV，如 Apple Live Photo、vivo X200 及更早机型）不合并，发送时只保留静态主图。
 
@@ -30,7 +30,7 @@ Rust `handysend_core/rust/bridge/livephoto/` 提供与 UI、协议无关的字�
 
 OpenHarmony 尾标固定为 20B 版本 + 20B 播放区间 + 20B 视频大小；`LIVE_` 的数值为视频字节数 + 版本标签长度，详见 `moving_photo_file_utils.cpp`。
 
-NAPI 导出动态照片原始函数 `nativeLivePhotoInspect` / `nativeLivePhotoSplit` / `nativeLivePhotoSplitSync` / `nativeLivePhotoWriteGoogle` / `nativeLivePhotoWriteOpenharmony` / `nativeLivePhotoWriteOppo` /`nativeLivePhotoWriteVivo`，由 `NativeBridge.ets` 封装为 ArkTS 接口（除 OpenHarmony 写入封装名为 `nativeLivePhotoWriteOpenHarmony`、与原始导出大小写不同外，其余同名）。
+动态照片的 NAPI 导出与 `NativeBridge.ets` 封装以代码为准（含同步拆分接口以适配同步接收链路），完整函数清单以 `NativeBridge.ets` 与 `index.d.ts` 为准。
 
 ## 发送来源
 
@@ -47,7 +47,9 @@ NAPI 导出动态照片原始函数 `nativeLivePhotoInspect` / `nativeLivePhotoS
 
 - 开启时：`assetCompatibleCapability.supportedHighResolution = true`（API 24+）声明支持高分辨率资产，避免高像素照片被系统降采样到约 1200 万像素；
   API 26+ 再增加 `supportedMimeType: ['image/heic']` 与 `preferredCompatibleMode = PreferredCompatibleMode.CURRENT`，声明支持 HEIF 且不做转码，图库选择器「选项 → 格式」随之显示为「当前格式」，返回原始格式与分辨率。
-- 关闭时：`supportedHighResolution = false` 只接受标准分辨率；API 26+ 增加 `supportedMimeType: ['image/jpeg']` 与 `preferredCompatibleMode = PreferredCompatibleMode.DEFAULT`，由系统按资产兼容性按需转码（HEIC 等不兼容格式转 JPEG，高像素降采样到标准分辨率），不强制把所有已兼容格式统一转成 JPEG（不采用 `COMPATIBLE`）。动态照片仍按动态照片链路识别与发送，仅主图格式随系统兼容转换（HEIC 转 JPEG）。
+- 关闭时：`supportedHighResolution = false` 只接受标准分辨率；API 26+ 增加 `supportedMimeType: ['image/jpeg']` 与 `preferredCompatibleMode = PreferredCompatibleMode.DEFAULT`，由系统按资产兼容性按需转码
+  （HEIC 等不兼容格式转 JPEG，高像素降采样到标准分辨率），不强制把所有已兼容格式统一转成 JPEG（不采用 `COMPATIBLE`）。
+  动态照片仍按动态照片链路识别与发送，仅主图格式随系统兼容转换（HEIC 转 JPEG）。
 - 图库选择器底部的「原图」勾选框只控制按钮显示、不改变返回内容：API 24+ 已由开关与能力声明决定结果，统一设为 `isOriginalSupported = false` 不显示；API 23 及以下无能力声明，保留开关控制按钮显示的行为。
 - 能力判断遵循官方运行时兼容方式：先用 `sdkApiVersion` 前置短路，再调用 `deviceInfo.apiAvailable(...)` 确认；API 26 以下传整数版本号，API 26 及以上传字符串版本号（如 `'26.0.0'`）。
 - 低版本按 `sdkApiVersion` 逐级判断。API 24 有高分辨率声明，但没有 `preferredCompatibleMode` 与 `supportedMimeType`，开启时 HEIC 等原始格式仍可能被系统转成 JPEG；API 23 及以下该开关只控制选择器原图按钮显示。
@@ -86,7 +88,7 @@ LocalSend 发送在 `SendViewModel.sendToMultipleDeviceInline` 中统一使用 G
 
 ## 接收与保存
 
-MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在 `ReceiveRepository.finishReceiveSession` 中检测单文件动态照片；其余入口（如网页上传）由相册保存前的统一兜底检测覆盖：
+MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在 `ReceiveRepository.finishReceiveSession` 中检测单文件动态照片；其余入口（如网页上传）由相册保存前的统一回退检测（fallback detection）覆盖：
 
 - 拆到 `cacheDir/live_photo_inbox/` 的图片与视频；
 - 以单个 `MediaFileInfo` 携带 `liveVideoPath` / `liveStillTimeMs`；
@@ -95,7 +97,7 @@ MTA 接收在 `MtaReceiveService.collectMediaFiles` 中、LocalSend 在 `Receive
 
 `GallerySaveService` 对带 `liveVideoPath` 的媒体项使用 `MediaAssetChangeRequest.createAssetRequest(... subtype: MOVING_PHOTO)`，再分别 `addResource` 图片与视频；仍沿用 SaveButton 临时授权，不申请常驻相册权限。
 
-`saveMediaToGallery` 写入前统一兜底检测：尚未拆分的单文件动态照片经 `prepareMediaFileForGallery` 拆出图片/视频后再保存。MTA、LocalSend、网页上传与任务详情/接收历史的单条保存因此共用同一转换路径；普通图片或拆分失败时保持原图保存。
+`saveMediaToGallery` 写入前统一回退检测：尚未拆分的单文件动态照片经 `prepareMediaFileForGallery` 拆出图片/视频后再保存。MTA、LocalSend、网页上传与任务详情/接收历史的单条保存因此共用同一转换路径；普通图片或拆分失败时保持原图保存。
 
 ## 限制
 

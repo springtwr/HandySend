@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn still_time_respects_key_priority_and_first_occurrence() {
-        // Micro 在前、Motion 在后且值不同：仍取 Motion（优先级优先，与旧实现一致）
+        // Micro 在前、Motion 在后且值不同：仍取 Motion（优先级优先）
         let data =
             b"MicroVideoPresentationTimestampUs=\"2222\" pad MotionPhotoPresentationTimestampUs=\"1111\"";
         assert_eq!(read_still_time_from_bytes("priority", data), Some(1));

@@ -193,7 +193,7 @@ export function addPendingSharedTruncatedCount(count: number): void {
   }
 }
 
-/** 消费待展示的截断数量。 */
+/** 读取并清除待展示的截断数量（一次性消费）。 */
 export function consumePendingSharedTruncatedCount(): number {
   let count: number = pendingSharedTruncatedCount;
   pendingSharedTruncatedCount = 0;
@@ -336,7 +336,7 @@ export function sendResultErrorMessage(err: NativeHttpError | undefined): string
 
 // 判断 reqwest 错误消息是否为超时/连接失败（接收方未响应）。
 // sendResultErrorMessage 的消息映射与 isTimeoutOrConnectionError 的
-// 会话状态判定共用该关键词表，避免双份维护产生口径分叉。
+// 会话状态判定共用该关键词表，避免双份维护产生规则分叉。
 function isTimeoutOrConnectionMessage(message: string): boolean {
   let lower: string = message.toLowerCase();
   return lower.indexOf('timed out') >= 0 || lower.indexOf('timeout') >= 0 ||
@@ -415,7 +415,7 @@ async function probeDeviceReachable(device: DiscoveredDevice,
   try {
     let infoStr: string = await nativeClientInfo(protocol, device.ip, device.port);
     // 探活同时校验身份：发现条目按 IP 缓存，DHCP 复用或两台设备互换 IP 后，该地址
-    // 可能已属于其他设备。HTTP 模式没有 TLS 证书固定，必须在这里拦住，
+    // 可能已属于其他设备。HTTP 模式没有 TLS 证书固定，必须在此拦住，
     // 避免 prepare-upload 把内容发给错误目标。
     if (device.fingerprint.length > 0) {
       let data: Record<string, Object> = JSON.parse(infoStr) as Record<string, Object>;
@@ -497,7 +497,7 @@ export async function sendToDevice(
     logger.debug('发送前会话已终态，跳过：对端=' + device.alias);
     return sendAbortedResult(unifiedSessionId);
   }
-  // 待生效的 LocalSend 设置由壳层提示卡/设置页手动重启应用；发送请求读取原生运行态
+  // 待生效的 LocalSend 设置由应用外壳提示卡/设置页手动重启应用；发送请求读取原生运行态
   // 快照（旧端口/协议/昵称），与运行中的服务器保持一致，此处不自动重启以免静默中断其他传输。
 
   // 协议协商逻辑（优先加密，明文需用户确认）：
@@ -530,7 +530,7 @@ export async function sendToDevice(
   // 发送前先做一次 /info 探活：对端换网后旧 IP 不可达时，prepare-upload 会等满
   // 30 秒总超时才报错；探活 5 秒超时可让失败浮卡尽快出现。探活同时校验目标指纹。
   let probe: LocalSendProbeResult = await probeDeviceReachable(device, actualProtocol);
-  // 探活期间用户可能已取消：优先按取消收口，不再打开文件、不进入发送
+  // 探活期间用户可能已取消：优先按取消收尾，不再打开文件、不进入发送
   if (unifiedSessionId.length > 0 && isUnifiedSessionTerminal(unifiedSessionId)) {
     logger.debug('探活期间会话已终态，跳过发送', sendCtx);
     return sendAbortedResult(unifiedSessionId);
@@ -575,17 +575,17 @@ export async function sendToDevice(
     sendCtx);
   logger.debug('发送地址：' + actualProtocol + '://' + device.ip + ':' + device.port, sendCtx);
   // 接收方开启 PIN 保护时，prepare-upload 会返回 401（PIN required）。
-  // 这里弹出输入框让用户输入 PIN 后带 pin 重试；用户取消则按 401 错误结束。
+  // 弹出输入框让用户输入 PIN 后带 pin 重试；用户取消则按 401 错误结束。
   const MAX_PIN_ATTEMPTS = 5;
   const MAX_BUSY_RETRIES = 2;
   let pinAttempts = 0;
   let busyRetries = 0;
   let result: NativeSendResult | undefined = undefined;
-  // 本次尝试实际发送的条目：路径模式失败后只把失败条目改为句柄模式重试
+  // 本次尝试实际发送的条目：路径模式失败后只把失败条目切换为句柄模式重试
   let attemptFiles: Array<SendFileItem> = files;
   // 路径模式已回退句柄重试过：只回退一次，避免反复建立接收方会话
   let pathFallbackApplied: boolean = false;
-  // 未参与回退重试的失败文件：回退成功时仍需按部分失败收口
+  // 未参与回退重试的失败文件：回退成功时仍需按部分失败收尾
   let failedElsewhere: Array<string> = [];
   // 当前迭代已打开、尚未交由 Rust 接管的文件句柄（nativeSendFiles 正常返回后
   // Rust 对所有传入 fd 全权负责并关闭；仅当调用抛异常时才由本层关闭避免泄漏）
@@ -711,7 +711,7 @@ export async function sendToDevice(
           }
         }
         if (nativeFiles.length === 0) {
-          // 回退重试阶段全部句柄都打不开：不再建协议会话，按整体失败收口
+          // 回退重试阶段全部句柄都打不开：不再建协议会话，按整体失败收尾
           for (let k = 0; k < opened.length; k++) {
             try {
               fs.closeSync(opened[k]);
@@ -773,7 +773,7 @@ export async function sendToDevice(
           notifyChange();
           return { success: true, sessionId: result.sessionId };
         }
-        // 回退重试成功，但首次尝试还有未参与回退的失败文件：按部分失败收口
+        // 回退重试成功，但首次尝试还有未参与回退的失败文件：按部分失败收尾
         result = {
           sessionId: result.sessionId,
           success: false,
@@ -788,7 +788,7 @@ export async function sendToDevice(
       }
       let err = result.error;
       // 路径模式条目在原生侧因本地源文件不可读失败时，该文件计入 failedFiles 与
-      // sourceFailedFiles，其余文件仍会正常上传；这里只把这类失败条目改为句柄模式
+      // sourceFailedFiles，其余文件仍会正常上传；此处只把这类失败条目切换为句柄模式
       // 重发一次，避免一个文件失败拖垮整批。对端 HTTP 错误（如保存目录无权限/不存在
       // 的 500）不在 sourceFailedFiles 中，不回退——否则对端会重复收到发送请求。
       // （整批仅一条文本消息时由 buildPathFallbackItems 排除，避免重发 preview；
@@ -810,7 +810,7 @@ export async function sendToDevice(
             }
           }
           // 首次会话仍有接收方待结束状态：先取消，避免回退重试被 409 忙拒绝。
-          // 已成功上传的文件不会因取消而撤销（接收方已落盘）。
+          // 已成功上传的文件不会因取消而撤销（接收方已写入磁盘）。
           if (result.sessionId.length > 0) {
             let retryCancelTarget: NativeCancelTarget = {
               ip: device.ip,
@@ -1017,11 +1017,11 @@ function extractFileName(uri: string): string {
  * 构造待发送条目（全部 LocalSend 发送入口唯一的条目构造点）。
  * @param uris 待准备条目的源定位列表
  * @param manualTextUris 可选的「手动文本来源」源定位列表：命中该列表的条目
- *   读取文本内容作为 preview 候选；仅当选择批次为单条文本消息且准备结果仍为文本条目时保留，
- *   混合批次按普通文本文件发送；未传入时不补设任何 preview
+ * 读取文本内容作为 preview 候选；仅当选择批次为单条文本消息且准备结果仍为文本条目时保留，
+ * 混合批次按普通文本文件发送；未传入时不补设任何 preview
  * @param knownMeta 可选的「已读到的源文件元数据」：命中者直接复用，不再为同一文件 open/stat
  * @param knownFds 可选的「已打开的源文件句柄」：命中者随条目下传，
- *   发送以 dup 复用并由 Rust 以 pread 从文件头读取；校验和 dup 后归位偏移；网页分享直接借用
+ * 发送以 dup 复用并由 Rust 以 pread 从文件头读取；校验和 dup 后归位偏移；网页分享直接借用
  * @returns 发送条目列表（准备失败的条目被跳过）
  */
 export async function prepareSendFiles(
@@ -1170,17 +1170,17 @@ async function buildSendFileItem(uri: string, index: number,
   return item;
 }
 
-// 带 context 的纯路径函数：冷启动/清除缓存清理与运行期读取共用同一口径。
+// 带 context 的纯路径函数：冷启动/清除缓存清理与运行期读取共用同一规则。
 function sendThumbnailDirOf(context: common.Context): string {
   return context.cacheDir + '/send/';
 }
 
-// 旧版本遗留的发送临时目录（已不再写入，由冷启动与清除缓存清理）。
+// 历史版本遗留的发送临时目录（已不再写入，由冷启动与清除缓存清理）。
 function legacySendDirOf(context: common.Context): string {
   return context.filesDir + '/send/';
 }
 
-/** 旧版发送临时目录当前字节数（目录已不再写入，供设置页展示缓存大小）。 */
+/** 历史版本发送临时目录当前字节数（目录已不再写入，供设置页展示缓存大小）。 */
 export function legacySendDirBytes(): number {
   let appContext = getAppContext();
   if (appContext === undefined) {
@@ -1205,16 +1205,16 @@ export function legacySendDirBytes(): number {
 }
 
 // 带 context 的清理变体：供进程内首次冷启动清理（EntryAbility.onWindowStageCreate 延迟回调）
-// 与清除缓存共用，清扫 {cacheDir}/send/（发送缩略图缓存）与旧版本遗留的
-// {filesDir}/send/（旧版手动文本暂存，已不再写入，全量删除安全）。
+// 与清除缓存共用，清扫 {cacheDir}/send/（发送缩略图缓存）与历史版本遗留的
+// {filesDir}/send/（历史版本手动文本暂存，已不再写入，全量删除安全）。
 // 显式传入 context 以服务两处调用方，不依赖 AppCore 当前上下文。返回实际释放的字节数。
 export function cleanupSendDirWithContext(context: common.UIAbilityContext): number {
   return clearDirContents(sendThumbnailDirOf(context)) + clearDirContents(legacySendDirOf(context));
 }
 
-// 「发送文本」目录：发送产物（sharedText_*.txt）与手动暂存文本的统一落盘目录，
+// 「发送文本」目录：发送产物（sharedText_*.txt）与手动暂存文本的统一写入目录，
 // 位于应用私有持久目录（filesDir）下，不受系统缓存回收策略影响；写入与清空共用本函数，
-// 保证读 / 写 / 删除的路径口径一致。应用上下文缺失时返回空串，由调用方短路处理。
+// 保证读 / 写 / 删除的路径规则一致。应用上下文缺失时返回空串，由调用方短路处理。
 export function sendTextDir(): string {
   let appContext = getAppContext();
   if (appContext === undefined) {
@@ -1224,8 +1224,8 @@ export function sendTextDir(): string {
 }
 
 // 「发送缩略图」目录：发送侧预览缩略图的暂存目录，位于应用私有缓存目录
-// （cacheDir/send/）下——仅供 Rust 起服读取一次，随发送会话释放删除；
-// 冷启动与清除缓存清扫（cleanupSendDirWithContext）也会回收这里的残留文件。
+// （cacheDir/send/）下——仅供 Rust 启动服务读取一次，随发送会话释放删除；
+// 冷启动与清除缓存清扫（cleanupSendDirWithContext）也会回收该目录的残留文件。
 // 应用上下文缺失时返回空串，由调用方跳过缩略图。
 export function sendThumbnailDir(): string {
   let appContext = getAppContext();
@@ -1258,7 +1258,7 @@ function clearDirContents(dirPath: string): number {
 /**
  * 按路径删除应用自建文本目录内的指定文件（best-effort：单个失败不中断，其余照常处理）。
  * 调用方须已按 `collectSelfBuiltFilePaths` 筛出收发文本目录内的路径——本方法不再二次校验，
- * 以免路径口径与判定口径分叉。
+ * 以免路径规则与判定规则不一致。
  * @returns 实际删除的文件数
  */
 export function removeSendTextFiles(paths: Array<string>): number {
@@ -1484,7 +1484,7 @@ function notePeerStartedReceiving(unifiedSessionId: string, bytesSent: number, t
     ' 首个进度=' + bytesSent + '/' + totalBytes);
 }
 
-// 兜底终结：仍未进入终态的发送会话一律补终态，杜绝 active 悬挂（列表永久 0%）。
+// 终态收敛：仍未进入终态的发送会话一律补终态，杜绝 active 悬挂（列表永久 0%）。
 // 准备期已被注册表终结的会话按注册表终态映射，避免把已取消/已成功会话误记为失败。
 function ensureTerminalSendSession(sessionId: string): void {
   let state = sendSessions.get(sessionId);
@@ -1561,7 +1561,7 @@ export function createSendSession(sessionId: string, targetIp: string,
   return unifiedSessionId;
 }
 
-// 构造适配器所需的设备视图：调用方已持有发现结果时直接使用，否则以目标 IP/别名兜底
+// 构造适配器所需的设备视图：调用方已持有发现结果时直接使用，否则以目标 IP/别名回退
 function buildAdapterDevice(device: DiscoveredDevice | undefined, targetIp: string,
   targetAlias: string): DiscoveredDevice {
   if (device !== undefined) {
@@ -1691,7 +1691,7 @@ export async function sendToDeviceWithNewSession(
   } catch (e) {
     logger.error('单发已中止：' + String(e));
   } finally {
-    // 终态必然落地：成功置成功终态，其余（含异常中断）兜底置失败终态
+    // 终态必然落地：成功置成功终态，其余（含异常中断）统一置失败终态
     if (result.success) {
       updateSendSessionStatus(sessionId, SendSessionStatus.finished);
     } else {
@@ -1896,7 +1896,7 @@ function backfillSessionHashes(items: Array<SendFileItem>, unifiedIds: Array<str
         fileType: sessionFiles[j].fileType,
         totalBytes: sessionFiles[j].size,
         checksum: sessionFiles[j].hash ?? '',
-        // 与会话创建同一口径：动态照片绑定预处理前的原始定位，不用缓存生成文件
+        // 与会话创建同一规则：动态照片绑定预处理前的原始定位，不用缓存生成文件
         path: sessionFiles[j].originalPath ?? sessionFiles[j].filePath
       });
     }
@@ -1910,10 +1910,8 @@ export async function sendToDeviceMulti(
   onSessionsCreated?: (unifiedIds: Array<string>) => void,
   allowPlaintext: boolean = false
 ): Promise<void> {
-  // allowPlaintext 为本次调用级授权：调用方必须确保所有需要确认的目标都已确认。
-  // 当前只有单目标入口传入；未来多设备批量需改为按设备授权，不能用一个布尔代表整批。
-  // 用户已确认本次明文发送：先按设备记录，供详情页重试沿用。
-  // 记录发生在建会话之前，准备期取消后重试同样沿用本次确认。
+  // allowPlaintext 为单次调用级明文授权：调用方须确保需确认的目标均已确认（当前仅单目标入口传入）。
+  // 确认记录须在会话创建前完成，供详情页重试沿用。
   if (allowPlaintext) {
     for (let i = 0; i < devices.length; i++) {
       let device = devices[i];
@@ -1936,7 +1934,7 @@ export async function sendToDeviceMulti(
     unifiedIds.push(unifiedId);
   }
   // 会话已登记到统一注册表：立即通知调用方（供「自动进入任务详情」在发送开始前拿到新会话标识）。
-  // 回调属于视图侧导航，异常不得中断已登记会话的发送，故在此兜底。
+  // 回调属于表现层导航，异常不得中断已登记会话的发送，故在此捕获忽略。
   if (onSessionsCreated !== undefined) {
     try {
       onSessionsCreated(unifiedIds);
@@ -2011,13 +2009,13 @@ export async function sendToDeviceMulti(
       updateSendSessionStatus(sessionIds[i], SendSessionStatus.finished);
     }
   }
-  // 兜底：仍在非终态的发送会话一律补终态，杜绝 active 悬挂导致永久 0%
+  // 终态收敛：仍在非终态的发送会话一律补终态，杜绝 active 悬挂导致永久 0%
   for (let i = 0; i < sessionIds.length; i++) {
     ensureTerminalSendSession(sessionIds[i]);
   }
   notifyChange();
   // 不在此处清理暂存文本：多目标模式下暂存列表保留，text_send/ 下的手动文本与发送产物仍需继续用于发送；
-  // 旧版 filesDir/send/ 由冷启动与清除缓存回收，发送缩略图 cacheDir/send/ 随发送会话释放并由冷启动与清除缓存兜底。
+  // 历史版本 filesDir/send/ 由冷启动与清除缓存回收，发送缩略图 cacheDir/send/ 随发送会话释放并由冷启动与清除缓存补偿回收。
 }
 
 // 判断错误是否为超时/连接失败（接收方未响应），与 sendResultErrorMessage 共用关键词表
@@ -2041,7 +2039,7 @@ async function sendToDeviceWithSession(
   allowPlaintext: boolean
 ): Promise<SendResult> {
   updateSendSessionStatus(sessionId, SendSessionStatus.sending);
-  // 发送异常也必须落到终态：异常路径按失败终态收口，不让会话悬挂在 active
+  // 发送异常也必须落到终态：异常路径按失败终态收尾，不让会话悬挂在 active
   let result: SendResult = { success: false, error: { kind: 'other', message: 'Send failed' } };
   try {
     let state = sendSessions.get(sessionId);
@@ -2064,7 +2062,7 @@ async function sendToDeviceWithSession(
     }
   }
   if (result.success) {
-    // 成功终态由调用入口收口（sendToDeviceMulti / sendToDeviceWithNewSession）
+    // 成功终态由调用入口收尾（sendToDeviceMulti / sendToDeviceWithNewSession）
   } else if (result.error !== undefined) {
     // 结局映射的唯一实现在上游 finishSendFailure：单条文本消息的 403/204/partialFailure
     // 已被转换为成功，能进入本分支的这三类结局必然是普通文件发送，按通用失败处理即可。

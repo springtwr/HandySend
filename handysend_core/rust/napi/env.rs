@@ -4,7 +4,7 @@
 //! 桥接层函数不感知 runtime。
 //!
 //! - `runtime`：全局 tokio Runtime，同步 napi 导出的后台异步任务经 `runtime.spawn` 调度
-//! - `register_event_callback`：启动消费事件流的异步 task（仅一次），
+//! - `register_event_callback`：启动消费事件流的异步后台任务（仅一次），
 //!   事件推送走 napi_threadsafe_function（不阻塞 NAPI 调用线程）
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -15,6 +15,7 @@ use crate::bridge::event::BridgeEvent;
 use crate::bridge::lock;
 use crate::bridge::state::bridge;
 
+/// NAPI 层全局运行环境（tokio Runtime + BridgeState + 事件流）。
 pub struct NapiEnv {
     /// 桥接层使用的 tokio Runtime（multi_thread, 4 workers）。
     pub runtime: tokio::runtime::Runtime,

@@ -134,7 +134,7 @@ function scheduleActivationControlReset(owner: Object, controlKey: string,
   if (state.timer >= 0) {
     clearTimeout(state.timer);
   }
-  // 仅作为焦点切换丢失 Up 时的兜底清理，期间同一控件重复 Down 会被过滤
+  // 仅作为焦点切换丢失 Up 时的补偿清理，期间同一控件重复 Down 会被过滤
   state.timer = setTimeout(() => {
     state.keys.clear();
     let controls: Map<string, ActivationControlState> | undefined = activationStates.get(owner);

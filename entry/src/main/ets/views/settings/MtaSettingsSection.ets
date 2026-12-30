@@ -40,7 +40,7 @@ interface MtaAutoConfirmOption {
   desc: Resource
 }
 
-// MTA 自动确认模式选项：顺序即弹窗列表顺序（标签复用 LocalSend 同名项，描述为互传专属）
+// MTA 自动确认模式选项：顺序即弹窗列表顺序（标签复用 LocalSend 同名项，描述为 MTA 专属）
 const MTA_AUTO_CONFIRM_OPTIONS: Array<MtaAutoConfirmOption> = [
   {
     value: 'off',
@@ -59,8 +59,8 @@ const MTA_AUTO_CONFIRM_OPTIONS: Array<MtaAutoConfirmOption> = [
   }
 ];
 
-// 互传联盟（MTA）设置分组详情态：允许接收 + 自动确认请求 + 显示互传提醒 + 模拟品牌选择。
-// MTA 总开关已迁至传输方式总览分组；数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
+// MTA（互传联盟）设置分组详情态：允许接收 + 自动确认请求 + 显示互传提醒 + 模拟品牌选择。
+// MTA 总开关由传输方式总览分组承载；数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
 
 @ComponentV2
 export struct MtaSettingsSection {
@@ -447,7 +447,7 @@ export struct MtaSettingsSection {
       // 卡片（标题由设置分组统一渲染）
       Column() {
         // 允许接收（默认开启）：应用在前台时以互传联盟身份接收附近设备传输；
-        // 互传分组仅在总开关开启时显示，开关无需再按总开关置灰
+        // MTA 分组仅在总开关开启时显示，开关无需再按总开关置灰
         Row() {
           Row({ space: DesignTokens.space.xxs }) {
             Text($r('app.string.mta_receive_enabled_label'))
@@ -480,7 +480,7 @@ export struct MtaSettingsSection {
 
         Divider().color($r('app.color.border_light'))
 
-        // 自动确认请求（三选一）：与 LocalSend 同口径；互传分组仅在总开关开启时显示
+        // 自动确认请求（三选一）：与 LocalSend 同规则；MTA 分组仅在总开关开启时显示
         Row() {
           Text($r('app.string.auto_confirm_title'))
             .fontSize(DesignTokens.regularFont.bodyM)
@@ -556,7 +556,7 @@ export struct MtaSettingsSection {
 
         Divider().color($r('app.color.border_light'))
 
-        // 显示互传提醒（默认开启）：关闭后发送页不再显示互传相关的蓝牙/WLAN 警告横幅
+        // 显示互传提醒（默认开启）：关闭后发送页不再显示 MTA 相关的蓝牙/WLAN 警告横幅
         // 开关行由分组承载标签/状态，帮助图标需保留独立焦点，属有意嵌套操作
         // eslint-disable-next-line @correctness/accessibility-focus-redundancy-check
         Row() {

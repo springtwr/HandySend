@@ -1,6 +1,6 @@
 //! 自研 Web 服务集成测试（`bridge/web`）：路由与无副作用查询。
 //!
-//! 不经过 NAPI，直接起服 + 裸 TCP 断言。刻意不用 reqwest：
+//! 不经过 NAPI，直接启动服务 + 原始 TCP 连接断言。刻意不用 reqwest：
 //! 一是 loopback 直连不受代理环境变量影响（reqwest 会读代理，
 //! 沙箱 shell 下局域网 IP 会被送进代理拿 502），
 //! 二是不依赖全局 rustls provider（`rustls-no-provider` 下
@@ -19,7 +19,7 @@ use handysend_core::bridge::web::session::{FileSource, SharedFile};
 use handysend_core::bridge::web::upload::UploadEndReason;
 use tokio::sync::mpsc;
 
-/// 起服并返回句柄、地址与进度接收端（调用方负责 abort）。
+/// 启动服务并返回句柄、地址与进度接收端（调用方负责 abort）。
 async fn spawn_test_server(
     build: impl FnOnce(&mut WebServiceState, &mut TestContext),
 ) -> (
@@ -635,7 +635,7 @@ async fn test_i18n_by_language() {
     handle.abort();
 }
 
-/// 浏览器列表顺序：以应用暂存顺序下发，不按文件名重新排序。
+/// 浏览器列表顺序：以应用待发送文件列表顺序下发，不按文件名重新排序。
 #[tokio::test]
 async fn test_prepare_download_returns_app_file_order() {
     let (handle, addr, state, _rx, _ctx) =
@@ -896,7 +896,7 @@ async fn test_download_batch_range_probe_keeps_batch() {
         Some(zip_body.len())
     );
     assert!(String::from_utf8_lossy(&zip_body).contains("a.txt"));
-    // 等待成功收口：小 ZIP 的探测可能读完整包，成功也不能消费批次。
+    // 等待成功收尾：小 ZIP 的探测可能读完整包，成功也不能消费批次。
     loop {
         let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
             .await
@@ -1201,7 +1201,7 @@ async fn test_download_batch_repeat_after_success() {
 }
 
 /// 复现浏览器下载管理器行为：先发整包 GET 后立即断开，随后用多个并发 Range 分片覆盖整个 ZIP。
-/// 单流断开不得取消任务；所有分片共同覆盖完整 ZIP 后只收口一次成功，进度按文件单调到满。
+/// 单流断开不得取消任务；所有分片共同覆盖完整 ZIP 后只判定一次成功，进度按文件单调到满。
 #[tokio::test]
 async fn test_download_batch_multi_range_streams_keep_task_and_succeed() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1437,7 +1437,7 @@ async fn test_download_batch_range_data_slice_matches_full_zip() {
 
     let (full_status, _, full_zip) = http_get_bytes(addr, &path).await;
     assert_eq!(full_status, 200);
-    // 等待整包任务成功收口，后续 Range 复用同批次但不新建任务。
+    // 等待整包任务成功收尾，后续 Range 复用同批次但不新建任务。
     loop {
         let event = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv())
             .await
@@ -1636,14 +1636,14 @@ async fn test_pin_gate() {
 }
 
 /// 能力令牌门禁：二维码与访问密码是并列入口。
-/// 裸地址设了密码时给密码页（书签可登录），扫码免密进入；
+/// 无令牌地址设了密码时给密码页（书签可登录），扫码免密进入；
 /// Cookie 绑定 User-Agent，扫码即授权下载。
 #[tokio::test]
 async fn test_capability_token_exchange_and_binding() {
     let (handle, addr, state, _rx, _ctx) = spawn_with_files(vec![("f1", "a.txt", b"abc")]).await;
     *state.capability.lock().unwrap() = Some("cap-123".to_string());
     *state.expected_pin.lock().unwrap() = Some("123456".to_string());
-    // 裸地址无令牌：设了密码 → 密码页（书签/手动输入入口）。
+    // 无令牌地址（仅含 host/port）：设了密码 → 密码页（书签/手动输入入口）。
     let (no_token_status, no_token_headers, no_token_body) = http_get(addr, "/").await;
     assert_eq!(no_token_status, 200);
     assert!(header(&no_token_headers, "content-type")
@@ -1685,7 +1685,7 @@ async fn test_capability_token_exchange_and_binding() {
     )
     .await;
     assert_eq!(ua_status, 401);
-    // 裸地址直接提交密码：不要求先持能力 Cookie（书签场景）。
+    // 无令牌地址直接提交密码：不要求先持能力 Cookie（书签场景）。
     let (login_status, login_headers, _) = http_post_bytes(
         addr,
         "/web/auth",
@@ -2067,7 +2067,7 @@ async fn test_wechat_browser_handoff() {
     assert_eq!(reuse_status, 200);
     assert!(reuse_body.contains("data-auth=\"locked\""));
 
-    // 微信页面可主动取一条新交接令牌（复制浏览器链接兜底）。
+    // 微信页面可主动取一条新交接令牌（复制浏览器链接的后备入口）。
     let (handoff_status, _, handoff_body) = http_request_with_headers(
         addr,
         "POST",
@@ -2189,7 +2189,7 @@ async fn test_capability_prepare_download_auto_accepts() {
     handle.abort();
 }
 
-/// 未设访问密码时：裸地址仍要求扫码，扫码后直接进入内容页。
+/// 未设访问密码时：无令牌地址仍要求扫码，扫码后直接进入内容页。
 #[tokio::test]
 async fn test_capability_required_without_password() {
     let (handle, addr, state, _rx, _ctx) = spawn_with_files(vec![("f1", "a.txt", b"abc")]).await;
@@ -2539,7 +2539,7 @@ async fn test_range_partial_content() {
         state.single_downloads.lock().unwrap().is_empty(),
         "纯分片结束后协调状态应清理"
     );
-    // 整包下载：单流完整下载行为不变，只建一个任务并按 Started→FileDone→Ended 收口。
+    // 整包下载：单流完整下载行为不变，只建一个任务并按 Started→FileDone→Ended 收尾。
     let (status, _, body) = http_get(addr, &base).await;
     assert_eq!(status, 200);
     assert_eq!(body.as_bytes(), content);
@@ -2768,7 +2768,7 @@ async fn spawn_upload_server() -> (
     (handle, addr, state, progress_rx, ctx)
 }
 
-/// 上传全链路：建会话→接受→分片上传→落盘一致→终值→完成回执。
+/// 上传全链路：建会话→接受→分片上传→写入一致→终值→完成回执。
 #[tokio::test]
 async fn test_upload_flow_to_disk() {
     let (handle, addr, state, mut progress_rx, _ctx) = spawn_upload_server().await;
@@ -2807,7 +2807,6 @@ async fn test_upload_flow_to_disk() {
     // 复用：同 token 直接回表。
     let (reuse_status, _, _) = http_post(addr, &format!("/web/prepare-upload?token={token}")).await;
     assert_eq!(reuse_status, 200);
-    // 上传字节。
     let (up_status, _, up_body) = http_post_bytes(
         addr,
         &format!("/web/upload?token={token}&fileId=u1"),
@@ -2817,10 +2816,8 @@ async fn test_upload_flow_to_disk() {
     .await;
     assert_eq!(up_status, 200);
     assert!(up_body.contains("\"ok\":true"));
-    // 落盘一致。
     let landed = state.upload_dir.lock().unwrap().join("up.txt");
     assert_eq!(std::fs::read(&landed).unwrap(), content);
-    // 终值携带最终路径。
     let mut saw_done = false;
     while let Ok(event) = tokio::time::timeout(Duration::from_secs(5), progress_rx.recv()).await {
         match event.expect("进度通道关闭") {
@@ -2837,7 +2834,7 @@ async fn test_upload_flow_to_disk() {
         }
     }
     assert!(saw_done, "应收到上传终值");
-    // 重复上传同一文件按幂等成功返回，不重复发完成事件，也不改动已落盘文件。
+    // 重复上传同一文件按幂等成功返回，不重复发完成事件，也不改动已写入的最终文件。
     let (dup_status, _, dup_body) = http_post_bytes(
         addr,
         &format!("/web/upload?token={token}&fileId=u1"),
@@ -3020,7 +3017,7 @@ async fn test_stale_upload_parts_cleaned_on_next_upload() {
         "{\"files\":[{\"id\":\"u1\",\"fileName\":\"a.txt\",\"size\":3}]}",
     )
     .await;
-    // ArkTS 确认后下发最终落盘目标，触发临时区清理。
+    // ArkTS 确认后下发最终写入目标，触发临时区清理。
     let target = dir.join("a.txt").to_string_lossy().into_owned();
     assert_eq!(
         state
@@ -3184,7 +3181,7 @@ async fn test_upload_size_enforcement() {
     handle.abort();
 }
 
-/// 单文件落盘失败回 500 + save_failed 原因码，页面提示接收端保存失败。
+/// 单文件写入最终路径失败回 500 + save_failed 原因码，页面提示接收端保存失败。
 #[tokio::test]
 async fn test_upload_save_failed_reports_reason() {
     let (handle, addr, state, _rx, _ctx) = spawn_upload_server().await;
@@ -3194,7 +3191,7 @@ async fn test_upload_save_failed_reports_reason() {
         "{\"files\":[{\"id\":\"u1\",\"fileName\":\"blocked.txt\",\"size\":3}]}",
     )
     .await;
-    // 目标最终路径被同名目录占用：临时文件改名落盘失败。
+    // 目标最终路径被同名目录占用：临时文件改名提交失败。
     let dir = state.upload_dir.lock().unwrap().clone();
     std::fs::create_dir(dir.join("blocked.txt")).unwrap();
     let (status, _, body) = http_post_bytes(
@@ -3569,7 +3566,7 @@ async fn test_single_file_unsatisfiable_range_does_not_leak_duplicated_fds() {
     handle.abort();
 }
 
-/// 单文件下载被浏览器拆成整包探测 + 并发 Range 分片：聚合为同一任务并成功收口。
+/// 单文件下载被浏览器拆成整包探测 + 并发 Range 分片：聚合为同一任务并成功收尾。
 #[tokio::test]
 async fn test_single_file_multi_range_streams_share_task_and_succeed() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -4010,7 +4007,7 @@ async fn test_upload_prepare_rejects_duplicate_file_id() {
     handle.abort();
 }
 
-/// 卡死/断网的上传请求体应在空闲超时后退出并清理临时文件，会话仍可被 sweep 回收。
+/// 停滞/断网的上传请求体应在空闲超时后退出并清理临时文件，会话仍可被 sweep 回收。
 #[tokio::test]
 async fn test_stalled_upload_body_times_out_and_cleans_resources() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

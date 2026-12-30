@@ -1,9 +1,9 @@
 /**
  * SendPageLayout.ets — 发送页内容槽、限宽阈值与设备网格的纯布局规则
  *
- * 行高、行间距由视图层按 DesignTokens 传入；本模块负责条数/可用高度到容量与状态的换算，
+ * 行高、行间距由表现层按 DesignTokens 传入；本模块负责条数/可用高度到容量与状态的换算，
  * 以及两栏最小栏宽、6 列入口磁贴面积、大屏竖屏暂存行数、设备网格列数等纯规则，
- * 供发送内容区（窄屏固定槽 / 宽屏左栏）与界面单测共用同一口径。
+ * 供发送内容区（窄屏固定槽 / 宽屏左栏）与界面单测共用同一规则。
  */
 
 /** 宽屏两栏工作台每栏最小宽度（vp）：30501 截图实测约 371vp 为可接受下限，取 370 留少量余量 */
@@ -51,7 +51,7 @@ export function isCompactSendHeight(windowHeightVp: number, windowWidthVp: numbe
   return windowHeightVp / windowWidthVp < SEND_COMPACT_ASPECT_RATIO;
 }
 
-/** 内容区可用宽度是否足够启用双栏工作台：按每栏最小宽度与栏间隔计算（宽度未知的调用方自行按断点兜底）。 */
+/** 内容区可用宽度是否足够启用双栏工作台：按每栏最小宽度与栏间隔计算（宽度未知的调用方自行按断点处理）。 */
 export function isWideSendContentWidth(contentWidthVp: number, columnGapVp: number = 16): boolean {
   return (contentWidthVp - columnGapVp) / 2 >= SEND_WIDE_MIN_COLUMN_WIDTH_VP;
 }
@@ -83,7 +83,7 @@ export function largePortraitStagedRows(windowHeightVp: number): number {
     Math.max(SEND_LARGE_PORTRAIT_STAGED_MIN_ROWS, rows));
 }
 
-/** 设备网格列数：按内容宽度与最小卡片宽度计算，限制 1~3 列；宽度未知返回 0 由调用方兜底。 */
+/** 设备网格列数：按内容宽度与最小卡片宽度计算，限制 1~3 列；宽度未知返回 0 由调用方按断点处理。 */
 export function deviceGridColumnCount(contentWidthVp: number): number {
   if (contentWidthVp <= 0) {
     return 0;
@@ -93,7 +93,7 @@ export function deviceGridColumnCount(contentWidthVp: number): number {
   return Math.min(SEND_DEVICE_GRID_MAX_COLUMNS, Math.max(1, columns));
 }
 
-/** 添加文件气泡：最窄档左右边距、兜底宽度与磁贴高度（vp），以及六列单格最小宽度 */
+/** 添加文件气泡：最窄档左右边距、缺省宽度与磁贴高度（vp），以及六列单格最小宽度 */
 export const SEND_PICKER_POPUP_EDGE_MARGIN_VP: number = 16;
 export const SEND_PICKER_POPUP_FALLBACK_WIDTH_VP: number = 300;
 const SEND_PICKER_POPUP_FALLBACK_TILE_HEIGHT_VP: number = 72;
@@ -123,7 +123,7 @@ export function resolveSendPickerPopupEdgeMarginVp(availableWidthVp: number): nu
 
 /**
  * 添加文件气泡布局：气泡宽度按实际可用内容宽度扣除分档左右边距封顶（双栏传两栏总宽），
- * 内边距与间距沿用空态入口口径；排列形态与磁贴高度由调用方按空态入口规则取得后传入。
+ * 内边距与间距沿用空态入口布局规则；排列形态与磁贴高度由调用方按空态入口规则取得后传入。
  */
 export function resolveSendPickerPopupLayout(availableWidthVp: number, tileHeightVp: number,
   sixColumns: boolean): SendPickerPopupLayout {

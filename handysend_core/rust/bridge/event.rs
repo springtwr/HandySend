@@ -4,14 +4,11 @@
 //! `state.event_tx`（mpsc channel）推送，Serde 可序列化为 ArkTS 可消费的 JSON。
 //!
 //! 事件分类：
-//! - **关键事件**：`send().await` 发送并带 1 秒超时防护（PrepareUpload、SessionEnd、
-//!   DeviceFound、DeviceLost、ServerStarted/Stopped、WebAccess、WebDownloadStarted、
-//!   WebDownloadFileDone、WebDownloadEnded、WebUploadPrepare、WebUploadDone、
-//!   WebSendSessionEnd、Error 等）
-//! - **可丢弃事件**：非终值进度用 `try_send` 发送，channel 满则丢弃（UploadProgress、
-//!   WebDownloadProgress、WebUploadProgress、ChecksumProgress、MtaSendProgress、
-//!   MtaReceiveProgress——进度是瞬态值，用户只关心最新值）；其中可判定终值
-//!   （100%，见 `BridgeEvent::is_terminal_progress`）的进度按关键事件送达
+//! - **关键事件**：`send().await` 发送并带超时防护；
+//! - **可丢弃事件**：非终值进度用 `try_send` 发送，通道满则丢弃；终值进度
+//!   （见 `BridgeEvent::is_terminal_progress`）按关键事件送达。
+//!
+//! 具体变体见 `BridgeEvent` 定义与 `is_droppable`/`is_terminal_progress`。
 
 use serde::Serialize;
 
@@ -25,7 +22,7 @@ use crate::bridge::adapter::types::{DeviceDto, FileDto, SenderInfoDto};
 /// 注意：`rename_all = "camelCase"` 仅重命名 variant 名（tag），
 /// `rename_all_fields = "camelCase"` 才将 struct variant 的字段重命名为
 /// camelCase（与 ArkTS `NativeTypes.ets::parseNativeEvent` 的取值一致，
-/// 由 `test_all_event_variants_payload_contract` 钉死契约）。
+/// 契约见 `EVENT_PAYLOAD_CONTRACT`）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     tag = "type",
@@ -34,7 +31,6 @@ use crate::bridge::adapter::types::{DeviceDto, FileDto, SenderInfoDto};
     rename_all_fields = "camelCase"
 )]
 pub enum BridgeEvent {
-    // ── 服务器（关键事件，send().await）──
     /// 服务器成功启动（携带实际绑定的端口）。
     ServerStarted { port: u16 },
     /// 服务器已停止。
@@ -61,7 +57,6 @@ pub enum BridgeEvent {
     /// 远端设备请求取消一个本机正在发送的会话。
     CancelReceived { ip: String, session_id: String },
 
-    // ── 传输（UploadProgress 可丢弃 try_send，其余关键）──
     /// 发送端 prepare-upload 已获对端确认（返回接收方会话标识与文件令牌），即将开始上传。
     /// `send_key` 为 ArkTS 侧会话专属发送键（归属本会话），`session_id` 为接收方协议会话标识。
     SendPrepareAccepted {
@@ -101,7 +96,6 @@ pub enum BridgeEvent {
         hashed_bytes: u64,
     },
 
-    // ── 发现（关键事件）──
     /// 发现新设备（携带完整设备信息，消费者拿到事件即可使用）。
     DeviceFound { device: DeviceDto },
     /// 设备下线或超时。
@@ -110,7 +104,6 @@ pub enum BridgeEvent {
     /// （仅为事件模型完整性与序列化测试保留）。
     DeviceLost { fingerprint: String },
 
-    // ── Web（关键事件）──
     /// 网页访问（仅新建 token 时发；只用于日志/后台保活，不建任务）。
     WebAccess {
         ip: String,
@@ -160,14 +153,13 @@ pub enum BridgeEvent {
         received_bytes: u64,
         total_bytes: u64,
     },
-    /// 浏览器上传文件落盘完毕（携带最终路径）。
+    /// 浏览器上传文件写入最终路径完毕（携带最终路径）。
     WebUploadDone {
         token: String,
         file_id: String,
         path: String,
     },
 
-    // ── MTA 发送端服务器（关键事件，MtaSendProgress 可丢弃）──
     /// MTA 服务器已启动（携带实际绑定端口）。
     MtaServerStarted { port: u16 },
     /// 对端已建立 MTA WebSocket 连接。
@@ -192,7 +184,7 @@ pub enum BridgeEvent {
     /// ZIP 接收进度（高频瞬态事件，channel 满时丢弃）。
     /// `received_bytes` 为已解压字节（有效数据口径，用于进度），`total_bytes` 为接收请求
     /// 声明的原始总大小；`network_bytes` 为网络读入字节累计（网络口径，用于速率）；
-    /// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/落盘）。
+    /// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/提交）。
     MtaReceiveProgress {
         received_bytes: u64,
         total_bytes: u64,
@@ -218,7 +210,6 @@ pub enum BridgeEvent {
     /// 本次 MTA 发送失败（超时/连接中断等）。
     MtaSendFailed { reason: String },
 
-    // ── 错误（关键事件）──
     /// 异步运行错误（上传失败、下载失败、会话意外终止、网络中断等）。
     Error { context: String, message: String },
 }
@@ -351,15 +342,14 @@ impl BridgeError {
     }
 }
 
-// ── 跨层事件 JSON 契约表（单一事实源）───────────────────────────────
 //
 // 每个事件的 (tag, payload 字段集合)，字段名为 camelCase，与
 // serde(rename_all_fields = "camelCase") 的序列化结果一致；
 // None 表示 unit variant 无 payload（internally-tagged 只产生 {"type"}）。
 //
 // 消费方（两处校验共用本表，任一端改动 tag/字段名而未同步对端即失败）：
-// - 本文件 test_all_event_variants_payload_contract：钉死序列化输出
-// - tests crate napi_guard：钉死 NativeTypes.ets::parseNativeEvent
+// - 本文件 `test_all_event_variants_payload_contract`：锁定序列化输出
+// - tests crate `napi_guard`：锁定 `NativeTypes.ets::parseNativeEvent`
 //   各 case 分支解析的 payload 字段
 
 /// 单个事件契约条目：(tag, payload 字段集合；None 表示 unit variant)。
@@ -452,8 +442,6 @@ pub const EVENT_PAYLOAD_CONTRACT: &[EventContractEntry] = &[
     ),
     ("error", Some(&["context", "message"])),
 ];
-
-// ── 单元测试 ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -723,14 +711,10 @@ mod tests {
         );
     }
 
-    // ── 跨层事件 JSON 契约（防止 ArkTS/Rust 契约漂移）──
     //
-    // 期望值来自本文件的 EVENT_PAYLOAD_CONTRACT（单一事实源）：
-    // 本测试钉死 BridgeEvent 序列化输出与契约表一致；
-    // tests crate 的 napi_guard 用同一张表钉死 NativeTypes.ets
-    // ::parseNativeEvent 各 case 分支解析的字段。
-    // Rust 侧改动 tag / 字段名（含 serde 属性）时此处立即失败，提醒
-    // 同步修改契约表与 ArkTS 解析器。
+    // 期望值来自本文件的 EVENT_PAYLOAD_CONTRACT（单一事实源）；
+    // Rust 侧改动 tag / 字段名（含 serde 属性）时此处立即失败，
+    // 提醒同步契约表与 ArkTS 解析器。
 
     #[test]
     fn test_all_event_variants_payload_contract() {

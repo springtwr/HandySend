@@ -1,5 +1,5 @@
 // SessionErrorReason 失败原因展示解析测试。
-// 覆盖阶段过滤、错误码本地化映射优先于 errorMessage、未知码回退、空值兜底与句末标点清理。
+// 覆盖阶段过滤、错误码本地化映射优先于 errorMessage、未知码回退、空值回退与句末标点清理。
 import { describe, it, expect } from '@ohos/hypium'
 import {
   normalizeSessionErrorReasonText,

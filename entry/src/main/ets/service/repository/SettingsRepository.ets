@@ -256,7 +256,7 @@ export function getReceiveDirectoryUri(): string {
 export function setReceiveDirectoryUri(uri: string): void {
   receiveDirectoryUri = uri;
   preferencesRepo.setString(KEY_RECEIVE_DIRECTORY_URI, uri);
-  // 目录选择后立即落盘：避免用户选完马上退出导致下次启动回到默认目录
+  // 目录选择后立即持久化：避免用户选完马上退出导致下次启动回到默认目录
   preferencesRepo.flushNow();
   notifyChange();
 }
@@ -324,7 +324,7 @@ export function getNotifiedProtocolSignature(): string {
 
 export function setNotifiedProtocolSignature(signature: string): void {
   preferencesRepo.setString(KEY_PROTOCOL_HINT_SIGNATURE, signature);
-  // 提示签名需跨重启保持：立即落盘，避免提示展示后马上退出导致下次启动重复提示
+  // 提示签名需跨重启保持：立即持久化，避免提示展示后马上退出导致下次启动重复提示
   preferencesRepo.flushNow();
 }
 
@@ -337,7 +337,7 @@ export function isPermissionGuideShown(): boolean {
 
 export function setPermissionGuideShown(shown: boolean): void {
   preferencesRepo.setBoolean(KEY_PERMISSION_GUIDE_SHOWN, shown);
-  // 首次引导标记需跨重启保持：立即落盘，避免展示后马上退出导致下次启动重复弹出
+  // 首次引导标记需跨重启保持：立即持久化，避免展示后马上退出导致下次启动重复弹出
   preferencesRepo.flushNow();
 }
 
@@ -420,7 +420,7 @@ export function getWebDisplayAddress(): string {
   return webDisplayAddress;
 }
 
-// ── 互传联盟（MTA）接收开关 ──
+// ── MTA（互传联盟）接收开关 ──
 
 export function setMtaReceiveEnabled(enabled: boolean): void {
   mtaReceiveEnabled = enabled;
@@ -432,7 +432,7 @@ export function getMtaReceiveEnabled(): boolean {
   return mtaReceiveEnabled;
 }
 
-// ── 互传联盟（MTA）接收自动确认 ──
+// ── MTA（互传联盟）接收自动确认 ──
 
 /** 写入 MTA 自动确认模式（off/paired/on）；持久化并通知订阅者，无协议副作用 */
 export function setMtaAutoConfirmMode(mode: AutoConfirmMode): void {
@@ -446,7 +446,7 @@ export function getMtaAutoConfirmMode(): AutoConfirmMode {
   return mtaAutoConfirmMode;
 }
 
-// ── 互传联盟（MTA）模拟品牌 ──
+// ── MTA（互传联盟）模拟品牌 ──
 
 /** 写入模拟品牌（未注册/越界值按第三方归一），持久化并通知订阅者；不含广播副作用 */
 export function setMtaSimulatedBrand(id: number): void {
@@ -460,9 +460,9 @@ export function getMtaSimulatedBrand(): number {
   return mtaSimulatedBrand;
 }
 
-// ── 互传联盟（MTA）显示互传提醒 ──
+// ── MTA（互传联盟）显示互传提醒 ──
 
-/** 显示互传提醒开关：关闭后发送页不再显示互传相关的蓝牙/WLAN 警告横幅 */
+/** 显示互传提醒开关：关闭后发送页不再显示 MTA 相关的蓝牙/WLAN 警告横幅 */
 export function setMtaConnectionWarnings(enabled: boolean): void {
   mtaConnectionWarnings = enabled;
   preferencesRepo.setBoolean(KEY_MTA_CONNECTION_WARNINGS, enabled);

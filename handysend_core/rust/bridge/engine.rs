@@ -92,8 +92,6 @@ fn apply_action(state: &mut BridgeState, action: StateAction) {
     }
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;

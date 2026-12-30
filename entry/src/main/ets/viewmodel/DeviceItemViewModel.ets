@@ -38,7 +38,7 @@ export class DeviceItemViewModel {
   }
 
   // 列表复用的稳定身份键：MTA 设备的广播地址会轮换、不能作身份，故以发送者 ID 为身份
-  //（与 MtaRepository 的去重键 mtaDeviceIdentityKey 口径一致，去重后同一列表不会有重复身份）；
+  //（与 MtaRepository 的去重键 mtaDeviceIdentityKey 规则一致，去重后同一列表不会有重复身份）；
   // 无发送者 ID 时回退广播地址；其它来源仍用 fingerprint
   get identityKey(): string {
     if (!this.isMta) {
@@ -54,7 +54,7 @@ export class DeviceItemViewModel {
 
   // 列表键值中的别名部分：LocalSend 用实际显示别名（含收藏自定义别名）；
   // MTA 仅在存在真实广播名时使用别名。名称缺失时 alias 回退为 BLE 地址，
-  // 地址已由 keyMta 承载，这里返回空串避免同一地址重复参与 key。
+  // 地址已由 keyMta 承载，本方法返回空串避免同一地址重复参与 key。
   get keyAlias(): string {
     if (!this.isMta) {
       return this.alias;
@@ -77,7 +77,7 @@ export class DeviceItemViewModel {
     return `${bleAddress}|${brandId}|${brandName}|${is5Ghz}`;
   }
 
-  // 是否互传联盟（MTA）来源设备：用于列表条目变体与发送路由分流
+  // 是否 MTA（互传联盟）来源设备：用于列表条目变体与发送路由分流
   get isMta(): boolean {
     return isMtaDevice(this.item);
   }
@@ -87,7 +87,7 @@ export class DeviceItemViewModel {
     return mtaBrandBadgeText(this.item.mtaBrandName);
   }
 
-  // MTA 对端手机品牌图标：按品牌标识解析（未知/无专属图标回退默认兜底），仅 MTA 设备消费
+  // MTA 对端手机品牌图标：按品牌标识解析（未知/无专属图标回退默认图标），仅 MTA 设备消费
   get mtaPhoneBrandIcon(): Resource {
     return resolveMtaPhoneBrandIcon(this.item.mtaBrandId !== undefined ? this.item.mtaBrandId : -1);
   }

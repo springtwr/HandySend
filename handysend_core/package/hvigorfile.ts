@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as crypto from 'crypto';
 
 /**
- * Load environment variables from .env file
+ * 从 .env 文件加载环境变量。
  */
 function loadEnvFile(envPath: string): void {
   if (fs.existsSync(envPath)) {
@@ -15,18 +15,18 @@ function loadEnvFile(envPath: string): void {
     
     for (const line of lines) {
       const trimmed = line.trim();
-      // Skip empty lines and comments
+      // 跳过空行与注释行
       if (!trimmed || trimmed.startsWith('#')) continue;
       
       const eqIndex = trimmed.indexOf('=');
       if (eqIndex > 0) {
         const key = trimmed.substring(0, eqIndex).trim();
         let value = trimmed.substring(eqIndex + 1).trim();
-        // Strip surrounding single quotes
+        // 去掉值两侧的单引号
         if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
           value = value.substring(1, value.length - 1);
         }
-        // Expand $VAR and ${VAR} references: .env 已解析变量优先，fallback 到系统环境变量
+        // 展开 $VAR 与 ${VAR} 引用：优先已解析的 .env 变量，未解析到时回退到系统环境变量
         value = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, varName) => {
           if (parsed[varName] !== undefined) return parsed[varName];
           if (process.env[varName] !== undefined) return process.env[varName];
@@ -46,7 +46,7 @@ function loadEnvFile(envPath: string): void {
 }
 
 /**
- * Read version from Cargo.toml (single source of truth).
+ * 从 Cargo.toml 读取版本号（版本号唯一来源）。
  */
 function getCargoVersion(handysendCoreDir: string): string {
   const cargoTomlPath = path.join(handysendCoreDir, 'Cargo.toml');
@@ -59,19 +59,11 @@ function getCargoVersion(handysendCoreDir: string): string {
 }
 
 /**
- * Sync version from Cargo.toml to all dependent files.
- * 
- * Cargo.toml is the single source of truth. This function reads
- * the version from Cargo.toml and writes it to:
- *   - oh-package.json5 (HAR)
- *   - oh-package.json5 (types)
- *   - NativeBridge.ets (EXPECTED_NATIVE_VERSION)
- *   - VersionNativeTest.test.ets (EXPECTED_NATIVE_VERSION)
+ * 将 Cargo.toml 的版本号同步到各依赖文件（版本号来源见 `getCargoVersion`）。
  */
 function syncVersionFromCargo(handysendCoreDir: string, packageDir: string, projectRoot: string): void {
   const version = getCargoVersion(handysendCoreDir);
   
-  // 1. Sync oh-package.json5 (HAR)
   const harOhPackagePath = path.join(packageDir, 'oh-package.json5');
   if (fs.existsSync(harOhPackagePath)) {
     let content = fs.readFileSync(harOhPackagePath, 'utf-8');
@@ -82,7 +74,6 @@ function syncVersionFromCargo(handysendCoreDir: string, packageDir: string, proj
     }
   }
   
-  // 2. Sync oh-package.json5 (types)
   const typesOhPackagePath = path.join(packageDir, 'src', 'main', 'cpp', 'types', 'libhandysend_core', 'oh-package.json5');
   if (fs.existsSync(typesOhPackagePath)) {
     let content = fs.readFileSync(typesOhPackagePath, 'utf-8');
@@ -93,7 +84,6 @@ function syncVersionFromCargo(handysendCoreDir: string, packageDir: string, proj
     }
   }
   
-  // 3. Sync NativeBridge.ets
   const nativeBridgePath = path.join(projectRoot, 'entry', 'src', 'main', 'ets', 'service', 'NativeBridge.ets');
   if (fs.existsSync(nativeBridgePath)) {
     let content = fs.readFileSync(nativeBridgePath, 'utf-8');
@@ -107,7 +97,7 @@ function syncVersionFromCargo(handysendCoreDir: string, packageDir: string, proj
     }
   }
   
-  // 4. 同步测试用例的期望版本（与 NativeBridge 同源，消除手工维护的漂移）
+  // 测试期望版本与 NativeBridge 同源，消除手工维护的漂移
   const versionTestPath = path.join(
     projectRoot, 'entry', 'src', 'ohosTest', 'ets', 'test', 'native', 'VersionNativeTest.test.ets'
   );
@@ -127,8 +117,7 @@ function syncVersionFromCargo(handysendCoreDir: string, packageDir: string, proj
 }
 
 /**
- * Recursively find the most recent modification time in a directory.
- * Returns 0 if directory does not exist.
+ * 递归获取目录下最新的修改时间；目录不存在时返回 0。
  */
 function getLatestMtime(dir: string): number {
   if (!fs.existsSync(dir)) return 0;
@@ -148,8 +137,7 @@ function getLatestMtime(dir: string): number {
 }
 
 /**
- * ohrs --arch value → libs/ subdirectory name.
- * ohrs uses "arm64", HarmonyOS libs/ uses "arm64-v8a" as the ABI directory.
+ * ohrs --arch 取值到 libs/ 子目录名的映射（arm64 对应 HarmonyOS 的 arm64-v8a ABI 目录）。
  */
 const ARCH_LIB_DIR: Record<string, string> = {
   x86_64: 'x86_64',
@@ -157,19 +145,14 @@ const ARCH_LIB_DIR: Record<string, string> = {
 };
 
 /**
- * 计算文件的排序后内容哈希。
- * 
- * 将文件内容按行拆分，过滤空行和纯注释行（// 开头但非 JSDoc），
- * 按字典序排序后拼接，计算 SHA-256 哈希。
- * 排序可消除 ohrs 生成时导出顺序不确定的影响，避免误报。
- * 
+ * 计算文件的排序后内容哈希：排序消除 ohrs 导出顺序不确定造成的误报，只过滤空行与 `//` 开头的注释行。
+ *
  * @param filePath - 要计算哈希的文件绝对路径
  * @returns 64 字符的十六进制 SHA-256 哈希字符串
  */
 const computeSortedHash = (filePath: string): string => {
   const content = fs.readFileSync(filePath, 'utf-8');
   const lines = content.split('\n');
-  // 过滤空行和纯注释行（// 开头但非 JSDoc /** 或 /* 的行）
   const filtered = lines.filter(line => {
     const trimmed = line.trim();
     if (trimmed === '') return false;
@@ -211,8 +194,7 @@ const isDtsConsistent = (dtsPath: string, distDir: string): boolean => {
 };
 
 /**
- * Resolve build architectures from OHRS_BUILD_ARCHS env var.
- * Default: arm64 (real devices only; add x86_64 for emulator).
+ * 从 OHRS_BUILD_ARCHS 环境变量解析构建架构；缺省为 arm64（真机；模拟器需加 x86_64）。
  */
 function getBuildArchs(): string[] {
   const envVal = process.env.OHRS_BUILD_ARCHS;
@@ -229,22 +211,20 @@ function getBuildArchs(): string[] {
 }
 
 /**
- * Check if all .so outputs already exist and are newer than Rust source,
- * and index.d.ts is consistent with the stored hash.
- * Returns true if we can skip the Rust build.
+ * 所有架构的 .so 均存在且新于 Rust 源文件、index.d.ts 哈希与基准一致时返回 true（可跳过 Rust 构建）。
  */
 function isRustBuildUpToDate(handysendCoreDir: string, packageDir: string, archs: string[]): boolean {
   const libsDir = path.join(packageDir, 'libs');
   const distDir = path.join(handysendCoreDir, 'dist');
   const archLibDirs = archs.map(arch => ({ arch, libDir: ARCH_LIB_DIR[arch] }));
   
-  // Check that all .so files exist
+  // 确认所有架构的 .so 均已产出
   for (const { libDir } of archLibDirs) {
     const soPath = path.join(libsDir, libDir, 'libhandysend_core.so');
     if (!fs.existsSync(soPath)) return false;
   }
   
-  // Compare .so mtime vs Rust source mtime
+  // 比较 .so 修改时间与 Rust 源文件修改时间
   let oldestSoMtime = Infinity;
   for (const { libDir } of archLibDirs) {
     const soPath = path.join(libsDir, libDir, 'libhandysend_core.so');
@@ -252,7 +232,7 @@ function isRustBuildUpToDate(handysendCoreDir: string, packageDir: string, archs
     if (soMtime < oldestSoMtime) oldestSoMtime = soMtime;
   }
   
-  // Check Rust source directories
+  // 检查 Rust 源目录
   const rustSrcDir = path.join(handysendCoreDir, 'rust');
   const thirdPartyDir = path.join(handysendCoreDir, 'third_party', 'localsend', 'packages', 'core', 'src');
   
@@ -289,14 +269,12 @@ function isRustBuildUpToDate(handysendCoreDir: string, packageDir: string, archs
 }
 
 /**
- * Custom plugin to build Rust NAPI before HAR packaging.
- * 
- * - Syncs version from Cargo.toml to all dependent files
- * - Incremental: skips Rust compilation if .so outputs already exist
- *   and are newer than Rust source files, and index.d.ts is consistent
- *   with the stored hash (see isRustBuildUpToDate)
- * - On build success, saves index.d.ts sorted hash to .d.ts.hash for
- *   future incremental consistency checks
+ * 在 HAR 打包前构建 Rust NAPI 原生库。
+ *
+ * 同步版本号、按产物时间戳与 d.ts 哈希做增量判断，构建成功后保存 index.d.ts 哈希基准；
+ * 细节见 `docs/BUILD.md`。
+ *
+ * @returns hvigor 插件对象
  */
 export function rustBuildPlugin() {
   return {
@@ -309,24 +287,21 @@ export function rustBuildPlugin() {
           const modulePath = taskContext.modulePath;
           const moduleName = taskContext.moduleName;
           
-          // Determine paths
           const packageDir = modulePath;
           const handysendCoreDir = path.dirname(packageDir);
           const projectRoot = path.dirname(handysendCoreDir);
           const distDir = path.join(handysendCoreDir, 'dist');
           const libsDir = path.join(packageDir, 'libs');
           
-          // Load .env file from project root
           const envFile = path.join(projectRoot, '.env');
           loadEnvFile(envFile);
           
-          // Sync version from Cargo.toml (single source of truth)
           syncVersionFromCargo(handysendCoreDir, packageDir, projectRoot);
           
-          // Resolve build architectures early (needed for incremental check)
+          // 提前解析架构供增量判断使用
           const archs = getBuildArchs();
           
-          // Incremental check: skip if .so outputs are up-to-date
+          // 增量检查：产物已是最新则跳过构建
           if (isRustBuildUpToDate(handysendCoreDir, packageDir, archs)) {
             console.log('');
             console.log(`[${moduleName}] Rust NAPI is up-to-date, skipping build.`);
@@ -339,7 +314,7 @@ export function rustBuildPlugin() {
           console.log(`[${moduleName}] Building Rust NAPI...`);
           console.log('========================================');
           
-          // Check OHOS_NDK_HOME
+          // 检查 OHOS_NDK_HOME
           const ohosNdkHome = process.env.OHOS_NDK_HOME;
           if (!ohosNdkHome) {
             console.error(`[${moduleName}] ERROR: OHOS_NDK_HOME not set`);
@@ -348,7 +323,7 @@ export function rustBuildPlugin() {
             throw new Error('OHOS_NDK_HOME not set');
           }
           
-          // Ensure ~/.cargo/bin is in PATH (DevEco Studio may not inherit shell PATH)
+          // 确保 ~/.cargo/bin 在 PATH 中（DevEco Studio 可能未继承 shell PATH）
           const homeDir = process.env.HOME || process.env.USERPROFILE || '';
           const cargoBin = process.env.CARGO_HOME
             ? path.join(process.env.CARGO_HOME, 'bin')
@@ -401,12 +376,11 @@ export function rustBuildPlugin() {
             throw error;
           }
 
-          // Copy .so files to libs/ for each architecture
           for (const arch of archs) {
             const libArch = arch === 'arm64' ? 'arm64-v8a' : arch;
             let srcSoDir = path.join(distDir, libArch);
             
-            // ohrs might output to aarch64 for arm64
+            // ohrs 对 arm64 可能输出到 aarch64 目录，做兼容回退
             if (!fs.existsSync(srcSoDir) && arch === 'arm64') {
               srcSoDir = path.join(distDir, 'aarch64');
             }
@@ -419,20 +393,18 @@ export function rustBuildPlugin() {
               throw new Error(`Built .so not found: ${srcSo}`);
             }
             
-            // Ensure destination directory exists
             if (!fs.existsSync(dstSoDir)) {
               fs.mkdirSync(dstSoDir, { recursive: true });
             }
             
-            // Copy .so
             fs.copyFileSync(srcSo, dstSo);
             console.log(`[${moduleName}] Copied .so to libs/${libArch}/`);
           }
           
-          // Copy index.d.ts to cpp/types/ (for DevEco type resolution)
+          // 复制 index.d.ts 到 cpp/types/ 供 DevEco 类型解析
           const srcIndex = path.join(distDir, 'index.d.ts');
           const typesDir = path.join(packageDir, 'src', 'main', 'cpp', 'types', 'libhandysend_core');
-          const dstTypesIndex = path.join(typesDir, 'index.d.ts');  // lowercase for DevEco
+          const dstTypesIndex = path.join(typesDir, 'index.d.ts');  // DevEco 侧要求小写文件名
           
           if (fs.existsSync(srcIndex)) {
             if (!fs.existsSync(typesDir)) {
@@ -451,7 +423,7 @@ export function rustBuildPlugin() {
           console.log(`[${moduleName}] Rust NAPI build complete!`);
           console.log('========================================');
         },
-        // Run after PreBuild, before BuildNativeWithCmake
+        // 在 PreBuild 之后、BuildNativeWithCmake 之前执行
         dependencies: ['default@PreBuild'],
         postDependencies: ['default@BuildNativeWithCmake']
       });
@@ -460,7 +432,7 @@ export function rustBuildPlugin() {
 }
 
 /**
- * Custom plugin to run Rust tests from DevEco Studio.
+ * 从 DevEco Studio 运行 Rust 测试的 hvigor 插件。
  *
  * 注册三个 hvigor task，对应 BUILD.md 中的三种 Rust 测试：
  *   - RustTestUnit：      桥接层单元测试（--no-default-features --lib）
@@ -581,6 +553,6 @@ async function runCargo(cwd: string, args: string[], label: string): Promise<voi
 }
 
 export default {
-  system: harTasks,  /* Built-in plugin */
-  plugins: [rustBuildPlugin(), rustTestPlugin()]  /* Custom plugins for Rust build & test */
+  system: harTasks,  /* 内置插件（模板生成） */
+  plugins: [rustBuildPlugin(), rustTestPlugin()]  /* Rust 构建与测试自定义插件 */
 }

@@ -6,7 +6,7 @@
 
 **作为 HarmonyOS 三方应用，与 Apple AirDrop 完整互通不可行。**
 
-断点不在业务层，而在射频层：AirDrop 只运行在 AWDL（Apple Wireless Direct Link）之上，而 AWDL 要求独占 Wi-Fi 射频、把网卡置于 monitor mode 并直接收发 802.11 帧。HarmonyOS 未向三方应用开放任何对应能力，系统自身也不实现 AWDL。
+限制因素在于射频层而非业务层：AirDrop 仅运行于 AWDL（Apple Wireless Direct Link）之上，而 AWDL 要求独占 Wi-Fi 射频、把网卡置于 monitor mode 并直接收发 802.11 帧。HarmonyOS 未向三方应用开放任何对应能力，系统自身也不实现 AWDL。
 
 判定依据不止于「接口缺失」，还包括正面证据：截至调研时，所有已知的互通实现（含 Google 官方方案）无一例外都需要 monitor mode／驱动级支持，且其中最强的方案（Google Mosey）下沉到了内核模块与 Wi-Fi 芯片固件。
 
@@ -21,7 +21,7 @@ AirDrop 由两层构成，二者缺一不可。
 
 > **注 1**：链路层 AWDL 的 TLV 集合包括 sync params、election v1/v2、channel sequence、service response、data path、version。
 
-链路层的关键特征：**它不是 IP 层能力**。AWDL 节点按可用窗口在社交信道间跳频，需要 100% 占空比侦听当前信道才能不错过帧；上层拿到的只是一个虚拟网卡（`awdl0`）。
+链路层的关键特征：**它不是 IP 层能力**。AWDL 节点按可用窗口在社交信道间切换（channel hopping），需要 100% 占空比侦听当前信道才能不错过帧；上层拿到的只是一个虚拟网卡（`awdl0`）。
 
 **发现层同时依赖两层。** AirDrop 候选列表不仅来自 mDNS，还来自 AWDL 动作帧内的 service TLV（type `0x02`）——iOS 会从动作帧构建候选。因此即使把 mDNS 与 HTTPS 全部实现，缺少 AWDL 链路时 Apple 设备也不会出现在候选列表中。
 
@@ -33,13 +33,13 @@ AirDrop 由两层构成，二者缺一不可。
 
 - **OWL**（C，用户态守护进程，需 root）：把网卡切为 active monitor mode（nl80211 `SET_INTERFACE` + `NL80211_MNTR_FLAG_ACTIVE`），用 libpcap 收发 802.11 帧；经 `/dev/net/tun` 建 TAP `awdl0`（IPv6 link-local，邻居表自动增删），供上层当作普通网卡使用。
   固定标识：AWDL OUI `00:17:f2`、BSSID `00:25:00:ff:94:73`、action category 127 / type 8；VERSION TLV 自报 `AWDL v3.4` + `devclass = macOS`。
-- **OpenDrop**（Python）：跑在 `awdl0` 上，只做业务层——mDNS 注册/浏览 `_airdrop._tcp.local.`（IPv6-only）、HTTPS 服务（默认端口 8771，自签证书，`verify_mode = CERT_NONE`）、`/Discover` `/Ask` `/Upload` 端点、Apple binary plist 报文体、gzip + cpio 载荷。
+- **OpenDrop**（Python）：运行于 `awdl0` 上，只做业务层——mDNS 注册/浏览 `_airdrop._tcp.local.`（IPv6-only）、HTTPS 服务（默认端口 8771，自签证书，`verify_mode = CERT_NONE`）、`/Discover` `/Ask` `/Upload` 端点、Apple binary plist 报文体、gzip + cpio 载荷。
 
-硬性条件：网卡须支持 **active monitor mode 与帧注入**（官方推荐 Atheros AR9280）；需 root；虚拟机与 WSL 不支持；开启后网卡被独占，无法同时连接 AP。
+必要条件：网卡须支持 **active monitor mode 与帧注入**（官方推荐 Atheros AR9280）；需 root；虚拟机与 WSL 不支持；开启后网卡被独占，无法同时连接 AP。
 
 已知缺口：缺少 BLE 触发环节，而 Apple 设备只有在收到特定 BLE 广播后才拉起 AWDL／AirDrop 服务，故常常发现不到对端。
 
-### 3.2 ESP32Drop（自研硬件，独立重写）
+### 3.2 ESP32Drop（定制硬件，独立重写）
 
 在 ESP32-S3 上从零重写 AWDL 与 AirDrop，约 12,400 行 C，规格完整、带主机端单测。它证明了「只要拿到裸射频，AWDL 可以被紧凑地实现」，同时暴露了若干关键约束：
 
@@ -56,18 +56,14 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 |----|------|
 | 应用 | `com.google.android.mosey`（特权系统应用，位于 `/system_ext/priv-app/`） |
 | 服务 | `MoseyApp` + `libbinder_ndk`；实际 Binder 描述符为 `com.google.pixel.moseyservice.IMoseyService`，并在 VINTF manifest 中声明为 AIDL HAL |
-| 用户态 daemon | `/vendor/bin/mosey_server`（Rust，薄壳）`dlopen` `libmosey_daemon_ffi.so`，调用 `mosey_start_4`／`mosey_stop`／`mosey_reset` |
+| 用户态 daemon | `/vendor/bin/mosey_server`（Rust，薄封装）`dlopen` `libmosey_daemon_ffi.so`，调用 `mosey_start_4`／`mosey_stop`／`mosey_reset` |
 | init | `mosey.rc`，capabilities `NET_ADMIN` `NET_RAW` |
 | 接口 | `wonder0`（网络设备）与 `radiotap0`（抓包/注入）；另建 `mosey0`/`mosey_tun` TUN 承载 mDNS/IPv6 数据面 |
 | 帧收发 | libpcap + TPACKET_V3；`radiotap-tx` / `radiotap-rx` |
 | 信道 | `6 / 2g / 20`、`44 / 5g / 80`、`149 / 5g / 80` |
 | 驱动通道 | 厂商命令 OUI `0x001A11`（Google `00:1A:11`）；另有一条私有 ioctl 通道 "ART"：`ART_GET_IF_ADDR`、`ART_SET_CHAN`、`ART_TX_RATE`、`ART_BSSID` |
 | 内核 | 厂商 Wi-Fi 驱动的 `wondertap` 机制（Broadcom `bcmdhd4390.ko` 等），或由第三方模块提供虚拟 mac80211 phy |
-| 协议性质 | daemon 内嵌的 `mosey_frame` crate 字段名与 AWDL 一致（字段清单见注 2） |
-
-> **注 2**：`mosey_frame` crate 字段：`AW period`、`AF period`、`Master address`、
-> `Presence mode`、`Channel seq`、`Sync params`、`Guard time`；选举含 `MasterScore`、
-> `counter`、`metric`、`distance_to_top_master`、`election_params_v2`。
+| 协议性质 | daemon 内嵌的 `mosey_frame` crate 字段名与 AWDL 一致：`AW period`、`AF period`、`Master address`、`Presence mode`、`Channel seq`、`Sync params`、`Guard time`；选举含 `MasterScore`、`counter`、`metric`、`distance_to_top_master`、`election_params_v2` |
 
 **特权面**（全部为系统/root 专属，三方应用不可获得）：
 
@@ -76,23 +72,15 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 - SELinux 类型 `mosey_server` / `mosey_service` / `mosey_app` 与 `vendor_service_contexts` 映射；`sepolicy.rule` 显式放行 packet socket、routing/generic netlink、TUN；
 - 隐藏 API 白名单、phenotype 特性开关覆盖、默认权限授予。
 
-**机型门控与厂商封杀**：仅部分带相应 Wi-Fi 芯片的机型可用；厂商会主动禁用（某机型系统配置中存在 `<disable pkg="com.google.android.mosey" priority="10"/>`）。社区只能借助 root + 自编内核模块绕过。
+**机型门控与厂商侧屏蔽（OEM blocklist）**：仅部分带相应 Wi-Fi 芯片的机型可用；厂商会主动禁用（某机型系统配置中存在 `<disable pkg="com.google.android.mosey" priority="10"/>`）。社区只能借助 root + 自编内核模块绕过。
 
 ### 3.4 其他实现
 
-| 项目 | 说明 |
-|------|------|
-| `Frostie314159/grace` | Rust 实现的 AWDL（GPL-3.0） |
-| `chronosirius-android/external_owl` | 把 OWL 打补丁进 Android 系统源码树 |
-| `bodaay/GoOpenDrop` | OpenDrop 的 Go 实现（已归档） |
-| `rylena/libredrop` | 面向 Linux 的 AirDrop 互通维护版 |
-| `jedbillyb/airdrop-mt7921` | 用内置 MediaTek MT7921 芯片实现 Linux ↔ iPhone 双向互通；做法是「先建普通 monitor vif 并调谐，再并列添加 active vif」，本质仍是 monitor mode |
-| `spiral009/aviumui-wlan-tools` | 面向 Qualcomm qcacld-3.0 的驱动补丁与工具（细节见注 3） |
-| `seregonwar/AirWin` | 声称在 Windows 上实现 AirDrop，实测为半成品：源码仅 mDNS + 普通 TCP/TLS 且使用自定义 JSON 报文（非 Apple 协议），`OWDL` 依赖目录缺失导致无法构建，AWDL 侧函数为空壳 |
-| `spieglt/FlyingCarpet`、`schlagmichdoch/PairDrop`、`AwareShare` 等 | 自有协议的「类 AirDrop」方案，**不与 Apple 互通**，无参考价值 |
-
-> **注 3**：开启 monitor 注入、active-monitor 标志、监管解锁、monitor 信道上报；以
-> `con_mode=4` 进入全局 monitor mode，并用 AF_PACKET 注入 802.11 帧。
+另检索到 10 个相关项目：`Frostie314159/grace`（Rust AWDL）、`chronosirius-android/external_owl`（补丁进 Android 源码树）、
+`bodaay/GoOpenDrop`（Go 实现，已归档）、`rylena/libredrop`（Linux 互通维护版）、`jedbillyb/airdrop-mt7921`（monitor/active vif 并列配置）、
+`spiral009/aviumui-wlan-tools`（Qualcomm qcacld-3.0 驱动补丁）均依赖 monitor mode 或驱动级补丁；
+`spieglt/FlyingCarpet`、`schlagmichdoch/PairDrop`、`AwareShare` 为自有协议方案，不与 Apple 互通。
+`seregonwar/AirWin` 实测为占位实现（stub）：源码仅 mDNS + 普通 TCP/TLS 与自定义 JSON 报文，`OWDL` 依赖目录缺失导致无法构建，AWDL 侧函数为空。
 
 ## 4. 射频层要求对照
 
@@ -103,11 +91,9 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 | OWL + OpenDrop | Linux | nl80211 monitor mode + libpcap 注入 | root |
 | ESP32Drop | ESP32-S3 | 芯片原生 promiscuous + raw TX | **独占射频** |
 | airdrop-mt7921 | Linux | monitor vif 组合配置 | 特定芯片 + root |
-| aviumui-wlan-tools | Android (Qualcomm) | **打补丁的内核驱动** + AF_PACKET 注入 | root + 重编驱动 + 固件重载 |
+| aviumui-wlan-tools | Android (Qualcomm) | **打补丁的内核驱动** + `con_mode=4` 全局 monitor mode + AF_PACKET 注入（含 monitor 注入、active-monitor 标志、监管解锁、monitor 信道上报） | root + 重编驱动 + 固件重载 |
 | chronosirius external_owl | Android | OWL 补丁进系统源码 | 系统级构建 |
 | **Google Mosey** | Android | monitor 接口 + 私有驱动 ioctl + 厂商固件 `wondertap` | 特权系统应用 + 内核模块 + 七项签名级权限 + SELinux |
-
-**规律：不存在任何"纯应用层"的 AirDrop 互通先例。** 连平台方 Google 都必须下沉到内核模块与 Wi-Fi 芯片固件，且被机型门控、被 OEM 主动禁用。
 
 ## 5. HarmonyOS 平台能力边界
 
@@ -118,7 +104,7 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 | AWDL 协议栈 | 无。开发指南与 API 参考中不存在 AWDL 相关接口 |
 | Wi-Fi Aware / NAN | 文档中未见开放接口（仅有 Wi-Fi Direct） |
 | TUN/TAP 虚拟网卡 | 无 |
-| BLE 广播与扫描 | 有。`@kit.ConnectivityKit` 的 `ble` 能力，项目已用于 MTA |
+| BLE 广播与扫描 | 有。`@kit.ConnectivityKit` 的 `ble` 能力，项目已用于 MTA（互传联盟） |
 | mDNS / DNS-SD | 无系统 API；当前实现使用自定义 UDP 组播，Rust 侧亦无 mDNS 依赖 |
 | TLS HTTPS 服务端/客户端 | 有（Rust `hyper` + `rustls` + `tokio-rustls` + `reqwest`，项目已用于 MTA） |
 
@@ -139,8 +125,6 @@ Google 在 Android 上原生实现了与 Apple AirDrop 的互通，以 Quick Sha
 | 射频层 | 无 | **不可用**，且无接口可达 |
 
 ESP32Drop 的实现天然分层，可作为业务层的规格参照：其 `airdrop/core/` 约 2,500 行是**无平台依赖、可主机端测试的整数 C**（DNS-SD、HTTP、binary plist、cpio、DvZip、UTI 判定、zlib），覆盖发现报文构造、HTTP 事务编排与载荷编解码；而 TLS 终止、socket I/O 与整个 AWDL 层需按平台重写。
-
-需要特别指出：**发现层是最不可移植的部分**。它同时依赖 AWDL 动作帧内的 service TLV 与裸 mDNS 组播，两者在移动 OS 上都不开放；即使业务层全部重写，缺少 AWDL 链路时 Apple 设备不会出现在候选列表中。
 
 ## 7. 可行路径与前置条件
 

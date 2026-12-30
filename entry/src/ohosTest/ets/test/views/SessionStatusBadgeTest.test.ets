@@ -62,7 +62,7 @@ export default function SessionStatusBadgeTest() {
     })
 
     it('file_stage_failed_hasLabelAndColors', 0, () => {
-      // 逐文件「失败」映射文案/配色可用（详情页与历史条目同口径复用）
+      // 逐文件「失败」映射文案/配色可用（详情页与历史条目同规则复用）
       let label = sessionFileStageLabel(SessionFileStage.failed)
       expect(typeof label === 'string').assertFalse()
       if (typeof label !== 'string') {

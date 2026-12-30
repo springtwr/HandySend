@@ -3,7 +3,7 @@ import { ReceiveHistoryEntry, SendFileItem } from '../Types';
 import { SessionFileDescriptor, SessionFolderInfo, SessionFolderRoot } from './TransferSession';
 
 /**
- * 按根汇总文件夹信息：根顺序按首次出现，同名根合并（现有聚合口径）。
+ * 按根汇总文件夹信息：根顺序按首次出现，同名根合并（现有聚合规则）。
  * paths 与 names 平行；路径为空时对应根路径留空（接收确认前）。
  * 没有相对路径时返回 undefined（普通文件批次）。
  */
@@ -94,7 +94,7 @@ export function summarizeOutboundFolder(files: Array<SendFileItem>): SessionFold
 
 /**
  * 构造文件夹接收历史摘要条目：每个根一条，路径为该根目录。
- * 根路径缺失（如尚无落盘路径）的根不生成不可操作的记录。
+ * 根路径缺失（如尚无写入路径）的根不生成不可操作的记录。
  */
 export function buildFolderReceiveHistoryEntries(sessionId: string, names: Array<string>,
   sizes: Array<number>, paths: Array<string>, senderAlias: string,

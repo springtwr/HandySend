@@ -4,7 +4,7 @@
  * 由发送页以 bindSheet 半模态承载，集中展示全部收藏设备（在线 / 离线）：
  * 点击条目请求发送（在线直发、离线由发送页先定向探测）、长按进入多选批量删除、
  * PC/2in1 上鼠标右键打开条目「更多」菜单；条目右侧「更多」菜单提供重命名 / 恢复默认别名 / 删除。
- * 设备图标与徽标口径复用附近列表同一套实现，保证两处展示一致。
+ * 设备图标与徽标规则复用附近列表同一套实现，保证两处展示一致。
  */
 
 import {
@@ -520,7 +520,7 @@ export struct FavoriteDevicesSheet {
             bgColor: item.isOnline ? $r('app.color.success_bg') : $r('app.color.bg_inset')
           })
           if (item.isMta) {
-            // 与附近列表同口径：来源徽标 + 品牌徽标（品牌未知回退固定文案）
+            // 与附近列表同规则：来源徽标 + 品牌徽标（品牌未知回退固定文案）
             FavoriteBadge({
               text: $r('app.string.mta_source_badge'),
               textColor: $r('app.color.brand_text'),
@@ -671,7 +671,7 @@ export struct FavoriteDevicesSheet {
               ListItem() {
                 this.favoriteItem(ri.item)
               }
-              // 卡片纵向间距与附近列表 gutter（space.inner）口径一致
+              // 卡片纵向间距与附近列表 gutter（space.inner）规则一致
               .margin({ bottom: DesignTokens.space.inner })
             })
             .key((item: FavoriteDeviceItemViewModel) => item.fingerprint)

@@ -41,7 +41,7 @@ import {
  * WebSettingsSection.ets — 网页传输设置分组详情态：允许上传 + 高级设置折叠
  * （网页独立的加密传输、端口与网络接口）；访问码在分享面板展示。
  *
- * 网页传输总开关已迁至传输方式总览分组；两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
+ * 网页传输总开关位于传输方式总览分组；两方向开关与面板内启停按钮、发送页菜单勾选双向同步；
  * 加密/密码/端口变更需要重启网页服务，有活跃网页会话时先二次确认；
  * 接口筛选只影响地址展示，不重启服务。
  * 数据经 @Param 绑定父组件 VM，命令直调 VM（View → ViewModel）。
@@ -303,7 +303,7 @@ export struct WebSettingsSection {
     return networkSettingsViewModel.isInterfaceEnabled(name, type, this.localWhitelist, this.localBlacklist);
   }
 
-  // 开关与 LocalSend 同口径：开=从黑名单移除并写白名单；关=从白名单移除并写黑名单
+  // 开关与 LocalSend 同规则：开=从黑名单移除并写白名单；关=从白名单移除并写黑名单
   private setInterfaceEnabled(name: string, enabled: boolean): void {
     if (enabled) {
       this.localBlacklist = networkSettingsViewModel.removeFromList(this.localBlacklist, name);
@@ -388,7 +388,7 @@ export struct WebSettingsSection {
                       .fontSize(DesignTokens.regularFont.captionM)
                       .fontColor($r('app.color.text_tertiary'))
 
-                    // 默认网络徽标只对启用的接口展示，与开关状态保持同口径
+                    // 默认网络徽标只对启用的接口展示，与开关状态保持同规则
                     if (netIf.isDefault && this.isInterfaceEnabled(netIf.name, netIf.type)) {
                       Text($r('app.string.network_default_indicator'))
                         .fontSize(DesignTokens.regularFont.captionM)

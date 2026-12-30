@@ -127,7 +127,7 @@ export struct SendTargetZone {
 
   /**
    * 当前选中来源下标：手动选择（>=0）优先；自动模式（-1）选首个有设备的来源，
-   * 都无设备时回退首个。标签隐藏时仍按同一口径派生当前来源。
+   * 都无设备时回退首个。标签隐藏时仍按同一规则派生当前来源。
    */
   private selectedSourceIndex(): number {
     let sources: Array<DeviceSourceDescriptor> = this.visibleSources();
@@ -328,7 +328,7 @@ export struct SendTargetZone {
     };
   }
 
-  /** 网页传输分区：不依赖设备发现，作为多来源全空时的首个兜底入口。 */
+  /** 网页传输分区：不依赖设备发现，作为多来源全空时的首个回退入口。 */
   private webCombinedSection(): EmptyStateSection {
     let action: EmptyStateSectionAction = {
       text: $r('app.string.discovery_source_web'),
@@ -412,7 +412,7 @@ export struct SendTargetZone {
       .id('send_source_tabs')
   }
 
-  /** 设备网格列数：工作台右栏固定单列；其余按内容宽度与最小卡片宽计算（宽度未测得时按单列兜底）。 */
+  /** 设备网格列数：工作台右栏固定单列；其余按内容宽度与最小卡片宽计算（宽度未测得时按单列处理）。 */
   private deviceColumns(): number {
     if (this.wideLayout && !this.wideLanding) {
       return 1;

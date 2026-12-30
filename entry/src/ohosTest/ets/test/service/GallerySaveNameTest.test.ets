@@ -1,4 +1,4 @@
-// 相册保存文件名校验用例：媒体库旧版标题校验拒绝标题中的点号等字符，
+// 相册保存文件名校验用例：媒体库历史版本标题校验拒绝标题中的点号等字符，
 // 网页发送的 Android 截图文件名（含 com.xxx.yyy）即属此类。
 import { describe, it, expect } from '@ohos/hypium'
 import {

@@ -1,6 +1,6 @@
 // DiscoveryRepositoryTest：设备发现仓库业务逻辑测试
 // 覆盖发现启停全流程（setAnswer → stop 不抛异常）
-// 注意：nativeDiscoveryGetDevice/nativeDiscoveryAddDevice 的联动测试
+// 边界：nativeDiscoveryGetDevice/nativeDiscoveryAddDevice 的联动测试
 // 已由 DiscoveryNativeTest 覆盖，此处不重复
 //
 // ── 以下业务逻辑因需多设备配合，单设备无法测试 ──

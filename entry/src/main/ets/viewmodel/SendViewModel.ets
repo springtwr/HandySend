@@ -147,7 +147,7 @@ const MAX_CACHED_STAGED_HANDLES: number = 500;
 
 // ── 点击设备即发送的发起结果 ──
 
-/** 批量/文件夹提示的种类：视图层据类型取本地化文案，避免 ViewModel 持有界面文案。 */
+/** 批量/文件夹提示的种类：表现层据类型取本地化文案，避免 ViewModel 持有界面文案。 */
 export enum BatchNoticeKind {
   none = 'none',
   unsupported = 'unsupported',
@@ -314,7 +314,7 @@ export function decideSendInitiateResult(inFlight: boolean, hasActiveSession: bo
 
 /**
  * 读取分享文本记录中的字符串字段：缺失或类型不符返回空串（统一走 JsonGuard）。
- * 动态取值的唯一收口，后续字段新增复用此处守卫。
+ * 动态取值统一经此守卫，后续字段新增复用此处。
  */
 function readSharedTextField(record: Object, key: string): string {
   return readJsonString(record, key, '');
@@ -340,7 +340,7 @@ export function pruneMissingManualTextFiles(files: Array<StagedFile>,
 
 /**
  * 协议总开关设备来源过滤（纯函数，可独立测试）：
- * LocalSend 总开关关闭时局域网设备组清空、MTA 总开关关闭时互传设备组清空。
+ * LocalSend 总开关关闭时局域网设备组清空、MTA 总开关关闭时 MTA 设备组清空。
  */
 export function filterDevicesByProtocolToggles(partition: DeviceTypePartition,
   localSendEnabled: boolean, mtaEnabled: boolean): DeviceTypePartition {
@@ -424,25 +424,25 @@ export class SendViewModel {
   // 暂存区变化后同步已挂载网页分享的防抖定时器（-1 表示无待处理同步）
   private shareSyncTimer: number = -1
   @Trace public discoveredDevices: Array<DiscoveredDevice> = []
-  // 互传发现快照（由 MtaRepository 独立持有，discoveredDevices 不含）：
+  // MTA 发现快照（由 MtaRepository 独立持有，discoveredDevices 不含）：
   // 供收藏面板在线判定与从收藏面板发起互传发送使用
   @Trace public mtaDiscoveredDevices: Array<DiscoveredDevice> = []
-  // 按设备类型拆分的展示数据源：局域网（LocalSend）与互传联盟（MTA）各占一组，供设备类型标签分别渲染。
+  // 按设备类型拆分的展示数据源：局域网（LocalSend）与 MTA（互传联盟）各占一组，供设备类型标签分别渲染。
   @Trace public localDeviceItemViewModels: Array<DeviceItemViewModel> = []
   @Trace public mtaDeviceItemViewModels: Array<DeviceItemViewModel> = []
   /** 上次构建设备项时的内容签名（未变则不重建条目对象，避免扫描高频通知反复重绑列表节点） */
   private localItemsSignature: string = ''
   private mtaItemsSignature: string = ''
-  // 本机蓝牙开关状态（三态）：确认关闭时才清空/隐藏互传分组，不可确定时保持上一稳定展示态
+  // 本机蓝牙开关状态（三态）：确认关闭时才清空/隐藏 MTA 分组，不可确定时保持上一稳定展示态
   @Trace public mtaBluetoothStatus: MtaBluetoothStatus = MtaBluetoothStatus.UNKNOWN
-  // 蓝牙权限授权状态（响应式镜像）：驱动互传空态权限提示与「开启权限」操作刷新
+  // 蓝牙权限授权状态（响应式镜像）：驱动 MTA 空态权限提示与「开启权限」操作刷新
   @Trace public mtaBluetoothPermissionGranted: boolean = false
   // 本机蓝牙「上一稳定态」镜像：仅在三态为已开启/确认关闭时更新，不可确定时保持不变，
-  // 作为互传分组 gate 与蓝牙未开启提示的判定依据（避免状态不可得被当作关闭而隐藏分组）
+  // 作为 MTA 分组 gate 与蓝牙未开启提示的判定依据（避免状态不可得被当作关闭而隐藏分组）
   @Trace public mtaBluetoothOn: boolean = true
   // 本机 WLAN 开关状态：互传 P2P 传输依赖 WLAN，关闭时提示可发现但无法传输
   @Trace public mtaWifiOn: boolean = true
-  // 显示互传提醒开关：关闭时不显示互传相关的连接警告横幅
+  // 显示互传提醒开关：关闭时不显示 MTA 相关的连接警告横幅
   @Trace public mtaConnectionWarnings: boolean = true
   // 协议总开关镜像：关闭时隐藏对应来源设备/收藏并 gate 连接警告（收藏按来源分别跟随本地开关）
   @Trace public localSendEnabled: boolean = true
@@ -473,7 +473,7 @@ export class SendViewModel {
   @Trace public noWifiWarning: boolean = false
   @Trace public allInterfacesDisabled: boolean = false
   private context: common.UIAbilityContext | undefined = undefined
-  // 在途发送目标 IP 集合：点击后立即置位、发送收口后清除，弥补注册表会话创建前的空窗
+  // 在途发送目标 IP 集合：点击后立即置位、发送收尾后清除，弥补注册表会话创建前的空窗
   private inFlightSendIps: Set<string> = new Set()
   // 暂存项大小缓存（uri → 字节数）：异步补全后写入，避免重复系统调用
   private stagedSizeCache: Map<string, number> = new Map()
@@ -505,7 +505,7 @@ export class SendViewModel {
       // 按协议总开关隐藏对应来源的收藏
       this.favoriteDevices = filterFavoritesByProtocolToggles(getFavoritesService().slice(),
         this.localSendEnabled, this.mtaEnabled);
-      // 收藏变更（新增/重命名/删除）即时回填附近列表别名，保证两处口径一致
+      // 收藏变更（新增/重命名/删除）即时回填附近列表别名，保证两处别名规则一致（同源数据）
       this.applyFavoriteAliases();
     };
     subscribeFavorites(this.favoritesCallback);
@@ -633,10 +633,10 @@ export class SendViewModel {
     // 仅做元素替换、原始数组引用不变，透传原始引用会使界面不更新。取副本保证每次
     // 通知均可被观测，与下方 favoriteDevices 的既有 .slice() 惯例保持一致。
     this.discoveredDevices = getDiscoveredDevices().slice();
-    // 蓝牙权限授权状态镜像：互传空态据此切换权限缺失提示/操作，授权后触发重建
+    // 蓝牙权限授权状态镜像：MTA 空态据此切换权限缺失提示/操作，授权后触发重建
     this.mtaBluetoothPermissionGranted = isBluetoothPermissionGranted();
     // 本机蓝牙状态（三态）：仅「已开启」置为 true、「确认关闭」置为 false；
-    // 「不可确定」不修改上一稳定态，保证查询异常/中间态时互传分组不被隐藏、不被清空
+    // 「不可确定」不修改上一稳定态，保证查询异常/中间态时 MTA 分组不被隐藏、不被清空
     let btStatus: MtaBluetoothStatus = getMtaBluetoothStatus();
     this.mtaBluetoothStatus = btStatus;
     if (btStatus === MtaBluetoothStatus.ENABLED) {
@@ -688,7 +688,7 @@ export class SendViewModel {
       }
       this.mtaDeviceItemViewModels = mtaViewModels;
     }
-    // 互传发现扫描的启停由页面可见性驱动（MainTabFloating），数据刷新不再拉起扫描
+    // MTA 发现扫描的启停由页面可见性驱动（MainTabFloating），数据刷新不再拉起扫描
     this.isScanning = isScanningStatus();
     this.serverReady = isServerRunning();
     this.serverRestarting = isServerRestarting();
@@ -709,7 +709,7 @@ export class SendViewModel {
     // 按协议总开关隐藏对应来源的收藏
     this.favoriteDevices = filterFavoritesByProtocolToggles(getFavoritesService().slice(),
       this.localSendEnabled, this.mtaEnabled);
-    // 收藏自定义别名回填附近列表（与面板口径一致）
+    // 收藏自定义别名回填附近列表（与面板规则一致）
     this.applyFavoriteAliases();
     // 统一刷新状态：MTA 手动刷新窗口随仓储变更通知同步，两个来源都结束后恢复按钮
     this.isMtaRefreshing = isMtaManualRefreshInFlight();
@@ -728,7 +728,7 @@ export class SendViewModel {
     return parts.join('\n');
   }
 
-  /** 互传设备项内容签名：覆盖身份、品牌与发起发送所需字段（不含 RSSI 等非展示字段） */
+  /** MTA 设备项内容签名：覆盖身份、品牌与发起发送所需字段（不含 RSSI 等非展示字段） */
   private buildMtaItemsSignature(devices: Array<DiscoveredDevice>): string {
     let parts: Array<string> = [];
     for (let i = 0; i < devices.length; i++) {
@@ -1324,7 +1324,7 @@ export class SendViewModel {
     }
   }
 
-  /** 标记手输文本条目为「已发起发送」：其落盘文件此后不随暂存列表清理删除。 */
+  /** 标记手输文本条目为「已发起发送」：其写入文件此后不随暂存列表清理删除。 */
   private markManualTextPersisted(): void {
     for (let i = 0; i < this.stagedFiles.length; i++) {
       if (this.stagedFiles[i].isManualText === true) {
@@ -1472,8 +1472,8 @@ export class SendViewModel {
   }
 
   /** 暂存内容总字节数（大文件提示阈值判定）：以异步补全的大小缓存为主。
-   *  补全尚未完成时（如选完立即发送）仅为缺项补一次同步 stat——正常路径不会有缺项，
-   *  而阈值判断不能建立在可能不完整的总量上；发送链路各自读取真实文件，不依赖该值。 */
+   * 补全尚未完成时（如选完立即发送）仅为缺项补一次同步 stat——正常路径不会有缺项，
+   * 而阈值判断不能建立在可能不完整的总量上；发送链路各自读取真实文件，不依赖该值。 */
   getStagedTotalBytes(): number {
     let total: number = this.sumCachedStagedSize();
     for (let i = 0; i < this.stagedFiles.length; i++) {
@@ -1490,7 +1490,7 @@ export class SendViewModel {
     return total;
   }
 
-  // 同步读取文件大小（仅用于补全未完成时的兜底统计）：fd 模式兼容 picker URI
+  // 同步读取文件大小（仅用于未完成时的回退统计）：fd 模式兼容 picker URI
   private statSizeSync(uri: string): number | undefined {
     let file: fs.File | undefined = undefined;
     try {
@@ -1619,7 +1619,7 @@ export class SendViewModel {
         fileType: staged.displayName !== undefined ? mimeGetMimeForFileName(sendName) : staged.fileType,
         isLivePhoto: staged.isLivePhoto,
         // 会话详情绑定原始定位：动态照片预处理会把 fileUris 换成缓存生成文件，
-        // 这里先留下暂存项的源 URI，避免详情与历史记录指向会失效的临时文件
+        // 先留下暂存项的源 URI，避免详情与历史记录指向会失效的临时文件
         originalPath: staged.uri
       });
     }
@@ -1659,7 +1659,7 @@ export class SendViewModel {
    * 增删文件，对方刷新网页即可看到新清单，不必重新生成分享链接。
    *
    * 触发方式：增删改各入口在改动完成处显式调用 `scheduleShareSync`（数组原地 push
-   * 不一定产生属性级通知，仅靠监视会漏更新）；此处的监视作为整体替换类改动的兜底，
+   * 不一定产生属性级通知，仅靠监视会漏更新）；此处的监视作为整体替换类改动的补充保障，
    * 重复触发由防抖合并。
    */
   @Monitor('stagedFiles')
@@ -1755,10 +1755,10 @@ export class SendViewModel {
   }
 
   // 点击设备即发送（无单/多目标模式差异）：默认发送后停留发送页，进度经任务/详情页呈现；
-  // 「自动进入任务详情」开启时由视图层按新会话回调跳转详情。
+  // 「自动进入任务详情」开启时由表现层按新会话回调跳转详情。
   // 目标是否已有活跃发送取自统一会话注册表，另以在途 IP 集合弥补「点击→会话创建」的空窗；
-  // 不再维护以 IP 为键的发送状态/进度/错误映射。
-  // 返回明确发起结果：被拦截不再静默返回，由视图层据结果给出可见提示。
+  // 发送状态/进度/错误统一由会话注册表维护，本视图模型不另建以 IP 为键的映射。
+  // 返回明确发起结果：被拦截不静默返回，由表现层据结果给出可见提示。
   // `onSessionCreated` 在会话登记后立即回调（发送仍在继续），供「自动进入任务详情」使用。
   async sendToMultipleDeviceInline(device: DiscoveredDevice,
     onSessionCreated?: (sessionId: string) => void,
@@ -1826,7 +1826,7 @@ export class SendViewModel {
 
   /**
    * LocalSend 收藏设备发送编排：在线（发现快照命中）直接发送；离线按已保存地址与端口定向探测，
-   * 探测成功后再发送。返回结果枚举供视图层给出提示。
+   * 探测成功后再发送。返回结果枚举供表现层给出提示。
    * 互传收藏由发送页按当前 BLE 发现结果分流（见 SendContent.mtaFavoriteSend），不经本方法。
    */
   async sendToFavorite(favorite: FavoriteDevice,

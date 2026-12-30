@@ -1,7 +1,7 @@
 /**
  * SessionStatusBadge.ets — 统一会话状态徽标与配色
  *
- * 协议无关的状态标签唯一来源：中心列表与详情页共用文案/颜色映射。
+ * 协议无关的状态标签单一事实源（SSOT，Single Source of Truth）：中心列表与详情页共用文案/颜色映射。
  */
 
 import { DesignTokens } from '../../common/DesignTokens';
@@ -44,7 +44,7 @@ export function sessionFileStageColor(stage: SessionFileStage): ResourceColor {
   if (stage === SessionFileStage.partiallyFailed) {
     return $r('app.color.warning_text');
   }
-  // 已取消沿用非进行中的次级色（与「等待中」同口径）
+  // 已取消沿用非进行中的次级色（与「等待中」同规则）
   if (stage === SessionFileStage.cancelled) {
     return $r('app.color.text_secondary');
   }
@@ -65,7 +65,7 @@ export function sessionFileStageBgColor(stage: SessionFileStage): ResourceColor 
   if (stage === SessionFileStage.partiallyFailed) {
     return $r('app.color.warning_bg');
   }
-  // 已取消沿用非进行中的次级背景（与「等待中」同口径）
+  // 已取消沿用非进行中的次级背景（与「等待中」同规则）
   if (stage === SessionFileStage.cancelled) {
     return $r('app.color.bg_inset');
   }

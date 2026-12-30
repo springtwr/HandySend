@@ -1,7 +1,7 @@
-// ActiveSessionFilterTest：listActiveSessionsByProtocolKeys 过滤口径测试
+// ActiveSessionFilterTest：listActiveSessionsByProtocolKeys 过滤规则测试
 // 覆盖：命中协议键的活跃会话纳入、待确认（awaitingConfirmation）纳入、
 // 终态会话排除、协议键不匹配的会话排除。
-// 断言口径：按会话标识在查询结果中包含性断言（注册表为全局单例，不假设结果总数）。
+// 断言方式：按会话标识在查询结果中包含性断言（注册表为全局单例，不假设结果总数）。
 import { describe, it, expect } from '@ohos/hypium'
 import {
   createSession,
@@ -21,7 +21,7 @@ import { LOCAL_RECEIVE_KEY } from '../../../../main/ets/service/transfer/adapter
 import { MTA_SEND_KEY } from '../../../../main/ets/service/transfer/adapters/MtaSendAdapter'
 import { WEB_DOWNLOAD_KEY } from '../../../../main/ets/service/transfer/adapters/WebDownloadAdapter'
 
-// 测试内构造的最小能力声明（可取消，其余能力与过滤口径无关）
+// 测试内构造的最小能力声明（可取消，其余能力与过滤规则无关）
 function testCapabilities(): SessionCapabilities {
   return {
     canCancel: true,

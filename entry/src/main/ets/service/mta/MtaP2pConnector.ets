@@ -5,7 +5,7 @@
  * 解密出的 groupName（SSID）与 passphrase（PSK），可静默加入发送方创建的
  * 匿名 autonomous GO，且不影响已连 WiFi（多网络并行）。连接成功以
  * p2pConnectionChange connectState=1 确认，GO IP 取事件 groupOwnerAddr，
- * 缺失时以 192.168.49.1 兜底。
+ * 缺失时以 192.168.49.1 回退。
  */
 
 import { wifiManager } from '@kit.ConnectivityKit';
@@ -32,7 +32,7 @@ function ipNumberToText(n: number): string {
 export class P2pConnectResult {
   /** 是否已确认连接成功 */
   connected: boolean = false;
-  /** 可用 GO 网关地址（含兜底值） */
+  /** 可用 GO 网关地址（含回退值） */
   goIp: string = '';
   /** 结果描述 */
   detail: string = '';
@@ -138,7 +138,7 @@ export class MtaP2pConnector {
     }
   }
 
-  /** 轮询触发：若 P2P 链路已连上则结束等待（事件未达时的兜底路径） */
+  /** 轮询触发：若 P2P 链路已连上则结束等待（事件未达时的回退路径） */
   private tryResolve(): void {
     if (this.waitResolver === null) {
       return;
@@ -198,7 +198,7 @@ export class MtaP2pConnector {
     }
   }
 
-  /** 等待 P2P 连接确认：先立即检测，随后轮询兜底，超时返回 false */
+  /** 等待 P2P 连接确认：先立即检测，随后轮询复查，超时返回 false */
   private waitConnected(timeoutMs: number): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       this.waitResolver = resolve;
@@ -213,7 +213,7 @@ export class MtaP2pConnector {
     });
   }
 
-  /** 解析可用 GO IP：事件回调值优先，缺失时用默认网关兜底 */
+  /** 解析可用 GO IP：事件回调值优先，缺失时用默认网关回退 */
   private resolveGoIp(): string {
     return this.goIp.length > 0 ? this.goIp : MtaConstants.DEFAULT_GO_IP;
   }
@@ -221,7 +221,7 @@ export class MtaP2pConnector {
   /**
    * 发起 p2pConnect 加入发送方群组：全 0 设备地址 + 随机地址类型 + 临时组
    * （netId=-1），注入解密出的 groupName（SSID）与 passphrase（PSK），
-   * 等待 p2pConnectionChange 确认。超时仍返回兜底 GO IP，由调用方决定是否继续。
+   * 等待 p2pConnectionChange 确认。超时仍返回回退 GO IP，由调用方决定是否继续。
    */
   async connectAndWait(ssid: string, psk: string, timeoutMs: number): Promise<P2pConnectResult> {
     let result = new P2pConnectResult();

@@ -1,8 +1,7 @@
 # 上游同步记录
 
 > 记录 localsend submodule 的同步基线、上次评估的上游提交，以及挑拣/跳过原因。
-> 发布标签与 submodule 的对应关系见 [BUILD.md](BUILD.md) §10；日常同步流程见
-> [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) §5。
+> 发布标签与 submodule 的对应关系见 [BUILD.md](BUILD.md) §10；本文件维护上游同步的挑拣原则、复核命令、同步步骤与同步台账，日常流程概览见 [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) §5。
 
 ## 当前状态
 
@@ -13,15 +12,13 @@
 - 游标分支：`localsend-synced`（指向 `c9c3e3fc`）
 - 定制分支：`main`
 
-评估范围是 `v1.18.1..c9c3e3fc` 中触及 `packages/core` 的提交。
+评估范围是 `v1.18.1..c9c3e3fc` 中触及 `packages/core` 的提交（HandySend 的 Rust 依赖只指向该 crate）。
 其余提交属于 Flutter 应用、Dart isolates、CLI、CI、文档或各平台打包，不进入 HandySend 构建，未列入下表。
 
 ## 挑拣原则
 
-- 只评估触及 `packages/core` 的提交；HandySend 的 Rust 依赖只指向该 crate
 - 优先传输正确性、协议兼容性与可测量的性能收益
 - 不引入需要桥接层或 ArkTS 侧额外适配才能闭环的行为变化
-- 跳过平台专属（Android/iOS/macOS/Linux/Windows）、Flutter UI、CLI、CI 与文档改动
 
 ## 已挑拣
 
@@ -61,11 +58,11 @@
 | 上游提交 | 原因 |
 |---|---|
 | `fca481e6` | 网页接收页拖拽；core web 页面不启用 |
-| `deab2010` | 自定义网页分享；网页分享已由桥接层自研服务替代 |
+| `deab2010` | 自定义网页分享；网页分享已由桥接层自有服务实现替代 |
 | `224ef8b1` | web state 重构；同上 |
 | `d84fcb2b` | 网页翻译加载错误提示；同上 |
 | `89303dcf` | listener/组播失效上报；需桥接层与 ArkTS 联动，且鸿蒙挂起后 socket 失效场景未确认 |
-| `612aeef2` | 单 IP 连接限制；依赖 `89303dcf` 的 accept 循环改造，当前无明确痛点 |
+| `612aeef2` | 单 IP 连接限制；依赖 `89303dcf` 的 accept 循环改造，当前无明确需求或收益不足 |
 | `a6ee93b5` | 仅调整 IPv6 选路排序，项目不支持 IPv6，无适用场景 |
 | `ef257891` | 发现层通道方向可达性与回连探测；需桥接层大改，IPv4 单协议场景收益有限 |
 
@@ -92,10 +89,10 @@ git -C $SUB log --format=%B v1.18.1..HEAD \
 2. 按复核命令列出 `localsend-synced..upstream/main -- packages/core`
 3. 逐个查看 `git -C $SUB show <hash> -- packages/core`
 4. 需要挑拣的：`git -C $SUB cherry-pick -x <hash>`
-5. 编译并运行测试
+5. 编译并运行验证：三层 Rust 测试（命令见 [testing/rust-test.md](testing/rust-test.md)）、`devecocli build` 与设备端 Instrument Test
 6. 更新本文件的「上次评估上游提交」「上次同步日期」与两张表
 7. 移动游标：`git -C $SUB branch -f localsend-synced upstream/main`，再 push
-8. 主仓库更新 gitlink 并提交，正文引用本文件
+8. 主仓库更新 gitlink 并提交，正文引用本文件；core 对齐的上游版本变化时修改 `handysend_core/Cargo.toml` 的 `version`（见 [BUILD.md](BUILD.md) §10.1）
 
 ## 维护约定
 

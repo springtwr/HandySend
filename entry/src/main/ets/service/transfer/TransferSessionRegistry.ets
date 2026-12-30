@@ -1,16 +1,16 @@
 /**
- * TransferSessionRegistry.ets — 统一会话注册表（唯一事实源）
+ * TransferSessionRegistry.ets — 统一会话注册表，单一事实源（SSOT，Single Source of Truth）
  *
  * 职责：会话创建/进度/状态/终结/取消/查询、终态可见窗口与有界回收、
  * 生命周期事件发布、协议无关聚合快照、任务历史归档触发。
  *
  * 关键约束：
  * - 终态判定权归适配器（协议可能无结束信号），注册表只负责终态之后的
- *   可见窗口、归档与回收；
- * - 第一次到达的终态即最终状态（取消/完成竞态给出唯一确定结果）；
- * - 回收带代次守卫，同标识重建不被旧定时器误删；
+ * 可见窗口、归档与回收；
+ * - 终态收敛不变式：首次到达的终态胜出（取消/完成竞态给出唯一确定结果）；
+ * - 回收带世代守卫，同标识重建不被旧定时器误删；
  * - 状态变化经既有变更总线（AppCore.subscribe/notifyChange）对外发布，
- *   不使用按协议分散的一次性事件队列。
+ * 不使用按协议分散的一次性事件队列。
  */
 
 import { getLocalInterfaces, notifyChange, subscribe, unsubscribe } from '../repository/AppCore';
@@ -71,13 +71,13 @@ export const SUCCESS_VISIBLE_MS: number = 3000;
 
 export const FAILURE_VISIBLE_MS: number = 5000;
 
-// 发送侧无进展兜底阈值（毫秒）：固定阈值、不自适应；判定依据是「连续无进展」而非会话总存活时长
+// 发送侧无进展超时阈值（毫秒）：固定阈值、不自适应；判定依据是「连续无进展」而非会话总存活时长
 export const NO_PROGRESS_TIMEOUT_MS: number = 60000;
 
 // 无进展看门狗轮询间隔（毫秒）：单一节流轮询，仅在存在发送方向非终态会话时运行
 export const WATCHDOG_INTERVAL_MS: number = 10000;
 
-// 无进展兜底终结的记录错误码
+// 无进展超时终结的记录错误码
 export const NO_PROGRESS_ERROR_CODE: string = 'no_progress';
 
 // ── 模块状态 ──
@@ -85,7 +85,7 @@ export const NO_PROGRESS_ERROR_CODE: string = 'no_progress';
 const sessions: Map<string, TransferSession> = new Map();
 // 会话内文件标识 → 数组下标：文件数上千时逐条进度事件按标识线性查找代价过高
 const fileIndexes: Map<string, Map<string, number>> = new Map();
-// 会话回收定时器（会话标识 → timer id）；代次守卫见 scheduleReclaim
+// 会话回收定时器（会话标识 → timer id）；世代守卫见 scheduleReclaim
 const reclaimTimers: Map<string, number> = new Map();
 // 峰值速度估算器（会话标识 → 2 秒滑动窗口速率估算；含起点保护与中位数离群剔除）
 const speedEstimators: Map<string, SpeedEstimator> = new Map();
@@ -139,7 +139,7 @@ function fileIndexOf(session: TransferSession, fileId: string): number {
 }
 
 /**
- * 合并进度变更通知：传输期间最多每 120ms 刷新一次界面。
+ * 合并进度变更通知：传输期间按 PROGRESS_NOTIFY_INTERVAL_MS 节流刷新界面。
  * 终态、文件清单与阶段变化仍走即时通知，保证关键状态不延迟。
  */
 export function notifyProgressChange(): void {
@@ -178,12 +178,12 @@ function defaultLocalInterface(): NetworkInterface | undefined {
 /**
  * 会话记录用的本机网卡：
  * - 对端 IP 落在某个本机接口网段时取该接口（本次传输实际经过的网卡）。匹配使用全部
- *   本机接口（按实际路由证据，不受发现/接收的启停过滤限制）；
+ * 本机接口（按实际路由证据，不受发现/接收的启停过滤限制）；
  * - 发送方向的对端在跨网段/虚拟组网中时，按默认网络接口取本机地址（发送源地址由
- *   默认路由决定）。默认接口取启停过滤后的列表，避免把用户已关闭的接口记成来源；
+ * 默认路由决定）。默认接口取启停过滤后的列表，避免把用户已关闭的接口记成来源；
  * - 对端 IP 缺失/非法（如 MTA 等无 IP 协议）时留空，不用主接口冒充；
  * - 接收方向无法从对端 IP 反推被连接的本机地址（如端口映射），与有对端 IP 但
- *   无法推断时一样，回退到本机主接口。
+ * 无法推断时一样，回退到本机主接口。
  */
 function localInterfaceForPeer(peerIp: string, dataFlow: SessionDataFlow): NetworkInterface | undefined {
   // 无对端 IP 无法判定本机承载端点：留空（详情页显示占位符）
@@ -267,9 +267,9 @@ export function peerIdentityOf(peer: SessionPeer): PeerIdentity {
 
 /**
  * 对端身份匹配（纯函数，无副作用），按精度从高到低：
- * - 双方 IP 均非空时按 IP 相等匹配（局域网发送携带 IP，精度最高，口径保持不变）；
+ * - 双方 IP 均非空时按 IP 相等匹配（局域网发送携带 IP，精度最高，判定规则保持不变）；
  * - 否则双方稳定标识 `id` 均非空时按 `id` 相等匹配（互传无 IP：对端发送者 ID 比昵称可靠，
- *   修掉「同名不同机互相取代」「同机改名/重连后残留旧条目」）；
+ * 修掉「同名不同机互相取代」「同机改名/重连后残留旧条目」）；
  * - 否则双方昵称均非空时按昵称相等匹配（最后回退）；
  * - 否则不匹配（匿名或身份缺失的对端不参与同设备判定，杜绝误判）。
  */
@@ -524,7 +524,7 @@ export function updateProtocolSessionId(sessionId: string, protocolSessionId: st
 /**
  * 运行期写入/更新会话文件路径：把某文件的最终磁盘位置写入对应文件条目。
  * 会话不存在、已终态、路径为空或文件标识未命中时为空操作。
- * 用途：接收侧在导出文本、发送侧在文本落盘后补写真实路径，供详情页按路径读取内容。
+ * 用途：接收侧在导出文本、发送侧在文本写入后补写真实路径，供详情页按路径读取内容。
  * @returns 是否实际写入
  */
 export function updateSessionFilePath(sessionId: string, fileId: string, path: string): boolean {
@@ -547,7 +547,7 @@ export function updateSessionFilePath(sessionId: string, fileId: string, path: s
 
 /**
  * 运行期回写会话文件显示名：接收目标确定最终相对路径（含 ` (N)` 后缀）后调用，
- * 使任务详情/任务历史的文件名与磁盘实际落盘一致。
+ * 使任务详情/任务历史的文件名与磁盘实际持久化一致。
  * 会话不存在、已终态、名称为空或文件标识未命中时为空操作。
  */
 export function updateSessionFileName(sessionId: string, fileId: string, fileName: string): boolean {
@@ -620,7 +620,7 @@ export function updateSessionFileTargets(sessionId: string, paths: Record<string
       changed = true;
     }
   }
-  // 接收侧摘要创建时还不知道最终落盘根路径：accept 回填文件目标后按根重建摘要，
+  // 接收侧摘要创建时还不知道最终写入根路径：accept 回填文件目标后按根重建摘要，
   // 使每个根的路径/名称与磁盘一致（多根同样处理）。
   if (session.folder !== undefined) {
     let names: Array<string> = [];
@@ -691,8 +691,8 @@ export function updateSessionPeerPreview(sessionId: string, path: string): boole
  * 会话不存在、已终态或清单为空时为空操作（与 appendFiles / updateSessionFilePath 的
  * 「终态不改写」约定一致）；否则按描述符整体重建逐文件条目（保留描述符携带的 path）、
  * 重算会话总字节并发布一次变更通知。调用方随后终结会话时按成功语义补齐字节与文件状态。
- * 用途：接收类协议在下载落盘完成后以真实逐文件清单（文件名/大小/类型/路径）回填，
- * 使详情与任务列表按同一口径展示，不再残留单一「主文件名」占位条目。
+ * 用途：接收类协议在下载写入完成后以真实逐文件清单（文件名/大小/类型/路径）回填，
+ * 使详情与任务列表按同一规则展示，不再残留单一「主文件名」占位条目。
  * @returns 是否实际替换（供用例断言空操作）
  */
 export function setSessionFiles(sessionId: string, files: Array<SessionFileDescriptor>): boolean {
@@ -709,7 +709,7 @@ export function setSessionFiles(sessionId: string, files: Array<SessionFileDescr
   }
   session.files = next;
   indexSessionFiles(session);
-  // 真实清单已取代创建期占位：声明文件数不再参与展示（部分完成时以已落盘数量为准）
+  // 真实清单已取代创建期占位：声明文件数不再参与展示（部分完成时以已写入磁盘数量为准）
   session.declaredFileCount = 0;
   recomputeTotals(session);
   saveOutboundDraft(session);
@@ -717,7 +717,7 @@ export function setSessionFiles(sessionId: string, files: Array<SessionFileDescr
   return true;
 }
 
-/** 把文件标记为完成并按已知总大小补齐字节（进度事件缺大小时兜底）。 */
+/** 把文件标记为完成并按已知总大小补齐字节（进度事件缺大小时回退）。 */
 export function markFileCompleted(sessionId: string, fileId: string): void {
   let session = getSession(sessionId);
   if (session === undefined || isTerminalStage(session.stage)) {
@@ -738,7 +738,7 @@ export function markFileCompleted(sessionId: string, fileId: string): void {
 /**
  * 标记单个文件阶段（会话已终态时不改写）。
  *
- * 供适配器在终结会话前收口个别文件：例如挂载清单里从未开始下载的条目
+ * 供适配器在终结会话前收尾个别文件：例如挂载清单里从未开始下载的条目
  * 按「已取消」记录，使随后的成功终态不会把它们误标为已完成。
  */
 export function markFileStage(sessionId: string, fileId: string,
@@ -803,7 +803,7 @@ export function updateFileProgress(sessionId: string, fileId: string,
     // 发送方向：只在完成点写草稿，避免高频进度写盘；入站会话不读草稿。
     updateOutboundDraftFile(session.id, fileId, f.stage, f.bytesSent);
   }
-  // 增量维护汇总，避免每条进度事件都遍历上千文件（2000 文件时会导致主线程卡死）
+  // 增量维护汇总，避免每条进度事件都遍历上千文件（大文件数时会导致主线程阻塞）
   if (f.bytesSent > previousBytes) {
     session.bytesSent = session.bytesSent + (f.bytesSent - previousBytes);
   }
@@ -1042,7 +1042,7 @@ export function finish(sessionId: string, outcome: SessionStage, errorMessage?: 
       ` 方向=${session.dataFlow} 文件数=${session.files.length}`);
   }
   if (session.dataFlow === SessionDataFlow.outbound) {
-    // 先落终态草稿：若强杀发生在历史落盘与草稿删除之间，恢复时可按终态原样归档。
+    // 先落终态草稿：若强杀发生在历史持久化与草稿删除之间，恢复时可按终态原样归档。
     saveOutboundDraft(session);
   }
   archiveSession(session);
@@ -1108,7 +1108,7 @@ function cancelReclaim(sessionId: string): void {
   }
 }
 
-/** 安排终态会话的回收（代次守卫：同标识重建不被旧定时器误删）。 */
+/** 安排终态会话的回收（世代守卫：同标识重建不被旧定时器误删）。 */
 function scheduleReclaim(sessionId: string): void {
   let session = sessions.get(sessionId);
   if (session === undefined) {
@@ -1131,7 +1131,7 @@ function scheduleReclaim(sessionId: string): void {
   reclaimTimers.set(sessionId, timer);
 }
 
-/** 释放会话：通知适配器释放协议资源并从注册表移除（不发布变更通知，供批量移除统一收口）。 */
+/** 释放会话：通知适配器释放协议资源并从注册表移除（不发布变更通知，供批量移除统一收尾）。 */
 function removeSession(session: TransferSession): void {
   let adapter = getAdapter(session.protocolKey);
   if (adapter !== undefined) {
@@ -1196,12 +1196,12 @@ function removeTerminalByIds(ids: Array<string>, reason: string): number {
   return removed.length;
 }
 
-// ── 无进展看门狗（发送方向兜底终结） ──
+// ── 无进展看门狗（发送方向超时终结） ──
 
 /**
  * 无进展检查入口（可注入当前时刻，供用例确定性驱动）：
  * 对全部发送方向的非终态会话按纯函数逐一体检，超阈值者按失败终结并记录可诊断的错误信息与错误码。
- * 与既有入口收口兜底幂等：已终态会话由 finish 直接跳过，首次到达的终态为唯一最终结果。
+ * 与既有入口收尾路径幂等：已终态会话由 finish 直接跳过，首次到达的终态为唯一最终结果。
  * @returns 被终结的会话数
  */
 export function checkNoProgress(nowMs: number): number {
@@ -1210,7 +1210,7 @@ export function checkNoProgress(nowMs: number): number {
     if (session.dataFlow !== SessionDataFlow.outbound || isTerminalStage(session.stage)) {
       return;
     }
-    // 网页下载批次由服务端下载事件收口，不参与通用无进展看门狗
+    // 网页下载批次由服务端下载事件收尾，不参与通用无进展看门狗
     if (session.protocolKey === 'web-download') {
       return;
     }
@@ -1348,7 +1348,7 @@ export function getActiveCount(): number {
 }
 
 /**
- * 未完成（非终态）会话数：进行中 + 待确认，作为任务入口数量的统一口径。
+ * 未完成（非终态）会话数：进行中 + 待确认，作为任务入口数量的统一规则。
  * 会话进入终态后不再计入。
  */
 export function getUnfinishedCount(): number {
@@ -1448,7 +1448,7 @@ export function clearHistory(): void {
 /**
  * 按会话标识集合移除任务记录（多选删除）：
  * 移除持久化历史条目 + 移除对应的已终态可见会话条目。
- * 与「清空任务历史」同一语义口径（只动终态内容、不触碰进行中与待确认会话），
+ * 与「清空任务历史」同一语义规则（只动终态内容、不触碰进行中与待确认会话），
  * 非终态会话在 removeTerminalByIds 中一律跳过，历史侧也无对应记录，故行为与全量清除一致。
  * 变更通知在一次内发布，列表随通知自动重算。
  * @param ids 待移除的会话标识集合

@@ -11,7 +11,7 @@ export function normalizeColorMode(
   return undefined;
 }
 
-/** 主题设置 + 解析后的系统模式 → 窗口实际应使用的浅/深色；未知/缺失系统模式兜底浅色 */
+/** 主题设置 + 解析后的系统模式 → 窗口实际应使用的浅/深色；未知/缺失系统模式回退浅色 */
 export function resolveEffectiveColorMode(theme: string,
   systemMode?: ConfigurationConstant.ColorMode): ConfigurationConstant.ColorMode {
   if (theme === 'dark') {

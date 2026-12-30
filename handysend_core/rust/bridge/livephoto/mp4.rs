@@ -7,6 +7,7 @@ use crate::bridge::livephoto::{find_bytes, LivePhotoError};
 
 type Result<T> = std::result::Result<T, LivePhotoError>;
 
+/// OpenHarmony 动态照片尾标长度（字节）。
 pub const TRAILER_LEN: usize = 60;
 const FIELD_LEN: usize = 20;
 

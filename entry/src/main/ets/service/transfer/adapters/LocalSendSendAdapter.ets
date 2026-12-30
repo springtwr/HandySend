@@ -114,7 +114,7 @@ function capabilities(): SessionCapabilities {
  * 整个会话不产生任何字节进度事件，故该会话不声明字节级进度，
  * 避免进行中窗口被渲染成误导性的 0% 进度条。
  * 其余发送（文件、多条目等）保持字节进度。
- * 判据复用发送链路的既有纯函数，不另立口径。
+ * 判据复用发送链路的既有纯函数，不另立规则。
  */
 function capabilitiesFor(files: Array<SendFileItem>): SessionCapabilities {
   let caps: SessionCapabilities = capabilities();
@@ -208,7 +208,7 @@ export function finishLocalSend(unifiedSessionId: string, success: boolean, erro
     return;
   }
   // 拒收/取消是独立终态：调用方以 errorCode 透传发送状态（见 SendRepository 的终态错误码约定），
-  // 此处还原为 declined/cancelled 展示为拒收/已取消；完成但有错误且已有文件完成时按部分失败收口，
+  // 此处还原为 declined/cancelled 展示为拒收/已取消；完成但有错误且已有文件完成时按部分失败收尾，
   // 其余非成功终态仍为失败
   let stage: SessionStage = success ? SessionStage.succeeded : SessionStage.failed;
   if (!success && errorCode === SendSessionStatus.declined) {
@@ -217,7 +217,7 @@ export function finishLocalSend(unifiedSessionId: string, success: boolean, erro
     stage = SessionStage.cancelled;
   } else if (!success && errorCode === SendSessionStatus.finishedWithErrors &&
     hasPartialCompletedFiles(session.files)) {
-    // 已有文件完成、仍有文件未完成：按部分失败收口，避免局部失败把整批显示为失败
+    // 已有文件完成、仍有文件未完成：按部分失败收尾，避免局部失败把整批显示为失败
     stage = SessionStage.partiallyFailed;
   }
   finish(unifiedSessionId, stage, errorMessage, errorCode);

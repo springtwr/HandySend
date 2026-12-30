@@ -114,7 +114,7 @@ export function addLog(level: string, message: string, tag: string = ''): void {
 }
 
 /**
- * 将日志文本保存到文件（DOWNLOAD 模式，落盘到用户可见的 Downloads/应用目录）。
+ * 将日志文本保存到文件（DOWNLOAD 模式，持久化到用户可见的 Downloads/应用目录）。
  * 纯逻辑：picker + fileUri + fs 写入均在此完成，不弹 Toast（UI 反馈由调用方负责）。
  * @param context UIAbilityContext（picker 构造需要），由 View 传入以保持本模块不自行获取 UI 上下文
  * @param text 待保存的日志文本
@@ -164,7 +164,7 @@ function getAllLocalIps(): Array<NetworkInterface> {
   try {
     // 热点（SoftAP）与 STA Wi-Fi 在接口列表中都表现为 wifi 类型：
     // 热点接口不会出现在 connection API 的已连接网络里，据此与普通 Wi-Fi 区分；
-    // STA 地址用于在 Wi-Fi 未连接等场景下兜底排除。
+    // STA 地址用于在 Wi-Fi 未连接等场景下回退排除。
     let hotspotActive: boolean = false;
     let staIp: string = '';
     try {
@@ -243,7 +243,7 @@ function getAllLocalIps(): Array<NetworkInterface> {
           } else if (bearerTypes.includes(connection.NetBearType.BEARER_ETHERNET)) {
             type = NetworkType.ethernet;
           } else if (bearerTypes.includes(connection.NetBearType.BEARER_VPN)) {
-            // VPN 应用创建的隧道接口（EasyTier、WireGuard 等经 VPN ExtensionAbility 建网卡时走这里）
+            // VPN 应用创建的隧道接口（EasyTier、WireGuard 等经 VPN ExtensionAbility 建网卡时命中此类）
             type = NetworkType.vpn;
           }
           // 判断 isDefault

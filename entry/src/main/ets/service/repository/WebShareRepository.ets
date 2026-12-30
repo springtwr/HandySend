@@ -114,7 +114,7 @@ let sharePort: number = 0;
 // 本次服务实例的二维码/URL 能力令牌：随服务启动生成，浏览器扫码后换取 HttpOnly Cookie。
 // 服务重启即失效，旧二维码/链接随之作废。
 let webCapabilityToken: string = '';
-// 本次服务实例的访问码：每次启动生成，仅用于裸地址手动输入；停止/重启即失效。
+// 本次服务实例的访问码：每次启动生成，仅用于无令牌地址手动输入；停止/重启即失效。
 let webAccessCode: string = '';
 // 实际端口与设置端口不一致（首选端口被占用后回退）；面板据此提示
 let webPortFallback: boolean = false;
@@ -126,14 +126,17 @@ let webServiceConfiguredPort: number = 0;
 // 本次挂载是否允许浏览器上传免确认：与下载免确认对称，停止分享即复位。
 let webUploadAutoAccept: boolean = false;
 
-/** 设置本次挂载的上传免确认（仅当前分享有效）。 */
+/**
+ * 设置本次挂载的上传免确认（仅当前挂载有效）。
+ * @param enabled 是否允许浏览器上传免确认
+ */
 export function setWebUploadAutoAccept(enabled: boolean): void {
   webUploadAutoAccept = enabled;
   logger.debug('本次挂载的上传免确认=' + enabled);
   notifyChange();
 }
 
-/** 本次挂载是否允许浏览器上传免确认。 */
+/** 本次挂载是否允许浏览器上传免确认；未挂载时为 false。 */
 export function isWebUploadAutoAccept(): boolean {
   return webUploadAutoAccept;
 }
@@ -191,7 +194,6 @@ export function hasSharedFiles(): boolean {
   return Object.keys(shareFileProfiles).length > 0;
 }
 
-/** 已挂载的分享文件数量。 */
 export function getSharedFileCount(): number {
   return Object.keys(shareFileProfiles).length;
 }
@@ -358,7 +360,7 @@ function closeShareFileHandles(): void {
 
 // ── 自研服务启停（与 LocalSend 服务独立端口） ──
 
-/** 网页上传暂存目录（应用缓存下；确认时文件落盘到最终位置，暂存只做中转）。 */
+/** 网页上传暂存目录（应用缓存下；确认时文件持久化到最终位置，暂存只做中转）。 */
 function webUploadStageDir(): string {
   let appContext = getAppContext();
   if (appContext === undefined) {
@@ -388,7 +390,7 @@ interface WebServiceFileJson {
 
 interface WebServiceConfigJson {
   alias: string
-  // 本次分享的 6 位访问码（裸地址手动输入时使用）
+  // 本次分享的 6 位访问码（无令牌地址手动输入时使用）
   pin?: string
   capability?: string
   uploadEnabled: boolean
@@ -456,18 +458,18 @@ function markWebServiceUnavailable(): void {
   webPortFallback = false;
   webUploadEnabled = false;
   stopWebLogFlush();
-  // 启动失败时若仍残留上一个停止态实例，也安排一次硬停止兜底
+  // 启动失败时若仍残留上一个停止态实例，也安排一次硬停止补偿
   scheduleWebStop();
   notifyChange();
 }
 
 /** 以当前挂载与上传开关启动服务（调用方已备好文件句柄与档案）。 */
 async function startWebServiceLocked(uploadEnabled: boolean): Promise<boolean> {
-  // 重启/重建前先收口旧实例上的活跃 Web 会话，避免原生重启后旧任务永久停留在进行中
+  // 重启/重建前先收尾旧实例上的活跃 Web 会话，避免原生重启后旧任务永久停留在进行中
   if (sharePort > 0) {
     cancelActiveWebSessions();
   }
-  // 任何重新启服都取消旧的延时停止，避免宽限期结束后误停新实例
+  // 任何重新启动服务都取消旧的延时停止，避免宽限期结束后误停新实例
   cancelScheduledWebStop();
   // 每次启动生成新的本次访问码：服务重启后旧访问码与旧二维码一起失效。
   try {
@@ -541,7 +543,7 @@ export function getSelectedWebAddress(): WebAddress | undefined {
 
 /**
  * 刷新网页地址的派生状态（不重启服务）。
- * 链接由 getShareLink 按实时网卡派生，这里只更新端口回退状态并通知面板；
+ * 链接由 getShareLink 按实时网卡派生，本函数只更新端口回退状态并通知面板；
  * 网络变化、网卡筛选/展示选择变化、加密开关变化后调用。
  */
 export function refreshWebAddress(): void {
@@ -567,7 +569,7 @@ export function isWebPortFallback(): boolean {
 
 /**
  * 重启网页服务以应用加密/PIN/端口变更：保留已挂载文件与上传入口。
- * 无文件时按当前上传开关重新起服；有文件时重新挂载（内部会重开句柄并起服）。
+ * 无文件时按当前上传开关重新启动服务；有文件时重新挂载（内部会重开句柄并启动服务）。
  */
 export async function restartWebService(): Promise<void> {
   if (sharePort <= 0) {
@@ -739,7 +741,7 @@ export async function createShareLink(files: Array<SendFileItem>, restartService
   shareFileHandles = openedHandles;
 }
 
-/** 取消待执行的硬停止（重新启服时调用，避免误停新实例）。 */
+/** 取消待执行的硬停止（重新启动服务时调用，避免误停新实例）。 */
 function cancelScheduledWebStop(): void {
   if (webStopTimer >= 0) {
     clearTimeout(webStopTimer);
@@ -761,7 +763,7 @@ function scheduleWebStop(): void {
   }, WEB_STOP_GRACE_MS);
 }
 
-/** 收口当前所有非终态 Web 下载/上传会话（取消经适配器同步通知原生侧清理）。 */
+/** 收尾当前所有非终态 Web 下载/上传会话（取消经适配器同步通知原生侧清理）。 */
 function cancelActiveWebSessions(): void {
   let all: Array<TransferSession> = querySessions();
   for (let i = 0; i < all.length; i++) {
@@ -854,7 +856,7 @@ export async function unmountShare(): Promise<void> {
     closeShareFileHandles();
     clearShareFileProfiles();
     // 撤下文件只影响下载列表，不重置与暂存内容无关的上传免确认
-    // 总开关关闭时停服务；仅撤下文件时保留地址/二维码与上传入口。
+    // 总开关关闭时停止服务；仅撤下文件时保留地址/二维码与上传入口。
     if (!getWebSendAllowed()) {
       await stopShareLink();
       return;
@@ -1071,7 +1073,7 @@ export function handleWebDownloadProgressTyped(event: NativeWebDownloadProgressE
   if (event.batchId.length === 0 || event.fileId.length === 0) {
     return;
   }
-  // 注册表的字节进度通知已按 120ms 合并，这里不再逐条刷新界面
+  // 注册表的字节进度通知已按 PROGRESS_NOTIFY_INTERVAL_MS 合并，不逐条刷新界面
   handleWebDownloadProgress(event.batchId, event.fileId, event.sentBytes, event.totalBytes);
 }
 
@@ -1108,7 +1110,7 @@ export function handleWebDownloadEndedTyped(event: NativeWebDownloadEndedEvent):
 }
 
 /**
- * 应用网页传输总开关：开启时拉起服务，上传入口跟随“允许对方上传”；
+ * 应用网页传输总开关：开启时启动服务，上传入口跟随“允许对方上传”；
  * 关闭时停止服务并撤下已挂载文件。
  */
 export function applyWebSendAllowed(enabled: boolean): void {
@@ -1149,7 +1151,7 @@ export function applyWebReceiveAllowed(enabled: boolean): void {
 }
 
 /**
- * 冷启动恢复网页服务：总开关开启时拉起服务，上传入口跟随“允许对方上传”。
+ * 冷启动恢复网页服务：总开关开启时启动服务，上传入口跟随“允许对方上传”。
  * 网页服务独立于 LocalSend 服务器，必须由自身开关在启动流程中恢复。
  */
 export async function restoreWebService(): Promise<void> {
@@ -1260,7 +1262,7 @@ function webDraftSessionId(token: string): string {
   return session !== undefined ? session.id : token;
 }
 
-/** 文件落盘完成后更新草稿中的最终路径与完成状态。 */
+/** 文件写入完成后更新草稿中的最终路径与完成状态。 */
 function updateWebUploadDraftDone(token: string, fileId: string, path: string): void {
   let draft: SessionDraft | undefined = loadSessionDraft(webDraftSessionId(token));
   if (draft === undefined) {
@@ -1317,13 +1319,13 @@ export function handlePrepareUploadTyped(event: NativeWebUploadPrepareEvent): vo
     }
   }
   if (webUploadAutoAccept) {
-    // 本次挂载已开启上传免确认：先登记为进行中，再按正常接受流程预置落盘目标。
-    // 目标目录准备失败时 acceptWebUpload 内部会转为拒绝，不会静默落盘。
+    // 本次挂载已开启上传免确认：先登记为进行中，再按正常接受流程预置写入目标。
+    // 目标目录准备失败时 acceptWebUpload 内部会转为拒绝，不会静默持久化。
     let isNewSession: boolean = findWebUploadSession(token) === undefined;
     logger.info('网页上传按本次挂载授权自动接受');
     beginWebUploadBurst(token, false, descriptors, ip, previewText);
     writeWebUploadDraftForToken(token);
-    // 与 LocalSend 自动接收口径一致：免确认收到文本消息时立即复制到剪贴板。
+    // 与 LocalSend 自动接收规则一致：免确认收到文本消息时立即复制到剪贴板。
     // 只在首次登记时复制，浏览器重试 prepare 不会重复覆盖剪贴板。
     if (isNewSession && previewText.length > 0) {
       if (copyText(previewText)) {
@@ -1352,7 +1354,7 @@ export function handleWebUploadProgressTyped(event: NativeWebUploadProgressEvent
   // 进度通知由注册表按进度节流合并；首个进度清阶段文案时 setStageProgress 已即时通知
 }
 
-// Web 上传文件落盘完成：服务端已给出最终路径，回填并记完成
+// Web 上传文件写入完成：服务端已给出最终路径，回填并记完成
 export function handleWebUploadDoneTyped(event: NativeWebUploadDoneEvent): void {
   let token: string = event.token;
   let fileId: string = event.fileId;
@@ -1365,7 +1367,7 @@ export function handleWebUploadDoneTyped(event: NativeWebUploadDoneEvent): void 
   notifyChange();
 }
 
-/** 按 token 终结指定的网页上传会话（终态收口；不存在或已终态时静默返回）。 */
+/** 按 token 终结指定的网页上传会话（终态收尾；不存在或已终态时静默返回）。 */
 function finishWebUploadSession(token: string, stage: SessionStage, reason?: string,
   code?: string): void {
   let targets: Array<TransferSession> = querySessions();
@@ -1380,12 +1382,12 @@ function finishWebUploadSession(token: string, stage: SessionStage, reason?: str
   cleanupWebUploadBurst(token);
 }
 
-/** 服务端终结通知：待确认阶段直接取消；进行中交由适配器静默判定收口。 */
+/** 服务端终结通知：待确认阶段直接取消；进行中交由适配器静默判定收尾。 */
 export function handleWebUploadFinished(token: string): void {
   if (token.length === 0) {
     return;
   }
-  // 声明清单已全部落盘（完成回执先于状态刷新到达）：直接按成功收尾
+  // 声明清单已全部写入完成（完成回执先于状态刷新到达）：直接按成功收尾
   if (finishWebUploadIfAllDone(token)) {
     logger.debug('网页上传服务端终结 token=' + redactSessionToken(token) + ' 结果=全部文件已落盘');
     return;
@@ -1417,12 +1419,12 @@ export function handleWebUploadFinished(token: string): void {
 
 // ── Web 上传确认操作（入参为浏览器 token） ──
 
-/** 接受上传：先下发落盘目标（Download 去重 / 文本消息走接收文本目录），再放行。 */
+/** 接受上传：先下发写入目标（Download 去重 / 文本消息走接收文本目录），再放行。 */
 export function acceptWebUpload(token: string): void {
   if (token.length === 0) {
     return;
   }
-  // 落盘目标计算需异步（接收目录授权）：浏览器在等待决策，
+  // 写入目标计算需异步（接收目录授权）：浏览器在等待决策，
   // 此处 fire-and-forget，完成后放行或拒绝。
   prepareUploadTargets(token).then((ready: boolean): void => {
     if (!ready) {
@@ -1501,7 +1503,7 @@ setWebUploadInvokers(
   }
 );
 
-// ── 上传落盘目标与历史归档 ──
+// ── 上传写入目标与历史归档 ──
 
 /**
  * 创建网页上传的临时占位文件：临时文件存在即代表对应最终文件名已被占用，
@@ -1554,7 +1556,7 @@ function releaseWebUploadTempPaths(paths: Array<string>): void {
 }
 
 /**
- * 为待确认上传会话计算落盘目标并下发原生层。
+ * 为待确认上传会话计算写入目标并下发原生层。
  * 普通文件进接收目录（默认 Download/<包名>/；重名自动加后缀）；单文本消息（message.txt）
  * 进接收文本目录。目录不可用时返回 false，调用方据此拒绝。
  */
@@ -1598,7 +1600,7 @@ async function prepareUploadTargets(token: string): Promise<boolean> {
   }
   let targets: Array<UploadTargetJson> = [];
   let tempPaths: Array<string> = [];
-  // 同一批内同名文件（来自不同目录）也要各自落盘，不能共用同一目标路径
+  // 同一批内同名文件（来自不同目录）也要各自持久化，不能共用同一目标路径
   let reserved: Record<string, boolean> = {};
   for (let i = 0; i < session.files.length; i++) {
     let f = session.files[i];
@@ -1693,7 +1695,7 @@ function ensureUploadArchiveSubscribed(): void {
   });
 }
 
-/** 终态上传会话归档：落盘位置已在接受时确定，此处只写接收历史。 */
+/** 终态上传会话归档：写入位置已在接受时确定，此处只写接收历史。 */
 function archiveFinishedUploads(): void {
   let all: Array<TransferSession> = querySessions();
   for (let i = 0; i < all.length; i++) {

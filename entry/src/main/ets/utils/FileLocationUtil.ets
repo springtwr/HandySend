@@ -1,20 +1,15 @@
 /**
  * FileLocationUtil.ets — 文件定位归一与打开能力（跨页公用）
  *
- * 统一处理条目持有的两种定位形式（沙箱绝对路径 / 文件选择器返回的 file:// URI），并按来源类别区分能力：
- * - 定位归一：得到本机绝对路径与对外统一资源标识（URI），并标注是否为图库来源，解析失败视为不可定位；
- * - 「打开所在位置」：仅对非图库来源提供，经系统文件管理器打开文件所在目录；图库来源由界面层置灰
- *   （见 isGalleryLocation），本层不提供该动作；
- * - 「用其他应用打开」：以隐式 Want 调起系统应用选择框，文件以只读方式对外授权，图库来源在资源可用时同样可用。
- *
+ * 统一处理沙箱绝对路径与文件选择器返回的 file:// URI，按来源区分能力：
+ * - 定位归一：得到本机绝对路径与统一 URI，并标注是否图库来源；解析失败视为不可定位；
+ * - 「打开所在位置」仅对非图库来源提供，图库来源由表现层置灰（见 isGalleryLocation）；
+ * - 「用其他应用打开」以隐式 Want 调起系统应用选择框，文件只读授权，图库来源同样可用。
+ * 已知限制：文件选择器 file:// 的临时授权通常无法转授第三方应用，此时返回显式失败结果
+ * （不静默吞错，不触发未捕获异常）；图库媒体库虚拟路径（file://media/Photo/...）没有可导航目录，
+ * 且系统图库未提供「打开指定媒体资源」的公开入口，官方也禁止截断/换算后用于普通文件操作，
+ * 故存在性判定以资源标识本身为准，「打开所在位置」也无合理语义。
  * 所有执行入口只返回结果态，不自行弹提示，由调用方决定文案。
- * 已知限制：文件选择器返回的 file:// 定位，其临时授权通常无法转授给第三方应用，
- * 此时「用其他应用打开」以失败结果收口（不静默、不崩溃）。
- *
- * 图库来源的定位为媒体库虚拟标识（file://media/Photo/...），没有文件管理器可导航的真实目录，
- * 且官方明确禁止截断 / 换算该标识后用于普通文件操作，故其存在性判定以资源标识本身为准。
- * 系统图库也未提供「打开指定媒体资源」的公开入口，故「打开所在位置」对图库来源无合理语义、由界面层置灰；
- * 「用其他应用打开」保留为图库来源的打开出口。
  */
 
 import { common, OpenLinkOptions, Want, wantConstant } from '@kit.AbilityKit';
@@ -35,8 +30,7 @@ const LINK_OPEN_DIRECTORY: string = 'filemanager://openDirectory';
 
 /**
  * 图库资源标识前缀（媒体库图片 / 视频）：形式为
- * file://media/Photo/<ID>/<真实文件名(无后缀)>/<displayName>。
- * 该标识为媒体库虚拟路径，无文件管理器可导航目录，按官方要求不得截断 / 换算后用于普通文件操作。
+ * file://media/Photo/<ID>/<真实文件名(无后缀)>/<displayName>；虚拟路径约束见文件头。
  */
 const MEDIA_PHOTO_PREFIX: string = 'file://media/Photo/';
 
@@ -81,7 +75,7 @@ export enum FileOpenResult {
   /**
    * 访问授权已失效：文件仍在原处，但应用已没有读取权限。
    * 典型来源：文件选择器标识的临时授权超过有效期（与进程是否重启无关）
-   * 且该 URI 未做过持久化授权；图库标识无法区分「不存在」与「无授权」，按缺失收口。
+   * 且该 URI 未做过持久化授权；图库标识无法区分「不存在」与「无授权」，按缺失处理。
    */
   accessDenied = 'accessDenied',
   /** 定位不可用（空定位或解析失败，含授权无法转授） */
@@ -170,7 +164,7 @@ export function normalizeFileLocation(location: string): FileLocation {
 
 /**
  * 是否为图库来源（媒体库图片 / 视频资源标识）：识别规则与 normalizeFileLocation 一致。
- * 供界面层判定「打开所在位置」是否置灰——图库来源无文件管理器可导航目录，该动作无合理语义。
+ * 供表现层判定「打开所在位置」是否置灰——图库来源无文件管理器可导航目录，该动作无合理语义。
  */
 export function isGalleryLocation(path: string): boolean {
   return path.startsWith(MEDIA_PHOTO_PREFIX);
@@ -194,7 +188,7 @@ function probeByUri(uri: string, gallery: boolean = false): FileProbe {
     logger.warn('文件定位探测失败 uri=' + uri + ' 原因=' + String(e));
     if (gallery) {
       // 媒体库对「资源不存在」与「无访问授权」返回同类错误，无法区分；
-      // 图库标识只需回答「能否打开」，失败即按缺失收口（与原行为一致）
+      // 图库标识只需回答「能否打开」，失败即按缺失处理
       return FileProbe.missing;
     }
     return probeErrorOf(e);

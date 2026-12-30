@@ -213,8 +213,6 @@ pub fn status_reason(payload: &str) -> String {
         .to_string()
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;

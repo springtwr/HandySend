@@ -79,7 +79,7 @@ export struct PermissionGuideSheet {
   }
 
   build() {
-    // 外层 Scroll 兜底极端窗口高度或大字号下内容超出半屏高度，保证说明与按钮始终可达
+    // 外层 Scroll 保障极端窗口高度或大字号下内容超出半屏高度时仍可滚动到达，保证说明与按钮始终可达
     Scroll() {
       Column({ space: DesignTokens.space.md }) {
         Text($r('app.string.permission_guide_description'))

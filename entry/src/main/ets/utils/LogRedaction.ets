@@ -6,7 +6,7 @@ export function redactSessionToken(token: string): string {
   return token.substring(0, 4) + '***' + token.substring(token.length - 4);
 }
 
-/** 日志中打码口令类敏感文本：保留首尾各 2 位，长度不足 5 时全部打码。 */
+/** 日志中脱敏口令类敏感文本：保留首尾各 2 位，长度不足 5 时全部脱敏。 */
 export function maskSecret(text: string): string {
   if (text.length === 0) {
     return '';

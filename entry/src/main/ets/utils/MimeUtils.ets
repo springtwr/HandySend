@@ -101,7 +101,7 @@ function mimeCategory(mime: string): string {
 }
 
 /**
- * MTA sendRequest 顶层 MIME 的「三档口径」（与参考实现一致）：
+ * MTA sendRequest 顶层 MIME 的「三档分类规则」（与参考实现一致）：
  * 单文件取该文件真实 MIME；多文件且同大类取「大类 + 斜杠 + 星号」的大类通配；
  * 跨大类取全通配（星号 + 斜杠 + 星号）。对端以该字段判定预览能力，
  * 全通配与非媒体值都不会触发缩略图索取。
@@ -148,7 +148,7 @@ const THUMBNAIL_DECODABLE_EXTENSIONS: Array<string> = [
 
 /**
  * 是否为可尝试缩略图解码的图片：MIME 命中 Image Kit 支持的格式，或扩展名可解码。
- * 扩展名兜底用于对端 MIME 缺失 / 不准（如通用二进制类型）但文件确为图片的场景。
+ * 扩展名回退用于对端 MIME 缺失 / 不准（如通用二进制类型）但文件确为图片的场景。
  */
 export function isThumbnailDecodableImage(mime: string, fileName: string): boolean {
   // 类型串可能带参数（如 `image/jpeg; charset=utf-8`）：按分号前的主类型判断
@@ -168,7 +168,7 @@ export function isThumbnailDecodableImage(mime: string, fileName: string): boole
   return THUMBNAIL_DECODABLE_EXTENSIONS.indexOf(ext) >= 0;
 }
 
-// ── 文本类文件判定（唯一来源） ──
+// ── 文本类文件判定：单一事实源（SSOT，Single Source of Truth） ──
 
 // 可按文本预览的扩展名（与 getMimeForExt 中的 text/* 映射保持一致）
 const TEXT_EXTENSIONS: Array<string> = ['txt', 'text', 'log', 'md', 'markdown', 'json', 'xml',

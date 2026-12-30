@@ -432,7 +432,6 @@ export struct ReceiveSettingsSection {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)

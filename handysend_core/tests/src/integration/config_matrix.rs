@@ -139,8 +139,8 @@ async fn upload_content(
         .await
 }
 
-/// 统一 prepare 模式：prepare-upload 在后台 task 执行（服务器等 decision），
-/// 主流程从事件流收 PrepareUpload 后 accept_transfer，最后取回 task 结果。
+/// 统一 prepare 模式：prepare-upload 在后台任务（task）执行（服务器等 decision），
+/// 主流程从事件流收 PrepareUpload 后 accept_transfer，最后取回后台任务结果。
 /// 返回 (client, session_id, token)。
 async fn prepare_in_background_and_accept(
     state: &Arc<Mutex<BridgeState>>,
@@ -157,7 +157,7 @@ async fn prepare_in_background_and_accept(
         .expect("客户端创建失败");
     let prepare_client = LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10)))
         .expect("prepare 客户端创建失败");
-    // 克隆进后台 task（spawn 要求 'static）
+    // 克隆进后台任务（spawn 要求 'static）
     let files_owned: Vec<FileDto> = files.to_vec();
     let pin_owned: Option<String> = pin.map(|s| s.to_string());
     let is_https = protocol == ProtocolType::Https;
@@ -181,7 +181,7 @@ async fn prepare_in_background_and_accept(
             .await
     });
 
-    // 服务器收到 PrepareUpload 事件后等待 decision——先 accept 再取 task 结果
+    // 服务器收到 PrepareUpload 事件后等待 decision——先 accept 再取后台任务结果
     let prepare_event =
         wait_for_event(event_rx, |e| matches!(e, BridgeEvent::PrepareUpload { .. })).await;
     let session_id = match &prepare_event {
@@ -209,8 +209,6 @@ async fn prepare_in_background_and_accept(
     let token = result.response.as_ref().unwrap().files[file_id].clone();
     (client, session_id, token)
 }
-
-// ── HTTPS 开关：开启后使用 TLS + 指纹校验的完整传输 ───────────────
 
 #[tokio::test]
 async fn test_https_transfer_succeeds() {
@@ -285,8 +283,6 @@ async fn test_https_transfer_succeeds() {
     let _ = std::fs::remove_dir_all(&save_dir);
 }
 
-// ── PIN 开关：开启后无/错/对 pin 的成败矩阵 ─────────────────────
-
 #[tokio::test]
 async fn test_pin_matrix() {
     // 服务器开启 PIN "1234"
@@ -354,8 +350,6 @@ async fn test_pin_matrix() {
     server::stop_server(&state);
 }
 
-// ── 校验和开关：verifyChecksums 开/关 + sha256 匹配/不匹配的成败 ──
-
 /// 执行一次"prepare→accept→上传"完整流程，返回上传结果。
 async fn run_transfer(
     state: &Arc<Mutex<BridgeState>>,
@@ -400,7 +394,6 @@ async fn test_verify_checksums_matrix() {
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
 
-    // 1) verifyChecksums=true + sha256 与内容一致 → 成功
     let (state1, mut rx1) = new_state_with_event_tx();
     init_identity(&state1, "cs-on");
     let save_dir1 = format!("{}/handysend-cs-on/", std::env::temp_dir().display());
@@ -429,7 +422,6 @@ async fn test_verify_checksums_matrix() {
     server::stop_server(&state1);
     let _ = std::fs::remove_dir_all(&save_dir1);
 
-    // 2) verifyChecksums=true + sha256 与内容不一致 → 失败（422 Checksum mismatch）
     let (state2, mut rx2) = new_state_with_event_tx();
     init_identity(&state2, "cs-bad");
     let save_dir2 = format!("{}/handysend-cs-bad/", std::env::temp_dir().display());
@@ -458,7 +450,6 @@ async fn test_verify_checksums_matrix() {
     server::stop_server(&state2);
     let _ = std::fs::remove_dir_all(&save_dir2);
 
-    // 3) verifyChecksums=false + 无 sha256 → 成功
     let (state3, mut rx3) = new_state_with_event_tx();
     init_identity(&state3, "cs-off");
     let save_dir3 = format!("{}/handysend-cs-off/", std::env::temp_dir().display());
@@ -487,7 +478,6 @@ async fn test_verify_checksums_matrix() {
     server::stop_server(&state3);
     let _ = std::fs::remove_dir_all(&save_dir3);
 
-    // 4) verifyChecksums=true + 空文件 + 空内容 SHA-256 → 成功
     let (state4, mut rx4) = new_state_with_event_tx();
     init_identity(&state4, "cs-empty");
     let save_dir4 = format!("{}/handysend-cs-empty/", std::env::temp_dir().display());
@@ -522,8 +512,6 @@ async fn test_verify_checksums_matrix() {
     server::stop_server(&state4);
     let _ = std::fs::remove_dir_all(&save_dir4);
 }
-
-// ── 提交（rename）失败：发送方不得收到成功，接收方不得上报 100% ──
 
 #[tokio::test]
 async fn test_rename_failure_reports_error_and_no_completion() {
@@ -619,8 +607,6 @@ async fn test_rename_failure_reports_error_and_no_completion() {
     let _ = std::fs::remove_dir_all(&save_dir);
 }
 
-// ── 文件元数据时间戳：经 prepare-upload 传递到接收落盘文件 ─────────
-
 #[tokio::test]
 async fn test_receive_preserves_metadata_timestamps() {
     use localsend::model::transfer::FileMetadata;
@@ -692,14 +678,12 @@ async fn test_receive_preserves_metadata_timestamps() {
     let _ = std::fs::remove_dir_all(&save_dir);
 }
 
-// ── 多个接收者模式：并发向多台接收服务器发送，各自验证落盘 ──────
-
 #[tokio::test]
 async fn test_multi_receiver_parallel_send() {
     let receivers: usize = 3;
     let mut receiver_setups = Vec::new();
 
-    // 创建 3 台独立接收服务器（各自 save_dir），收集后逐个 move 进并发 task
+    // 创建 3 台独立接收服务器（各自 save_dir），收集后逐个 move 进并发后台任务
     for i in 0..receivers {
         let (state, rx) = new_state_with_event_tx();
         init_identity(&state, &format!("recv-{i}"));
@@ -719,7 +703,7 @@ async fn test_multi_receiver_parallel_send() {
         receiver_setups.push((state, rx, port, save_dir));
     }
 
-    // 并发：每台接收方一个 task（prepare 后台 → 等事件 → 接受 → 上传 → 验证落盘）
+    // 并发：每台接收方一个后台任务（prepare 后台 → 等事件 → 接受 → 上传 → 验证写入结果）
     let mut handles = Vec::new();
     for (i, (state, mut rx, port, save_dir)) in receiver_setups.into_iter().enumerate() {
         handles.push(tokio::spawn(async move {
@@ -729,7 +713,7 @@ async fn test_multi_receiver_parallel_send() {
             let file_name = format!("multi_{i}.txt");
             let files = vec![file_dto(&file_id, &file_name, content.len() as u64, None)];
 
-            // prepare 在子 task 后台执行（服务器等 decision）
+            // prepare 在子后台任务执行（服务器等 decision）
             let prepare_client =
                 LsHttpClientV2::try_new(&key, &cert, None, Some(Duration::from_secs(10))).unwrap();
             let files_for_prepare = files.clone();
@@ -747,7 +731,7 @@ async fn test_multi_receiver_parallel_send() {
                     .await
             });
 
-            // 主 task 收 PrepareUpload 事件 → accept
+            // 主后台任务收 PrepareUpload 事件 → accept
             let prepare_event =
                 wait_for_event(&mut rx, |e| matches!(e, BridgeEvent::PrepareUpload { .. })).await;
             let session_id = match &prepare_event {
@@ -789,7 +773,7 @@ async fn test_multi_receiver_parallel_send() {
                 }
             ));
 
-            // 验证该接收方落盘内容
+            // 验证该接收方最终文件内容
             let saved_path = format!("{save_dir}{file_name}");
             assert!(
                 std::path::Path::new(&saved_path).exists(),
@@ -805,7 +789,6 @@ async fn test_multi_receiver_parallel_send() {
         h.await.expect("接收方任务异常");
     }
 }
-// ── 桥接层 send_files 的参数传递：多接收者模式走完整桥接层 ────────
 
 #[tokio::test]
 async fn test_bridge_send_files_to_multi_receivers() {
@@ -987,7 +970,7 @@ async fn test_bridge_send_files_to_multi_receivers() {
     let val_b: serde_json::Value = serde_json::from_str(&res_b).unwrap();
     assert_eq!(val_b["success"], true, "发送给 B 应成功: {res_b}");
 
-    // 两端都落盘且内容一致
+    // 两端最终文件均写入且内容一致
     for (dir, name) in [(&dir_a, "bridge_multi.txt"), (&dir_b, "bridge_multi.txt")] {
         let p = format!("{dir}{name}");
         assert!(std::path::Path::new(&p).exists(), "文件应保存: {p}");
@@ -1000,8 +983,6 @@ async fn test_bridge_send_files_to_multi_receivers() {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
-
-// ── 文本消息仅预览送达：接收方不接收文件时返回 204，发送方不得进入上传循环 ──
 
 #[tokio::test]
 async fn test_bridge_send_text_message_no_content_reports_204() {
@@ -1063,8 +1044,6 @@ async fn test_bridge_send_text_message_no_content_reports_204() {
     server::stop_server(&recv);
     let _ = std::fs::remove_file(&send_file);
 }
-
-// ── 接收方保存失败（如目录不存在/无权限）属于对端错误，不得标记为可回退 ──
 
 #[tokio::test]
 async fn test_bridge_send_receiver_save_failure_not_retryable() {
@@ -1144,8 +1123,6 @@ async fn test_bridge_send_receiver_save_failure_not_retryable() {
     server::stop_server(&recv);
     let _ = std::fs::remove_file(&send_file);
 }
-
-// ── 本地源文件打不开：路径模式失败标记为可回退（ArkTS 改用句柄重试）──
 
 #[tokio::test]
 async fn test_bridge_send_missing_source_marks_retryable() {
@@ -1229,8 +1206,6 @@ async fn test_bridge_send_missing_source_marks_retryable() {
     server::stop_server(&recv);
     let _ = std::fs::remove_dir_all(&save_dir);
 }
-
-// ── 多文件传输：一次发送多个文件，全部落盘且内容一致 ──────────────
 
 #[tokio::test]
 async fn test_multi_file_transfer_succeeds() {
@@ -1337,7 +1312,7 @@ async fn test_multi_file_transfer_succeeds() {
         }
     ));
 
-    // 3 个文件全部落盘且内容一致
+    // 3 个文件全部写入最终路径且内容一致
     for (id, name, content) in &specs {
         let p = format!("{save_dir}{name}");
         assert!(std::path::Path::new(&p).exists(), "文件 {id} 应保存: {p}");
@@ -1348,13 +1323,12 @@ async fn test_multi_file_transfer_succeeds() {
     let _ = std::fs::remove_dir_all(&save_dir);
 }
 
-// ── 协议安全边界：服务器只接受匹配协议的请求 ────────────────────────
 //
 // 注意：协议协商策略（发送方 HTTPS 拒绝降级 / 发送方 HTTP 升级 HTTPS）
 // 是 ArkTS 层 `resolveSendProtocol` 的决策逻辑，由 SendLogic 测试
 // 覆盖 4 种组合。本测试验证协商结果对应的真实传输边界：
 // - 即使发送方错误地用明文 HTTP 请求 HTTPS 服务器，也会被 TLS 边界拒绝
-//   （加密兜底：任何情况下明文都不会意外到达加密接收方）
+//   （加密保障：任何情况下明文都不会意外到达加密接收方）
 // - HTTPS 请求发到 HTTP 端口同样无法建立
 // - 正确路径：发送方按协商结果用 HTTPS（携带证书）连接 HTTPS 接收方成功，
 //   由 test_https_transfer_succeeds 覆盖
@@ -1417,8 +1391,6 @@ async fn test_protocol_security_boundaries() {
     assert!(result2.is_err(), "HTTPS 客户端请求 HTTP 端口应失败");
     server::stop_server(&state2);
 }
-
-// ── 传输进度：事件流中进度值序列递增且最终 100% ───────────────────
 
 #[tokio::test]
 async fn test_upload_progress_sequence() {
@@ -1550,8 +1522,6 @@ async fn test_upload_progress_sequence() {
     server::stop_server(&state);
     let _ = std::fs::remove_dir_all(&save_dir);
 }
-
-// ── 接收方取消经会话标识别名精确中止本机发送 ──────────────────────
 
 #[tokio::test]
 async fn test_bridge_send_cancel_by_receiver_session_alias() {

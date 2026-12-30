@@ -1,4 +1,4 @@
-// CacheCleanupServiceTest：缓存清理的目录遍历、字节统计、缺失目录兜底与传输占用判定
+// CacheCleanupServiceTest：缓存清理的目录遍历、字节统计、缺失目录回退与传输占用判定
 import { describe, it, expect } from '@ohos/hypium'
 import { fileIo as fs } from '@kit.CoreFileKit'
 import { getTestCacheDir } from '../helper/TestHelper'

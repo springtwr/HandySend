@@ -260,7 +260,7 @@ export struct EmptyState {
    * 链接区标签与地址字号：手机档较常规辅助字号小 1fp，避免长地址末尾折行。
    * 响应链：模板读取 DesignTokens.regularFont.bodyS 建立 token 依赖；跨档时 TypographyStore 先更新
    * appliedTier 再 apply 字号 token，三档 bodyS 取值互异会触发重建，重建时重新读取当前档位。
-   * 若后续相邻档 bodyS 同值或调整刷新机制，需改为响应式档位来源，避免本方法不重算。
+   * 不变式：依赖 `bodyS` token 触发档位切换重建，字号取自响应式档位。
    */
   private linkTextFontSize(): number {
     return emptyStateLinkFontSize(DesignTokens.regularFont.bodyS, currentTypographyTier());
@@ -455,7 +455,7 @@ export struct EmptyState {
       // 使卡片型空态面板同高，不因文案行数（窄屏折行）或有无副提示而变化
       .constraintSize({ minHeight: this.useCard ? DesignTokens.size.emptyStateMinHeight : 0 })
       .justifyContent(FlexAlign.Center)
-      // 卡片内边距：左右与同页条目文字对齐（16vp），上下取 32vp；卡片高度另由上方最小高度兜底
+      // 卡片内边距：左右与同页条目文字对齐（16vp），上下取 32vp；卡片高度另由上方最小高度保障
       .padding({
         left: this.useCard ? DesignTokens.space.md : 0,
         right: this.useCard ? DesignTokens.space.md : 0,

@@ -146,7 +146,7 @@ export default function NetworkInterfaceSelectionTest() {
         makeInterface('tun0', '10.8.0.2', 32, NetworkType.vpn, true)
       ]
       let selected = selectDefaultRouteInterface(interfaces)
-      // WireGuard/Tailscale 常用 /32 地址，网段匹配覆盖不到，靠默认网络兜底
+      // WireGuard/Tailscale 常用 /32 地址，网段匹配覆盖不到，靠默认网络回退
       expect(selected !== undefined && selected.name === 'tun0').assertTrue()
     })
 

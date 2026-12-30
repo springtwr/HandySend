@@ -2,10 +2,10 @@
  * MtaReceiveAdapter.ets — MTA 接收适配器
  *
  * 消费 MtaRepository 的接收状态快照，把接收阶段映射为统一会话状态：
- * REQUEST_RECEIVED → 待确认；建链/下载/落盘 → 进行中；COMPLETED/FAILED → 终态。
+ * REQUEST_RECEIVED → 待确认；建链/下载/写入磁盘 → 进行中；COMPLETED/FAILED → 终态。
  * 确认/拒绝/取消/接受文本与相册媒体经 MtaRepository 注入的入口下发；
  * 文本消息会话经展示描述符携带文本内容，正向动作为「接受文本」（不进入下载），
- * 接受后的终态由落盘完成通知在回填真实路径后给出，剪贴板写入由 UI 侧在用户选择「复制」时独立完成。
+ * 接受后的终态由写入完成通知在回填真实路径后给出，剪贴板写入由 UI 侧在用户选择「复制」时独立完成。
  */
 
 import {
@@ -66,10 +66,10 @@ let activeAccepted: boolean = false;
 // 待确认超时定时器（-1 表示未运行；同一时刻至多一个接收会话）
 let pendingTimeoutId: number = -1;
 
-// 文本接受后的落盘兜底超时（毫秒）：落盘通知始终不达时按失败收尾，避免会话永久停在进行中
+// 文本接受后的写入完成超时（毫秒）：写入完成通知始终不达时按失败收尾，避免会话永久停在进行中
 const MTA_TEXT_SAVE_TIMEOUT_MS: number = 15000;
 
-// 文本落盘兜底定时器（-1 表示未运行）
+// 文本写入超时补偿定时器（-1 表示未运行）
 let textSaveTimeoutId: number = -1;
 
 function cancelPendingTimeout(): void {
@@ -97,7 +97,7 @@ function releaseActiveIf(sessionId: string): void {
   activeAccepted = false;
 }
 
-/** 启动文本落盘兜底超时：仅当触发的仍是本次文本会话时按失败收尾。 */
+/** 启动文本写入完成超时：仅当触发的仍是本次文本会话时按失败收尾。 */
 function scheduleTextSaveTimeout(sessionId: string): void {
   cancelTextSaveTimeout();
   textSaveTimeoutId = setTimeout(() => {
@@ -149,7 +149,7 @@ export function setMtaReceiveInvokers(
 }
 
 /**
- * 「文本已落盘（带路径）」通知：把真实保存路径回填到当前活跃统一会话的文本文件条目；
+ * 「文本已写入磁盘（带路径）」通知：把真实保存路径回填到当前活跃统一会话的文本文件条目；
  * 用户已接受（会话进行中）时同时以此作为文本接收的终态信号，按成功收尾。
  * 先回填后收尾，保证归档的历史条目携带真实路径，详情页在实时态与历史态均可按路径读取文本内容预览。
  * 回填只允许「空 → 非空」且仅非终态写入，故会话不存在、已终态或参数为空时均为空操作，不产生异常。
@@ -214,7 +214,7 @@ function buildPeer(state: ReceiverState): SessionPeer {
   let name: string = request !== undefined ? request.senderName : '';
   let peer: SessionPeer = {
     displayName: name,
-    // 品牌名作为徽标与发送侧同口径展示；仅品牌已知时添加，避免空徽标或未知占位
+    // 品牌名作为徽标与发送侧同规则展示；仅品牌已知时添加，避免空徽标或未知占位
     badges: state.peerBrandName.length > 0 && state.peerBrandId >= 0 ?
       [mtaBrandBadgeText(state.peerBrandName)] : [],
     // 接收载荷不携带品牌：使用仓储补齐的品牌标识（-1 表示未知），
@@ -222,7 +222,7 @@ function buildPeer(state: ReceiverState): SessionPeer {
     mtaBrandId: state.peerBrandId
   };
   // 对端身份复用 fingerprint 字段：优先接收请求携带的发送端 ID（跨会话稳定，且与发送侧
-  // 「同设备」判定同一口径），为空时回退已连接 GATT 的对端标识（会轮换的 BLE 地址）；
+  // 「同设备」判定同一规则），为空时回退已连接 GATT 的对端标识（会轮换的 BLE 地址）；
   // 两者皆空则不设置（按不可用降级）
   let peerId: string = request !== undefined && request.senderId.length > 0 ? request.senderId :
     state.connectedPeerId;
@@ -236,7 +236,7 @@ function buildPeer(state: ReceiverState): SessionPeer {
   return peer;
 }
 
-/** 阶段文案（离散阶段口径）。 */
+/** 阶段文案（离散阶段规则）。 */
 function stageTextOf(stage: ReceiverStage): ResourceStr {
   if (stage === ReceiverStage.P2P_INFO_RECEIVED || stage === ReceiverStage.P2P_CONNECTING) {
     return $r('app.string.session_stage_connecting');
@@ -253,7 +253,7 @@ function stageTextOf(stage: ReceiverStage): ResourceStr {
   return '';
 }
 
-/** 以已落盘清单整体替换统一会话文件（成功或部分完成路径共用）。 */
+/** 以已写入磁盘清单整体替换统一会话文件（成功或部分完成路径共用）。 */
 function applyReceivedFiles(sessionId: string, state: ReceiverState): void {
   if (state.receivedFiles.length === 0) {
     return;
@@ -262,7 +262,7 @@ function applyReceivedFiles(sessionId: string, state: ReceiverState): void {
   for (let i = 0; i < state.receivedFiles.length; i++) {
     let received = state.receivedFiles[i];
     let savedPath: string = i < state.savedFiles.length ? state.savedFiles[i] : '';
-    // 真实类型缺失（未解析）时按文件名扩展名兜底，与接收历史口径一致
+    // 真实类型缺失（未解析）时按文件名扩展名回退，与接收历史规则一致
     let fileType: string = received.fileType.length > 0 ? received.fileType :
       getMimeForFileName(received.name);
     descriptors.push({
@@ -318,7 +318,7 @@ export function handleMtaReceiveState(state: ReceiverState): void {
       fileType: textContent.length > 0 ? 'text/plain' : getMimeForFileName(fileName),
       totalBytes: totalBytes
     });
-    // 新会话开始：上一会话遗留的文本落盘兜底与待确认定时器不再适用
+    // 新会话开始：上一会话遗留的文本写入超时补偿与待确认定时器不再适用
     cancelPendingTimeout();
     cancelTextSaveTimeout();
     let session = createSession({
@@ -339,14 +339,14 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     activeAccepted = state.autoAccepted;
     if (textContent.length > 0) {
       textContentByUnifiedId.set(session.id, textContent);
-      // 与 LocalSend 自动接收口径一致：免确认收到纯文本时立即复制到剪贴板并提示，
+      // 与 LocalSend 自动接收规则一致：免确认收到纯文本时立即复制到剪贴板并提示，
       // 避免自动接收的消息只落在任务历史中、用户没有感知
       if (state.autoAccepted) {
         if (copyText(textContent)) {
           DialogService.showCenterToast($r('app.string.received_text_copied_toast'));
         }
-        // 自动接收文本没有用户确认动作，由适配器直接等待落盘通知；
-        // 与手动接受共用落盘兜底，避免通知不达时会话永久停在进行中
+        // 自动接收文本没有用户确认动作，由适配器直接等待写入完成通知；
+        // 与手动接受共用写入超时补偿，避免通知不达时会话永久停在进行中
         scheduleTextSaveTimeout(session.id);
       }
     }
@@ -362,8 +362,8 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     return;
   }
 
-  // 服务已复位/停止：该请求已不可能被接受，待确认会话按已取消收口；
-  // 自动接收或已进入接收的会话若仍处于进行中，说明链路已中断，按失败收口
+  // 服务已复位/停止：该请求已不可能被接受，待确认会话按已取消收尾；
+  // 自动接收或已进入接收的会话若仍处于进行中，说明链路已中断，按失败收尾
   if (stage === ReceiverStage.SERVICE_RUNNING || stage === ReceiverStage.IDLE) {
     let session = getSession(activeUnifiedId);
     if (session !== undefined && (session.stage === SessionStage.awaitingConfirmation ||
@@ -388,7 +388,7 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     return;
   }
 
-  // 建链/下载/落盘：进行中 + 阶段文案 + 字节进度
+  // 建链/下载/写入磁盘：进行中 + 阶段文案 + 字节进度
   if (isMtaReceivingStage(stage)) {
     // 防御性推进：已进入接收阶段说明对端已开始传输，会话不应停留在待确认
     let current = getSession(activeUnifiedId);
@@ -402,9 +402,9 @@ export function handleMtaReceiveState(state: ReceiverState): void {
       updateFileProgress(activeUnifiedId, MTA_RECEIVE_TEXT_FILE_ID, state.progress.receivedBytes, total);
     }
   } else if (stage === ReceiverStage.COMPLETED) {
-    // 下载落盘完成：以真实逐文件清单整体替换创建期的单条「主文件名」占位条目。
+    // 下载写入完成：以真实逐文件清单整体替换创建期的单条「主文件名」占位条目。
     // 状态快照中的 receivedFiles（名称/大小/真实类型）与 savedFiles（逐文件路径）按下标一对一，
-    // 是本次落盘的完整事实源；路径随描述符一并写入，保证终结归档后历史态仍可按路径读取。
+    // 是本次写入的完整事实源；路径随描述符一并写入，保证终结归档后历史态仍可按路径读取。
     applyReceivedFiles(activeUnifiedId, state);
     finish(activeUnifiedId, SessionStage.succeeded);
     cancelTextSaveTimeout();
@@ -412,7 +412,7 @@ export function handleMtaReceiveState(state: ReceiverState): void {
     activeAccepted = false;
   } else if (stage === ReceiverStage.FAILED) {
     cancelTextSaveTimeout();
-    // 部分条目已提交后失败：保留已提交文件并按部分完成收口，避免出现“文件已落盘但无历史”。
+    // 部分条目已提交后失败：保留已提交文件并按部分完成收尾，避免出现“文件已写入磁盘但无历史”。
     // 统一写入 partial/failed 错误码供界面本地化映射；原始 lastError 保留用于归档与诊断。
     if (state.endedWithPartialFiles && state.receivedFiles.length > 0) {
       applyReceivedFiles(activeUnifiedId, state);
@@ -461,7 +461,7 @@ const adapter: SessionAdapter = {
     if (sessionId === activeUnifiedId) {
       activeAccepted = true;
     }
-    // 文本消息：接受即回接受 ack 与成功状态（不进入下载流程）；终态由落盘完成通知在
+    // 文本消息：接受即回接受 ack 与成功状态（不进入下载流程）；终态由写入完成通知在
     // 回填真实保存路径后给出，避免会话在路径归档前终结导致历史条目缺路径、详情页无法读取内容。
     // 剪贴板是否写入由 UI 侧在用户选择「复制」时独立完成，不混入协议接受语义
     if (textContentByUnifiedId.get(sessionId) !== undefined) {
@@ -511,7 +511,7 @@ const adapter: SessionAdapter = {
   dispose: (sessionId: string): void => {
     textContentByUnifiedId.delete(sessionId);
     // 仅当回收的正是当前活跃会话时才释放引用；旧会话到期回收不得误清
-    // 新会话刚设置的 activeUnifiedId，否则新会话的状态信号被丢弃而永久卡死
+    // 新会话刚设置的 activeUnifiedId，否则新会话的状态信号被丢弃而永久停滞
     if (activeUnifiedId === sessionId) {
       cancelPendingTimeout();
       cancelTextSaveTimeout();

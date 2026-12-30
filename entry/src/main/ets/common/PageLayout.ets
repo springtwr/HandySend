@@ -1,5 +1,5 @@
 /**
- * PageLayout.ets — 页面壳层布局辅助（子页面共用）
+ * PageLayout.ets — 页面外壳布局辅助（子页面共用）
  *
  * 子页面在宽屏侧边栏形态下不覆盖侧边栏：内容列左侧让出侧边栏宽度，标题栏起始端同样让出；
  * 右侧列内超过最大容器宽度时限宽居中。非侧边栏形态内容全宽，操作型页面不做整页居中限宽。
@@ -30,21 +30,21 @@ export function isWidescreenSideBarActive(widthBp: WidthBreakpoint, heightBp: He
   return supportsHdsPattern() && isWidescreenSideBarLayout(widthBp, heightBp, deviceType);
 }
 
-// 子页面内容列左侧让出的侧边栏宽度（vp）：非宽屏侧边栏形态为 0
+/** 子页面内容列左侧让出的侧边栏宽度（vp）：非宽屏侧边栏形态为 0。 */
 export function getSubPageSidebarInsetVp(widthBp: WidthBreakpoint, heightBp: HeightBreakpoint,
   deviceType: string): number {
   return isWidescreenSideBarActive(widthBp, heightBp, deviceType) ?
     DesignTokens.size.widescreenSideBarWidth : 0;
 }
 
-// 子页面内容最大宽度：宽屏侧边栏形态取右侧列内容上限，其余形态全宽
+/** 子页面内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽。 */
 export function getSubPageContentMaxWidth(widthBp: WidthBreakpoint, heightBp: HeightBreakpoint,
   deviceType: string): Length {
   return isWidescreenSideBarActive(widthBp, heightBp, deviceType) ?
     getPageContentMaxWidth(widthBp, heightBp, deviceType) : '100%';
 }
 
-// 子页面标题栏起止内边距（vp）：触摸贴可用区域边缘，指针跟随内容居中偏移
+/** 子页面标题栏起止内边距（vp）：触摸贴可用区域边缘，指针跟随内容居中偏移。 */
 export function getSubPageTitlePaddingVp(widthBp: WidthBreakpoint, heightBp: HeightBreakpoint,
   deviceType: string, windowWidthVp: number): PageTitlePadding {
   let sidebarVisible: boolean = isWidescreenSideBarActive(widthBp, heightBp, deviceType);

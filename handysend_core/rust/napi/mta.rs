@@ -31,7 +31,7 @@ pub async fn native_mta_start_server(config_json: String) -> Result<String> {
     Ok(format!("{{\"port\":{port}}}"))
 }
 
-/// 停止 MTA 发送端服务器（幂等；不删除暂存文件）。
+/// 停止 MTA 发送端服务器（幂等；不删除临时文件）。
 #[napi]
 pub fn native_mta_stop_server() -> Result<()> {
     mta::stop_server();
@@ -51,7 +51,7 @@ pub fn native_mta_reject_peer() -> Result<()> {
 
 /// 拉取 MTA 发送端提供的缩略图（接收确认阶段的图片预览）：`GET /thumbnail?taskId=<任务 ID>`，
 /// 与下载同一 TLS 通道（自签名证书跳过校验），按魔数识别格式后写入 `target_dir`（缓存目录），
-/// 成功返回落盘路径（含识别出的扩展名）；失败返回空串（属可选增强，不抛错、不阻断接收主流程）。
+/// 成功返回最终路径（含识别出的扩展名）；失败返回空串（属可选增强，不抛错、不阻断接收主流程）。
 #[napi]
 pub async fn native_mta_fetch_thumbnail(
     go_ip: String,
@@ -93,6 +93,8 @@ pub fn native_get_interface_mac(interface_name: String) -> String {
         Ok(v) => v,
         Err(_) => return String::new(),
     };
+    // SAFETY: name 是有效的 NUL 结尾字符串；getifaddrs 成功时返回有效链表，遍历结束后
+    // 在同一块内 freeifaddrs 释放，ifa 字段指针由 libc 保证有效。
     unsafe {
         let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
         if libc::getifaddrs(&mut ifap) != 0 {
@@ -127,13 +129,19 @@ pub fn native_get_interface_mac(interface_name: String) -> String {
 
 /// 接收端 Rust 主导下载：请求 `/download`、流式解压并写入 `target_dir`。
 ///
-/// 返回 JSON `{ok, error, entries}`：`ok=true` 时 `entries` 为全部落盘条目；
+/// 返回 JSON `{ok, error, entries}`：`ok=true` 时 `entries` 为全部已提交条目；
 /// 失败时 `error` 为可读原因，`entries` 保留已提交条目（供部分完成历史），
 /// 未提交的临时文件已清理。
 ///
-/// `cancelTokenId` 仅保留 NAPI 签名兼容：MTA 接收令牌独立创建并只登记在
-/// `mta_receive_transfers`，不读写 LocalSend 的 `active_transfers` 与哈希使用的 `cancel_tokens`（`stop_server` 会同时清理二者），
-/// 不受 LocalSend stop_server 影响；本次下载可经 `nativeCancelTransferLocal(taskId)` 取消。
+/// # 兼容性
+///
+/// `cancelTokenId` 仅保留 NAPI 签名兼容，不参与取消；本次下载可经
+/// `nativeCancelTransferLocal(taskId)` 取消。
+///
+/// # 取消
+///
+/// 取消语义见 `resolve_cancel_token`。
+///
 /// `maxEntryBytes` 为单条目解压上限（0 表示不限制）；`maxTotalBytes` 为解压总量上限。
 /// `connectTimeoutMs` / `stallTimeoutMs` / `headerTimeoutMs` 覆盖连接、下载停滞与
 /// 等待响应头超时，缺省用 Rust 侧默认值。
@@ -160,7 +168,7 @@ pub async fn native_mta_receive_download(
     let declared_total = normalized_u64(total_bytes);
     let max_bytes = normalized_u64(max_total_bytes);
     let max_entry = normalized_u64(max_entry_bytes);
-    // cancelTokenId 兼容保留；MTA 接收令牌登记在 mta_receive_transfers，不读写 LocalSend 的 active_transfers 与哈希使用的 cancel_tokens，避免 stop_server 误取消 MTA 接收
+    // 保留签名兼容。
     let _ = cancel_token_id;
     let cancel = resolve_cancel_token(state, &task_id);
     let options = ZipParseOptions::new(max_entries as u64, max_bytes, max_entry, {
@@ -226,7 +234,9 @@ fn duration_from_ms(value: Option<f64>, fallback: Duration) -> Duration {
 }
 
 /// 创建独立取消令牌并登记到 `mta_receive_transfers[taskId]` 供按 taskId 取消。
-/// 不读写 LocalSend 的 active_transfers 与哈希使用的 cancel_tokens，避免停止 LocalSend 服务器时误取消 MTA 接收（stop_server 会同时清理二者）。
+///
+/// 不读写 LocalSend 的 `active_transfers` 与哈希使用的 `cancel_tokens`，
+/// 避免停止 LocalSend 服务器时误取消 MTA 接收（`stop_server` 会同时清理二者）。
 fn resolve_cancel_token(state: &Mutex<BridgeState>, task_id: &str) -> CancellationToken {
     let token = CancellationToken::new();
     lock(state)

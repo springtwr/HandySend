@@ -307,7 +307,7 @@ export class SettingsViewModel {
     this.notificationGranted = isNotificationPermissionGranted();
     this.bluetoothGranted = isBluetoothPermissionGranted();
     // 设置页打开时校验自定义接收目录：目录已删除/授权失效时由 ReceiveDirectory
-    // 回退默认目录并清除设置，这里回读一次保证界面立即显示默认值
+    // 回退默认目录并清除设置，回读一次保证界面立即显示默认值
     if (this.receiveDirectoryUri.length > 0) {
       ensureReceiveDirectory().then((path: string): void => {
         this.receiveDirectoryUri = getReceiveDirectoryUri();
@@ -352,7 +352,7 @@ export class SettingsViewModel {
     unsubscribe(this.refreshCallback);
   }
 
-  /** 刷新服务器启动错误；待生效状态由壳层提示卡与重启守卫统一处理。 */
+  /** 刷新服务器启动错误；待生效状态由应用外壳提示卡与重启守卫统一处理。 */
   refreshServerStartError(): void {
     this.serverStartError = getLastServerStartError();
   }
@@ -610,7 +610,7 @@ export class SettingsViewModel {
    * 协议总开关统一写入流程：
    * - 开启方向或无活跃传输：立即写入并生效；
    * - 关闭且有活跃传输（含待确认）：弹窗确认——确认后写入、生效并逐会话中断（落取消终态）；
-   *   取消则不写入，显式写回原值驱动 Toggle 回弹。
+   * 取消则不写入，显式写回原值驱动 Toggle 回弹。
    */
   private setProtocolToggleValue(on: boolean, sessionKeys: Array<string>, labelRes: Resource,
     write: (enabled: boolean) => void, apply: (enabled: boolean) => void): void {

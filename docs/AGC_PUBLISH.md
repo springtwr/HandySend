@@ -15,12 +15,15 @@
 预览图序列（`shots`）为三端共享的特性 id 有序列表，每条引用 `features` 中的一个特性；顺序即输出与上传顺序，渲染风格按 raw 截图是否存在自动推导：
 
 - 存在 `raw/<端>/<语言>/<特性>.png`（无 `.png` 时存在 `.jpg` 亦可）：渲染为 `screenshot` 风格——设备框内嵌截图，叠加标题/副标题；
-- `.png` 与 `.jpg` 均缺失：自动退化为 `feature` 特性图——不渲染设备框与截图，文案放大后居中占满画布，配线性图标、胶囊标签、柔光圆与点阵装饰。输出摘要中对退化产物标注「（无截图，特性图）」，便于发现文件名笔误导致的意外降级。
+- `.png` 与 `.jpg` 均缺失：自动降级为 `feature` 特性图（fallback）——不渲染设备框与截图，文案放大后居中占满画布，配线性图标、胶囊标签、柔光圆与点阵装饰。输出摘要中对降级产物标注「（无截图，特性图）」，便于发现文件名笔误导致的意外降级。
 
 三端布局：手机端与平板端为竖排（上方文案、下方设备框），2in1 端为横排（左侧设备框、右侧文案）；`feature` 风格下三端均为文案居中。
 
-冒烟与真实生成彻底隔离：`npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被冒烟写入或覆盖任何文件；占位素材脚本的 `--raw-dir` 只允许解析后等于工具目录下 `raw-smoke` 的路径，拒绝 `raw/`、`assets/` 等越界目录、白名单外的绝对路径/祖先路径以及符号链接/普通文件替代；
-真实 `npm run generate` 只读取真实 `raw/`，raw 截图稀疏提供（仅部分端/语言组合有真实图）时，缺真实图的组合自动退化为特性图，不使用任何占位图。
+smoke 测试与真实生成隔离：
+
+- `npm run smoke` 使用独立可丢弃工作区 `raw-smoke/`（gitignore），占位素材只写入该工作区且每次运行清空重建，真实 `raw/` 目录不被写入或覆盖任何文件。
+- 占位素材脚本的 `--raw-dir` 只允许解析后等于工具目录下 `raw-smoke` 的路径；拒绝 `raw/`、`assets/` 等越界目录、白名单外的绝对路径/祖先路径，以及符号链接/普通文件替代。
+- 真实 `npm run generate` 只读取真实 `raw/`；raw 截图稀疏提供（仅部分端/语言组合有真实图）时，缺真实图的组合自动降级为特性图，不使用任何占位图。
 
 ## 2. 安装
 
@@ -35,32 +38,17 @@ npx playwright install chromium
 
 ## 3. 目录结构
 
-```text
-tools/agc-publish/
-├── package.json          # 依赖与 npm scripts
-├── tsconfig.json
-├── config.json           # 唯一内容来源：语言、特性文案、预览图序列、尺寸、素材、坐标
-├── src/                  # 工具源码（TypeScript，经 tsx 直接运行；icons.ts 为特性图图标集）
-├── templates/            # 三端 HTML 模板与共享样式
-├── scripts/              # 占位素材生成、输出尺寸校验脚本
-├── assets/frames/        # 设备框透明 PNG
-│   ├── phone.png
-│   ├── tablet.png
-│   └── pc.png
-├── assets/demo-share.pdf # 演示 PDF（平板/2in1 缺少预置 PDF 时推送到 Documents）
-├── raw/                  # 截图输入（`.png` 与 `.jpg` 双格式，PNG 优先），按端与语言分子目录（gitignore）
-│   ├── phone/<语言>/
-│   ├── tablet/<语言>/
-│   └── pc/<语言>/
-├── raw-test/             # 可选采集调试目录（gitignore）：用于对比重截，不覆盖真实 raw/
-├── raw-smoke/            # 冒烟工作区（gitignore，可丢弃）：每次冒烟清空重建，占位素材只写入此处
-└── output/               # 生成产物，按端与语言分子目录（gitignore）
-    ├── phone/<语言>/
-    ├── tablet/<语言>/
-    └── pc/<语言>/
-```
+| 路径 | 说明 |
+|---|---|
+| `config.json` | 内容事实源（SSOT，Single Source of Truth）：语言、特性文案、预览图序列、尺寸、素材、坐标 |
+| `src/` | 工具源码（TypeScript，经 tsx 直接运行；`icons.ts` 为特性图图标集） |
+| `templates/` | 三端 HTML 模板与共享样式 |
+| `scripts/` | 占位素材生成、输出尺寸校验脚本 |
+| `assets/frames/` | 设备框透明 PNG（phone / tablet / pc） |
+| `assets/demo-share.pdf` | 演示 PDF（平板/2in1 缺少预置 PDF 时推送到 Documents） |
+| `raw/`、`raw-test/`、`raw-smoke/`、`output/` | 本地数据目录（截图输入、采集调试、smoke 工作区、生成产物），按端与语言分子目录，均在 `.gitignore` 中不入库 |
 
-`raw/`、`raw-test/`、`raw-smoke/`、`output/`、`node_modules/` 均在仓库 `.gitignore` 中，不入库。
+其余为 Node.js 工程标准文件（`package.json`、`tsconfig.json`）与不入库的 `node_modules/`。
 
 ## 4. raw 截图采集
 
@@ -106,11 +94,11 @@ npm run capture -- --platform tablet --locale en \
 | `--start-emulators` | 模拟器未运行时自动 `--no-window` 启动本次使用的实例 |
 | `--keep-emulators` | 本次启动的模拟器在结束后不停止 |
 
-采集口径与坑：
+采集规则与易错点：
 
-- 每端按语言依次采集：切换系统语言后应用语言默认跟随系统，应用内若曾手动改过语言，脚本会在设置页改回「跟随系统」；系统未刷新前台或界面语言时由快速重启兜底；该端全部语言完成后系统语言切回简体中文。
+- 每端按语言依次采集：切换系统语言后应用语言默认跟随系统，应用内若曾手动改过语言，脚本会在设置页改回「跟随系统」；系统未刷新前台或界面语言时回退为快速重启；该端全部语言完成后系统语言切回简体中文。
 - 各特性的场景操作与等待条件由 `src/capture.ts` 维护。每次部署后清理应用数据，任务历史从演示种子重新开始；`tasks` 截图前会先取消并删除上一语言 `speed` 留下的任务，避免速度任务混入任务列表。
-- 2in1 端不采集 `background`，对应预览图由特性图兜底；2in1 端采集 `system` 后最小化文件管理器窗口，避免其出现在后续应用截图的桌面背景中。
+- 2in1 端不采集 `background`，对应预览图降级为特性图；2in1 端采集 `system` 后最小化文件管理器窗口，避免其出现在后续应用截图的桌面背景中。
 
 采集阶段提示：
 
@@ -118,79 +106,25 @@ npm run capture -- --platform tablet --locale en \
   模拟器启停与电量设置调用 DevEco Studio 自带的 `Emulator` 工具，`--build` 调用 `hvigorw assembleHap --mode module`；未设置 `DEVECO_HOME` / `DEVECO_CLI_STUDIO_PATH` 时从 PATH 中的 `hdc` 路径反推 DevEco Studio 目录。
 - 模拟器没有蓝牙时发送页会显示「蓝牙未开启」警告横幅，脚本在每端首次采集时通过「设置 → 互传联盟 → 显示互传提醒」关闭；若互传总开关被关闭，`mta` 页会失败，需要先在设置中开启。
 - 平板 / 2in1 模拟器默认没有预置演示 PDF，脚本首次采集前会把 `assets/demo-share.pdf` 推送到 Documents。
-- `background` 依赖通知权限：清理应用数据后首次启动会弹出应用内权限引导半屏，脚本点击「开启所需权限」并依次允许通知、蓝牙系统权限弹窗后进入发送页；实况通知需应用退后台（按 Home）后才会出现在通知中心。
+- `background` 依赖通知权限：清理应用数据后首次启动会弹出应用内权限引导半屏，脚本点击「开启所需权限」并依次允许通知、蓝牙系统权限弹窗后进入发送页；实况窗通知（Live View notification）需应用退至后台（按 Home）后才会出现在通知中心。
   模拟器有多个网卡时网页面板会提示「检测到多个网络接口」，属于模拟器网络环境的真实提示。
 - 系统剪贴板无法通过 `hdc` 注入，`web` 的暂存文本通过文本弹窗直接输入（`uitest uiInput text` 加速），不做跨语言复用以免影响其他场景画面。
   首次拉起输入法会弹出系统输入法隐私同意与键盘布局引导页，脚本会自动点击「同意」「下一步」完成引导。
 - 脚本不读取系统时钟，状态栏时间随采集时刻变化；电量通过模拟器命令统一设置。
 - 采集不覆盖旧文件：同一路径成功截图后才替换；失败会保留旧图并以非零退出码结束。
-- 需要排查慢步骤时加 `CAPTURE_TIMING=1` 运行，会逐阶段打印耗时（默认关闭）。
+- 需要排查耗时步骤时加 `CAPTURE_TIMING=1` 运行，会逐阶段打印耗时（默认关闭）。
 
 ### 4.2 手动采集（回退）
 
 - 截图也可由开发者自行截取（DevEco Studio 或系统截屏）后放入 `raw/`，路径约定与自动采集一致。
-- 每种语言（简体中文 / 繁体中文 / 英文）需在对应应用语言下各截一套；缺少某语言某特性的截图时，对应预览图自动退化为特性图（不报错），可用 `--locale` 只生成指定语言。
+- 每种语言（简体中文 / 繁体中文 / 英文）需在对应应用语言下各截一套；手动采集与自动采集走同一渲染规则，可用 `--locale` 只生成指定语言。
 - 截图宽高比与设备框屏幕区域不一致时，工具自动等比缩放居中裁剪填充，不会拉伸变形。
 - 状态栏时间若需固定，需先在系统设置关闭「自动设置时间」再调整；不处理时各批次时间不一致。
 - 模拟器无蓝牙导致发送页显示互传警告时，可在应用「设置 → 互传联盟（MTA）→ 显示互传提醒」中关闭后再截。
 
 ## 5. config.json 字段说明
 
-```json
-{
-  "locales": ["zh_Hans", "zh_Hant", "en"],
-  "localeConfigs": {
-    "zh_Hans": { "fontFamily": "'HarmonyOS Sans SC', 'Noto Sans CJK SC', sans-serif" }
-  },
-  "features": {
-    "mta": {
-      "icon": "mta",
-      "text": {
-        "zh_Hans": { "tag": "互传联盟 MTA", "title": "支持互传联盟", "subtitle": "……" }
-      }
-    }
-  },
-  "shots": ["compat", "mta"],
-  "platforms": {
-    "phone": {
-      "outputSize": { "width": 1080, "height": 1920 },
-      "frame": {
-        "image": "assets/frames/phone.png",
-        "screenArea": { "x": 0.04, "y": 0.02, "width": 0.92, "height": 0.96 },
-        "radius": 0.111
-      }
-    }
-  }
-}
-```
-
-上传与自动采集另有两段配置（与上例同属 `config.json`）：
-
-```json
-{
-  "upload": {
-    "packageName": "com.springtwr.handysend",
-    "serviceAccountFile": "~/.config/handysend/agc-service-account.json",
-    "languages": [
-      { "lang": "zh-CN", "source": "zh_Hans" },
-      { "lang": "en-GB", "source": "en" },
-      { "lang": "en-US", "source": "en" },
-      { "lang": "zh-HK", "source": "zh_Hant" },
-      { "lang": "zh-TW", "source": "zh_Hant" }
-    ],
-    "platforms": {
-      "phone": { "deviceType": 4, "showType": 0 },
-      "tablet": { "deviceType": 5, "showType": 1 },
-      "pc": { "deviceType": 19, "showType": 1, "excludeShots": ["background"] }
-    }
-  },
-  "capture": {
-    "branch": "demo/virtual-devices",
-    "devices": { "phone": "Mate 80 Pro", "tablet": "MatePad Pro 13", "pc": "MateBook Pro" },
-    "systemLanguages": { "zh_Hans": "简体中文", "zh_Hant": "繁體中文", "en": "English" }
-  }
-}
-```
+实际取值以 `tools/agc-publish/config.json` 为准，字段定义与约束见下表，校验规则以 `src/config.ts`、`src/validate.ts` 为准。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -238,8 +172,6 @@ width = 920/1000 = 0.92    height = 1920/2000 = 0.96
 
 `radius` 描述设备框屏幕开孔的圆角半径，为 **0–1 的比例值，相对框图宽度**。渲染时截图区域会按此半径裁剪四角，避免直角截图从圆角开孔中露出。获取方法：量出开孔圆角半径的像素值后除以框图宽度，例如框图宽 1383px、圆角半径约 155px，则 `radius = 155/1383 ≈ 0.111`。开孔为直角时省略该字段即可。
 
-更换设备框素材时，替换 `assets/frames/` 下的 PNG 并按新框重新标注 `screenArea`（必要时同步更新 `radius`）即可，无需改动任何代码。
-
 ## 6. 运行命令
 
 在 `tools/agc-publish/` 目录下执行：
@@ -273,8 +205,8 @@ npm run release-notes -- /path/to/release-notes.json
 - `generate` 成功时打印每语言每端张数与产物路径，缺 raw 的条目标注「（无截图，特性图）」；重复运行直接覆盖同名产物。
 - `--locale` 的值须为 `config.json` 的 `locales` 中声明的语言，否则报错并列出可用语言。
 - `check-size`（`node scripts/check-size.mjs`）单独运行时按语言 × 端 × 条目校验既有产物尺寸与 `outputSize` 一致，不依赖图像库。
-- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，该脚本使用独立可丢弃工作区 `raw-smoke/`（gitignore）：每次运行清空重建，占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径）只写入工作区，真实 `raw/` 目录不被写入或覆盖任何文件；该脚本的 `--raw-dir` 只允许解析后等于工具目录下的 `raw-smoke`，越界路径及符号链接/普通文件替代直接报错退出；
-  `smoke` 的生成与尺寸校验均以工作区为输入。真实 `generate`（`npm run generate`）只读取真实 `raw/`，raw 截图稀疏提供时缺真实图的组合自动退化为特性图。设备框占位仅在 `assets/frames/` 目标缺失时生成，已存在的设备框保持原样。
+- `smoke` 会先执行占位素材脚本 `scripts/make-placeholder.mjs`，在独立工作区 `raw-smoke/` 生成占位素材（`shots` 前两条特性：首条生成 `.png`、第二条生成 `.jpg`，覆盖 png/jpg/无图三条识别路径；隔离边界见 §1），生成与尺寸校验均以工作区为输入。
+- 设备框占位仅在 `assets/frames/` 目标缺失时生成，已存在的设备框保持原样。
 
 ## 7. 写入 AGC 应用信息
 
@@ -293,25 +225,26 @@ npm run release-notes -- /path/to/release-notes.json
 | `AGC_APP_ID` | 可选；直接指定应用 ID，缺省按 `upload.packageName` 查询 |
 | `AGC_API_DOMAIN` | 可选；覆盖接口域名，缺省中国站 `https://connect-api.cloud.huawei.com` |
 
-服务账号创建位置：HarmonyOS 开发者中心 → 开发者管理 → ID、证书和 Profile → 凭证 → 开发者级凭证 → 服务账号凭证；角色需为账号持有者、管理员、APP 管理员或运营。下载的 `*private.json` 放到缺省路径 `~/.config/handysend/agc-service-account.json`（权限 600）后直接运行：
+服务账号创建位置：HarmonyOS 开发者中心 → 开发者管理 → ID、证书和 Profile → 凭证 → 开发者级凭证 → 服务账号凭证；角色需为账号持有者、管理员、APP 管理员或运营。
+下载的 `*private.json` 放到缺省路径 `~/.config/handysend/agc-service-account.json`（权限 600）后直接运行：
 
 ```bash
 npm run upload -- --dry-run
 npm run upload
 ```
 
-`--dry-run` 只校验本地文件、打印计划，不读取凭证也不请求接口；凭证与权限要等真实上传的认证与查询阶段才会验证。凭证放在其他位置时用 `AGC_SERVICE_ACCOUNT_FILE=/path/to/other.json npm run upload` 覆盖。
+`--dry-run` 只校验本地文件、打印计划，不读取凭证也不请求接口；凭证与权限延迟至真实上传的认证与查询阶段校验。凭证放在其他位置时用 `AGC_SERVICE_ACCOUNT_FILE=/path/to/other.json npm run upload` 覆盖。
 
 ### 7.2 上传流程与校验
 
-上传分三步：按 `upload.packageName`（或 `AGC_APP_ID`）查询 AGC 应用 ID；逐张请求 OBS 上传地址并上传 PNG 取得 `objectId`；把各语言的 `screenShotList` 写入应用信息。接口细节由 `src/upload.ts` 维护，字段映射来自 `config.json` 的 `upload` 配置。
+上传分三步：按 `upload.packageName`（或 `AGC_APP_ID`）查询 AGC 应用 ID；逐张请求对象存储服务（OBS）上传地址并上传 PNG 取得 `objectId`；把各语言的 `screenShotList` 写入应用信息。接口细节由 `src/upload.ts` 维护，字段映射来自 `config.json` 的 `upload` 配置。
 
 上传前本地一次性校验：预览图张数在 AGC 要求的 3–10 张内、文件为有效 PNG、尺寸等于对应端 `outputSize`、单张不超过 5MB。任一失败即停止，不会发起网络请求。
 
 ### 7.3 审核与验证
 
 - 脚本只写入应用信息，不自动提交审核。已上架应用更新应用介绍截图需在开发者中心走「升级同版本」并提交审核，审核通过后前台详情页才更新。
-- 接口返回 HTTP 403 且响应为空时，多为凭证权限不足：确认凭证是 HarmonyOS 开发者中心的开发者级凭证，服务账号角色含账号持有者、管理员、APP 管理员或运营之一，且应用包名属于该账号；也可改用 API 客户端凭证验证。
+- 接口返回 HTTP 403 且响应为空时，多为凭证权限不足：确认凭证与角色满足 §7.1 要求（开发者级服务账号凭证、允许的角色之一），且应用包名属于该账号；也可改用 API 客户端凭证验证。
 - 首次在真实账号上使用前，先用 `--dry-run` 校验本地文件，再在开发者中心核对语言、设备类型与截图方向；`screenShotList` 的更新范围（按语言/设备覆盖还是全量覆盖）以账号实际返回为准，脚本按 `upload.languages` 与各端 `excludeShots` 全量写入。
 - 华为《应用文件要求》中 PC/2in1 的分辨率与《素材规范》存在差异；本工具按配置的 `outputSize` 生成，实际上传以开发者中心校验结果为准。
 
@@ -323,11 +256,12 @@ npm run upload
 `upload.languages` 中同一本地语言对应的多个 AGC 语言写入相同文案（当前简体中文写 `zh-CN`，繁体中文写 `zh-HK` 与 `zh-TW`，英文写 `en-GB` 与 `en-US`）；每种语言的完整文案不超过 1000 字符（AGC `newFeatures` 上限）。
 `--dry-run` 只校验文案结构与长度并打印写入计划，不读取凭证也不请求接口。
 
-写入流程分四步：按 `upload.packageName` 查询应用 ID；查询应用现有语言，目标语言缺失时在写入前报错；逐语言调用 `PUT /api/publish/v3/app-language-info` 平铺写入 `lang` 与 `newFeatures`；逐语言调用 `GET /api/publish/v3/app-info?lang=...` 回读 `languages[].newFeatures`，与写入内容逐字一致才算成功（最多尝试 3 次仍不一致即报错，已写入的语言不回滚）。
+写入流程分四步：按 `upload.packageName` 查询应用 ID；查询应用现有语言，目标语言缺失时在写入前报错。
+随后逐语言调用 `PUT /api/publish/v3/app-language-info` 平铺写入 `lang` 与 `newFeatures`，再逐语言调用 `GET /api/publish/v3/app-info?lang=...` 回读 `languages[].newFeatures`，与写入内容逐字一致才算成功（最多尝试 3 次仍不一致即报错，已写入的语言不回滚）。
 
-坑与口径：
+接口契约与验收规则：
 
-- 写新版本特性必须走 `app-language-info` 的扁平 body；`PUT /api/publish/v3/app-info` 写 `newFeatures` 会返回成功但服务端不落库。
+- 写新版本特性必须走 `app-language-info` 的扁平 body；`PUT /api/publish/v3/app-info` 写 `newFeatures` 会返回成功但服务端不写入。
 - 回读用 `GET /api/publish/v3/app-info?lang=<语言>`；`app-language-info` 没有 GET 接口（返回 404，不能用于区分平台或验证写入）。
 - 接口返回 `code=0` 不代表成功，以回读 `newFeatures` 逐字一致为准；回读响应缺少 `newFeatures` 字段时按不一致处理。
 - 已上架应用写入语言信息会更新当前草稿版本，不改变线上展示；需在开发者中心提交审核通过后才生效。
@@ -340,8 +274,8 @@ npm run upload
 | 版本更新换截图 | 替换 `raw/<端>/<语言>/` 下的截图（`.png` 或 `.jpg`，文件名不变则配置不动） |
 | 修改文案 | 修改对应特性在 `features.<id>.text.<语言>` 中的 `title` / `subtitle` / `tag` |
 | 新增语言 | `locales` 与特性文案增加语言，补 `capture.systemLanguages` 与 `src/capture.ts` 的 `LOCALE_TEXTS`，再采集；上传时在 `upload.languages` 添加 `{ lang, source }` |
-| 更换设备框 | 替换 `assets/frames/` 下的 PNG 并更新该端 `screenArea`。pc 端文案区压在框图右侧空白上，新框图右侧须保留约一成宽度的透明留白，否则需调整 `pc.html` 中文案区定位 |
-| 增删预览图 | 增删顶层 `shots` 中的特性 id（引用已有或新增特性）；删去某条的 raw 截图即令该条退化为特性图 |
+| 更换设备框 | 替换 `assets/frames/` 下的 PNG 并更新该端 `screenArea`（必要时同步 `radius`），无需改动代码。pc 端文案区压在框图右侧空白上，新框图右侧须保留约一成宽度的透明留白，否则需调整 `pc.html` 中文案区定位 |
+| 增删预览图 | 增删顶层 `shots` 中的特性 id（引用已有或新增特性）；删去某条的 raw 截图即令该条降级为特性图 |
 | 新增特性图图标 | 在 `src/icons.ts` 中添加 SVG 字符串，特性条目通过 `icon` 字段引用 |
 | 调整布局/配色 | 修改 `templates/` 下对应端模板或 `templates/shared.css` |
 | 更换采集模拟器 | 修改 `capture.devices` 中对应端的模拟器名称 |
@@ -381,6 +315,6 @@ npm run upload
 采集与上传阶段同样在动作前校验前置条件，失败时直接报错并以非零退出码结束；错误信息包含可定位对象（模拟器、worktree、演示构建、系统语言参数、页面选择器、凭证或文件路径、AGC 张数限制与接口返回码），HTTP 403 时附凭证角色权限提示。
 新版本特性写入会在发请求前校验文案 JSON 结构、语言覆盖与长度上限，任一失败即报错退出；回读校验失败同样以非零退出码结束。
 
-raw 截图缺失（`.png` 与 `.jpg` 均不存在）不报错：对应预览图自动退化为特性图，输出摘要标注「（无截图，特性图）」。
+raw 截图缺失（`.png` 与 `.jpg` 均不存在）不报错，按 §1 规则降级为特性图并在输出摘要标注「（无截图，特性图）」。
 
 渲染阶段内置布局自检：每张图导出前比对画布尺寸与屏幕区域换算位置，偏差超过 1px 即报错，避免尺寸或坐标错位的产物静默输出。

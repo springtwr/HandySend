@@ -23,15 +23,14 @@ use crate::bridge::identity;
 use crate::bridge::state::BridgeState;
 use crate::bridge::throttle::ProgressThrottle;
 
-// ── 发送操作 ──────────────────────────────────────────────────────────
-
-/// 关闭尚未被上传流程消费的文件描述符（fd 所有权契约的收口）。
+/// 关闭尚未被上传流程消费的文件描述符（fd 所有权契约的收尾）。
 ///
 /// 被消费的 fd 经 from_raw_fd 包装后在读取完成时自动关闭；此处仅负责
 /// 关闭发送失败/取消/未轮到上传而遗留的 fd，避免泄漏。
 fn close_remaining_fds(fds: &mut HashMap<String, i32>) {
     for (_, fd) in fds.drain() {
-        // 将裸 fd 包装进 File 并立即释放即完成关闭（不依赖 libc/nix）
+        // SAFETY: fd 来自剩余表且尚未被上传流程消费，所有权唯一；包装为 File 后
+        // 立即 drop 即完成关闭，不会与其他路径重复关闭。
         let _ = unsafe { std::fs::File::from_raw_fd(fd) };
     }
 }
@@ -155,8 +154,7 @@ pub async fn prepare_send(
 }
 
 /// 由发送文件 JSON 的 `lastModified`（Unix 毫秒）构造文件元数据，
-/// 用于接收端落盘后还原修改时间。字段缺失或不可表示时返回 `None`，
-/// 保持既有的 `metadata` 缺省行为（不改变现有发送路径）。
+/// 用于接收端写入最终路径后还原修改时间。字段缺失或不可表示时返回 `None`。
 fn metadata_from_json(file: &Value) -> Option<FileMetadata> {
     let ms = file["lastModified"].as_i64()?;
     let nanos = (ms as i128).checked_mul(1_000_000)?;
@@ -314,7 +312,7 @@ pub async fn send_files(
 
     // prepare 未返回会话标识：204 表示接收方未选择任何文件；单条文本消息走「仅预览送达」，
     // 混合批次则表示没有任何文件被接收。服务端不创建会话，因此没有 sessionId 与文件 token。
-    // 必须在此直接收口，不能进入上传循环：上传循环会把「缺少 token」计为文件失败并返回
+    // 必须在此直接收尾，不能进入上传循环：上传循环会把「缺少 token」计为文件失败并返回
     // partialFailure，使发送结局与接收方实际选择不一致。
     if session_id.is_empty() {
         cleanup_send_cancel_keys(state, &cancel_key, "");
@@ -384,7 +382,7 @@ pub async fn send_files(
 
     // 会话级 HTTP 客户端：进入逐文件循环前构造一次，会话内全部文件共用
     // 同一实例与连接池，消除逐文件重建 TCP 连接与慢启动。
-    // 构造参数与原每文件构造完全一致（timeout 300s + 证书/指纹）。
+    // 超时与证书/指纹由下方内联参数配置。
     let (cert_pem, key_pem) = {
         let s = lock(state);
         (s.cert_pem.clone(), s.key_pem.clone())
@@ -444,8 +442,7 @@ pub async fn send_files(
                 )
                 .await
             }
-            // 会话客户端构造失败：全部文件计入 failed_files，与原每文件
-            // 构造失败的表现一致（维持既有失败语义，不重试）
+            // 会话客户端构造失败：全部文件计入 failed_files，不重试。
             Err(e) => Err(UploadFailure {
                 error: adapt_client_error(e),
                 source_read_failed: false,
@@ -507,8 +504,8 @@ pub async fn send_files(
 
 /// 以 pread 从文件头读取 fd，构造不依赖共享文件偏移的字节流。
 ///
-/// 核心库的 `FileContent::Fd` 走顺序 read，多个发送会话复用同一暂存句柄的 dup 副本时
-/// 会互相推进共享偏移；这里改用显式偏移的 pread，各会话都从 0 读，互不影响。
+/// 核心库的 `FileContent::Fd` 走顺序 read，多个发送会话复用同一内容源句柄的 dup 副本时
+/// 会互相推进共享偏移；改用显式偏移的 pread，各会话都从 0 读，互不影响。
 /// fd 所有权随任务移交，读毕或接收方结束（通道关闭）后由包装的 File 关闭。
 ///
 /// 读取失败通过 `read_error_tx` 上报，上传侧据此中止请求，避免把截断内容
@@ -659,7 +656,7 @@ async fn upload_file_with_cancel(
         remaining_fds.remove(file_id);
     }
 
-    // fd ≥ 0：pread 从文件头读取（不依赖共享偏移，多个会话可并发复用同一暂存句柄）；
+    // fd ≥ 0：pread 从文件头读取（不依赖共享偏移，多个会话可并发复用同一内容源句柄）；
     // fd < 0：按路径读取。两条分支的本地读取失败都经 read_error_rx 上报，
     // 供上层区分「路径模式源文件不可读」与对端 HTTP 错误。
     #[cfg(unix)]
@@ -740,7 +737,7 @@ async fn upload_file_with_cancel(
 
     #[cfg(unix)]
     let result = tokio::select! {
-        // 本地读取失败优先：两者同时就绪时不得按对端错误收口，
+        // 本地读取失败优先：两者同时就绪时不得按对端错误判定，
         // 否则路径模式可能漏判源文件不可读而失去句柄回退
         biased;
         // 读取失败：丢弃上传 future，连接随之中止，避免接收方
@@ -795,8 +792,6 @@ async fn upload_file_with_cancel(
     }
 }
 
-// ── 远程取消 ────────────────────────────────────────────────────────────
-
 /// 向远端发送取消请求。
 pub async fn cancel_transfer_remote(
     state: &Mutex<BridgeState>,
@@ -836,7 +831,7 @@ pub async fn cancel_transfer_remote(
 ///
 /// 局域网发送以调用方生成、随 `send_files` 下传的 sendKey 为键；
 /// 接收等场景以会话标识为键。并发发送下不同会话的键互不相同。
-/// MTA 接收下载的令牌登记在 `mta_receive_transfers`，这里一并查找。
+/// MTA 接收下载的令牌登记在 `mta_receive_transfers`，也一并查找。
 pub fn cancel_transfer(state: &BridgeState, session_id: &str) {
     if let Some(cancel) = state.active_transfers.get(session_id) {
         log::debug!("取消：触发取消 session={}", session_id);
@@ -848,8 +843,6 @@ pub fn cancel_transfer(state: &BridgeState, session_id: &str) {
         log::debug!("取消：无取消令牌记录 session={}", session_id);
     }
 }
-
-// ── 发现注册（支持 mTLS）────────────────────────────────────────
 
 /// 通过 HTTP/HTTPS 向远程设备注册本设备（支持 mTLS）。
 #[allow(clippy::too_many_arguments)]
@@ -956,8 +949,6 @@ pub async fn register_device(
     )))
 }
 
-// ── 客户端信息 ──────────────────────────────────────────────────────────
-
 /// 从远程设备获取设备信息（GET /api/localsend/v2/info）。
 pub async fn client_info(
     state: &Mutex<BridgeState>,
@@ -989,8 +980,6 @@ pub async fn client_info(
     });
     Ok(ret.to_string())
 }
-
-// ── 单元测试 ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {

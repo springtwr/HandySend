@@ -7,7 +7,7 @@
  * 终态与持久化历史保持紧凑卡片。
  * 行序列（条目 / 空态）在 ViewModel 于数据变更时一次性构建并缓存，
  * 本组件通过**单一** `Repeat(virtualScroll)` 直接渲染该缓存，不在 build 中重算行模型、
- * 也不逐行同步读取资源（不使用 ListItemGroup，避免嵌套分组导致的滚动卡死）。
+ * 也不逐行同步读取资源（不使用 ListItemGroup，避免嵌套分组在虚拟滚动下造成主线程阻塞）。
  * 列表标题与入口由外层标题栏承载，页内不再重复。
  */
 
@@ -101,16 +101,16 @@ struct TransferActionButton {
 @ComponentV2
 export struct TransferCenterList {
   @Require @Param viewModel: TransferCenterViewModel
-  // 滚动控制器由壳层下传：壳层需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
+  // 滚动控制器由应用外壳下传：应用外壳需将它绑定到导航组件（驱动标题栏滚动模糊）与页签控制器
   @Require @Param scroller: Scroller
-  // 列表内层左右留白（vp）：壳层按内容限宽居中偏移 + 断点页边距下发，List 本体铺满可用宽度
+  // 列表内层左右留白（vp）：应用外壳按内容限宽居中偏移 + 断点页边距下发，List 本体铺满可用宽度
   @Param contentSidePadding: number = DesignTokens.space.md
   @Event onOpenSession: (sessionId: string) => void = (_sessionId: string) => {
   }
   // 滚动增量上抛（供主页页签栏滚动感知隐藏动画）
   @Event onScrollDelta: (deltaY: number, absY: number) => void = (_deltaY: number, _absY: number) => {
   }
-  // 首个可见行下标上抛：壳层据此判断最新任务行是否仍在视口内（失败浮卡的抑制条件）
+  // 首个可见行下标上抛：应用外壳据此判断最新任务行是否仍在视口内（失败浮卡的抑制条件）
   @Event onFirstVisibleIndexChange: (index: number) => void = (_index: number) => {
   }
 
@@ -245,7 +245,7 @@ export struct TransferCenterList {
     Column() {
       List({ space: DesignTokens.space.tiny, scroller: this.scroller }) {
       // 筛选 / 条目 / 空态同处一个顶层 Repeat 的直接子级 ListItem 序列，
-      // 不使用 ListItemGroup，避免嵌套分组在虚拟滚动下的卡死。
+      // 不使用 ListItemGroup，避免嵌套分组在虚拟滚动下造成主线程阻塞。
       Repeat(this.viewModel.rows)
         .each((ri: RepeatItem<CenterRow>) => {
           ListItem() {
@@ -701,20 +701,19 @@ export struct TransferCenterList {
       // 渲染范围控制：Repeat 开启 virtualScroll 后按显示区 + 预加载区懒加载，cachedCount 控制预加载条目数；
       // 第二个入参置真让预加载条目一并参与绘制，使穿透到标题栏下方的条目不会因超出缓存范围而消失
       .cachedCount(4, true)
-      // 悬浮页签（barOverlap + barFloatingStyle）下，列表内容应能延伸到页签背后以保持
-      // 悬浮观感：不用底部 padding（避免压缩内容区导致页签背后空白），改用 contentEndOffset
-      // 精确控制滚动到底时末条与显示区底边的距离，保证末条不被页签遮挡
-      // 列表内容与标题栏的顶部间距：原先由页内顶部操作行的行内边距提供，
-      // 该操作行移除后需在此补回，保证与发送页、设置页的首元素间距一致
+      // 列表内容与标题栏的顶部间距：与发送页、设置页首元素对齐（同用 DesignTokens.space.md）
       .padding({
         left: this.contentSidePadding,
         right: this.contentSidePadding,
         top: DesignTokens.space.md
       })
+      // 悬浮页签（barOverlap + barFloatingStyle）下，列表内容应延伸到页签背后以保持悬浮观感：
+      // 不用底部 padding（避免压缩内容区导致页签背后空白），改用 contentEndOffset 控制滚动到底时
+      // 末条与显示区底边的距离，保证末条不被页签遮挡
       .contentEndOffset(DesignTokens.size.tabBarClearance)
       // List 走通用滚动接口，onDidScroll 回调为 (本帧滚动增量, 滚动状态)；
       // 第 2 参是 ScrollState（仅 0/1/2），不能当作增量上抛，
-      // 取第 1 参（内容向上滚动为正、向下为负）与壳层 onScrollDelta(deltaY, absY) 契约一致
+      // 取第 1 参（内容向上滚动为正、向下为负）与应用外壳 onScrollDelta(deltaY, absY) 契约一致
       .onDidScroll((scrollOffset: number, _scrollState: ScrollState) => {
         let offset = this.scroller.currentOffset();
         this.onScrollDelta(scrollOffset, offset.yOffset);

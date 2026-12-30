@@ -55,8 +55,6 @@ pub fn client_error_to_json(err: &ClientError) -> serde_json::Value {
     }
 }
 
-// ── 单元测试 ────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;

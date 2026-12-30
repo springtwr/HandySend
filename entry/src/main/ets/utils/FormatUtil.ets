@@ -1,6 +1,6 @@
 // FormatUtil：文件大小和时间戳的纯展示格式化辅助。
 
-// 时间展示口径：yyyy-MM-dd HH:mm:ss（全局统一精确到秒）。
+// 时间展示规则：yyyy-MM-dd HH:mm:ss（全局统一精确到秒）。
 export function formatTime(timestamp: number): string {
   let date = new Date(timestamp);
   let y = date.getFullYear();

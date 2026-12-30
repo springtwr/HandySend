@@ -53,11 +53,11 @@ let attentionWantAgent: WantAgent | undefined = undefined;
 let attentionWantAgentKey: string = '';
 // 注册表订阅状态
 let subscribed: boolean = false;
-// PC 主窗口是否最小化：最小化与 UIAbility 前后台切换不是同一口径，
+// PC 主窗口是否最小化：最小化与 UIAbility 前后台切换不是同一规则，
 // 部分机型最小化时 onBackground 未触发，需单独据此决定是否发布通知与角标
 let desktopWindowMinimized: boolean = false;
 // PC 主窗口是否获得焦点：窗口未最小化但被其他窗口遮挡时也会失去焦点，
-// 此时应用内提示不可见，需要系统通知与角标兜底
+// 此时应用内提示不可见，需要系统通知与角标保障
 let desktopWindowFocused: boolean = true;
 // 角标设置串行链与最近一次已请求的角标数：避免异步设置乱序与重复调用
 let badgeChain: Promise<void> = Promise.resolve();

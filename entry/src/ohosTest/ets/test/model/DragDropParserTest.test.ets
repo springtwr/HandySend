@@ -8,7 +8,7 @@ import {
 
 // ── 记录构造辅助 ──
 // 按官方统一数据内容（UDC）写入模式构造：子类无参构造 + 设置各自 uri/内容属性，
-// getType() 由框架按子类返回对应 UTD（与拖拽落盘时系统传递的记录形态一致）。
+// getType() 由框架按子类返回对应 UTD（与拖拽持久化时系统传递的记录形态一致）。
 
 // 普通文件记录（File 基类，uri 指向文件）
 function fileRecord(uri: string): unifiedDataChannel.UnifiedRecord {
@@ -82,7 +82,7 @@ function appItemRecord(): unifiedDataChannel.UnifiedRecord {
 // 3. 文本类分流：PlainText 取 textContent（isLink=false）；Hyperlink 按
 //    「描述+换行+URL」组合（isLink=true），仅其一非空时用其值，均空则跳过。
 // 4. 边界：不支持类型（openharmony.app-item 等）跳过、空数组返回空结果、
-//    全不支持返回空结果、空内容文本跳过。
+// 全不支持返回空结果、空内容文本跳过。
 export default function DragDropParserTest() {
   describe('DragDropParserTest', () => {
     // ── 文件夹类分流 ──

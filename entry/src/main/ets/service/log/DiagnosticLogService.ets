@@ -1,7 +1,7 @@
 /**
  * DiagnosticLogService.ets — 双通道文件日志
  *
- * 文件是诊断日志的唯一事实源：
+ * 文件是诊断日志的单一事实源（SSOT，Single Source of Truth）：
  * - events：info/warn/error/fatal，始终写入，永不写 debug，容量小、保留久
  * - detail：始终写 info+；详细日志开启时追加 debug，容量大，页面固定读取此通道
  *
@@ -113,7 +113,7 @@ export function startDiagnosticLogging(context: common.UIAbilityContext): boolea
  * detail 始终记录 info 及以上，debug 仅在详细日志开启时追加；页面始终读 detail。
  */
 function beginNewSession(): void {
-  // Ability 重建时仍可能有一段队列未落盘，先同步 flush 再关闭，避免丢日志
+  // Ability 重建时仍可能有一段队列未持久化，先同步 flush 再关闭，避免丢日志
   flushChannelSync(eventsChannel);
   flushChannelSync(detailChannel);
   closeChannel(eventsChannel);
@@ -248,7 +248,7 @@ function flushDebugSuppressionSummary(flushNow: boolean = true): void {
 }
 
 /**
- * 导出前先等待在途 flush 标记清除，再把两通道队列同步落盘。
+ * 导出前先等待在途 flush 标记清除，再把两通道队列同步持久化。
  * 否则用户刚操作产生的最后一段日志可能还在队列里，ZIP 会缺内容。
  */
 async function prepareExportSnapshot(): Promise<void> {
@@ -286,13 +286,13 @@ function enqueue(channel: LogChannel, line: string): void {
   channel.queue.push(line);
 }
 
-// 落盘统一走同步写入临界区（flushChannelAsync 保留异步调用入口，内部直接同步写入）：
+// 持久化统一走同步写入临界区（flushChannelAsync 保留异步调用入口，内部直接同步写入）：
 // 日志定时器、退出收尾、清空与轮转串行执行，flushing 标记防重入，避免写入与关闭/轮转交错丢行
 async function flushChannelAsync(channel: LogChannel): Promise<void> {
   flushChannelSync(channel);
 }
 
-/** 写入失败时把本次未落盘的日志放回队首，保留后续 flush 重试机会（受队列上限约束） */
+/** 写入失败时把本次未持久化的日志放回队首，保留后续 flush 重试机会（受队列上限约束） */
 function requeueChannelLines(channel: LogChannel, lines: Array<string>): void {
   if (channel.file === null || lines.length === 0) {
     return;
@@ -326,7 +326,7 @@ function flushChannelSync(channel: LogChannel): void {
   }
 }
 
-/** 主动 flush；sync=true 用于退出前收尾并等待 fsync，sync=false 用于退后台等场景（当前实现均同步落盘）。 */
+/** 主动 flush；sync=true 用于退出前收尾并等待 fsync，sync=false 用于退后台等场景（当前实现均同步持久化）。 */
 export function flushDiagnosticLog(reason: string, sync: boolean): void {
   if (!initialized) {
     return;
@@ -354,7 +354,7 @@ export function markDiagnosticSessionEnd(): void {
   if (!initialized) {
     return;
   }
-  // 先落盘队列，再写结束标记，保证标记位于本次会话最后。
+  // 先持久化队列，再写结束标记，保证标记位于本次会话最后。
   flushChannelSync(eventsChannel);
   flushChannelSync(detailChannel);
   let marker: string = formatSessionEnd(Date.now(), true);

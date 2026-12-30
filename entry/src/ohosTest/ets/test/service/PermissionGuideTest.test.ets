@@ -107,7 +107,7 @@ export default function PermissionGuideTest() {
     })
 
     it('startup_timeout_reset_and_privacy_wait_rules', 0, () => {
-      // 超时兜底展示后真实 resolve：仅「半屏可见且尚未 onAppear」需要复位重调度
+      // 超时补偿展示后真实 resolve：仅「半屏可见且尚未 onAppear」需要复位重调度
       expect(shouldResetUnmountedGuideAfterStartupResolved(true, false)).assertTrue()
       expect(shouldResetUnmountedGuideAfterStartupResolved(true, true)).assertFalse()
       expect(shouldResetUnmountedGuideAfterStartupResolved(false, false)).assertFalse()

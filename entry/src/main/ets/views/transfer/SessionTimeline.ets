@@ -56,7 +56,7 @@ export struct SessionTimeline {
         })
         // 时间线始终是单个会话的事件序列，事件在会话内不重复出现，
         // 故「时间戳 + 事件类别 + 下标」即可唯一标识；不依赖会话标识——
-        // 归档形态的时间线已按落盘要求剥离该字段
+        // 归档形态的时间线已按持久化要求剥离该字段
         .key((item: SessionTimelineEvent, index: number) => item.timestamp + '#' + item.kind + '#' + index)
 
       if (this.events.length === 0) {

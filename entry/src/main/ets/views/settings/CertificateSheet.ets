@@ -113,7 +113,6 @@ export struct CertificateSheet {
         }
       })
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)

@@ -38,13 +38,11 @@ const QR_SIZE_BY_BREAKPOINT: WidthBreakpointType<number> =
  * 矮窗（高度低于阈值）且存在可出示的分享内容时切换卡片式紧凑布局（宽矮窗左右两栏 / 窄矮窗上下排布），其余形态保持常规结构。
  *
  * 进行中的传输由统一会话引擎呈现在任务页与详情页。
- * 关闭面板不停服务：服务由面板内的停止按钮显式停止。
+ * 关闭面板不停止服务：服务由面板内的停止按钮显式停止。
  */
 @ComponentV2
 export struct ShareLinkPage {
-  // 系统宽度断点（随窗口尺寸变化自动刷新，宽屏限用）
   @Env(SystemProperties.BREAK_POINT) breakpointInfo: uiObserver.WindowSizeLayoutBreakpointInfo
-  // 窗口尺寸（vp）：宽屏侧边栏右侧列内容居中偏移与标题栏对齐用
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Local viewModel: ShareLinkViewModel = new ShareLinkViewModel();
   @Local private isNavigatingBack: boolean = false;
@@ -62,7 +60,7 @@ export struct ShareLinkPage {
     if (this.isNavigatingBack) {
       return true;
     }
-    // 收起面板不停服务：服务由关闭按钮显式关闭
+    // 收起面板不停止服务：服务由关闭按钮显式关闭
     this.isNavigatingBack = true;
     this.pathStack.pop();
     return true;
@@ -92,19 +90,16 @@ export struct ShareLinkPage {
     this.syncTopWarningEpisode();
   }
 
-  // 内容最大宽度：仅宽屏侧边栏右侧列限宽，其余形态全宽
   private getContentMaxWidth(): Length {
     return getSubPageContentMaxWidth(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 宽屏侧边栏形态下内容列左侧让出的侧边栏宽度
   private getSidebarInsetVp(): number {
     return getSubPageSidebarInsetVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType);
   }
 
-  // 标题栏左右内边距：触摸贴边、指针跟随内容居中偏移
   private getTitlePadding(): PageTitlePadding {
     return getSubPageTitlePaddingVp(this.breakpointInfo.widthBreakpoint,
       this.breakpointInfo.heightBreakpoint, deviceInfo.deviceType, this.windowSize.width);

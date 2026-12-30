@@ -80,7 +80,7 @@ export default function SendPageLayoutTest() {
 
 
     it('pickerPopupLayout_mirrorsZoneAndEmptyTile', 0, () => {
-      // 宽度未知时按兜底尺寸；内边距与间距沿用空态卡片口径
+      // 宽度未知时按缺省尺寸；内边距与间距沿用空态卡片规则
       let unknown = resolveSendPickerPopupLayout(0, 0, false)
       expect(unknown.width).assertEqual(SEND_PICKER_POPUP_FALLBACK_WIDTH_VP)
       expect(unknown.tileHeight).assertEqual(72)

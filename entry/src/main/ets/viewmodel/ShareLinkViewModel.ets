@@ -36,8 +36,8 @@ const logger = getLogger(LogDomains.TRANSFER, 'HandySend:ShareLinkViewModel', '�
  * 网页接入面板的视图模型：持有服务地址与本次挂载的授权状态，
  * 暴露加载 / 复制 / 启停 / 授权命令。
  *
- * 面板不承载任务进度——进行中的网页传输由统一会话引擎投影到任务页与详情页，
- * 这里只管理「服务是否开放、挂了哪些文件、是否允许直接下载」。
+ * 面板不承载任务进度——进行中的网页传输由统一会话引擎投影到任务页与详情页；
+ * 职责边界：本 ViewModel 仅管理分享服务开放态、已挂载文件集与直接下载许可。
  *
  * 反模式合规：
  * - 不依赖 UI 组件、不持有 UIContext（Toast 由 Page 依返回值决定）
@@ -132,7 +132,7 @@ export class ShareLinkViewModel {
   }
 
   /**
-   * 加载网页接入信息。地址以仓库为唯一事实源。
+   * 加载网页接入信息。地址以仓库为单一事实源（SSOT，Single Source of Truth）。
    * 必须在 Page 的 aboutToAppear 中调用。
    */
   loadShareInfo(): void {

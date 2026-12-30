@@ -22,20 +22,17 @@ import { recvTextDir } from './ReceiveTargets';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:ReceiveHistoryService', '历史');
 
-// 独立存储文件（handysend_receive_history）中的段键前缀；布局契约见 model/HistorySegments.ets。
-// LEGACY_HISTORY_KEY 是分段之前的单键，仅在一次性迁移中读取后删除。
+// 独立存储文件（handysend_receive_history）中的段键前缀；键布局与遗留单键契约见 model/HistorySegments.ets。
 const HISTORY_PREFIX: string = 'receiveHistory';
 const LEGACY_HISTORY_KEY: string = 'receiveHistory';
 
 let history: Array<ReceiveHistoryEntry> = [];
-// 上一次落盘的条目快照：用于比对出变更区间，只重写受影响的段
+// 上一次持久化的条目快照：用于比对出变更区间，只重写受影响的段
 let lastPersisted: Array<ReceiveHistoryEntry> = [];
 
 /**
- * 修复历史条目的文本消息标记（读取时自愈）：
- * 接收文本消息统一落在应用私有接收文本目录，普通文件落在 Download；
- * 路径位于该目录的 text/plain 条目必为文本消息，据此纠正旧版本误写的 false。
- * 返回修复条数（仅内存修正，不额外落盘）。
+ * 读取时清洗接收历史条目的文本消息标记（契约见 model/transfer/SessionHistory.ets 文件头）；
+ * 仅内存修正，不额外持久化。返回修正条数。
  */
 export function repairTextMessageFlags(entries: Array<ReceiveHistoryEntry>, textDir: string): number {
   if (textDir.length === 0) {
@@ -76,7 +73,7 @@ export function initHistory(context: common.UIAbilityContext): void {
 }
 
 /**
- * 清理旧版 Web 上传文本消息写入的正文。
+ * 清理历史 Web 上传文本消息写入的正文。
  * `textContent` 已无消费者（预览/全文均按 path 读取文件本身），新数据不再写入；
  * 但 JSON.parse 会把旧 JSON 中的字段原样保留，必须显式置 undefined，
  * 才能在后续序列化时从偏好存储中消失。返回清理条数。
@@ -109,8 +106,8 @@ function trimToCapacity(): void {
   }
 }
 
-// 追加一条或多条记录（一次传输的多个文件共用一次落盘）。
-// 逐条追加每次都序列化该追加触及的段（追加只触及末段），批量后每次传输只落盘一次。
+// 追加一条或多条记录（一次传输的多个文件共用一次持久化）。
+// 逐条追加每次都序列化该追加触及的段（追加只触及末段），批量后每次传输只写入一次。
 export function addEntries(entries: Array<ReceiveHistoryEntry>): void {
   if (entries.length === 0) {
     return;
@@ -124,10 +121,10 @@ export function addEntries(entries: Array<ReceiveHistoryEntry>): void {
 }
 
 /**
- * 追加不存在的记录（按 id 或已落盘路径去重）。
+ * 追加不存在的记录（按 id 或已写入路径去重）。
  *
  * 用于强杀恢复补写：恢复可能因再次强杀而重复执行，任务历史按 sessionId 幂等，
- * 接收历史必须在这里避免重复；旧版 `sessionId_index` 条目与新 `sessionId_fileId`
+ * 接收历史必须按路径判重；历史版本 `sessionId_index` 条目与新 `sessionId_fileId`
  * 条目通过路径判重。
  * @returns 实际追加条数
  */
@@ -158,7 +155,7 @@ function hasHistoryEntry(candidate: ReceiveHistoryEntry): boolean {
     if (existing.id === candidate.id) {
       return true;
     }
-    // 旧版按文件序号生成 id；同一最终路径视为同一条记录，避免恢复重复。
+    // 历史版本按文件序号生成 id；同一最终路径视为同一条记录，避免恢复重复。
     if (candidate.path.length > 0 && existing.path === candidate.path) {
       return true;
     }
@@ -184,13 +181,13 @@ export function removeEntry(id: string, deleteFile?: boolean): void {
   }
   history = updated;
   saveHistory();
-  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
+  // 破坏性操作立即持久化：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
   receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已移除 id=' + id);
 }
 
-// 按 id 集合批量移除记录（多选删除）：集合为空直接返回，避免无谓落盘；
-// deleteFiles 为真时先删除命中条目的磁盘文件（单个失败不中断），再统一移除记录并落盘一次。
+// 按 id 集合批量移除记录（多选删除）：集合为空直接返回，避免无谓持久化；
+// deleteFiles 为真时先删除命中条目的磁盘文件（单个失败不中断），再统一移除记录并写入一次。
 export function removeEntries(ids: Array<string>, deleteFiles?: boolean): void {
   if (ids.length === 0) {
     return;
@@ -210,7 +207,7 @@ export function removeEntries(ids: Array<string>, deleteFiles?: boolean): void {
   }
   history = updated;
   saveHistory();
-  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
+  // 破坏性操作立即持久化：避免防抖刷盘窗口内进程被杀导致已删除记录在冷启动后复活
   receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已移除 ' + ids.length + ' 条记录');
 }
@@ -224,7 +221,7 @@ export function clearAll(deleteFiles?: boolean): void {
   }
   history = [];
   saveHistory();
-  // 破坏性操作立即落盘：避免防抖刷盘窗口内进程被杀导致已清空历史在冷启动后复活
+  // 破坏性操作立即持久化：避免防抖刷盘窗口内进程被杀导致已清空历史在冷启动后复活
   receiveHistoryPreferencesUtil.flushNow();
   logger.debug('已清空全部历史');
 }
@@ -247,7 +244,7 @@ function deleteEntryFile(entry: ReceiveHistoryEntry): void {
   }
 }
 
-/** 递归删除文件夹（先删子项再删目录），失败由调用方 best-effort 吞掉。 */
+/** 递归删除文件夹（先删子项再删目录），失败由调用方 best-effort 捕获。 */
 function removeDirectoryRecursive(path: string): void {
   let names: Array<string> = fs.listFileSync(path);
   for (let i = 0; i < names.length; i++) {
@@ -261,7 +258,7 @@ function removeDirectoryRecursive(path: string): void {
   fs.rmdirSync(path);
 }
 
-// 写时复制而非原地修改：落盘按对象引用比对变更区间，原地修改引用不变会被误判为无变化而跳过落盘
+// 写时复制而非原地修改：持久化按对象引用比对变更区间，原地修改引用不变会被误判为无变化而跳过持久化
 function copyEntryWithGalleryStatus(entry: ReceiveHistoryEntry, saved: boolean): ReceiveHistoryEntry {
   return {
     id: entry.id,
@@ -339,7 +336,7 @@ export function updateGallerySavedStatusByPath(path: string, saved: boolean): vo
 }
 
 /**
- * 落盘：按分段写入（段键布局见 model/HistorySegments.ets）。
+ * 持久化：按分段写入（段键布局见 model/HistorySegments.ets）。
  * 偏好存储只能按键整体覆写，单键方案每次写入都要序列化全量历史，代价随保留条数
  * 线性增长；分段后只重写变更区间覆盖的段，追加（最常见的写入）仅触及末段。
  */

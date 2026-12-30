@@ -28,14 +28,14 @@
 - **持久化状态**：`SettingsRepository.isPermissionGuideShown` / `setPermissionGuideShown` 读写 `PreferencesUtil.KEY_PERMISSION_GUIDE_SHOWN`，写入后立即 `flushNow`；标记只表示首次启动权限引导已处理（已展示或权限本已齐全）
 - **启动准备时序**：`MainTabFloating` 首帧就绪后等待 `AppService.initAppService` 返回的启动准备 Promise（启动清扫解析默认接收目录会短暂拉起系统目录授权 picker 模态 UIExtension，期间 overlay 禁止挂载 SheetWrapper）。
   `initAppService` 同步抛错、Promise 异常或超时（`STARTUP_PREP_TIMEOUT_MS`）同样放行后续调度，启动准备落定后延迟 `PERMISSION_GUIDE_SHOW_DELAY_MS` 再评估展示
-- **超时与真实落定修正**：超时兜底先放行调度尝试展示；真实 Promise resolve/reject 到达时若仍在等待延迟评估，清除旧定时器并按真实落定时间重新计时。
+- **超时与真实落定修正**：超时先放行调度尝试展示作为降级保障；真实 Promise resolve/reject 到达时若仍在等待延迟评估，清除旧定时器并按真实落定时间重新计时。
   若此前仅因超时展示且半屏未触发 `onAppear`，由 `shouldResetUnmountedGuideAfterStartupResolved` 判定并延迟确认挂载动画结果，仍未挂载才复位 `isShowPermissionGuideSheet` 并重新调度，避免 picker 未退出时挂载失败后状态永久为真阻塞后续导航，也避免误取消正在挂载的半屏
 - **生命周期**：`permissionGuideTimer` 在 `onPageHide`、组件销毁时取消，调度与评估均要求前台状态；回到前台后由 `onPageShow` 或变更总线回调重新调度
 - **隐私未签署与重试**：评估前由 `shouldWaitForPrivacy` 判定是否等待隐私签署；未签署时不展示也不写标记，订阅隐私签署结果事件。
   等待隐私期间每次调度重试订阅；若已变为已签署则清理等待标记、退订并继续调度；订阅创建完成时主动复查已签署并回调；订阅不可用时清除等待状态并按 `PRIVACY_SUBSCRIBE_MAX_RETRIES` 做有上限的延迟重试，之后依赖下一次调度重试
 - **展示条件**：已记录标记、引导展示中、非前台、等待隐私时直接跳过；通知与蓝牙权限均已授予时记录标记并跳过展示；有权限缺失才展示 `bindSheet` 半屏，并在 `onAppear`（实际展示完成后）写入已展示标记，避免挂载失败或提前退后台消耗标记
 - **半屏交互**：`buildPermissionGuideSheetOptions` 固定 `SheetSize.FIT_CONTENT`、`showClose: false`、`dragBar: false`，`onWillDismiss` 不调用 `dismiss`、`onWillSpringBackWhenDismiss` 始终 `springBack`，仅允许弹窗内两个按钮关闭。
-  底部按钮左右并排：「暂不开启」在左（次要），「开启所需权限」在右（主操作）；按钮带 `accessibilityText`；内容外层用 `Scroll` 兜底极端尺寸与大字号，最大高度由 `sheetContentMaxHeightVp` 约束（为标题栏与系统安全区预留空间）
+  底部按钮左右并排：「暂不开启」在左（次要），「开启所需权限」在右（主操作）；按钮带 `accessibilityText`；内容外层用 `Scroll` 适配极端尺寸与大字号，最大高度由 `sheetContentMaxHeightVp` 约束（为标题栏与系统安全区预留空间）
 - **按钮回调**：点击「暂不开启」关闭半屏并补办被暂缓的待确认会话详情与导航。「开启所需权限」调用 `requestStartupPermissions`：隐私未签署时保留半屏等待；蓝牙授权后补调 `startMtaReceiveIfEnabled`；随后 `triggerRefresh` 并关闭半屏；申请期间按钮禁用避免重复弹窗
 - **延迟导航**：引导半屏展示期间 `tryOpenPendingSessionDetail` 与 `handlePendingNavigation` 直接返回并保留队列/信号，关闭半屏后再补开待确认会话详情或处理导航，避免页面被半屏遮挡
 - **系统权限申请时机**：启动流程、前台传输变化、MTA 自动启停等自动/事件路径均不发起系统权限申请；通知与蓝牙权限只由引导弹窗按钮、设置页权限项等用户点击入口触发
@@ -46,10 +46,9 @@
 - `startMtaReceiveIfEnabled` 使用该决策门，未满足时复位 `receiveDesired` 并仅记录日志；`performStartReceive` 启动前再次校验 `isBluetoothPermissionGranted()`，未授权时复位 `receiveDesired` 并跳过
 - `MtaReceiveService.startServiceInternal` 只校验 `isBluetoothPermissionGranted()`，不调用系统权限申请；未授予时设置错误并停止启动
 - 蓝牙权限经首次启动引导弹窗、互传空态「开启权限」或设置页权限项授予后，由对应入口补启 MTA 接收服务（引导弹窗调用 `startMtaReceiveIfEnabled`，互传空态与设置页授予成功后调用 `applyMtaReceiveEnabled`）
-- 蓝牙权限未授予时，发现扫描跳过起扫并安排自愈重试；权限授予后自愈重试自动起扫
-- **互传空态权限引导**：发送页互传来源空态及多来源全空总空态的互传联盟分区在 MTA 总开关开启且蓝牙权限未授予时，展示正向两行权限缺失提示与「开启权限」操作；
-  按钮仅在用户点击后申请蓝牙权限，被拒后引导权限设置，授权后补启接收、启动发现扫描并刷新页面。合并空态中互传联盟分区不接管网页传输或 LocalSend 分区。
-  设置页「设备发现和连接」权限项保持常显；互传总开关关闭时不展示互传来源空态，连接警告与「允许接收」不重复提示
+- 蓝牙权限未授予时，发现扫描跳过起扫并安排有界退避重扫；权限授予后由重试补偿启动扫描
+- **互传空态权限引导**：发送页互传来源空态及合并空态互传联盟分区在蓝牙权限未授予时展示「开启权限」主操作；按钮仅在用户点击后申请蓝牙权限，被拒后引导权限设置，授权后补启接收、启动发现扫描并刷新页面。
+  空态分区判定规则见 [session-engine.md](session-engine.md) §7.1，MTA 状态优先级见 [mta.md](mta.md) §2.3；设置页「设备发现和连接」权限项保持常显，互传总开关关闭时不展示互传来源空态，连接警告与「允许接收」不重复提示
 
 ## 4. 设置页权限入口
 

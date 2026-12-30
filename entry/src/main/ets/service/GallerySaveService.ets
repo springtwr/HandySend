@@ -15,7 +15,7 @@ const logger = getLogger(LogDomains.TRANSFER, 'HandySend:GallerySaveService', '�
 // 动态照片拆分临时目录序号：避免同一毫秒内多次拆分共用目录互相覆盖
 let livePhotoSplitSequence: number = 0;
 
-// 相册媒体库的旧版标题校验拒绝这些字符（点号在列），且显示名不能以点号开头。
+// 相册媒体库的历史版本标题校验拒绝这些字符（点号在列），且显示名不能以点号开头。
 // 网页发送的文件名常带点号（如 Android 截图的 Screenshot_..._com.huawei.android.launcher.jpg），
 // 此类名称走 createImageAssetRequest 会报 Invalid fileName。
 const FORBIDDEN_TITLE_CHARS: string = '.\\/:*?"\'`<>|{}[]';
@@ -68,7 +68,7 @@ function mimeExtension(fileType: string): string {
   return sub;
 }
 
-/** 取扩展名（不含点）；无扩展名时按声明类型兜底。 */
+/** 取扩展名（不含点）；无扩展名时按声明类型回退。 */
 function extensionOf(file: MediaFileInfo): string {
   let name: string = fileNameOf(file.filePath);
   let dot: number = name.lastIndexOf('.');
@@ -158,7 +158,7 @@ export async function saveMediaToGallery(
 
   let phAccessHelper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
 
-  // 保存前统一兜底：未拆分的单文件动态照片在这里拆成图片 + 视频，
+  // 保存前统一预处理：未拆分的单文件动态照片在此拆成图片 + 视频，
   // 保证 MTA、LocalSend、网页上传与历史单条保存都按鸿蒙 MOVING_PHOTO 写入。
   let preparedFiles: Array<MediaFileInfo> = [];
   let createdSplitDirs: Array<string> = [];
@@ -197,7 +197,7 @@ export async function saveMediaToGallery(
           request.addResource(photoAccessHelper.ResourceType.VIDEO_RESOURCE,
             fileUri.getUriFromPath(file.liveVideoPath));
         } else if (galleryDisplayNameNeedsSanitize(displayName)) {
-          // 标题含媒体库不接受的字符：改为「按扩展名建资产 + 直接引用原文件」，
+          // 标题含媒体库不接受的字符：走「按扩展名建资产 + 直接引用原文件」分支，
           // 资产名用替换后的标题，文件内容不复制。
           let title: string = gallerySanitizedTitle(displayName.substring(0, displayName.lastIndexOf('.')));
           let extension: string = extensionOf(file);

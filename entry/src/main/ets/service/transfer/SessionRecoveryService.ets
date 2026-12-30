@@ -63,7 +63,7 @@ export function recoverSessionDrafts(): SessionRecoveryResult {
   cleanupSessionDraftTmp();
   let drafts: Array<SessionDraft> = loadAllSessionDrafts();
   // 先清扫草稿涉及的临时区：保留活跃会话正在写入的临时文件，其余按协议子目录
-  // 统一清理（含旧版目录与无草稿登记的残留），再按文件系统状态恢复。
+  // 统一清理（含历史版本目录与无草稿登记的残留），再按文件系统状态恢复。
   let sweep = sweepTempWorkspaceDirs(collectDraftTempDirs(drafts), collectActiveTempKeepSet(drafts));
   if (sweep.files > 0) {
     logger.info('恢复前清扫临时区 目录=' + sweep.dirs + ' 文件=' + sweep.files);
@@ -220,7 +220,7 @@ function recoverOne(draft: SessionDraft): number {
   let totalBytes: number = 0;
   for (let i = 0; i < draft.files.length; i++) {
     let file: SessionDraftFile = draft.files[i];
-    // 发送方向没有接收落盘路径，只能按草稿记录的文件阶段归档；
+    // 发送方向没有接收写入路径，只能按草稿记录的文件阶段归档；
     // 接收方向按最终文件大小校验，不能信任可能缺失的完成事件。
     let actualSize: number = isOutbound ? -1 : statSize(file.finalPath);
     let completed: boolean = isOutbound ? file.stage === SessionFileStage.completed :
@@ -321,7 +321,7 @@ function buildReceiveEntry(draft: SessionDraft, file: SessionDraftFile,
   let fileName: string = baseNameOf(file.finalPath);
   let slash: number = file.fileName.lastIndexOf('/');
   if (slash >= 0) {
-    // 文件夹会话：保留相对目录前缀，只替换最后一段为实际落盘名
+    // 文件夹会话：保留相对目录前缀，只替换最后一段为实际写入名
     fileName = file.fileName.substring(0, slash + 1) + fileName;
   } else if (fileName.length === 0) {
     fileName = file.fileName;
@@ -364,7 +364,7 @@ function cleanupTempFile(file: SessionDraftFile): void {
   if (file.finalPath.length === 0 && file.tempPath.length === 0) {
     return;
   }
-  // 有显式临时路径时只清理该路径；旧草稿没有记录子目录时，枚举全部协议子目录兜底。
+  // 有显式临时路径时只清理该路径；旧草稿没有记录子目录时，枚举全部协议子目录补充清理。
   let tempPaths: Array<string> = file.tempPath.length > 0 ? [file.tempPath] :
     tempPathsForFinal(file.finalPath);
   let tempDirs: Record<string, boolean> = {};
@@ -390,7 +390,7 @@ function cleanupTempFile(file: SessionDraftFile): void {
     // 目录非空说明还有其他残留或用户文件，保留。
     removeDirectoryIfEmpty(dirKeys[i]);
     // 仅当被删除的是协议子目录时，才尝试移除其父级临时区根目录；
-    // 旧版草稿的显式临时路径可能直接位于根目录，不能误删其父级用户目录。
+    // 历史版本草稿的显式临时路径可能直接位于根目录，不能误删其父级用户目录。
     if (isProtocolTempSubdir(baseNameOf(dirKeys[i]))) {
       let root: string = dirNameOf(dirKeys[i]);
       if (root.length > 0) {
@@ -401,7 +401,7 @@ function cleanupTempFile(file: SessionDraftFile): void {
   cleanupLegacyTempDirs(file.finalPath);
 }
 
-/** 清理最终目录下的旧版本临时区；启动时无活跃传输，可安全删除其中所有文件。 */
+/** 清理最终目录下的历史版本临时区；启动时无活跃传输，可安全删除其中所有文件。 */
 function cleanupLegacyTempDirs(finalPath: string): void {
   let parent: string = dirNameOf(finalPath);
   if (parent.length === 0) {

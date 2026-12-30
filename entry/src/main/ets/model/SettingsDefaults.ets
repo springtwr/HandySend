@@ -1,7 +1,7 @@
 // 设置默认值唯一事实来源：除诊断日志页「记录详细日志」独立持久化开关
 // （默认值由 DiagnosticLogService 持久化读取与 Logger 的 BuildProfile.DEBUG 回退决定）外，
 // 其余设置项默认值集中定义于此。修改这些默认值只需改动本文件，Repository 初始值/回退值、
-// ViewModel 字段初始值、恢复默认逻辑、视图层默认值判断均引用此处常量。
+// ViewModel 字段初始值、恢复默认逻辑、表现层默认值判断均引用此处常量。
 // 对应的持久化 KEY 定义位于 utils/PreferencesUtil.ets（KEY 是持久化契约，
 // 默认值是产品决策，两者变更原因不同，分属两文件）。
 
@@ -68,7 +68,7 @@ export const DEFAULT_NETWORK_BLACKLIST: string = '';
 // ── 协议总开关 ──
 export const DEFAULT_LOCALSEND_ENABLED: boolean = true;
 
-// ── 互传联盟（MTA）──
+// ── MTA（互传联盟）──
 export const DEFAULT_MTA_ENABLED: boolean = true;
 
 // ── 网页分享 ──
@@ -103,7 +103,7 @@ export const WEB_PORT_MAX: number = 65535;
 
 export const DEFAULT_MTA_RECEIVE_ENABLED: boolean = true;
 
-// MTA 接收自动确认：默认关闭（与 LocalSend 默认一致）；paired 仅收藏的互传设备
+// MTA 接收自动确认：默认关闭（与 LocalSend 默认一致）；paired 仅收藏的 MTA 设备
 export const DEFAULT_MTA_AUTO_CONFIRM_MODE: AutoConfirmMode = AutoConfirmMode.off;
 
 // 默认第三方：品牌标识语义归属品牌注册表，此处仅引用

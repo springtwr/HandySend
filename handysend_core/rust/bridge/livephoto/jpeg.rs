@@ -16,7 +16,7 @@ pub fn is_jpeg(data: &[u8]) -> bool {
 /// 找到 JPEG 图像结束位置（EOI 之后的下标，左闭右开）。
 ///
 /// JPEG 熵编码数据中可能出现 0xFFD9，但 EOI 是第一个出现在 SOS 之后的
-/// 0xFFD9 标记；动态照片的追加 MP4 从 EOI 之后开始，这里按此约定扫描。
+/// 0xFFD9 标记；动态照片的追加 MP4 从 EOI 之后开始，按此约定扫描。
 pub fn find_image_end(data: &[u8]) -> Result<usize> {
     if !is_jpeg(data) {
         return Err(LivePhotoError::Invalid("不是 JPEG 文件".to_string()));
@@ -99,8 +99,8 @@ pub fn xmp_app1(xml: &str) -> Result<Vec<u8>> {
 
 /// 构造 APP1 EXIF 段（含 OPPO 所需的 UserComment）。
 ///
-/// 当前实现生成最小 TIFF 结构（IFD0 → ExifIFD → UserComment），不复制源图
-/// 原有 EXIF；目标机器识别优先，画质/元数据保留后续再增强。
+/// 生成最小 TIFF 结构（IFD0 → ExifIFD → UserComment），不复制源图 EXIF；
+/// 目标机器识别优先。
 pub fn user_comment_exif_app1(comment: &[u8]) -> Result<Vec<u8>> {
     if comment.len() > 0xFFFF {
         return Err(LivePhotoError::Invalid("EXIF UserComment 过长".to_string()));

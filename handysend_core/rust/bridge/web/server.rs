@@ -1,16 +1,15 @@
-//! 自研 Web 服务路由（token 会话，取代上游 `web.rs`）。
+//! 自研 Web 服务路由（浏览器 token 会话）。
 //!
-//! 与旧链路的关键差异：
-//! - 会话键是浏览器 UUID token（多标签不互踢），token 绑定创建时
-//!   对端 IP（换 IP 视为新客户端）；旧按 IP 单槽只留过渡。
-//! - `GET /caps` 只读快照，绝不创建会话（旧进页 `POST` 即建挂起
-//!   是被替代的根因）；文件表 `revision` 单调增，换表只影响新会话，
-//!   被删文件为活跃会话保留到宽限结束。
+//! - 会话键是浏览器 UUID token（同 IP 多浏览器/标签页独立会话），token 绑定创建时
+//!   对端 IP（换 IP 视为新客户端）。
+//! - `GET /caps` 只读快照，无副作用，绝不创建会话；文件表 `revision` 单调增，换表只
+//!   影响新会话，被删文件为活跃会话保留到宽限结束。
 //! - 终态判定权在调用方（ArkTS 适配器沿用静默/空闲窗口）：服务端回收上传
 //!   待确认超时、从未开始的 accepted 上传会话与长时间无活动的上传会话
 //!   （状态查询 / 字节进度会续期），并周期打扫临时文件；下载会话只有绝对 TTL。
 //! - TLS 复用桥接层共享身份/证书（与 LocalSend 共用证书，开关独立）；
 //!   `use_https` 决定连接层是否套 TLS，同时进入 caps 提示位。
+//! - 能力令牌与访问码均未启用时直接放行（仅用于测试等未配置门禁的场景，生产环境至少启用一种门禁）。
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -82,8 +81,7 @@ const HANDOFF_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_COPY_HANDOFFS_PER_IP: usize = 8;
 /// 每个客户端 IP 只保留最新的二维码原生交接令牌。
 const MAX_NATIVE_HANDOFFS_PER_IP: usize = 1;
-/// 上传页面关闭后的结束宽限：刷新后继续状态查询会在宽限内取消关闭。
-/// 留足重新加载（含文案与快照请求）的时间，避免刷新被误判为关闭。
+/// 上传页面关闭后的结束宽限：留足重新加载（含文案与快照请求）的时间，避免刷新被误判为关闭。
 const LEAVE_GRACE: Duration = Duration::from_secs(15);
 /// 被删文件保留宽限（供已建会话按快照下完）。
 const RETAIN_GRACE: Duration = Duration::from_secs(30);
@@ -91,16 +89,15 @@ const RETAIN_GRACE: Duration = Duration::from_secs(30);
 const PENDING_BATCH_TTL: Duration = Duration::from_secs(5 * 60);
 /// 单文件下载取消墓碑有效期：覆盖浏览器/下载管理器的自动重试，新一次点击用新的 `dl` 尝试标识放行。
 pub(crate) const DOWNLOAD_CANCEL_TTL: Duration = Duration::from_secs(5 * 60);
-/// 下载批次空闲宽限：浏览器确认弹窗可能停留较久，下载管理器也会在探测或重连间短暂空档；
-/// 全部活动流结束后需持续这么久仍无新流才收口为取消/失败，避免在用户确认前误取消任务。
+/// 下载批次空闲宽限：全部活动流结束后持续无新流才判定为取消/失败，避免浏览器确认/重连间隙误取消任务。
 const BATCH_IDLE_GRACE: Duration = Duration::from_secs(30);
-/// 内容下发读块（fd/路径统一口径；配合单块响应体缓冲限制服务端进度领先客户端下载进度）。
+/// 内容下发读块（fd/路径统一口径；单块响应体缓冲限制服务端进度领先客户端下载进度）。
 const READ_BUF_SIZE: usize = 128 * 1024;
 /// 文本预览单次读取上限（字节），与单页 Range 预览请求的范围对齐。
 const PREVIEW_MAX_BYTES: u64 = 128 * 1024;
 /// 响应体通道容量（块）：只保留 1 块背压缓冲，避免多 Range 并发时每流预刷大量字节虚增进度。
 const BODY_CHANNEL_CAPACITY: usize = 1;
-/// 单块送入响应体通道的最长等待（客户端不读/卡死时退出，取消标志检查可提前打断）。
+/// 单块送入响应体通道的最长等待（客户端不读取/停滞时退出，取消标志检查可提前打断）。
 const BODY_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// 取消/背压等待的轮询间隔上限（阻塞写线程在短间隔内检查取消标志）。
 const BODY_SEND_POLL_MAX: Duration = Duration::from_millis(5);
@@ -172,7 +169,7 @@ async fn send_body_chunk_async(
     }
 }
 
-/// 自研 web 服务配置（与上游 `WebConfig` 解耦，不再复用它）。
+/// 自研 web 服务配置（与上游 `WebConfig` 解耦）。
 #[derive(Clone, Debug, Default)]
 pub struct WebServiceConfig {
     /// 自有监听端口（与 LocalSend 服务端口独立，重启互不影响）。
@@ -248,17 +245,17 @@ pub enum ProgressEvent {
         received_bytes: u64,
         total_bytes: u64,
     },
-    /// 上传文件落盘完毕（终值，携带最终路径）。
+    /// 上传文件写入最终路径完毕（终值，携带最终路径）。
     UploadDone {
         token: String,
         file_id: String,
         path: String,
     },
-    /// 上传会话结束（完成回执/终结，调用方按终态收口）。
+    /// 上传会话结束（完成回执/终结，调用方按终态收尾）。
     Finished { token: String },
 }
 
-/// 文件表变化摘要（SSE 推给浏览器；不再只推 revision 数字）。
+/// 文件表变化摘要（SSE 推给浏览器，含 revision 与增删改列表）。
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileTableChange {
@@ -432,7 +429,7 @@ enum BatchStreamEnd {
     None,
     /// 无活动流且批次已终态/未启动，可从活动表移除。
     Remove,
-    /// 任务已启动但无活动流：等待该代空闲宽限后收口。
+    /// 任务已启动但无活动流：等待该代空闲宽限后收尾。
     Idle(u64),
 }
 
@@ -448,7 +445,7 @@ pub struct BatchDownload {
     event_tx: Option<mpsc::Sender<ProgressEvent>>,
     /// 同批次全部流共享的取消标志（应用取消/停止服务置位）。
     cancel: Arc<AtomicBool>,
-    /// 空闲宽限或取消时唤醒等待中的空闲收口任务。
+    /// 空闲宽限或取消时唤醒等待中的空闲收尾任务。
     cancel_notify: Notify,
     inner: Mutex<BatchDownloadInner>,
 }
@@ -475,7 +472,7 @@ struct BatchDownloadInner {
     failure: Option<String>,
     /// 最近一条流的错误信息（空闲取消终态用于诊断）。
     last_stream_error: Option<String>,
-    /// 空闲回收代次：新流注册/流结束重新计时，定时任务据此避免误收口。
+    /// 空闲回收代次：新流注册/流结束重新计时，定时任务据此避免误判终态。
     idle_generation: u64,
     /// 待按顺序发出的批次事件：发送在锁外进行，避免持锁阻塞。
     pending_events: VecDeque<ProgressEvent>,
@@ -790,7 +787,7 @@ impl BatchDownload {
         }
     }
 
-    /// 覆盖完整 `[0,total_len)` 时收口为成功；剩余未报完成的条目补齐事件。
+    /// 覆盖完整 `[0,total_len)` 时判定为成功；剩余未报完成的条目补齐事件。
     fn maybe_finish_success(&self, inner: &mut BatchDownloadInner) {
         if inner.ended || inner.cancelled {
             return;
@@ -914,7 +911,7 @@ impl BatchDownload {
         action
     }
 
-    /// 空闲宽限到期：仍无活动流则收口为取消/失败并返回是否应移除活动表项。
+    /// 空闲宽限到期：仍无活动流则判定为取消/失败并返回是否应移除活动表项。
     fn expire_idle(&self, generation: u64) -> bool {
         let (should_remove, queued) = {
             let mut inner = lock(&self.inner);
@@ -922,7 +919,7 @@ impl BatchDownload {
                 return false;
             }
             if inner.ended {
-                // 取消/其他路径已在空闲任务等待期间收口：仅通知活动表清理。
+                // 取消/其他路径已在空闲任务等待期间判定终态：仅通知活动表清理。
                 return true;
             }
             inner.ended = true;
@@ -955,10 +952,10 @@ impl BatchDownload {
     }
 
     /// 应用取消：无条件置位共享取消标志；未终态时立即终结并只发一次取消终态，
-    /// 旧流随后结束不会再补发 Ended，避免同 batchId 新任务被旧流误杀。
+    /// 旧流随后结束不会再补发 Ended，避免同 batchId 新任务被旧流误取消。
     ///
     /// 取消可能从 NAPI 同步线程或异步上下文调用，故不在当前线程阻塞发送：
-    /// 先尝试非阻塞写通道，通道满时由独立线程按 FIFO 兜底发送。
+    /// 先尝试非阻塞写通道，通道满时由独立线程按 FIFO 后备发送。
     pub(crate) fn cancel(&self) {
         let events_to_send = {
             let mut inner = lock(&self.inner);
@@ -1467,14 +1464,14 @@ impl SingleFileDownload {
         should_remove
     }
 
-    /// 应用取消：置位共享取消标志并唤醒空闲收口任务；活动流退出时由 finish_stream 收口。
+    /// 应用取消：置位共享取消标志并唤醒空闲收尾任务；活动流退出时由 finish_stream 收尾。
     pub(crate) fn cancel(&self) {
         {
             let mut state = lock(&self.state);
             self.cancel.store(true, Ordering::SeqCst);
             state.cancelled = true;
         }
-        // 先唤醒全部空闲任务，再由 notify_one 留许可，避免旧代次等待者吞掉通知
+        // 先唤醒全部空闲任务，再由 notify_one 留许可，避免旧代次等待者消费通知
         // 导致当前代次空闲任务继续睡满宽限期、取消终态延迟。
         self.cancel_notify.notify_waiters();
         self.cancel_notify.notify_one();
@@ -1556,7 +1553,7 @@ pub struct WebServiceState {
     pub share_id: Arc<Mutex<String>>,
     /// 本次访问码（`None`/空串表示免访问码）。
     pub expected_pin: Arc<Mutex<Option<String>>>,
-    /// 二维码/URL 能力令牌（`None` 表示不启用能力门禁，兼容旧调用与测试）。
+    /// 二维码/URL 能力令牌（`None` 表示不启用能力门禁）。
     pub capability: Arc<Mutex<Option<String>>>,
     /// 已授权的浏览器 Cookie token → 客户端绑定（访问码）。
     pub auth_sessions: Arc<Mutex<HashMap<String, ClientBinding>>>,
@@ -1566,15 +1563,15 @@ pub struct WebServiceState {
     pub handoffs: Arc<Mutex<HashMap<String, HandoffToken>>>,
     /// 当前分享文件表（换表版本号单调增）。
     pub files: Arc<Mutex<SharedFileTable>>,
-    /// 文件展示顺序（与 ArkTS 暂存列表一致；仅用于浏览器列表排序，不参与内容定位）。
+    /// 文件展示顺序（与 ArkTS 待发送文件列表一致；仅用于浏览器列表排序，不参与内容定位）。
     pub file_order: Arc<Mutex<Vec<String>>>,
     /// 被删文件的保留区（宽限内已建会话仍可下）。
     pub retained: Arc<Mutex<HashMap<String, RetainedFile>>>,
     /// 下载会话表。
     pub sessions: Arc<Mutex<SessionStore>>,
-    /// 上传会话表（每客户端独立槽，不吃 v2 全局单槽）。
+    /// 上传会话表（每客户端独立 token 槽）。
     pub uploads: Arc<Mutex<UploadStore>>,
-    /// 上传落盘目录（测试用临时目录；生产接线时 ArkTS 指定接收目录）。
+    /// 上传写入目录（测试用临时目录；生产接线时 ArkTS 指定接收目录）。
     pub upload_dir: Arc<Mutex<std::path::PathBuf>>,
     /// 访问码错误计数（IP → 窗口内次数与起点）。
     pub pin_attempts: Arc<Mutex<HashMap<IpAddr, PinAttempt>>>,
@@ -1588,7 +1585,7 @@ pub struct WebServiceState {
     pub pending_batches: Arc<Mutex<HashMap<String, PendingZipBatch>>>,
     /// 活动下载批次的取消标志（应用取消时置位）。
     pub active_batches: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    /// ZIP 下载批次协调状态（同批次并发/重试 Range 流共享，按字节覆盖统一收口）。
+    /// ZIP 下载批次协调状态（同批次并发/重试 Range 流共享，按字节覆盖统一判定终态）。
     pub zip_batches: Arc<Mutex<HashMap<String, Arc<BatchDownload>>>>,
     /// 单文件下载协调状态（同 token+fileId+尝试标识的并发/重试 Range 流共享）。
     pub single_downloads: Arc<Mutex<SingleDownloadMap>>,
@@ -1945,7 +1942,7 @@ impl WebServiceState {
     }
 
     /// 请求是否通过页面门禁：能力令牌与访问码并列，任一通过即可。
-    /// 两者都未启用（旧调用/测试）时放行；只启用其中一种时只认该种门禁。
+    /// 两者都未启用时放行；只启用其中一种时只认该种门禁。
     pub fn is_authorized(&self, headers: &hyper::HeaderMap, peer: SocketAddr) -> bool {
         if !self.capability_required() && !self.auth_required() {
             return true;
@@ -2299,7 +2296,7 @@ pub async fn run_server_with_tls(
             }
         };
         // 逐连接明细只留 trace：浏览器会并行开多条连接且 SSE 会周期性重连，
-        // debug 级会持续刷屏（默认 max_level=Debug，trace 不进入日志缓冲）。
+        // debug 级会产生日志洪泛（默认 max_level=Debug，trace 不进入日志缓冲）。
         log::trace!("接收到连接：{peer}");
         let acceptor = tls_acceptor.clone();
         let conn_state = Arc::clone(&state);
@@ -2344,7 +2341,7 @@ where
         result = conn.as_mut() => {
             if let Err(e) = result {
                 // 浏览器关闭页面/结束 SSE 时连接会以错误形式收尾，属正常断连：
-                // trace 记录（默认 max_level=Debug 不落缓冲），避免周期性刷屏。
+                // trace 记录（默认 max_level=Debug 不落缓冲），避免周期性日志噪声。
                 log::trace!("连接结束：{peer} {e}");
             }
         }
@@ -2437,7 +2434,7 @@ async fn login_response(
         #[serde(default)]
         password: String,
     }
-    // 访问码是独立入口：裸地址（书签/手动输入）可直接提交访问码，
+    // 访问码是独立入口：无令牌地址（仅含 host/port，书签/手动输入）可直接提交访问码，
     // 不必先持能力 Cookie；错误次数仍按 IP 限速。
     let headers = req.headers().clone();
     let raw = match read_body_capped(req.into_body(), 16 * 1024).await {
@@ -2546,7 +2543,7 @@ fn leave_response(
 }
 
 /// 单页/上传页：二维码能力令牌与访问码是并列入口。
-/// 带令牌时换取 HttpOnly Cookie；裸地址在设置了访问码时渲染访问码页，
+/// 带令牌时换取 HttpOnly Cookie；无令牌地址在设置了访问码时渲染访问码页，
 /// 未设置访问码时给出「请扫码」提示页。微信内扫码还会下发短期浏览器交接令牌，
 /// 供系统浏览器打开时免访问码进入。
 fn page_response(
@@ -2606,7 +2603,7 @@ fn page_response(
             );
         }
     }
-    // 页面真正渲染时记录一次：公开路由本身不打日志，扫码设备是否到达只能靠这里确认。
+    // 页面真正渲染时记录一次：公开路由本身不打日志，扫码设备是否到达只能在此处确认。
     log::debug!(
         "页面打开 ip={} host={} path={} ua={}",
         peer.ip(),
@@ -2676,7 +2673,7 @@ fn events_response(state: &WebServiceState) -> Response<BoxBody> {
         |(mut rx, mut interval, initial)| async move {
             if let Some(initial) = initial {
                 // `retry` 让浏览器（尤其 Safari）在断线后按固定短间隔重连；
-                // 单页实例同时负责在 CLOSED 状态下显式重建，双重兜底。
+                // 单页实例同时负责在 CLOSED 状态下显式重建，形成双重保障。
                 let chunk = format!(
                     "retry: 3000\ndata: {}\n\n",
                     serde_json::to_string(&initial).unwrap_or_else(|_| "{}".to_string())
@@ -2817,7 +2814,7 @@ struct FileListResponse {
     revision: u64,
     alias: String,
     files: HashMap<String, localsend::model::transfer::FileDto>,
-    /// 文件展示顺序（与 ArkTS 暂存列表一致；浏览器据此渲染列表）。
+    /// 文件展示顺序（与 ArkTS 待发送文件列表一致；浏览器据此渲染列表）。
     #[serde(rename = "fileOrder")]
     file_order: Vec<String>,
 }
@@ -2845,8 +2842,7 @@ async fn prepare_download(
         log::debug!("无可下载文件，拒绝新建下载会话 ip={}", peer.ip());
         return text_response(StatusCode::NOT_FOUND, "分享无可下载文件");
     }
-    // 生产环境总有能力令牌/访问码；无门禁仅测试/旧调用，直接放行并告警，
-    // 不再走应用确认（确认链路已删除）。
+    // 无门禁时直接放行并告警；下载会话创建无需应用确认，上传待确认流程由 upload 会话处理。
     if !state.auth_required() && !state.capability_required() {
         log::warn!("未启用访问门禁，测试/旧调用直接放行");
     }
@@ -2933,7 +2929,7 @@ fn current_offered(state: &WebServiceState) -> (u64, HashMap<String, OfferedFile
     (files.revision, offered)
 }
 
-/// 当前展示顺序：按 ArkTS 下发的顺序过滤出快照内文件；旧调用缺顺序时按文件名兜底。
+/// 当前展示顺序：按 ArkTS 下发的顺序过滤出快照内文件；未提供顺序时按文件名回退。
 fn current_order(state: &WebServiceState, offered: &HashMap<String, OfferedFile>) -> Vec<String> {
     let configured = lock(&state.file_order);
     let mut result: Vec<String> = Vec::new();
@@ -2984,12 +2980,17 @@ fn file_list_response(state: &WebServiceState, token: &str) -> Response<BoxBody>
     json_response(StatusCode::OK, &text)
 }
 
-/// `GET /web/download?token=&fileId=`：
-/// 校验（会话存在/同 IP/文件在快照内；`preview=1` 允许读取当前文件表）后定位内容源流式下发。
-/// 缺少 token、会话不存在/归属不符、目标不在快照（预览查当前文件表）回 403；
-/// 缺 `fileId`、文本预览缺 Range/起点非 0/超过长度上限回 400；
-/// 内容源不可用（保留区过期被删）或下载已被取消回 410；Range 起点越界回 416；
-/// 正常整段/分片回 200/206（空文件文本预览直接 200 空体）。
+/// `GET /web/download?token=&fileId=`：按会话快照定位内容源并流式下发。
+///
+/// 校验会话存在、请求 IP 一致且文件在快照内（`preview=1` 允许读取当前文件表）。
+///
+/// # 响应
+///
+/// - 403：缺少 token、会话不存在/归属不符、目标不在快照内。
+/// - 400：缺 `fileId`、文本预览缺 Range、起点非 0 或超过长度上限。
+/// - 410：内容源不可用（保留区过期被删）或下载已被取消。
+/// - 416：Range 起点越界。
+/// - 200/206：正常整段/分片响应（空文件文本预览直接 200 空体）。
 async fn start_download(
     req: &Request<Incoming>,
     query: &HashMap<String, String>,
@@ -3083,7 +3084,7 @@ async fn start_download(
         );
         return download_error_response(req, StatusCode::GONE, updated_message);
     }
-    // 内容源按快照定位：现表优先，保留区兜底（宽限内）。
+    // 内容源按快照定位：现表优先，保留区回退（宽限内）。
     // `locate_source` 返回独立副本（fd 已 dup），即使随后换表也不受影响。
     let source = match state.locate_source(file_id, now) {
         Some(found) => found,
@@ -3393,6 +3394,8 @@ impl Write for ZipResponseWriter {
 /// 偏移导致交错或提前 EOF。
 fn open_zip_source(source: FileSource) -> anyhow::Result<File> {
     match source {
+        // SAFETY: FileSource::Fd 持有由 locate_source 复制出的独立 fd 副本，
+        // 所有权随内容源移交给 File，读完或丢弃时关闭一次。
         FileSource::Fd(fd) => Ok(unsafe { File::from_raw_fd(fd) }),
         FileSource::Path(path) => Ok(File::open(path)?),
     }
@@ -3773,7 +3776,7 @@ fn write_zip_stream(
             error: Some(format!("完成 zip 失败: {e}")),
         };
     }
-    // finalize 期间取消/断开会被写入器丢弃并返回成功，收口前需再次确认。
+    // finalize 期间取消/断开会被写入器丢弃并返回成功，收尾前需再次确认。
     let cancelled = cancel.load(Ordering::Relaxed);
     let gone = client_gone.load(Ordering::Relaxed);
     if cancelled || gone {
@@ -3993,9 +3996,9 @@ async fn download_batch(
         return download_error_response(req, StatusCode::BAD_REQUEST, ended_message);
     };
     // 批次在 TTL 内可重复取用：部分 Android 浏览器/下载管理器会在确认下载前先发一次
-    // 探测 GET（读取少量字节后断开），确认后才发起真正的下载。首次 GET 即消费会让
-    // 第二次请求拿到 410；改为保留到 TTL 结束。注意小 ZIP 的探测请求可能一次性读完
-    // 整个响应而被服务端视为成功，因此成功下发后也不能立即移除批次。
+    // 探测 GET（读取少量字节后断开），确认后才发起真正的下载；因此批次保留到 TTL 结束，
+    // 不因成功下发立即移除。注意小 ZIP 的探测请求可能一次性读完整个响应而被服务端
+    // 视为成功。
     let pending = { lock(&state.pending_batches).get(batch_id).cloned() };
     let Some(pending) = pending else {
         log::debug!("下载批次不存在或已过期 batch={} ip={}", batch_id, peer.ip());
@@ -4113,7 +4116,7 @@ async fn download_batch(
         log::debug!("下载批次已被应用取消 batch={} ip={}", batch_id, peer.ip());
         return download_error_response(req, StatusCode::GONE, updated_message);
     };
-    // 登记与取消竞态：取消可能刚发生在注册检查之后且未命中旧 tracker，需在此收口。
+    // 登记与取消竞态：取消可能刚发生在注册检查之后且未命中旧 tracker，需在此收尾。
     if cancel.load(Ordering::SeqCst) {
         for entry in entries.iter() {
             entry.source.close();
@@ -4306,7 +4309,7 @@ fn remove_single_download_if_same(state: &WebServiceState, tracker: &Arc<SingleF
     }
 }
 
-/// 单文件进入空闲宽限：仍无新流且已启动则收口取消/失败；有新流或被取消会唤醒/失效。
+/// 单文件进入空闲宽限：仍无新流且已启动则判定取消/失败；有新流或被取消会唤醒/失效。
 fn schedule_single_download_idle(
     state: Arc<WebServiceState>,
     tracker: Arc<SingleFileDownload>,
@@ -4334,7 +4337,7 @@ fn remove_zip_batch_if_same(state: &WebServiceState, batch_id: &str, tracker: &A
     }
 }
 
-/// 批次进入空闲宽限：仍无新流且已启动则收口取消/失败；有新流或被取消会唤醒/失效。
+/// 批次进入空闲宽限：仍无新流且已启动则判定取消/失败；有新流或被取消会唤醒/失效。
 fn schedule_zip_batch_idle(
     state: Arc<WebServiceState>,
     batch_id: String,
@@ -4411,8 +4414,7 @@ fn zip_range_error_response(total_len: u64) -> Response<BoxBody> {
     response
 }
 
-/// `POST /web/finish?token=`：上传完成回执（幂等 advisory）。
-/// 下载已完成批次收口，不再使用该接口；未知 token 仍回 200（网络重试安全）。
+/// `POST /web/finish?token=`：上传完成回执（幂等 advisory）；未知 token 仍回 200（网络重试安全）。
 async fn finish_session(
     query: &HashMap<String, String>,
     state: Arc<WebServiceState>,
@@ -4527,7 +4529,7 @@ fn sanitize_file_name(name: &str) -> String {
 /// 建会话后立即回 202（token/shareId），页面轮询 `/web/upload-status` 等待决策；
 /// token 有效（同 IP）已接受回 200 文件表，待确认回 202；
 /// 无 token 时按 client 且同一批文件复用本页面尚未拿到响应的会话；换批或不同 client 各自建会话；
-/// 上传未开放或分享停止回 404 并携带原因码 JSON。接受即全量（不再逐文件挑）。
+/// 上传未开放或分享停止回 404 并携带原因码 JSON。接受即整批接收，不逐文件选择。
 async fn prepare_upload(
     body: Incoming,
     query: &HashMap<String, String>,
@@ -4666,7 +4668,7 @@ async fn prepare_upload(
             return pending_upload_response(&token, &share_id);
         }
     }
-    // 建待确认会话：落盘路径去重命名。
+    // 建待确认会话：最终路径去重命名。
     let token: String = uuid::Uuid::new_v4().to_string();
     let upload_dir = lock(&state.upload_dir).clone();
     if let Err(e) = std::fs::create_dir_all(&upload_dir) {
@@ -4943,9 +4945,9 @@ fn upload_gone_response(
     text_response(StatusCode::FORBIDDEN, fallback_message)
 }
 
-/// `POST /web/upload?token=&fileId=`：请求体即文件字节，流式追加落盘。
+/// `POST /web/upload?token=&fileId=`：请求体即文件字节，流式追加写入。
 /// 失败响应带原因码 JSON：会话已结束/无效回 403，超声明 413（删临时文件并摘除条目），
-/// 短包/请求体读取失败 400，落盘失败 500；完成改名 + `UploadDone`；同文件并发回 409。
+/// 短包/请求体读取失败 400，写入失败 500；完成改名 + `UploadDone`；同文件并发回 409。
 async fn receive_upload(
     req: Request<Incoming>,
     query: &HashMap<String, String>,
@@ -5162,7 +5164,7 @@ enum UploadOutcome {
     Short { received: u64 },
     /// 请求体读取失败（网络中断、读超时、会话已结束）。
     BodyError,
-    /// 本地落盘失败（创建临时文件/写盘/flush 失败）。
+    /// 本地写入失败（创建临时文件/写盘/flush 失败）。
     StorageError,
 }
 
@@ -5178,7 +5180,7 @@ async fn stream_upload_body(
     use http_body_util::BodyExt;
     use tokio::io::AsyncWriteExt;
     let mut body = body;
-    // 目标目录下的应用保留临时区：进程被强制终止时只会留下这里的半成品，
+    // 目标目录下的应用保留临时区：进程被强制终止时只会留下该临时区中的半成品，
     // 下次接受上传时由 UploadStore::set_targets 安全清理。
     if let Some(parent) = tmp_path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
@@ -5309,7 +5311,7 @@ async fn stream_upload_body(
 }
 
 /// 内容下发（fd 走 dup+pread 副本直读，路径走文件流式读）。
-/// 每块成功送入响应体通道后同步交付字节给单文件协调状态；任务进度/终态由 tracker 统一收口。
+/// 每块成功送入响应体通道后同步交付字节给单文件协调状态；任务进度/终态由 tracker 统一收尾。
 async fn serve_content(
     source: FileSource,
     file_id: String,
@@ -5322,6 +5324,7 @@ async fn serve_content(
     struct OwnedFd(libc::c_int);
     impl Drop for OwnedFd {
         fn drop(&mut self) {
+            // SAFETY: OwnedFd 独占该 dup fd，只在 Drop 中关闭一次，无重复关闭。
             unsafe {
                 libc::close(self.0);
             }
@@ -5353,6 +5356,8 @@ async fn serve_content(
                 let mut buf = vec![0u8; want];
                 let offset = cursor as libc::off_t;
                 let chunk = tokio::task::spawn_blocking(move || {
+                    // SAFETY: raw_fd 位于本任务独占的 OwnedFd 生命周期内且调用等待完成，
+                    // buf 为本任务独享的可写切片；pread 只读文件且不改变共享偏移。
                     let n = unsafe {
                         libc::pread(
                             raw_fd,
@@ -5630,7 +5635,7 @@ fn accept_language(req: &Request<Incoming>) -> &str {
 ///
 /// 下载会话绝对 TTL 过期、下载被取消、分享换表或分享结束后的失效链接等，
 /// 以浏览器导航方式到达时返回纯文本会让用户停在无法操作的错误页；
-/// 这里统一给出「刷新页面」入口，刷新后重新走单页建会话流程。
+/// 统一给出「刷新页面」入口，刷新后重新走单页建会话流程。
 fn download_error_response(
     req: &Request<Incoming>,
     status: StatusCode,
@@ -6453,7 +6458,7 @@ mod batch_download_tests {
     }
 
     /// 浏览器多 Range 流：单条流断开（客户端已断开）不影响同批次其他流；
-    /// 覆盖完整 ZIP 后只收口一次成功，Started/FileDone/Ended 不重复。
+    /// 覆盖完整 ZIP 后只判定一次成功，Started/FileDone/Ended 不重复。
     #[test]
     fn range_streams_share_batch_and_single_stream_abort_does_not_cancel() {
         let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
@@ -6481,7 +6486,7 @@ mod batch_download_tests {
         assert_eq!(count_file_done(&prefix_events, "f1"), 1);
         assert_eq!(count_ended(&prefix_events, DownloadOutcome::Cancelled), 0);
 
-        // A 提前断开，但 B 仍在活动：不得把任务收口为取消/失败。
+        // A 提前断开，但 B 仍在活动：不得把任务判定为取消/失败。
         let action = tracker.finish_stream(
             DownloadOutcome::Cancelled,
             Some("写出 zip 失败: 客户端已断开".to_string()),
@@ -6494,7 +6499,7 @@ mod batch_download_tests {
         assert_eq!(count_ended(&after_abort, DownloadOutcome::Cancelled), 0);
         assert_eq!(count_ended(&after_abort, DownloadOutcome::Failed), 0);
 
-        // B 补齐剩余 ZIP 区间：只收口一次成功。
+        // B 补齐剩余 ZIP 区间：只判定一次成功。
         tracker.note_delivered(400, 600);
         let completed = drain_events(&mut rx);
         assert_eq!(count_file_done(&completed, "f2"), 1);
@@ -6533,7 +6538,7 @@ mod batch_download_tests {
         assert!(drain_events(&mut rx).is_empty(), "取消终态只能发一次");
     }
 
-    /// 空闲宽限按代次判定：宽限内新流注册会保活任务，最终无流才收口取消。
+    /// 空闲宽限按代次判定：宽限内新流注册会保活任务，最终无流才判定取消。
     #[test]
     fn idle_generation_invalidated_by_new_stream_then_cancels() {
         let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
@@ -6629,13 +6634,13 @@ mod batch_download_tests {
         assert!(matches!(action, BatchStreamEnd::Remove));
         assert!(drain_events(&mut rx).is_empty());
 
-        // 新任务后续正常失败/成功收口不受影响。
+        // 新任务后续正常失败/成功收尾不受影响。
         let action =
             new_tracker.finish_stream(DownloadOutcome::Cancelled, Some("客户端已断开".to_string()));
         assert!(matches!(action, BatchStreamEnd::Idle(_)));
     }
 
-    /// 空闲宽限期间取消：立即收口取消终态并让空闲任务可移除状态，不重复发 Ended。
+    /// 空闲宽限期间取消：立即判定取消终态并让空闲任务可移除状态，不重复发 Ended。
     #[test]
     fn cancel_during_idle_grace_emits_once_and_expire_removes() {
         let (tx, mut rx) = mpsc::channel::<ProgressEvent>(64);
@@ -6895,7 +6900,7 @@ mod single_file_download_tests {
         assert!(drain_single(&mut rx).is_empty());
     }
 
-    /// 整包流启动后并发 Range 流共同覆盖：只发一个 Started，进度单调，成功收口一次。
+    /// 整包流启动后并发 Range 流共同覆盖：只发一个 Started，进度单调，成功判定一次。
     #[tokio::test]
     async fn full_stream_and_ranges_share_coverage_and_order_events() {
         let (tx, mut rx) = mpsc::channel(64);
@@ -6973,7 +6978,7 @@ mod single_file_download_tests {
         assert!(drain_single(&mut rx).is_empty());
     }
 
-    /// 0 字节文件整包下载：无数据块也能正常文件完成并成功收口。
+    /// 0 字节文件整包下载：无数据块也能正常文件完成并成功收尾。
     #[tokio::test]
     async fn zero_byte_full_stream_finishes_with_file_done_and_success() {
         let (tx, mut rx) = mpsc::channel(64);

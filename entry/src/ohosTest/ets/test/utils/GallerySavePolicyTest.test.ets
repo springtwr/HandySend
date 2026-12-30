@@ -1,5 +1,5 @@
 // GallerySavePolicyTest：条目「保存到相册」可用性判定用例
-// 覆盖图片 / 视频、非媒体类型、图库来源排除、类型缺失时按扩展名兜底与空路径。
+// 覆盖图片 / 视频、非媒体类型、图库来源排除、类型缺失时按扩展名回退与空路径。
 import { describe, it, expect } from '@ohos/hypium'
 import {
   gallerySaveLocalPath,
@@ -9,7 +9,7 @@ import {
 } from '../../../../main/ets/utils/GallerySavePolicy'
 import { ReceiveHistoryEntry } from '../../../../main/ets/model/Types'
 
-// 本机下载目录路径（接收文件实际落盘位置）
+// 本机下载目录路径（接收文件实际写入位置）
 const LOCAL_IMAGE: string = '/data/storage/el2/base/files/Download/a.jpg'
 const LOCAL_VIDEO: string = '/data/storage/el2/base/files/Download/b.mp4'
 const LOCAL_PDF: string = '/data/storage/el2/base/files/Download/c.pdf'
@@ -55,13 +55,13 @@ export default function GallerySavePolicyTest() {
     })
 
     it('empty_type_falls_back_to_extension', 0, () => {
-      // 类型缺失时按文件名扩展名兜底：jpg 可保存，txt 不可保存
+      // 类型缺失时按文件名扩展名回退：jpg 可保存，txt 不可保存
       expect(isSaveToGalleryCandidate(LOCAL_IMAGE, '', 'a.jpg')).assertTrue()
       expect(isSaveToGalleryCandidate('/data/storage/el2/base/files/Download/d.txt', '', 'd.txt')).assertFalse()
     })
 
     it('octet_stream_type_falls_back_to_extension', 0, () => {
-      // 通用二进制类型不能作为媒体依据，按扩展名兜底
+      // 通用二进制类型不能作为媒体依据，按扩展名回退
       expect(isSaveToGalleryCandidate(LOCAL_IMAGE, 'application/octet-stream', 'a.jpg')).assertTrue()
       expect(isGalleryImage('application/octet-stream', 'a.jpg')).assertTrue()
       expect(isGalleryImage('application/octet-stream', 'b.mp4')).assertFalse()

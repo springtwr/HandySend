@@ -40,5 +40,5 @@ mod mta_flow;
 mod server_flow;
 mod web;
 
-// NAPI 封装完整性校验（跨平台 guard，替代已删除的 scripts/napi-bridge-guard.sh）
+// NAPI 封装完整性校验（跨平台 guard）
 mod napi_guard;

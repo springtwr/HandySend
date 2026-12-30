@@ -6,7 +6,7 @@ import { LogLevels, normalizeLevel } from '../../../../main/ets/common/LogLevels
 // - 模块标签集中前置为 `[标签] `
 // - 形态顺序为 `[标签] [上下文] 内容`
 // - 未传标签时与既有格式兼容（无 `[]` 前缀）
-// - 级别 token 归一保持四级语义（trace 归一到 debug、未知兜底 info）
+// - 级别 token 归一保持四级语义（trace 归一到 debug、未知回退 info）
 export default function LogFormatTest() {
   describe('LogFormatTest', () => {
     // ── 标签前置 ──

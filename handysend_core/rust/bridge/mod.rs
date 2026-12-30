@@ -9,13 +9,13 @@
 //! - `web`：自研 Web 服务（单页、caps、token 会话；唯一浏览器面）
 //! - `client`：发送 / 接收 / 取消 / 注册
 //! - `discovery`：发现生命周期 + 扫描 + 设备查询
-//! - `mta`：MTA 互传（BLE 发现、P2P 连接、ZIP 流式收发）
-//! - `adapter`：部分上游类型适配（ServerEventV2 / DiscoveryEvent / ClientError 等，尚未覆盖全部上游引用）
+//! - `mta`：互传联盟（MTA）收发（BLE 发现、P2P 连接、ZIP 流式收发）
+//! - `adapter`：部分上游类型适配（ServerEventV2 / DiscoveryEvent / ClientError 等）
 //!
 //! 设计约束：
 //! - 桥接层不持有 tokio Runtime，runtime 由 NAPI 层 NapiEnv 管理
 //! - 事件通过 `state.event_tx`（mpsc::Sender<BridgeEvent>）输出
-//! - 部分上游事件/错误/DTO 经 adapter 适配，其余模块仍有直接 localsend 引用（尚未全部收敛）
+//! - 部分上游事件/错误/DTO 经 adapter 适配，其余模块仍有直接 localsend 引用
 //! - 事件处理拆为 adapter 适配 + engine 状态变更纯函数
 
 pub mod adapter;

@@ -145,7 +145,7 @@ import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.GENERAL, 'HandySend:MainTabFloating', '主页');
 
-// 权限引导展示调度：启动准备完成后延迟一小段避开模态窗口收尾；启动准备兜底超时与挂载确认延迟
+// 权限引导展示调度：启动准备完成后延迟一小段避开模态窗口收尾；启动准备超时与挂载确认延迟
 const PERMISSION_GUIDE_SHOW_DELAY_MS: number = 300;
 const STARTUP_PREP_TIMEOUT_MS: number = 3000;
 const PERMISSION_GUIDE_MOUNT_CHECK_DELAY_MS: number = 500;
@@ -165,11 +165,11 @@ struct MainTabFloating {
   @Local private sendFailureCardViewModel: SendFailureCardViewModel = new SendFailureCardViewModel();
   // 任务视图模型：由主入口持有并下传内容组件，标题栏入口与列表共享同一份历史状态
   @Local transferViewModel: TransferCenterViewModel = new TransferCenterViewModel();
-  // 首帧内容就绪标志：首帧仅构建壳层（标题栏 + 空页签容器），三个页签的重量级内容
+  // 首帧内容就绪标志：首帧仅构建应用外壳（标题栏 + 空页签容器），三个页签的重量级内容
   // 在此标志置真后一次性构建；同时作为重量级初始化（应用服务、服务器、订阅、滚动绑定）的
   // 一次性守卫。置真时机：onPageShow 首次触发时（首帧已绘制之后），此后不再重复执行
   @Local private firstFrameContentReady: boolean = false;
-  // 壳层设置待生效状态：仅昵称时显示昵称文案；多项时显示聚合数量
+  // 应用外壳设置待生效状态：仅昵称时显示昵称文案；多项时显示聚合数量
   @Local private pendingReasonCount: number = 0;
   @Local private aliasOnlyPending: boolean = false;
   @Local private settingsPendingBusy: boolean = false;
@@ -199,9 +199,9 @@ struct MainTabFloating {
   private privacyRetryTimer: number = -1;
   // 隐私订阅失败后的延迟重试次数（成功签署或等待状态清理后复位）
   private privacySubscribeRetryCount: number = 0;
-  // 由壳层主动收起相册弹窗（导航/拖入）时抑制关闭后的自动复检，避免在子页面叠加新弹窗
+  // 由应用外壳主动收起相册弹窗（导航/拖入）时抑制关闭后的自动复检，避免在子页面叠加新弹窗
   private suppressGalleryRecheck: boolean = false;
-  // 窗口监听注册代次：销毁或重新注册时作废旧的在途窗口回调
+  // 窗口监听注册世代（generation）守卫：销毁或重新注册时作废旧的在途窗口回调
   private windowRegistrationToken: number = 0;
   private avoidAreaWindow: window.Window | null = null;
   private avoidAreaChangeCallback: (options: window.AvoidAreaOptions) => void =
@@ -265,7 +265,7 @@ struct MainTabFloating {
       }
     }, PRIVACY_SUBSCRIBE_RETRY_DELAY_MS);
   }
-  // 权限引导半屏是否已实际触发 onAppear（用于区分超时兜底展示与真实挂载）
+  // 权限引导半屏是否已实际触发 onAppear（用于区分超时补偿展示与真实挂载）
   private permissionGuideSheetMounted: boolean = false
   // 清空任务历史确认弹窗的说明文案（打开时构造，关闭时清空）
   @Local private clearHistoryDialogMessage: string = ''
@@ -279,7 +279,7 @@ struct MainTabFloating {
   private dropNoticeDialogId: number = -1
   // 点击通知进入前台时已存在的待确认会话：通知已承担提醒，本次前台不再补开详情页
   private suppressedTransferPromptSessionIds: Array<string> = []
-  // Navigation 首页栏（Tab 区域）是否可见：推入子页面后为 false；用于互传发现扫描可见性判断（宽屏侧边栏不随之隐藏）
+  // Navigation 首页栏（Tab 区域）是否可见：推入子页面后为 false；用于 MTA 发现扫描可见性判断（宽屏侧边栏不随之隐藏）
   @Local private navBarVisible: boolean = true
   // Navigation 根容器路由栈
   private pathStack: NavPathStack = new NavPathStack()
@@ -316,7 +316,7 @@ struct MainTabFloating {
 
   // 变更总线回调：通知深链 / 系统分享（热启动经变更总线送达）与回前台补开详情页共用。
   // 真机实测 onPageShow 可能早于 EntryAbility.onForeground（页面先显示、前台标志后更新），
-  // 此时 onPageShow 内的补开详情页会因非前台被跳过；onForeground 末尾的 triggerRefresh 再经此处兜底一次。
+  // 此时 onPageShow 内的补开详情页会因非前台被跳过；onForeground 末尾的 triggerRefresh 再经此处补充触发一次。
   private navigationCallback: () => void = (): void => {
     this.handlePendingNavigation();
     this.tryOpenPendingSessionDetail();
@@ -342,10 +342,10 @@ struct MainTabFloating {
       this.refreshSettingsPendingState();
     };
 
-    // 冷启动导航信号：onCreate 阶段可能已置位，此处首次消费（onPageShow 与首帧初始化亦会兜底，消费即清空不重复）
+    // 冷启动导航信号：onCreate 阶段可能已置位，此处首次消费（onPageShow 与首帧初始化亦会补充处理，消费即清空不重复）
     this.handlePendingNavigation();
 
-    // 重启确认弹窗由壳层组件打开：DialogV2 的 builder 必须绑定组件上下文
+    // 重启确认弹窗由应用外壳组件打开：DialogV2 的 builder 必须绑定组件上下文
     setLocalSendRestartConfirmPresenter((onResult: (confirmed: boolean) => void): void => {
       this.showLocalSendRestartConfirm(onResult);
     });
@@ -425,7 +425,7 @@ struct MainTabFloating {
     this.schedulePermissionGuideEvaluation();
   }
 
-  /** 启动准备完成（或超时兜底）后调度权限引导评估；已调度、等待隐私或引导展示中时幂等返回 */
+  /** 启动准备完成（或超时补偿）后调度权限引导评估；已调度、等待隐私或引导展示中时幂等返回 */
   private schedulePermissionGuideEvaluation(delayMs: number = PERMISSION_GUIDE_SHOW_DELAY_MS): void {
     if (this.disposed || !this.startupPrepSettled || this.isShowPermissionGuideSheet ||
       isPermissionGuideShown() || !isAppForeground()) {
@@ -450,7 +450,7 @@ struct MainTabFloating {
     }, delayMs);
   }
 
-  /** 启动准备超时兜底：清理兜底定时器并开始权限引导评估调度 */
+  /** 启动准备超时补偿：清理补偿定时器并开始权限引导评估调度 */
   private markStartupPrepSettled(): void {
     if (this.startupPrepSettled) {
       return;
@@ -465,9 +465,9 @@ struct MainTabFloating {
 
   /**
    * 启动准备 Promise 真实落定（resolve 或异常处理完成）：
-   * 1) 若超时兜底已开始等待延迟评估但尚未展示，清除旧定时器并按真实落定时间重新计时；
+   * 1) 若超时补偿已开始等待延迟评估但尚未展示，清除旧定时器并按真实落定时间重新计时；
    * 2) 若已尝试展示但半屏未触发 onAppear，延迟确认挂载动画结果后再复位/重调度，
-   *    避免 picker 未退出时挂载失败后状态永久为真阻塞后续导航，也避免误取消正在挂载的半屏。
+   * 避免 picker 未退出时挂载失败后状态永久为真阻塞后续导航，也避免误取消正在挂载的半屏。
    */
   private handleStartupPrepResolved(): void {
     if (!this.startupPrepSettled) {
@@ -486,7 +486,7 @@ struct MainTabFloating {
     }
   }
 
-  /** 延迟确认超时兜底尝试的半屏是否实际挂载；未挂载则复位并重新调度 */
+  /** 延迟确认超时补偿尝试的半屏是否实际挂载；未挂载则复位并重新调度 */
   private scheduleUnmountedGuideResetCheck(): void {
     if (this.permissionGuideResetCheckTimer >= 0) {
       return;
@@ -587,7 +587,7 @@ struct MainTabFloating {
     let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     // 首次启动权限引导：启动清扫会短暂拉起系统目录授权 picker（模态 UIExtension），
     // 期间 overlay 禁止挂载，故等启动准备完成并退出后再调度半屏展示。
-    // 启动准备同步抛错、Promise 异常或超时均放行调度，真实 resolve 后再校正超时兜底展示
+    // 启动准备同步抛错、Promise 异常或超时均放行调度，真实 resolve 后再校正超时补偿展示
     let startupPrep: Promise<void>;
     try {
       startupPrep = initAppService(context);
@@ -639,7 +639,7 @@ struct MainTabFloating {
     this.transferViewModel.start();
     this.refreshSettingsPendingState();
 
-    // 相册保存自动提示：接收完成后用户未必停留在详情页，故在壳层订阅统一变更总线触发
+    // 相册保存自动提示：接收完成后用户未必停留在详情页，故在应用外壳订阅统一变更总线触发
     subscribeSessions(this.galleryPromptCallback);
     // 设置变化订阅：用于复位「两个协议均禁用」提示卡的关闭状态（详见回调注释）
     subscribe(this.settingsChangedCallback);
@@ -789,7 +789,7 @@ struct MainTabFloating {
     }
     let pending: PendingNavigation = consumePendingNavigation();
     if (pending.target === NAV_TARGET_SEND) {
-      // 系统分享：与拖入同口径，收起弹层、退出子页面并回到发送页顶部，让新加入的条目可见。
+      // 系统分享：与拖入同规则，收起弹层、退出子页面并回到发送页顶部，让新加入的条目可见。
       // 首帧内容就绪前冷启动本就落在发送页，只消费信号，避免向尚未绑定的滚动控制器下发滚动
       if (this.firstFrameContentReady) {
         this.focusSendTabTop();
@@ -824,7 +824,7 @@ struct MainTabFloating {
     if (pending.target !== NAV_TARGET_TRANSFER_CENTER && pending.target !== NAV_TARGET_SESSION_DETAIL) {
       return;
     }
-    // 任务中心；详情目标缺少会话标识时同样回到任务中心（与解析侧口径一致）
+    // 任务中心；详情目标缺少会话标识时同样回到任务中心（与解析侧规则一致）
     this.focusTaskCenterTop();
   }
 
@@ -1082,10 +1082,10 @@ struct MainTabFloating {
    *
    * 该信号是"最近一次接收完成"的单槽位、读取即清空，故：
    * ① 先以非破坏性方式校验归属（信号记录的会话标识须与当前会话一致，避免与其它会话错配）
-   *    与存在性（待处理媒体路径非空）；
+   * 与存在性（待处理媒体路径非空）；
    * ② 仅在确认要弹窗时才真正消费该信号取完整媒体列表，避免误清导致后续提示丢失。
    *
-   * 注意：接收侧信号以**协议层会话标识**写入，而注册表会话持有的 id 是**统一会话标识**，
+   * 契约：接收侧信号以**协议层会话标识**写入，而注册表会话持有的 id 是**统一会话标识**，
    * 两者分属不同的标识空间，故归属校验必须比对会话上承载协议层标识的字段。
    */
   private resolveGalleryMediaForSession(session: TransferSession): Array<MediaFileInfo> {
@@ -1105,7 +1105,7 @@ struct MainTabFloating {
     return parseMediaFilesJson(consumeRecvMediaFiles());
   }
 
-  /** 相册保存媒体数量文案（复用既有资源与占位符口径）。 */
+  /** 相册保存媒体数量文案（复用既有资源与占位符规则）。 */
   private buildMediaCountText(count: number): string {
     return getStringSync(this.getUIContext(), $r('app.string.gallery_save_media_count')).replace('%d',
       String(count));
@@ -1149,7 +1149,7 @@ struct MainTabFloating {
     };
     let contentNode = new ComponentContent(this.getUIContext(), wrapBuilder(buildGallerySaveDialog), params);
     // closeCustomDialog 必须复用与 openCustomDialog 相同的 ComponentContent 实例。
-    // 先置引用再打开：上方守卫据此判定「已有弹窗在场」；若改为打开成功后再置引用，
+    // 先置引用再打开：上方守卫据此判定「已有弹窗在场」；若在打开成功后再置引用，
     // 同一轮内的第二次会话变更可能再开一个弹窗，造成叠加与引用覆盖
     this.suppressGalleryRecheck = false;
     this.galleryContentNode = contentNode;
@@ -1230,8 +1230,8 @@ struct MainTabFloating {
     announceResource(this.getUIContext(), message);
   }
 
-  // 互传发现扫描随发送页可见性启停：仅首页 Tab 区域可见且发送页激活时扫描，其余情况停止。
-  // 可见性变化只更新「可见性期望意图」（互传发现的两大意图之一）：可见即设定期望、不可见即清期望；
+  // MTA 发现扫描随发送页可见性启停：仅首页 Tab 区域可见且发送页激活时扫描，其余情况停止。
+  // 可见性变化只更新「可见性期望意图」（MTA 发现的两大意图之一）：可见即设定期望、不可见即清期望；
   // 发送期间的暂停为另一独立意图，由发送流程自行挂起与恢复，不经此处。
   // MTA 总开关关闭时不扫描并清除意图（显式关闭）。
   private updateMtaScanByVisibility(): void {
@@ -1263,7 +1263,7 @@ struct MainTabFloating {
 
   onPageShow(): void {
     // 首帧的 build 与布局/绘制在主线程上同步执行，此处异步调度可确保
-    // 门控标志在首帧构建之后才置真，使首帧只含壳层（标题栏 + 空页签容器）
+    // 门控标志在首帧构建之后才置真，使首帧只含应用外壳（标题栏 + 空页签容器）
     if (this.pageShowStartupTimer >= 0) {
       clearTimeout(this.pageShowStartupTimer);
     }
@@ -1277,10 +1277,10 @@ struct MainTabFloating {
     }, 0);
     this.updateMtaScanByVisibility();
     this.refreshSettingsPendingState();
-    // 冷启动/热启动兜底：消费可能仍待处理的导航信号（消费即清空，不重复导航）
+    // 冷启动/热启动补偿：消费可能仍待处理的导航信号（消费即清空，不重复导航）
     this.handlePendingNavigation();
     // 覆盖「待确认请求在后台到达、回到前台」的场景：补开详情页一次（非前台时未消费信号）。
-    // 真机实测 onPageShow 可能早于 onForeground，这里被前台判断拦下时由变更总线回调兜底重试。
+    // 真机实测 onPageShow 可能早于 onForeground，被前台判断拦下时由变更总线回调补充重试。
     this.tryOpenPendingSessionDetail();
     // 回前台后补调度首次启动权限引导（退后台时已取消未触发的展示定时器）
     this.schedulePermissionGuideEvaluation();
@@ -1393,7 +1393,7 @@ struct MainTabFloating {
     }, delayMs);
   }
 
-  /** 从服务运行快照刷新壳层待生效状态；会话变化也走这里更新“传输中”。 */
+  /** 从服务运行快照刷新应用外壳待生效状态；会话变化经同一入口更新“传输中”。 */
   private refreshSettingsPendingState(): void {
     this.pendingReasonCount = getPendingReasonCount();
     this.aliasOnlyPending = isAliasOnlyPending();
@@ -1402,7 +1402,7 @@ struct MainTabFloating {
   }
 
   /**
-   * 壳层设置待生效卡片的“重启服务”动作。
+   * 应用外壳设置待生效卡片的“重启服务”动作。
    * 无活跃 LocalSend 传输时直接重启；有传输时先确认，
    * 确认后中断这些传输再重启。
    */
@@ -1710,7 +1710,7 @@ struct MainTabFloating {
   /**
    * 切换主页页签：与底部页签栏切换行为一致——先保存当前页签滚动位置，
    * 再切换页签控制器索引（切换动画开始时由 onAnimationStart 恢复目标页签滚动位置），
-   * 并同步互传发现扫描的可见性。宽屏侧边栏选中与发送页「去设置」入口共用。
+   * 并同步 MTA 发现扫描的可见性。宽屏侧边栏选中与发送页「去设置」入口共用。
    */
   private switchToTab(index: number): void {
     if (index < 0 || index >= this.tabScrollOffsets.length || index === this.currentTabIndex) {
@@ -1748,7 +1748,7 @@ struct MainTabFloating {
     return $r('app.string.tab_send');
   }
 
-  /** 任务标题栏入口动作：与路由外壳共用同一套装配。 */
+  /** 任务标题栏入口动作：与路由页面外壳共用同一套装配。 */
   private transferCenterTitleActions(): TransferCenterTitleActions {
     return {
       onOpenFileHistory: () => {
@@ -1857,7 +1857,6 @@ struct MainTabFloating {
         }
       })
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
           this.windowWidthVp)
@@ -1888,7 +1887,6 @@ struct MainTabFloating {
         }
       })
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽（与项目既有弹窗一致）
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.COMPACT, this.breakpointInfo.widthBreakpoint,
           this.windowWidthVp)
@@ -1972,7 +1970,7 @@ struct MainTabFloating {
   }
 
   /**
-   * 主内容组件 Scroll/List 内层的左右留白（vp）：内容居中偏移 + 断点页边距，与子页面同一口径。
+   * 主内容组件 Scroll/List 内层的左右留白（vp）：内容居中偏移 + 断点页边距，与子页面同一规则。
    * 下传各主内容组件后，滚动容器本体铺满可用宽度（整列响应鼠标滚轮、滚动条贴列右缘），
    * 仅内容按最大宽度居中，避免宽窗口下指针位于内容两侧留白处时滚轮无响应。
    */
@@ -2348,9 +2346,7 @@ struct MainTabFloating {
       this.updateMtaScanByVisibility();
       this.refreshLocalInterfacesIfHomeVisible();
     })
-    // 切页签动画开始时即切换标题栏文案/菜单，并恢复目标页签的滚动位置。
-    // 横向滑动未达切换阈值松手时会触发回弹动画（index === targetIndex，仍停留在当前页签），
-    // 此时保存的滚动位置是旧值，恢复会把当前页签拉回过去的位置（表现为回到顶部），故仅在实际切换时恢复
+    // 同浮动页签容器：动画开始时切换标题栏，仅在实际切换时恢复目标页签滚动位置（回弹原因见上）
     .onAnimationStart((index: number, targetIndex: number) => {
       this.currentTabIndex = targetIndex;
       if (index !== targetIndex) {
@@ -2433,7 +2429,7 @@ struct MainTabFloating {
       .bindSheet($$this.isShowLocalDeviceSheet, this.localDeviceSheet(),
         buildLocalDeviceSheetOptions(this.breakpointInfo.widthBreakpoint, this.windowWidthVp,
           this.useWidescreenSideBar()))
-      // 首页栏可见性联动互传发现扫描：推入子页面即停止扫描，返回时恢复；
+      // 首页栏可见性联动 MTA 发现扫描：推入子页面即停止扫描，返回时恢复；
       // 宽屏侧边栏覆盖层不随首页栏隐藏，子页面保持侧边栏常驻
       .onNavBarStateChange((visible: boolean) => {
         this.navBarVisible = visible;
@@ -2445,7 +2441,7 @@ struct MainTabFloating {
         this.widescreenSideBarOverlay()
       }
 
-      // 壳层底部浮层：发送失败浮卡与设置待生效提示共用宿主与定位规则，均位于页面树内，
+      // 应用外壳底部浮层：发送失败浮卡与设置待生效提示共用宿主与定位规则，均位于页面树内，
       // 主题切换时原地刷新；两者同时存在时纵向堆叠，避免互相遮挡操作。
       // 宽屏侧边栏形态贴右下角（宽 400vp，右边距与内容列对齐）；其余形态底部居中，窄屏占窗口 92%，平板/宽屏固定 480vp。
       if (this.sendFailureCardViewModel.visible || this.pendingReasonCount > 0) {

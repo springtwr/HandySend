@@ -108,7 +108,7 @@ let tempDirColdCleanupDone: boolean = false;
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
-  // PC 主窗口状态/焦点监听回调引用，用于 onWindowStageDestroy 退订
+  // 与 onWindowStageDestroy 成对退订
   private windowStatusCallback: ((status: window.WindowStatusType) => void) | null = null;
   private windowEventCallback: ((event: window.WindowEventType) => void) | null = null;
   // 系统语言/地区变化公共事件的订阅者引用，用于 onDestroy 退订
@@ -239,7 +239,7 @@ export default class EntryAbility extends UIAbility {
 
   /**
    * 解析通知点击带来的深链意图：命中「任务中心」或「任务详情」时置位一次性导航信号
-   * （冷启动经 onCreate、热启动经 onNewWant 两条路径统一收口）。
+   * （冷启动经 onCreate、热启动经 onNewWant 两条路径统一收尾）。
    * 详情意图缺少会话标识时退回任务中心，避免进入无内容的详情页。
    * 与分享 want（handleShareWant）解析链路相互独立，互不干扰。
    */
@@ -357,7 +357,7 @@ export default class EntryAbility extends UIAbility {
             if (merged.truncatedCount > 0) {
               addPendingSharedTruncatedCount(merged.truncatedCount);
             }
-            // 兜底参数可能为空列表或脏数据：仅在确有可暂存 URI 时导航
+            // 防御性处理：参数可能为空列表或脏数据，仅在确有可暂存 URI 时导航
             if (parseShareUriList(merged.json).length > 0) {
               setPendingNavigation(NAV_TARGET_SEND);
             }
@@ -377,16 +377,16 @@ export default class EntryAbility extends UIAbility {
     this.unregisterSystemColorModeListener();
     // 退订系统语言/地区变化公共事件（onCreate 中订阅），避免订阅者泄漏
     this.unsubscribeSystemLocaleChanged();
-    // 偏好写入为防抖刷盘，进程终止前全部强制落盘，防止 pending 写入丢失
+    // 偏好写入为防抖刷盘，进程终止前全部强制持久化，防止 pending 写入丢失
     flushAllPreferences();
-    // 完成日志按批量刷盘，未经 onBackground 的退出路径也兜底刷新最后一批完成日志
+    // 完成日志按批量刷盘，未经 onBackground 的退出路径也补充刷新最后一批完成日志
     flushAllSessionDraftLogs();
     // 退出前撤回待确认提醒与角标，避免应用退出后残留已失效的提醒
     withdrawBackgroundAttention();
-    // 兜底释放长时任务：进程终止时系统亦会清理，此处按官方最佳实践显式释放
+    // 退出前释放长时任务：进程终止时系统亦会清理，此处按官方最佳实践显式释放
     stopTransferTask(true);
-    // 兜底清理：正常退出链路（onBackground 停 MTA → 页面 aboutToDisappear
-    // 停服务器）已覆盖，此处兜住页面清理未执行的边缘场景，防止进程存活
+    // 补偿清理：正常退出链路（onBackground 停 MTA → 页面 aboutToDisappear
+    // 停止服务器）已覆盖，此处兜住页面清理未执行的边缘场景，防止进程存活
     // 而 Ability 重建时原生层 server_handle/discovery_handle/预注册接收 fd 残留。
     // 两者均幂等，重复调用无副作用
     stopMtaReceive();
@@ -438,11 +438,11 @@ export default class EntryAbility extends UIAbility {
         // 仅 PC/2in1：有活跃传输时拦截标题栏关闭按钮，弹出二次确认（继续/退出）
         if (deviceInfo.deviceType === '2in1') {
           this.registerCloseIntercept(windowStage);
-          // 最小化/失焦与前后台切换不是同一口径，需单独同步窗口状态以驱动通知与角标
+          // 最小化/失焦与前后台切换不是同一规则，需单独同步窗口状态以驱动通知与角标
           this.registerDesktopWindowAttention();
         }
         // 以下初始化不参与首屏渲染，延后至内容加载完成后执行（让出主线程），
-        // 避免阻塞首帧、缩短启动窗停留；延后回调内自持 try/catch 兜底异常，防止未捕获错误
+        // 避免阻塞首帧、缩短启动窗停留；延后回调内自持 try/catch 捕获异常，防止未捕获错误
         if (this.cleanupTimerId < 0) {
           this.cleanupTimerId = setTimeout(() => {
             this.cleanupTimerId = -1;
@@ -451,7 +451,7 @@ export default class EntryAbility extends UIAbility {
             }
             try {
               // 冷启动清扫临时文件：暂存列表/接收会话均为内存态，进程被杀/崩溃等
-              // 意外退出后 cache 目录中的文件成为孤儿（含 MTA 预览缩略图与旧版本
+              // 意外退出后 cache 目录中的文件成为孤儿（含 MTA 预览缩略图与历史版本
               // files 目录残留，TLS 身份保留）。进程内仅执行一次（模块级守卫，
               // Ability 重建不重复清理），取消未执行时不得提前置位。
               if (!tempDirColdCleanupDone) {
@@ -483,7 +483,7 @@ export default class EntryAbility extends UIAbility {
    * 注册 windowStageClose 拦截（仅 PC/2in1；API 14+）：
    * - 无活跃传输 → 返回 false 正常退出；
    * - 有活跃传输 → 同步返回 true 阻止关闭，并异步弹出应用内二次确认：
-   *   选"继续"保留窗口与传输，选"退出"主动终止应用。
+   * 选"继续"保留窗口与传输，选"退出"主动终止应用。
    * 平台无主窗口隐藏能力，故不再接入状态栏托盘、也不最小化窗口。
    */
   private registerCloseIntercept(windowStage: window.WindowStage): void {
@@ -513,7 +513,7 @@ export default class EntryAbility extends UIAbility {
   /**
    * 注册 PC 主窗口状态与焦点监听（仅 2in1）：
    * 部分机型最小化窗口时不会驱动 UIAbility 进入后台；窗口未最小化但被其他窗口
-   * 遮挡时也会失去焦点。两者都需要通知与角标兜底，不能只按 onBackground 判断。
+   * 遮挡时也会失去焦点。两者都需要通知与角标保障，不能只按 onBackground 判断。
    */
   private registerDesktopWindowAttention(): void {
     if (this.mainWindow === null) {
@@ -622,7 +622,7 @@ export default class EntryAbility extends UIAbility {
     this.lastWindowColorMode = undefined;
     this.mainWindow = null;
     logger.info('Ability 窗口舞台销毁（onWindowStageDestroy）');
-    // 随后可能进入 onDestroy 并关闭文件，这里同步落盘，避免异步 flush 与关闭竞态
+    // 随后可能进入 onDestroy 并关闭文件，此处同步持久化，避免异步 flush 与关闭竞态
     flushDiagnosticLog('window-stage-destroy', true);
   }
 
@@ -659,11 +659,11 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // 应用退到后台
     logger.info('Ability 退到后台（onBackground）');
-    // 偏好写入为防抖刷盘，退后台时全部立即落盘，防止进程在后台被杀导致 pending 写入丢失
+    // 偏好写入为防抖刷盘，退后台时全部立即持久化，防止进程在后台被杀导致 pending 写入丢失
     flushAllPreferences();
     // 完成日志只 append 不逐条 fsync；退后台统一刷盘，进程强杀时页缓存仍可保底。
     flushAllSessionDraftLogs();
-    // MTA 接收进行中（建链/下载/落盘）时跳过停止，由长时任务保活继续接收；
+    // MTA 接收进行中（建链/下载/写入磁盘）时跳过停止，由长时任务保活继续接收；
     // 其余情况（含等待本端确认）维持现状停止服务——后台无法完成确认操作
     if (!isMtaReceivingActive()) {
       stopMtaReceive();
@@ -682,8 +682,8 @@ export default class EntryAbility extends UIAbility {
     // 配置更新仅作为系统深浅色提示：显式主题不采用提示值；跟随系统时按提示刷新窗口配色，
     // 避免避让区露出与页面不匹配的底色（未变化时由生效模式去重）
     this.refreshWindowTheme(getTheme() === 'system' ? newConfig.colorMode : undefined);
-    // 注意：此处不再同步「跟随系统」语言——设置应用语言会触发本回调，若在此再次设置
-    // 会形成无限递归（Stack overflow）；该同步已移至 onForeground 及系统语言变化公共事件回调执行。
+    // 重入抑制：此处不得回写系统语言，否则设置应用语言触发本回调会造成无限递归；
+    // 语言同步由 onForeground 与系统语言变化公共事件承担。
   }
 
   /** 注册系统深浅色变化回调（API 24+）：仅在跟随系统主题时触发窗口刷新。 */
@@ -750,7 +750,7 @@ export default class EntryAbility extends UIAbility {
 
   /**
    * 按持久化主题解析目标浅/深色并同步窗口配色（window 背景；PC/2in1 与平板另同步容器色及三键）：
-   * 显式 light/dark 完全忽略系统模式与 COLOR_MODE_NOT_SET；跟随系统才解析系统模式并兜底浅色。
+   * 显式 light/dark 完全忽略系统模式与 COLOR_MODE_NOT_SET；跟随系统才解析系统模式并回退浅色。
    * 按实际生效浅/深色去重；取色失败不更新去重缓存，后续事件或回前台重试。
    */
   private refreshWindowTheme(systemHint?: ConfigurationConstant.ColorMode): void {
@@ -784,7 +784,7 @@ export default class EntryAbility extends UIAbility {
 
   /**
    * 解析跟随系统模式下的系统浅/深色：依次取事件提示、资源管理器当前配置、Ability 当前配置、
-   * 最近一次系统回调记录，均无效时兜底浅色（不把 COLOR_MODE_NOT_SET 当作有效模式）。
+   * 最近一次系统回调记录，均无效时回退浅色（不把 COLOR_MODE_NOT_SET 当作有效模式）。
    * 实测 setColorMode 回调期间 Ability 配置可能短暂滞后而同栈资源管理器配置已更新，
    * 且窗口色需与资源实际解析结果一致，故资源管理器配置优先于 Ability 配置。
    */

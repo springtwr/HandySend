@@ -1,7 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium'
 import { parseRustLogLine } from '../../../../main/ets/model/mta/MtaSendModels'
 
-// MTA 发送页 Rust 日志解析测试：`level|target|message` 前缀按前两个分隔符拆分，无分隔符按 info 兜底。
+// MTA 发送页 Rust 日志解析测试：`level|target|message` 前缀按前两个分隔符拆分，无分隔符按 info 回退。
 export default function MtaSendLogFilterTest() {
   describe('MtaSendLogFilterTest', () => {
     it('parses_level_and_target_prefix', 0, () => {

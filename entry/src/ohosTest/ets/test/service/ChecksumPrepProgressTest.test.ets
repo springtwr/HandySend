@@ -37,7 +37,7 @@ import { getTestAppContext } from '../helper/TestContext'
 const CHECKSUM_STAGE_TEXT: string = '正在计算校验和'
 const OTHER_STAGE_TEXT: string = '传输中'
 
-// 准备态（校验和计算）进度口径测试：注册表准备进度、任务行与详情页进度取值。
+// 准备态（校验和计算）进度规则测试：注册表准备进度、任务行与详情页进度取值。
 
 /** 两文件输入：用于验证准备进度分母与传输进度互不混用。 */
 function twoFileInput(): SessionCreateInput {
@@ -222,7 +222,7 @@ export default function ChecksumPrepProgressTest() {
       expect(rowHasByteProgress(row)).assertTrue()
       expect(rowPercent(row)).assertEqual(25)
       clearPrep(s.id)
-      // 非准备态维持传输口径：尚无字节进度时不渲染 0% 进度条
+      // 非准备态维持传输规则：尚无字节进度时不渲染 0% 进度条
       let row2: SessionRowModel = liveSessionRow(s)
       expect(rowHasByteProgress(row2)).assertFalse()
       expect(rowPercent(row2)).assertEqual(0)

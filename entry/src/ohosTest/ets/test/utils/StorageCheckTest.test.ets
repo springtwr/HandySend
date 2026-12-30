@@ -25,7 +25,7 @@ export default function StorageCheckTest() {
     })
 
     it('reserve_constant_matches_mta_reserve', 0, () => {
-      // 接收预留量与 MTA 预留量同值，避免两处口径分叉
+      // 接收预留量与 MTA 预留量同值，避免两处规则分叉
       expect(RECEIVE_STORAGE_RESERVE_BYTES).assertEqual(256 * 1024 * 1024)
     })
   })

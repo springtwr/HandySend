@@ -2,7 +2,7 @@
  * FavoriteDevicesViewModel.ets — 收藏设备面板状态与编排
  *
  * 承载面板的条目集合、在线判定、多选模式与重命名/删除命令；同文件内提供条目展示层 ViewModel。
- * 在线判定以发送页发现快照（SendViewModel.discoveredDevices）为唯一事实源，保证与附近列表口径一致。
+ * 在线判定以发送页发现快照（SendViewModel.discoveredDevices）为单一事实源（SSOT，Single Source of Truth），保证与附近列表判定规则一致。
  */
 
 import { FavoriteDevice, DiscoveredDevice } from '../model/Types';
@@ -21,7 +21,7 @@ import {
 import { SendViewModel } from './SendViewModel';
 
 /**
- * 在线收藏键集合（纯函数）：从发现快照按收藏键口径产出（MTA 为 `mta:<senderId>`，
+ * 在线收藏键集合（纯函数）：从发现快照按收藏键规则产出（MTA 为 `mta:<senderId>`，
  * LocalSend 为设备指纹），供面板在线判定与单测复用。
  */
 export function collectOnlineFavoriteKeys(devices: Array<DiscoveredDevice>): Set<string> {

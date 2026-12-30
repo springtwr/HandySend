@@ -60,7 +60,7 @@ export function mtaSenderIdsMatch(first: string, second: string): boolean {
 /**
  * 设备收藏键（纯函数）：
  * - MTA：优先 `mta:<senderId>`；发送者 ID 缺失时回退 `mta:<BLE 地址>`（仅用于展示/兼容，
- *   调用方应先用 canFavoriteDevice 拦截无稳定身份的收藏）；
+ * 调用方应先用 canFavoriteDevice 拦截无稳定身份的收藏）；
  * - LocalSend 等其它来源：沿用原 fingerprint。
  */
 export function favoriteKeyOf(device: DiscoveredDevice): string {

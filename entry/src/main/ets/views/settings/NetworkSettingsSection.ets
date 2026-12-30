@@ -50,7 +50,7 @@ const logger = getLogger(LogDomains.NETWORK, 'HandySend:NetworkSettings', '网�
 
 // LocalSend 协议设置分组（单卡片详情态）：服务器状态 → 自动确认请求 → 接收 PIN 码 →
 // 高级设置折叠（加密传输/创建校验和/端口/组播组/发现超时/网络接口）。
-// LocalSend 总开关已迁至传输方式总览分组；网络警告统一在发送页展示。
+// LocalSend 总开关位于传输方式总览分组；网络警告统一在发送页展示。
 // 接口排序/比较、白名单编辑、脏状态检测等业务逻辑已下沉至 networkSettingsViewModel。
 
 @ComponentV2
@@ -60,7 +60,7 @@ export struct NetworkSettingsSection {
   // 窗口尺寸（vp）：弹窗宽度按窗口实际尺寸封顶
   @Env(SystemProperties.WINDOW_SIZE) windowSize: window.SizeInVP
   @Require @Param viewModel: SettingsViewModel
-  // 壳层待生效卡片触发的重启：与本地服务器操作共用加载态，避免状态行短暂闪成离线
+  // 应用外壳待生效卡片触发的重启：与本地服务器操作共用加载态，避免状态行短暂闪成离线
   @Param externalRestarting: boolean = false
   @Local isRestarting: boolean = false
   // 服务器操作按钮实测高度（vp）：随大字体增长时动态扩大垂直热区
@@ -173,7 +173,7 @@ export struct NetworkSettingsSection {
   }
 
   // 刷新弹窗中的接口列表：重新枚举接口 + 处理新接口默认 Toggle 状态。
-  // 注意：不清理消失接口——保留在白/黑名单中，接口回来时自动恢复状态；
+  // 不变式：不清理消失接口——保留在白/黑名单中，接口回来时自动恢复状态；
   // hasUnsavedChanges 的 activeListsEqual 只比较活跃接口，不会因消失接口误报。
   private refreshSheetInterfaces(): void {
     // 重新枚举接口（VPN/隧道接口变化不触发系统网络事件，
@@ -347,7 +347,6 @@ export struct NetworkSettingsSection {
         })
       ]
     })
-    // 宽屏下限制弹窗最大宽度，避免铺满过宽
       .constraintSize({
         maxWidth: getDialogMaxWidthVp(DialogWidthKind.STANDARD, this.breakpointInfo.widthBreakpoint,
           this.windowSize.width)
@@ -436,7 +435,7 @@ export struct NetworkSettingsSection {
     });
   }
 
-  /** 服务器操作进行中（含壳层卡片触发的重启）：状态行显示加载动画并禁用操作按钮。 */
+  /** 服务器操作进行中（含应用外壳卡片触发的重启）：状态行显示加载动画并禁用操作按钮。 */
   private serverActionBusy(): boolean {
     return this.isRestarting || this.externalRestarting;
   }

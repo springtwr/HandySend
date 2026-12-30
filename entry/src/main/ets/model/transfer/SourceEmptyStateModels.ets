@@ -2,7 +2,7 @@
  * SourceEmptyStateModels.ets — 设备来源空态与合并空态分区纯逻辑
  *
  * 解析来源空态动态提示与主操作，并给出多来源全空合并空态的分区顺序；
- * 与界面解耦，供发送目标区与设备端测试共用同一口径。
+ * 与界面解耦，供发送目标区与设备端测试共用同一规则。
  */
 
 import { DeviceSourceDescriptor } from './Registries';

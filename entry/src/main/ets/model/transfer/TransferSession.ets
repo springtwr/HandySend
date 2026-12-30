@@ -46,7 +46,7 @@ export interface SessionFolderRoot {
   failedCount?: number
 }
 
-/** 文件夹批次的摘要信息（发送源目录或接收落盘根目录）。 */
+/** 文件夹批次的摘要信息（发送源目录或接收写入根目录）。 */
 export interface SessionFolderInfo {
   // 单根时为根目录名；多根时为空
   name: string
@@ -185,7 +185,7 @@ export interface SessionCreateInput {
   // 由协议适配器在创建时显式声明，详情页据此决定是否渲染文本消息卡片。
   textMessage?: boolean
   // 协议在逐文件清单可用前声明的文件总数（0 或缺省表示未知）：仅用于实时展示，
-  // 真实清单回填后由注册表清零，避免与已落盘条数混淆
+  // 真实清单回填后由注册表清零，避免与已写入磁盘条数混淆
   declaredFileCount?: number
   // 内容类型；缺省按普通文件批次处理
   contentKind?: SessionContentKind
@@ -195,11 +195,11 @@ export interface SessionCreateInput {
 
 /**
  * 适配器提供的展示描述符：通用详情页/中心条目所需的协议差异展示信息。
- * 外壳不含任何协议分支，差异仅经描述符、能力声明与可选插槽表达。
+ * 页面外壳不含任何协议分支，差异仅经描述符、能力声明与可选插槽表达。
  * 对端名称/副标题与方向文案以 ResourceStr 承载，随系统语言切换。
  */
 export interface SessionDisplayDescriptor {
-  // 对端标题：对端名称非空时为原字符串，缺失时为本地化兜底文案
+  // 对端标题：对端名称非空时为原字符串，缺失时为本地化回退文案
   peerTitle: ResourceStr
   // 对端副标题：通常为对端 IP，缺失时为空
   peerSubtitle: ResourceStr
@@ -262,7 +262,7 @@ export class TransferSession {
   // prepTotalBytes 为 0 表示当前不处于准备阶段。
   @Trace prepBytes: number = 0
   @Trace prepTotalBytes: number = 0
-  // 离散阶段口径的文案（无字节进度的协议使用；以资源承载以便随语言切换）
+  // 离散阶段规则文案（无字节进度的协议使用；以资源承载以便随语言切换）
   @Trace stageText: ResourceStr = ''
   // 对端已确认接收（发送侧 prepare-upload 成功返回，或协议阶段进入实际传输）：
   // 用于展示状态在首个字节进度之前即从待确认切换为传输中；仅内存态，不随历史归档持久化
@@ -308,7 +308,7 @@ export function isPreparing(session: TransferSession): boolean {
 /**
  * 会话当前应展示的文件数：
  * 逐文件清单尚不可用时（如 MTA 接收在下载前只有一条占位条目）取协议声明的文件总数；
- * 声明值缺失或已进入终态时回退真实清单条数，与归档历史保持同一口径。
+ * 声明值缺失或已进入终态时回退真实清单条数，与归档历史保持同一规则。
  */
 export function displayFileCount(session: TransferSession): number {
   if (!isTerminalStage(session.stage) && session.declaredFileCount > 0) {
@@ -317,7 +317,7 @@ export function displayFileCount(session: TransferSession): number {
   return session.files.length;
 }
 
-/** 起止时刻各自截断毫秒后取差（秒级截断口径）；end 不晚于 start 时为 0。 */
+/** 起止时刻各自截断毫秒后取差（秒级截断规则）；end 不晚于 start 时为 0。 */
 function truncatedElapsedMs(start: number, end: number): number {
   if (end <= start) {
     return 0;
@@ -326,7 +326,7 @@ function truncatedElapsedMs(start: number, end: number): number {
 }
 
 /**
- * 耗时（毫秒，展示口径）：起止时刻各自截断毫秒后取差，不足 1 秒记 1 秒
+ * 耗时（毫秒，展示规则）：起止时刻各自截断毫秒后取差，不足 1 秒记 1 秒
  * （短时长同样真实发生过，不因截断成 0 而退化为占位符）。
  * 起点缺失（0）或结束早于起点（时钟异常）时返回 0，由展示层降级为占位符。
  */
@@ -380,7 +380,7 @@ export function emptyPeer(): SessionPeer {
   return { displayName: '', badges: [] };
 }
 
-/** 会话动作可用性：任务列表行与会话详情页共用的统一动作口径。 */
+/** 会话动作可用性：任务列表行与会话详情页共用的统一动作规则。 */
 export interface SessionActionAvailability {
   canConfirm: boolean
   canDecline: boolean
@@ -388,7 +388,7 @@ export interface SessionActionAvailability {
 }
 
 /**
- * 解析会话可用动作（纯函数，统一动作口径的唯一事实源）：
+ * 解析会话可用动作（纯函数）：统一动作规则的单一事实源（SSOT，Single Source of Truth）。
  * - 待确认且适配器声明需确认：可确认、可拒绝（文本消息会话沿用同一判定，仅按钮标签不同）；
  * - 非终态且适配器声明可取消：可取消（该规则天然覆盖发送任务「等待对端接收/确认」阶段）。
  * 可用性与是否文本消息无关，按钮标签由调用方自行选择。
@@ -408,9 +408,9 @@ export function resolveSessionActions(stage: SessionStage,
  * （`peerAccepted` 为假且 `transferStartedAt` / `bytesSent` 均为 0），按「待确认」展示；
  * 其余情况返回会话实际阶段。
  * - 对端确认由发送侧 prepare-upload 成功事件写入 `peerAccepted`（确认瞬间即切换为传输中）；
- *   字节进度作为兜底，不依赖事件必达；
+ * 字节进度作为回退，不依赖事件必达；
  * - 准备态（校验和计算）不属于等待对端确认，按实际阶段展示；
- * - 仅影响展示口径，不改变动作判定（取消仍按 active + canCancel 分发）。
+ * - 仅影响展示规则，不改变动作判定（取消仍按 active + canCancel 分发）。
  */
 export function displayStageOf(session: TransferSession): SessionStage {
   if (session.stage !== SessionStage.active) {

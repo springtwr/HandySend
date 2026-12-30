@@ -24,7 +24,7 @@ import {
   withMtaVisibilityDesired
 } from '../../../../main/ets/model/mta/MtaDiscoveryModels'
 
-// 互传发现守卫纯逻辑测试套件：
+// MTA 发现守卫纯逻辑测试套件：
 // 覆盖蓝牙三态映射、发现意图解析、扫描健康度/停顿判定、清空原因分类与诊断事件等
 // 无设备依赖的纯判定逻辑（按功能域独立验证）。
 export default function MtaDiscoveryGuardTest() {
@@ -35,7 +35,7 @@ export default function MtaDiscoveryGuardTest() {
         .assertEqual(MtaBluetoothStatus.ENABLED)
     })
 
-    // ── 正常使用中互传设备列表保持稳定 ──
+    // ── 正常使用中 MTA 设备列表保持稳定 ──
     // 发送暂停只临时挂起扫描，不抹除可见性期望
 
     it('send_pause_keeps_visibility_intent', 0, () => {
@@ -111,7 +111,7 @@ export default function MtaDiscoveryGuardTest() {
       expect(shouldClearMtaOnBluetoothStatus(MtaBluetoothStatus.UNKNOWN)).assertFalse()
     })
 
-    // ── 互传分组清空可被诊断定位 ──
+    // ── MTA 分组清空可被诊断定位 ──
     // 清空原因分类互斥且可区分，诊断事件字段完整
 
     it('clear_reasons_are_distinct', 0, () => {
@@ -154,7 +154,7 @@ export default function MtaDiscoveryGuardTest() {
       expect(text.includes('清空前条目数=3')).assertTrue()
     })
 
-    // ── 发现扫描停顿可自愈，不逐步清空列表 ──
+    // ── 发现扫描停顿可自动恢复，不逐步清空列表 ──
     // 停顿判定阈值、扫描不健康时跳过剔除、疑似停顿触发恢复
 
     it('scan_stall_threshold_detection', 0, () => {
@@ -214,7 +214,7 @@ export default function MtaDiscoveryGuardTest() {
       expect(shouldTriggerScanRecovery(healthy, 5000 + ttl, 0, ttl)).assertFalse()
     })
 
-    // ── 发现扫描自愈重试（起扫失败后自动恢复，无需用户手动刷新/切页） ──
+    // ── 发现扫描自动重试（起扫失败后自动恢复，无需用户手动刷新/切页） ──
 
     it('scan_rearm_gating_by_bluetooth_and_cooldown', 0, () => {
       let blockedUntil = 10000

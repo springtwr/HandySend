@@ -217,11 +217,10 @@ fn test_all_napi_functions_are_wrapped_in_native_bridge() {
     );
 }
 
-// ── 跨层事件 JSON 契约（双端防漂移）───────────────────────────────────
 //
 // 契约表为 `bridge/event.rs::EVENT_PAYLOAD_CONTRACT`（单一事实源）：
-// - Rust 侧契约测试：钉死 BridgeEvent 序列化的 tag 与 payload 字段集合
-// - 本测试：钉死 NativeTypes.ets::parseNativeEvent 各 case 分支解析的字段
+// - Rust 侧契约测试：锁定 BridgeEvent 序列化的 tag 与 payload 字段集合
+// - 本测试：锁定 NativeTypes.ets::parseNativeEvent 各 case 分支解析的字段
 // 任一端改动字段名/tag（未同步对端）都会被拦截。
 //
 // serverStopped / mtaWsConnected 为 unit variant（serde internally-tagged

@@ -26,8 +26,6 @@ pub mod web;
 use napi_ohos::bindgen_prelude::*;
 use napi_ohos::threadsafe_function::ThreadsafeFunction;
 
-// ── NAPI 对象结构 ─────────────────────────────────────────────────────
-
 /// 传输文件信息。
 #[napi(object)]
 #[derive(serde::Deserialize)]
@@ -90,7 +88,7 @@ pub struct SendResult {
     pub session_id: String,
     pub success: bool,
     pub failed_files: Vec<String>,
-    /// 因本地源文件打不开/读取失败而失败的文件（路径模式可改句柄回退重试）；
+    /// 因本地源文件打不开/读取失败而失败的文件（路径模式可回退到句柄模式重试）；
     /// 缺省字段按空处理，避免跨层结构演进时因缺字段解析失败
     #[serde(default)]
     pub source_failed_files: Vec<String>,
@@ -113,8 +111,6 @@ pub struct NetworkInterfaceInfo {
     pub ip: String,
     pub prefix_length: u32,
 }
-
-// ── 事件回调注册 ─────────────────────────────────────────────────────
 
 /// 注册事件监听回调并启动事件转发。
 ///

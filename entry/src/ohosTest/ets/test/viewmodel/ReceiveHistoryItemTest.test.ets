@@ -51,7 +51,7 @@ export default function ReceiveHistoryItemTest() {
     })
 
     it('textPreview_textMessageEntry_readableLikeOrdinaryTextFile', 0, async (done: Function) => {
-      // 文本消息条目已落盘为真实文件：缩略预览与普通文本文件同口径，不受「消息」语义拦截
+      // 文本消息条目已写入磁盘为真实文件：缩略预览与普通文本文件同规则，不受「消息」语义拦截
       let path = writeTestFileToSandbox('recv_hist_message.txt', TEXT_CONTENT)
       let item = new ReceiveHistoryItemViewModel(
         entryOf('recv_hist_message.txt', 'text/plain', path, true))
@@ -86,7 +86,7 @@ export default function ReceiveHistoryItemTest() {
     })
 
     it('canOpenContainingFolder_followsPathOnly', 0, () => {
-      // 文本消息条目已落盘为真实文件：路径非空即可打开所在目录（不再因「消息」语义被禁用）
+      // 文本消息条目已写入磁盘为真实文件：路径非空即可打开所在目录（不再因「消息」语义被禁用）
       let messageItem = new ReceiveHistoryItemViewModel(
         entryOf('sharedText.txt', 'text/plain', '/data/recv/sharedText.txt', true))
       expect(messageItem.canOpenContainingFolder).assertTrue()

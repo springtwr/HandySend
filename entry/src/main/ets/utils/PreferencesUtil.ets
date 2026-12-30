@@ -6,7 +6,7 @@ import { LogDomains } from '../common/LogDomains';
 // ── 偏好存储名 ──
 // 应用设置（含设备身份、网络名单、收藏）与历史（任务历史、文件接收历史）
 // 分文件存储：历史为高频写、体积随条目增长，与设置的低频小写入隔离，
-// 避免历史落盘抖动影响设置可用性，也便于独立清理。
+// 避免历史持久化抖动影响设置可用性，也便于独立清理。
 const SETTINGS_STORE_NAME: string = 'handysend_settings';
 const SESSION_HISTORY_STORE_NAME: string = 'handysend_session_history';
 const RECEIVE_HISTORY_STORE_NAME: string = 'handysend_receive_history';
@@ -72,7 +72,7 @@ export const KEY_WEB_DISPLAY_ADDRESS: string = 'webDisplayAddress';
 
 export const KEY_MTA_RECEIVE_ENABLED: string = 'mtaReceiveEnabled';
 
-// MTA 接收自动确认模式（off/paired/on；paired 仅收藏的互传设备）
+// MTA 接收自动确认模式（off/paired/on；paired 仅收藏的 MTA 设备）
 export const KEY_MTA_AUTO_CONFIRM_MODE: string = 'mtaAutoConfirmMode';
 
 export const KEY_MTA_SIMULATED_BRAND: string = 'mtaSimulatedBrand';
@@ -269,7 +269,7 @@ export class PreferencesUtil {
       clearTimeout(this.flushTimer);
       this.flushTimer = 0;
     }
-    // 必须是同步落盘：调用点位于 onDestroy/onBackground 等进程终止前的同步回调，
+    // 必须是同步持久化：调用点位于 onDestroy/onBackground 等进程终止前的同步回调，
     // 无法等待异步 flush 的 Promise，异步刷盘会在进程退出时丢失 pending 写入
     this.pref.flushSync();
   }

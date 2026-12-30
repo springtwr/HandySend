@@ -124,7 +124,7 @@ function recoverSessionDraftsOnInit(): Promise<void> {
     logger.warn('激活接收目录授权失败：' + e.message);
   }).then((): Promise<void> => {
     // 先清扫接收临时区：同步部分在首次 await 前完成，覆盖草稿涉及的目录与
-    // 旧版遗留目录；接收目录解析完成后补扫无草稿可推导的残留。
+    // 历史版本遗留目录；解析默认接收目录后补扫无草稿可推导的残留。
     // 解析默认目录会短暂拉起系统目录授权 picker，Promise 完成代表该模态窗口已返回。
     // 同步段也包进 try/catch，保证启动准备 Promise 只 resolve 不 reject。
     let sweepDone: Promise<void>;
@@ -153,9 +153,7 @@ function recoverSessionDraftsOnInit(): Promise<void> {
   });
 }
 
-// ════════════════════════════════════════════════════════════
 // 门面层再导出（业务逻辑位于 repository/*）
-// ════════════════════════════════════════════════════════════
 
 // AppCore —— 共享运行时
 export { getLogs,
@@ -396,7 +394,7 @@ export { startMtaDiscoveryScan,
 // MTA 接收预览缩略图缓存清理（冷启动）
 export { cleanupMtaThumbnailDirWithContext } from './mta/MtaReceiveService';
 
-// MTA 广播名称口径（与广播编码同源）
+// MTA 广播名称规则（与广播编码同源）
 export { mtaBroadcastName } from './mta/MtaBleCommon';
 
 // ── 历史记录 / 收藏（薄适配器） ──
@@ -407,7 +405,7 @@ export function getReceiveHistory(): Array<ReceiveHistoryEntry> {
 
 // ── 统一会话引擎（会话注册表 / 任务历史 / 三类注册表 / 适配器） ──
 
-// 会话注册表（唯一事实源）
+// 会话注册表为单一事实源（SSOT，Single Source of Truth）
 export { createSession,
   appendFiles,
   updateFileProgress,
@@ -467,9 +465,7 @@ function initSessionEngine(): void {
   initializeAdapters();
 }
 
-// ════════════════════════════════════════════════════════════
 // 生命周期编排（整合各仓库的关注点）
-// ════════════════════════════════════════════════════════════
 
 /**
  * 网络接口变化后的统一刷新：重枚举网卡，更新局域网警告与网页可展示地址。
@@ -502,7 +498,7 @@ export function initAppService(context: common.UIAbilityContext): Promise<void> 
   registerAddLog(addLog);
 
   // 日志系统正常启动已由 EntryAbility.onCreate 按持久化选择初始化；
-  // 此处为未经过该入口时的兜底，使用构建默认级别
+  // 此处为未经过该入口时的缺省处理，使用构建默认级别
   initLogger();
 
   // 启动时校验原生库版本
@@ -609,7 +605,7 @@ export function initAppService(context: common.UIAbilityContext): Promise<void> 
 
   // 初始化桥接层：生成/加载 TLS 身份并建立事件通道（幂等）。
   // 必须显式传入持久化目录（save_dir）：此时 BridgeState.save_dir 尚未设置
-  // （createServer 才会写入），且 initialized 置位后 createServer 内的兜底
+  // （createServer 才会写入），且 initialized 置位后 createServer 内的缺省处理
   // 初始化不会重新加载——若此处不传，identity.pem 永远不会被加载/保存，
   // 指纹将随每次冷启动变化（对方设备的配对/信任识别随之失效）。
   // 显式调用同时保证身份在首次进入 UI 前就已就绪，且事件通道在事件订阅后立即可用。
