@@ -589,7 +589,7 @@ function collectRetainedTextPaths(retainedEntries: Array<SessionHistoryEntry>): 
  * 清理一组被删除条目对应的应用自建发送文本：仅删除发送文本目录内、
  * 且不再被剩余任务历史、接收历史或发送暂存/在途会话引用的文件；
  * 接收文本目录（text_recv）由接收历史管理，不在此处删除。
- * 随后发布变更总线通知，驱动发送暂存列表自检。
+ * 随后发布领域变更总线通知，驱动发送暂存列表自检。
  */
 function removeSelfBuiltFilesOf(removedEntries: Array<SessionHistoryEntry>,
   retainedEntries: Array<SessionHistoryEntry>): void {

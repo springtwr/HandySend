@@ -711,7 +711,7 @@ export class TransferCenterViewModel {
   // 以会话标识为键，天然跨实时/历史来源切换保持稳定
   @Trace public selectedIds: Array<string> = []
   private subscribed: boolean = false
-  // 变更总线回调需保持同一引用以便退订
+  // 领域变更总线回调需保持同一引用以便退订
   private changeCallback: () => void = (): void => {
   }
   // 上一次输出的行序列转储：内容未变时不再重复输出（进度刷新会高频触发 refresh）
@@ -1150,7 +1150,7 @@ export class TransferCenterViewModel {
    * 清空任务历史：清空持久化历史 + 移除已终态可见会话条目；不触碰进行中与待确认会话。
    * 清空同时删除这些记录对应的应用自建文件（发送文本写入副本），使其不残留为孤儿；
    * 用户 picker 选中的原始文件与接收写入文件均不在此列（后者删除权归文件接收历史页）。
-   * 清空动作自身会发布变更总线通知，列表与标题栏入口的置灰状态随通知自动重算。
+   * 清空动作自身会发布领域变更总线通知，列表与标题栏入口的置灰状态随通知自动重算。
    */
   clearHistory(): void {
     clearSessionHistoryFromRegistry();

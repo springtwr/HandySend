@@ -38,7 +38,7 @@ let isScanning: boolean = false; // 是否正在扫描（防并发）
 let pendingRescan: boolean = false; // 扫描中收到新刷新请求的待补扫标志（合并排队，最多补扫一次）
 let pendingForceScan: boolean = false; // 排队补扫是否要求完整扫描（用户刷新触发）
 let lastMulticastError: string = ''; // 上次已写入诊断日志的组播错误文本（去重基准）
-// 扫描代数：发现服务重启/停止后递增。原生 discover_staged 在发现服务被停止后仍会跑完
+// 扫描代次：发现服务重启/停止后递增。原生 discover_staged 在发现服务被停止后仍会跑完
 // （桥接层持有旧句柄），其回调若继续收尾，会误清新一轮扫描的 isScanning 并消费补扫请求。
 let scanGeneration: number = 0;
 
@@ -47,7 +47,7 @@ export function clearDiscoveryState(): void {
 }
 
 // 重置扫描状态：discovery 被 stop 后旧的 discover_staged 调用仍会返回，
-// 由扫描代数使旧回调失效，并清理 isScanning/pendingRescan 等状态，
+// 由扫描代次使旧回调失效，并清理 isScanning/pendingRescan 等状态，
 // 避免干扰后续 triggerStagedDiscover()。
 export function resetScanState(): void {
   isScanning = false;
@@ -75,7 +75,7 @@ function addDeviceToNativeDiscovery(device: NativeDiscoveredDevice, source: stri
 }
 
 // 组播错误记录日志：错误非空且与上次记录值不同时写入统一诊断日志（已导出「诊断日志」页）。
-// 错误清空时复位记录值，使同一错误再次出现时可再次记录；避免重复刷新刷屏。
+// 错误清空时复位记录值，使同一错误再次出现时可再次记录；避免重复刷新日志洪泛。
 function logMulticastErrorIfChanged(): void {
   let current = getMulticastError();
   if (current.length === 0) {
@@ -151,7 +151,7 @@ function findDeviceByFingerprint(fingerprint: string): DiscoveredDevice | undefi
 // 判定既有设备的身份字段是否发生变化（仅比较用户可感知的设备身份：别名/地址/端口/协议；
 // 不含每次广播都会更新的 lastSeen，亦不含 version/deviceModel/deviceType/channels——
 // 这些探测细节在设备事件的不同产生路径下取值不一致，随广播抖动，比较它们会把无实质变化
-// 的重复广播误判为「信息变化」而刷屏）
+// 的重复广播误判为「信息变化」而日志洪泛）
 function deviceInfoChanged(existing: DiscoveredDevice, incoming: DiscoveredDevice): boolean {
   return existing.alias !== incoming.alias || existing.ip !== incoming.ip ||
     existing.port !== incoming.port || existing.protocol !== incoming.protocol;
@@ -466,7 +466,7 @@ function runStagedDiscover(force: boolean): void {
 }
 
 // 扫描收尾（then/catch 共用）：复位扫描状态；若期间收到排队请求则补扫一次。
-// 仅当代数与当前一致时收尾，过期扫描不得影响新一轮扫描的状态机。
+// 仅当代次与当前一致时收尾，过期扫描不得影响新一轮扫描的状态机。
 function finishScan(generation: number): void {
   if (generation !== scanGeneration) {
     logger.debug('过期扫描不得收尾（generation=' + generation + '）');

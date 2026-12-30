@@ -6,7 +6,7 @@
  * 把发现的 MTA 设备按 BLE 标识去重合并，供发送页并入统一设备列表；
  * - 接收服务单例：持有 MtaReceiveService，按「允许接收」设置与应用前后台
  * 生命周期启停（前台自动运行，后台停止）；
- * - 事件总线：把接收请求到达与状态快照转成订阅通知，供页面导航与渲染；
+ * - 领域变更总线：把接收请求到达与状态快照转成订阅通知，供页面导航与渲染；
  * - 命令门面：accept/reject/cancel 转发给接收服务；
  * - 收发互斥：维护并发发送配对计数，发送前暂停接收服务，全部发送结束后按需恢复。
  *
@@ -122,7 +122,7 @@ function coldStartGraceForCurrentList(): number {
   return scannedDevices.length === 0 ? MTA_SCAN_COLD_START_GRACE_MS : MTA_SCAN_STALL_THRESHOLD_MS;
 }
 
-/** 整组清空诊断同类事件节流窗口（毫秒）：窗口内同类原因的事件去重，避免刷屏 */
+/** 整组清空诊断同类事件节流窗口（毫秒）：窗口内同类原因的事件去重，避免日志洪泛 */
 const MTA_CLEAR_DIAG_THROTTLE_MS: number = 5000;
 
 /** 蓝牙关闭去抖确认窗口（毫秒）：关闭判定在该窗口内稳定后才生效，避免状态抖动导致误清空 */
@@ -278,7 +278,7 @@ function shouldScanDesired(): boolean {
 
 /**
  * 统一「整组清空」诊断出口：按原因分类输出诊断，附带清空前条目数、触发场景与时刻。
- * 同类原因在节流窗口内去重，被抑制的次数在下一次输出时汇总，避免刷屏又不丢失事实。
+ * 同类原因在节流窗口内去重，被抑制的次数在下一次输出时汇总，避免日志洪泛又不丢失事实。
  */
 function emitMtaClearDiagnostic(reason: MtaDeviceListClearReason, countBefore: number,
   scene: MtaDeviceListClearScene): void {
@@ -1103,7 +1103,7 @@ async function performStopReceive(): Promise<void> {
 /** 停止接收服务（应用进入后台或开关关闭时调用）；同时清除接收意图，避免蓝牙状态变化时被重新拉起 */
 export function stopMtaReceive(): void {
   receiveDesired = false;
-  // 显式停止即让预热/复用失效：应用退后台或开关关闭后不得保留对外服务或复用状态
+  // 显式停止即让预热/复用失效：应用退至后台或开关关闭后不得保留对外服务或复用状态
   let service = receiveService;
   if (service !== undefined) {
     service.suppressWarmReuse();

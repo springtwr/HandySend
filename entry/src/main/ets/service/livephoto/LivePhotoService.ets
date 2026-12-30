@@ -323,7 +323,7 @@ export async function exportMovingPhoto(context: common.Context, uri: string,
     let rawSubtype: Object = asset.get(photoAccessHelper.PhotoKeys.PHOTO_SUBTYPE);
     let subtype: number = typeof rawSubtype === 'number' ? rawSubtype : -1;
     if (subtype !== photoAccessHelper.PhotoSubtype.MOVING_PHOTO) {
-      // 普通图片占多数，未命中不记录，避免发送清单刷屏
+      // 普通图片占多数，未命中不记录，避免发送清单日志洪泛
       return undefined;
     }
     // 封面时间单位为微秒；写入目标格式时换算为毫秒。

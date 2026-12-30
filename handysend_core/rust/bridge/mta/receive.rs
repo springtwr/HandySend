@@ -451,7 +451,7 @@ pub async fn receive_download_result(
 /// 按"已解压字节 ÷ 声明总大小"上报接收进度（可丢弃事件）。
 ///
 /// `percent_override` 为 `Some` 时使用给定百分比（完成态无条件 100%）。
-/// `network_bytes` 为网络读入字节累计（网络口径，供展示层计算速率）；
+/// `network_bytes` 为网络读入字节累计（按网络字节统计，供展示层计算速率）；
 /// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/提交）。
 async fn report_receive_progress(
     event_tx: &Option<tokio::sync::mpsc::Sender<BridgeEvent>>,

@@ -1,5 +1,5 @@
 // LogChannelTest：AppCore 日志刷新通道测试
-// 覆盖 addLog 通知订阅者、未订阅者不受影响、与全局变更总线隔离、裁剪行为不回归。
+// 覆盖 addLog 通知订阅者、未订阅者不受影响、与全局领域变更总线隔离、裁剪行为不回归。
 import { describe, it, expect, afterEach } from '@ohos/hypium'
 import {
   addLog,

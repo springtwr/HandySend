@@ -194,7 +194,7 @@ function writePendingDraftLines(sessionId: string): void {
   }
 }
 
-/** 刷单会话完成日志：先落暂存记录，再 fsync（周期/退后台使用）。 */
+/** 刷单会话完成日志：先落暂存记录，再 fsync（周期/退至后台使用）。 */
 export function flushSessionDraftLog(sessionId: string): void {
   writePendingDraftLines(sessionId);
   let path: string = sessionDraftLogPath(sessionId);
@@ -245,7 +245,7 @@ export function appendSessionDraftRecord(sessionId: string, record: SessionDraft
   }
 }
 
-/** 退后台/退出前把全部完成日志刷到磁盘；进程强杀不依赖此调用。 */
+/** 退至后台/退出前把全部完成日志刷到磁盘；进程强杀不依赖此调用。 */
 export function flushAllSessionDraftLogs(): void {
   let pendingIds: Array<string> = Array.from(pendingDraftLines.keys());
   for (let i = 0; i < pendingIds.length; i++) {

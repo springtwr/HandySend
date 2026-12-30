@@ -85,7 +85,7 @@ export const KEY_PROTOCOL_HINT_SIGNATURE: string = 'protocolHintSignature';
 // 首次启动权限引导半屏弹窗是否已展示（非用户设置：仅首次启动提示一次）
 export const KEY_PERMISSION_GUIDE_SHOWN: string = 'permissionGuideShown';
 
-// 允许后台接收：无传输任务时退后台保留 5 分钟服务窗口
+// 允许后台接收：无传输任务时退至后台保留 5 分钟服务窗口
 export const KEY_BACKGROUND_RECEIVE: string = 'backgroundReceiveEnabled';
 
 // 图库选择时是否保留原始格式与分辨率
@@ -112,7 +112,7 @@ export class PreferencesUtil {
   private storeName: string;
   private pref: preferences.Preferences | null = null;
   private flushTimer: number = 0;
-  // 未初始化访问只警告一次：避免设置页批量读取时刷屏，同时保留
+  // 未初始化访问只警告一次：避免设置页批量读取时日志洪泛，同时保留
   // 「有代码早于初始化访问设置」的线索（否则表现为设置改不动且无日志）。
   private warnedUninitialized: boolean = false;
 
@@ -129,7 +129,7 @@ export class PreferencesUtil {
   }
 
   /**
-   * 记录一次未初始化访问：仅首次打 warn，避免设置页批量读取时刷屏。
+   * 记录一次未初始化访问：仅首次打 warn，避免设置页批量读取时日志洪泛。
    * 一次日志即覆盖读与写两种后果（读按默认值/空结果、写被丢弃），不区分首次是哪种访问，
    * 避免首次只报读取而掩盖写入丢失。
    */

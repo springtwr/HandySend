@@ -15,7 +15,7 @@ const logger = getLogger(LogDomains.DISCOVERY, 'HandySend:MainTab', '主页');
  * 主页视图模型：维护一级入口（发送 / 任务 / 设置）的活跃角标，
  * 并感知新到达的待确认会话。
  *
- * 角标与任务列表同源同时机：两者都订阅同一变更总线（注册表会话变化即通知），
+ * 角标与任务列表同源同时机：两者都订阅同一领域变更总线（注册表会话变化即通知），
  * 每次会话变化都从注册表重算，不存在「角标有数字而列表无/0%」的不同步来源。
  *
  * 待确认请求由协议适配器登记为注册表中的待确认会话；收到新的接收请求（新的待确认会话）时，
@@ -36,15 +36,15 @@ export class MainTabViewModel {
   @Trace public autoOpenSessionVersion: number = 0
   /** 已感知的待确认会话标识（同一会话不重复入队） */
   private knownPendingIds: Array<string> = []
-  // 上次输出的待确认计数：变更总线为全局通知，无关变更（发现/设置等）也会触发本 VM，
+  // 上次输出的待确认计数：领域变更总线为全局通知，无关变更（发现/设置等）也会触发本 VM，
   // 计数未变时不再重复输出同一行
   private lastLoggedPendingCount: number = 0
   private subscribed: boolean = false
-  // 变更总线回调需保持同一引用以便退订
+  // 领域变更总线回调需保持同一引用以便退订
   private changeCallback: () => void = (): void => {
   }
 
-  /** 订阅变更总线并首次刷新角标（与任务列表同源同时机）。 */
+  /** 订阅领域变更总线并首次刷新角标（与任务列表同源同时机）。 */
   start(): void {
     if (!this.subscribed) {
       this.changeCallback = (): void => {

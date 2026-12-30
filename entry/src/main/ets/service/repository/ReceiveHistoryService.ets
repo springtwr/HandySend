@@ -94,7 +94,7 @@ export function getHistory(): Array<ReceiveHistoryEntry> {
 }
 
 // FIFO 裁剪到上限：丢弃最旧条目。裁剪会静默移除用户可见的历史记录，
-// 故按次留痕（每轮裁剪一条日志，不逐条刷屏），使「记录为何消失」在日志中可追溯。
+// 故按次留痕（每轮裁剪一条日志，不逐条输出），使「记录为何消失」在日志中可追溯。
 function trimToCapacity(): void {
   let dropped: number = 0;
   while (history.length > RECEIVE_HISTORY_CAPACITY) {

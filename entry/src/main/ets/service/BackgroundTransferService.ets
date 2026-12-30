@@ -1,11 +1,11 @@
 /**
  * BackgroundTransferService.ets — 后台长时任务与通知服务
  *
- * 编排两条独立的 dataTransfer 长时任务与系统实况通知（downloadTemplate）：
+ * 编排两条独立的 dataTransfer 长时任务与系统实况窗通知（downloadTemplate）：
  * - 传输任务：后台存在活跃传输时申请，按 PUBLISH_INTERVAL_MS 节流发布进度；终态发布普通通知后立即停止；
- * - 保活任务：允许后台接收且网页/LocalSend 服务运行时，退后台固定 WEB_KEEPALIVE_MS，
+ * - 保活任务：允许后台接收且网页/LocalSend 服务运行时，退至后台固定 WEB_KEEPALIVE_MS，
  * 按 WEB_KEEPALIVE_HEARTBEAT_MS 推进进度，到期发布结束帧后停止；
- * - onForeground → 延迟 FOREGROUND_STOP_GRACE_MS 停止传输任务（期间重新退后台则复用），
+ * - onForeground → 延迟 FOREGROUND_STOP_GRACE_MS 停止传输任务（期间重新退至后台则复用），
  * 立即停止保活任务并撤销终态通知；
  * - 用户删除通知（continuousTaskCancel 用户取消）→ 只影响对应任务；
  * 删除传输任务通知时取消活跃传输。
@@ -57,7 +57,7 @@ const WEB_KEEPALIVE_HEARTBEAT_MS = 30 * 1000;
 // 终态普通通知 id（与后台关注通知 10001、长时任务通知 id 区分）
 const TERMINAL_NOTICE_ID = 10002;
 const TERMINAL_NOTICE_FALLBACK_ID = 10003;
-// 实况通知 typeCode：数据传输（dataTransfer）类型固定为 8（官方约定）
+// 实况窗通知 typeCode：数据传输（dataTransfer）类型固定为 8（官方约定）
 const LIVE_VIEW_TYPE_CODE = 8;
 // 长时任务取消原因数值：与 ContinuousTaskCancelReason / DetailedCancelReason 枚举值对齐。
 // 运行时枚举对象在部分设备/测试环境不可用，故用数值比较。
@@ -96,7 +96,7 @@ export enum LongTaskKind {
 
 // 传输长时任务
 let state: TransferTaskState = TransferTaskState.idle;
-// 申请世代：stop/新 start 使旧世代的异步回调失效（防启停竞态）
+// 申请代次：stop/新 start 使旧代次的异步回调失效（防启停竞态）
 let startGeneration: number = 0;
 // 长时任务返回的通知 Id 与任务 Id（进度更新必须复用通知 Id）
 let notificationId: number = -1;
@@ -113,7 +113,7 @@ let lastPublishMs: number = -1;
 let pendingTimer: number = -1;
 // 回前台延迟停止定时器（-1 表示未安排）
 let foregroundStopTimer: number = -1;
-// 终态停止世代：新传输出现时使在途的终态停止失效
+// 终态停止代次：新传输出现时使在途的终态停止失效
 let terminalStopGeneration: number = 0;
 // 空闲保活截止时刻、窗口起点（0 表示无）与停止定时器
 let webKeepaliveUntil: number = 0;
@@ -261,7 +261,7 @@ function finishWebKeepalive(): void {
   stopWebKeepaliveHeartbeat();
   cancelWebKeepaliveTimer();
   webKeepaliveUntil = 0;
-  // 停止放在发布完成之后：发布链中的帧会按世代失效，先停会丢掉这帧 100%
+  // 停止放在发布完成之后：发布链中的帧会按代次失效，先停会丢掉这帧 100%
   let gen: number = keepaliveStartGeneration;
   let stopKeepalive = (): void => {
     // 期间已被新窗口接手（回前台后再次进入后台）：不停止新任务
@@ -505,8 +505,8 @@ function buildProgressContent(progress: CycleProgress): string {
   return getString($r('app.string.bg_transfer_content_percent').id, value);
 }
 
-// 以指定长时任务的通知 Id 发布实况通知帧（downloadTemplate + SYSTEM_LIVE_VIEW）
-// 发布串行执行并携带启停世代：停止/重启后，队列中的旧帧直接跳过，
+// 以指定长时任务的通知 Id 发布实况窗通知帧（downloadTemplate + SYSTEM_LIVE_VIEW）
+// 发布串行执行并携带启停代次：停止/重启后，队列中的旧帧直接跳过，
 // 在途发布也不会再以过期的通知 Id 记录误导性成功/失败日志。
 function publishFrame(kind: LongTaskKind, title: string, content: string,
   progressValue: number): Promise<void> {
@@ -738,7 +738,7 @@ function onTransferChanged(): void {
     return;
   }
   if (isAppForeground()) {
-    // 前台宽限期内任务仍可能运行：继续纳入本轮会话，保证随后退后台时终态文案完整
+    // 前台宽限期内任务仍可能运行：继续纳入本轮会话，保证随后退至后台时终态文案完整
     if (state !== TransferTaskState.idle) {
       trackCycleSessions();
       // 即使前台不发布进度，也在此冻结刚终态会话的字节，避免回收后再计算出现回跳
@@ -791,7 +791,7 @@ function resetCycleState(): void {
   cycleFrozen.clear();
 }
 
-/** 取消回前台延迟停止（重新退后台时复用仍在运行的任务）。 */
+/** 取消回前台延迟停止（重新退至后台时复用仍在运行的任务）。 */
 function cancelForegroundStop(): void {
   if (foregroundStopTimer >= 0) {
     clearTimeout(foregroundStopTimer);
@@ -816,7 +816,7 @@ function scheduleForegroundStop(): void {
 function stopTaskInternal(): void {
   // 停止前清理可能存在的回前台延迟定时器
   cancelForegroundStop();
-  // 已处于 idle：可能已有停止在途，重复调用不得递增世代使在途停止失效
+  // 已处于 idle：可能已有停止在途，重复调用不得递增代次使在途停止失效
   if (state === TransferTaskState.idle) {
     return;
   }
@@ -834,7 +834,7 @@ function stopTaskInternal(): void {
     let context: common.UIAbilityContext = ctx;
     let stopTask = (): void => {
       // 有任务 Id 时按 Id 精确停止旧任务，不因新周期启动而丢弃停止动作；
-      // 只有无任务 Id、需要停全部的 fallback 才用世代保护，避免误停新任务
+      // 只有无任务 Id、需要停全部的 fallback 才用代次保护，避免误停新任务
       if (!shouldExecuteStop(taskId, stopGeneration, startGeneration)) {
         return;
       }
@@ -980,7 +980,7 @@ function startTaskIfActiveInternal(): void {
   if (state !== TransferTaskState.idle) {
     return;
   }
-  // 无通知权限时无法建立长时任务，直接退化为无保护后台
+  // 无通知权限时无法建立长时任务，直接降级为无保护后台
   if (!isNotificationPermissionGranted()) {
     logger.debug('通知权限未开启，跳过传输长时任务');
     return;
@@ -1039,7 +1039,7 @@ function startTaskIfActiveInternal(): void {
       if (gen === startGeneration) {
         state = TransferTaskState.idle;
         taskContext = undefined;
-        // 申请失败（如通知校验未通过）不阻塞传输：退化为无保护后台
+        // 申请失败（如通知校验未通过）不阻塞传输：降级为无保护后台
         logger.warn('启动传输长时任务失败，退化为无保护后台：' + e.code + ' ' + e.message);
       }
     });
@@ -1117,7 +1117,7 @@ export function startWebKeepaliveIfEnabled(context: common.UIAbilityContext): vo
 
 /**
  * 回到前台（EntryAbility.onForeground）或 Ability 销毁（onDestroy 补偿）。
- * 回前台延迟 3 秒停止传输任务：期间重新退后台则取消停止并复用任务，避免快速切换抖动；
+ * 回前台延迟 3 秒停止传输任务：期间重新退至后台则取消停止并复用任务，避免快速切换抖动；
  * Ability 销毁时传 immediate=true，跳过宽限立即停止。
  */
 export function stopTransferTask(immediate: boolean = false): void {

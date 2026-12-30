@@ -91,7 +91,7 @@ const PENDING_BATCH_TTL: Duration = Duration::from_secs(5 * 60);
 pub(crate) const DOWNLOAD_CANCEL_TTL: Duration = Duration::from_secs(5 * 60);
 /// 下载批次空闲宽限：全部活动流结束后持续无新流才判定为取消/失败，避免浏览器确认/重连间隙误取消任务。
 const BATCH_IDLE_GRACE: Duration = Duration::from_secs(30);
-/// 内容下发读块（fd/路径统一口径；单块响应体缓冲限制服务端进度领先客户端下载进度）。
+/// 内容下发读块（fd/路径统一读取；单块响应体缓冲限制服务端进度领先客户端下载进度）。
 const READ_BUF_SIZE: usize = 128 * 1024;
 /// 文本预览单次读取上限（字节），与单页 Range 预览请求的范围对齐。
 const PREVIEW_MAX_BYTES: u64 = 128 * 1024;
@@ -3573,7 +3573,7 @@ fn write_zip_data_slice(
             tracker.note_delivered(chunk_offset, read as u64);
         }
     }
-    // 传输期间源文件继续增长时同样判失败，与慢路径末尾多读 1 字节的校验口径一致。
+    // 传输期间源文件继续增长时同样判失败，与慢路径末尾多读 1 字节的校验规则一致。
     let mut extra = [0u8; 1];
     match file.read_at(&mut extra, entry.size) {
         Ok(0) => {}
@@ -6364,7 +6364,7 @@ mod zip_stream_tests {
         assert!(body.is_empty());
         assert!(result.error.unwrap_or_default().contains("长度不足"));
 
-        // 源文件变长：声明 100 实际 101，与慢路径末尾 extra 校验口径一致判失败。
+        // 源文件变长：声明 100 实际 101，与慢路径末尾 extra 校验规则一致判失败。
         let mut grown = content.clone();
         grown.push(1);
         std::fs::write(&path, &grown).unwrap();

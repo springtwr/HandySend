@@ -404,7 +404,7 @@ export async function restartDiscovery(force: boolean = false): Promise<void> {
   } catch (_e) {
   }
   // 无论停止是否抛错都复位扫描状态：原生 discover_staged 在 stop 后仍会跑完，
-  // 由扫描代数使旧回调失效，避免遗留 isScanning/pendingRescan 干扰后续扫描
+  // 由扫描代次使旧回调失效，避免遗留 isScanning/pendingRescan 干扰后续扫描
   resetScanState();
 
   try {

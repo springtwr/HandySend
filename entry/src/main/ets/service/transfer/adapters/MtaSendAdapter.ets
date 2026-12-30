@@ -121,15 +121,15 @@ let sendPreparing: boolean = false;
  * 与收发互斥计数无关——取消后服务释放资源期间不得据此判忙。
  */
 let sendStarting: boolean = false;
-/** 当前发送世代（单调递增）：仅属于当前世代的状态事件有效 */
+/** 当前发送代次（单调递增）：仅属于当前代次的状态事件有效 */
 let sendGeneration: number = 0;
 /** 服务资源释放定时器（-1 表示未安排） */
 let teardownTimer: number = -1;
-/** 待触发的资源回收所属世代（-1 表示未安排） */
+/** 待触发的资源回收所属代次（-1 表示未安排） */
 let teardownGeneration: number = -1;
-/** 已暂停接收服务、尚未归还收发互斥记账的世代集合（保证每世代只归还一次） */
+/** 已暂停接收服务、尚未归还收发互斥记账的代次集合（保证每代次只归还一次） */
 let pendingSendGenerations: Set<number> = new Set<number>();
-/** 异常分支已主动销毁服务的世代（其迟到 sessionEnd 回调不再重复收尾） */
+/** 异常分支已主动销毁服务的代次（其迟到 sessionEnd 回调不再重复收尾） */
 let manuallyDestroyedGeneration: number = -1;
 
 // 会话结束后释放服务资源的延迟（毫秒）：先让链路资源收尾完成，再停止日志轮询与原生事件订阅
@@ -240,7 +240,7 @@ export function finishMtaSendSession(unifiedId: string, terminal: MtaSendTermina
 
 /** 发送状态事件的处置决策。 */
 export enum MtaSendEventDecision {
-  /** 丢弃该事件（迟到世代 / 已终结且无活跃会话 / 未开始 / 终态不诞生会话） */
+  /** 丢弃该事件（迟到代次 / 已终结且无活跃会话 / 未开始 / 终态不诞生会话） */
   ignore = 'ignore',
   /** 用本次请求信息创建统一会话并写入进度 */
   createAndAdvance = 'create_and_advance',
@@ -253,7 +253,7 @@ export enum MtaSendEventDecision {
 /** 事件被丢弃的原因（非 ignore 决策恒为 none）。 */
 export enum MtaSendEventIgnoreReason {
   none = '',
-  /** 事件世代不是当前发送世代（旧实例的迟到事件） */
+  /** 事件代次不是当前发送代次（旧实例的迟到事件） */
   staleGeneration = 'stale_generation',
   /** 本会话已终结且当前无活跃会话 */
   closedWithoutActiveSession = 'closed_without_active_session',
@@ -284,7 +284,7 @@ function isTerminalSenderStage(stage: MtaSenderStage): boolean {
  * 判定一次发送状态事件的处置方式（纯函数，无副作用）。
  *
  * 入口单点判定，同时覆盖「创建会话」与「更新/终结会话」两侧：
- * - 事件世代不是当前世代 → 丢弃（迟到事件零副作用）；
+ * - 事件代次不是当前代次 → 丢弃（迟到事件零副作用）；
  * - 有活跃会话：终态 → 终结，其余 → 推进；
  * - 无活跃会话：已终结 → 丢弃；空闲/扫描中 → 丢弃；终态 → 丢弃（终态不诞生会话）；
  * 进行中 → 创建会话并推进。
@@ -328,13 +328,13 @@ export function decideMtaSendEvent(currentGeneration: number, eventGeneration: n
 export class MtaSendEndPlan {
   /** 是否恢复接收服务记账（该实例确实暂停过接收服务，必须成对归还） */
   resumeReceiveAccounting: boolean = true;
-  /** 是否安排资源延迟回收（仅当前世代可安排，防旧实例销毁当前生效实例） */
+  /** 是否安排资源延迟回收（仅当前代次可安排，防旧实例销毁当前生效实例） */
   scheduleTeardown: boolean = false;
 }
 
 /**
  * 判定发送实例结束时的两个动作（纯函数，无副作用）：
- * 接收服务记账恒归还；资源延迟回收仅当前世代可安排。
+ * 接收服务记账恒归还；资源延迟回收仅当前代次可安排。
  */
 export function decideMtaSendInstanceEnd(instanceGeneration: number,
   currentGeneration: number): MtaSendEndPlan {
@@ -564,7 +564,7 @@ function buildSendFiles(request: MtaSendRequest): Array<MtaSendFile> {
 // ── 统一会话生命周期翻译 ──
 
 /**
- * 状态事件入口（世代守卫）：仅当前世代的事件有效，其余一律丢弃（不建会话、不改状态）。
+ * 状态事件入口（代次守卫）：仅当前代次的事件有效，其余一律丢弃（不建会话、不改状态）。
  * 决策由纯函数 `decideMtaSendEvent` 给出；创建会话只使用本次发送的请求信息（处理器闭包捕获）。
  */
 function handleSendState(eventGeneration: number, request: MtaSendRequest | undefined,
@@ -628,7 +628,7 @@ function handleSendState(eventGeneration: number, request: MtaSendRequest | unde
 // ── 发送服务生命周期 ──
 
 /**
- * 实例结束（会话终态）的处置：接收服务记账恒归还，资源延迟回收仅当前世代可安排。
+ * 实例结束（会话终态）的处置：接收服务记账恒归还，资源延迟回收仅当前代次可安排。
  * 决策由纯函数 `decideMtaSendInstanceEnd` 给出，两个动作可各自被独立验证。
  */
 function onSendSessionEnd(instanceGeneration: number): void {
@@ -643,14 +643,14 @@ function onSendSessionEnd(instanceGeneration: number): void {
     // 发送结束（成功/失败/取消）：按页面可见性期望显式恢复 MTA 发现扫描。
     // 该恢复不依赖页面可见性事件回调，避免发送后扫描长期停摆导致列表随剔除清空。
     resumeMtaDiscoveryAfterSend();
-    // 当前世代会话结束：清除发起中标志（会话未创建即结束等回退路径）
+    // 当前代次会话结束：清除发起中标志（会话未创建即结束等回退路径）
     sendStarting = false;
     clearPendingSendDraft();
     scheduleTeardown(instanceGeneration);
   }
 }
 
-/** 归还某世代的接收服务记账；同一世代只归还一次，返回是否本次完成归还。 */
+/** 归还某代次的接收服务记账；同一代次只归还一次，返回是否本次完成归还。 */
 function settleSendReceiveAccounting(generation: number): boolean {
   if (!pendingSendGenerations.delete(generation)) {
     return false;
@@ -671,7 +671,7 @@ function destroySendService(): void {
   }
 }
 
-/** 安排资源延迟回收：记录所属世代；触发时再次校验世代，仅当前世代才释放服务实例。 */
+/** 安排资源延迟回收：记录所属代次；触发时再次校验代次，仅当前代次才释放服务实例。 */
 function scheduleTeardown(generation: number): void {
   cancelTeardown();
   teardownGeneration = generation;
@@ -747,7 +747,7 @@ export async function startMtaSend(params: MtaSendRequest, context: common.Conte
   // 预处理完成：同一同步段交接给发起中标志，覆盖到统一会话创建前，无空窗。
   sendPreparing = false;
   sendStarting = true;
-  // 世代守卫：先递增世代，使上一实例的迟到事件在释放前即被过滤
+  // 代次守卫：先递增代次，使上一实例的迟到事件在释放前即被过滤
   sendGeneration++;
   let generation = sendGeneration;
   manuallyDestroyedGeneration = -1;
@@ -756,7 +756,7 @@ export async function startMtaSend(params: MtaSendRequest, context: common.Conte
     destroySendService();
     let service = new MtaSendService();
     sendService = service;
-    // 本次发送专用事件处理器：捕获本次世代与请求，状态事件入口据此过滤并创建会话；
+    // 本次发送专用事件处理器：捕获本次代次与请求，状态事件入口据此过滤并创建会话；
     // 不再复用模块级共享处理器（那是迟到事件污染当前发送的结构性原因）
     let handlers = new MtaSendEventHandlers();
     handlers.onStateChange = (state: SenderState): void => {
@@ -787,7 +787,7 @@ export async function startMtaSend(params: MtaSendRequest, context: common.Conte
     }
     await service.sendToDevice(device, files, text);
   } catch (e) {
-    // 发送启动异常时按当前世代收尾：先销毁服务并抑制其迟到终态，
+    // 发送启动异常时按当前代次收尾：先销毁服务并抑制其迟到终态，
     // 再归还互斥记账、恢复发现并清理占位草稿与发起中标志
     let isCurrent: boolean = generation === sendGeneration;
     if (isCurrent) {

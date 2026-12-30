@@ -216,7 +216,7 @@ export class MtaSendService {
   private peerLinkConnected: boolean = false;
   /** 写回 P2pInfo 后复读对端公开信息的比对结论（null 表示未执行复读） */
   private peerInfoRecheck: MtaPeerInfoRecheckResult | null = null;
-  /** 本次会话是否已成功发起写回 P2pInfo（供收束汇总写方式与判据，false 表示未写回） */
+  /** 本次会话是否已成功发起写回 P2pInfo（供收尾汇总写方式与判据，false 表示未写回） */
   private p2pWriteDone: boolean = false;
   /** 本次会话写回 P2pInfo 是否使用无响应写（无写回执，是否被处理由端到端信号判定） */
   private p2pWriteUsedNoResponse: boolean = false;
@@ -308,7 +308,7 @@ export class MtaSendService {
   /**
    * 结束当前会话（幂等）：先停止发送伴随外设，再通知一次终态。
    * 终态监听会恢复接收服务（重新广播 + 建 GATT Server），故必须在外设完全停止后再通知，
-   * 避免两者争用系统广播/GATT 句柄（也覆盖完成/失败/取消各条收束路径）。
+   * 避免两者争用系统广播/GATT 句柄（也覆盖完成/失败/取消各条收尾路径）。
    */
   private endSession(): void {
     if (!this.sessionActive) {
@@ -763,10 +763,10 @@ export class MtaSendService {
 
     // 4.5) 对端忙判定：对端（如小米互传）在上一会话结束后的收尾期内仍处于忙状态，
     // 其 DeviceInfo.state 会变为非就绪值且不再返回 mac；此时对端不会加入新的 WiFi Direct
-    // 组，后续写回的 P2pInfo 也会被其静默丢弃，只能干等到超时。故在建组前提前收束，
+    // 组，后续写回的 P2pInfo 也会被其静默丢弃，只能干等到超时。故在建组前提前结束本次发送，
     // 不建组、不启动服务、不写凭据。判定为严格「非就绪即忙」，就绪值不改变任何既有流程。
     // 本机在对端弹出确认前取消时，对端已持有凭据并进入忙态，收尾期内会短暂残留；
-    // 故对「明确冲突」以外（含未知原因）的忙按间隔复读，就绪即继续，窗口用尽才收束。
+    // 故对「明确冲突」以外（含未知原因）的忙按间隔复读，就绪即继续，窗口用尽才结束本次发送。
     let busyAttempts = 0;
     while (shouldRetryPeerBusy(remoteInfo.state, remoteInfo.reason) &&
       busyAttempts < MtaConstants.PEER_BUSY_RETRY_MAX_ATTEMPTS) {
@@ -816,7 +816,7 @@ export class MtaSendService {
     // P2pInfo.mac 须等于对端可见的群主设备地址（小米端校验 owner.deviceAddress.equalsIgnoreCase(mac)，
     // 不符即 unrecognized network owner 中止入组，并可能滞留忙态）。群主地址只能取 Native 读到的
     // P2P 网卡硬件地址：ownerInfo.deviceAddress 对三方应用是随机值，下发随机地址必被对端拒收，
-    // 故读取失败一律按建组失败收束，不做随机地址降级。
+    // 故读取失败一律按建组失败结束本次发送，不做随机地址降级。
     if (groupResult.localMac.length === 0) {
       this.appendLog('P2P',
         `本机 P2P 设备地址不可得（ownerInfo=${groupInfo.ownerMac} 为随机值，不可下发）`,
@@ -907,7 +907,7 @@ export class MtaSendService {
     this.p2pInfoWrittenMs = Date.now();
     this.linkTiming.mark('写回凭据', Date.now());
     // 写回结果语义：带响应写以收到对端写回调为「成功」；无响应写无回调，本地返回即「已发出」，
-    // 不以写回执判定成功/失败，是否被对端处理交由端到端信号与收束汇总判定（见 logP2pWriteSummary）
+    // 不以写回执判定成功/失败，是否被对端处理交由端到端信号与收尾汇总判定（见 logP2pWriteSummary）
     if (usedNoResponseWrite) {
       this.appendLog('GATT',
         '写回 P2pInfo 结果=已发出（无响应写，无对端写回调；是否被处理由端到端信号判定）', LogLevels.DEBUG);
@@ -920,7 +920,7 @@ export class MtaSendService {
     this.appendLog('计时',
       `点击→写回凭据耗时=${Date.now() - clickBaseMs}ms 发送建链阶段=[${this.linkTiming.summary()}]`,
       LogLevels.DEBUG);
-    // 写回后主动复读对端公开信息（D-probe）与「等待对端入组」并行采集，仅用于收束归因、
+    // 写回后主动复读对端公开信息（D-probe）与「等待对端入组」并行采集，仅用于收尾归因、
     // 不阻断阶段推进（对端「读正常、写无响应」时，本地写返回成功不能证明对端已处理；
     // 复读成败与内容变化是「写回是否被对端处理」的直接判定依据）。
     this.startPeerInfoRecheckInBackground(firstDeviceInfoRaw, remoteInfo.state, this.sessionSeq);
@@ -1706,7 +1706,7 @@ export class MtaSendService {
     this.clearTransferStallWatchdog();
     this.stopGroupClientPolling();
     // 停止发送伴随外设（幂等）：覆盖经 checkSessionAborted 直接释放资源的路径，
-    // 确保任何收束路径下外设都不残留，也不与随后恢复的接收服务争用广播/GATT 句柄
+    // 确保任何收尾路径下外设都不残留，也不与随后恢复的接收服务争用广播/GATT 句柄
     await this.stopCompanionPeripheral();
     // 尚未移交 Rust 的发送直读 fd 在此关闭；已移交的（pendingSendFileHandles 已清空）
     // 由 Rust 侧负责收尾，本处不会重复关闭
@@ -1961,7 +1961,7 @@ export class MtaSendService {
       // 群组信息不可得以 -1 参与判定：等待确认阶段该信号同样表示对端可能已离组
       let clientCount = info !== null ? info.clientCount : -1;
       // 入组观测：无论客户端数是否变化都累计，覆盖「无客户端 / 读取不可得」情形，
-      // 使会话收束时能区分「从未入组」与「入组后离开」
+      // 使会话收尾时能区分「从未入组」与「入组后离开」
       if (info === null) {
         this.groupClientReadFailCount++;
       } else {
@@ -1995,7 +1995,7 @@ export class MtaSendService {
   /**
    * 汇总输出本次会话的对端入组观测：是否曾观测到对端加入直连组、观测到的最大客户端数、
    * 以及群组信息读取不可得的次数。现有轮询仅在客户端数变化时逐条记录，无法据此区分
-   * 「从未入组」与「入组后离开」；本汇总在失败/取消收束时给出明确结论。
+   * 「从未入组」与「入组后离开」；本汇总在失败/取消收尾时给出明确结论。
    */
   private logPeerJoinSummary(): void {
     this.appendLog('P2P',
@@ -2059,7 +2059,7 @@ export class MtaSendService {
 
   /**
    * 非阻塞诊断入口：写回后复读对端公开信息，与「等待对端入组」并行采集。
-   * 结果仅用于收束归因，不阻断阶段推进；异常仅记日志。
+   * 结果仅用于收尾归因，不阻断阶段推进；异常仅记日志。
    */
   private startPeerInfoRecheckInBackground(firstRaw: string, firstState: number, seq: number): void {
     this.recheckPeerInfoAfterWrite(firstRaw, firstState, seq).catch((e: Object): void => {
@@ -2071,7 +2071,7 @@ export class MtaSendService {
    * 写回 P2pInfo 后主动复读对端公开信息（D-probe，非阻塞诊断）。
    * 对端服务端「读正常、写无响应」时，本地写返回成功不代表对端已处理；本方法以复读的成败与
    * 内容变化（重点 state）判定「写回未被对端处理」还是「写回后链路已不可用」。
-   * 复读失败不改变发送流程，仅记录结论供收束汇总；采集受诊断窗口约束，且会话已切换时丢弃结果。
+   * 复读失败不改变发送流程，仅记录结论供收尾汇总；采集受诊断窗口约束，且会话已切换时丢弃结果。
    */
   private async recheckPeerInfoAfterWrite(firstRaw: string, firstState: number,
     seq: number): Promise<void> {
@@ -2088,7 +2088,7 @@ export class MtaSendService {
         `写回后复读对端公开信息：失败（${String(e)}）→ 判定写回后链路已不可用`, LogLevels.WARN);
       return;
     }
-    // 会话已切换（新发送已开始/本会话已终止）时丢弃迟到结果，避免污染下一会话的收束汇总
+    // 会话已切换（新发送已开始/本会话已终止）时丢弃迟到结果，避免污染下一会话的收尾汇总
     if (this.sessionSeq !== seq) {
       return;
     }
@@ -2134,7 +2134,7 @@ export class MtaSendService {
 
   /**
    * 汇总输出写回 P2pInfo 后复读对端公开信息的结论：复读成败、内容与 state 是否变化，
-   * 作为「写回是否被对端处理」的判定依据；与本会话其它收束汇总同点输出。
+   * 作为「写回是否被对端处理」的判定依据；与本会话其它收尾汇总同点输出。
    */
   private logPeerInfoRecheckSummary(): void {
     let result = this.peerInfoRecheck;
@@ -2155,7 +2155,7 @@ export class MtaSendService {
 
   /**
    * 汇总输出写回 P2pInfo 的写方式与成功判据：带响应写以收到对端写回调判定；无响应写无写回执，
-   * 是否被对端处理由端到端信号（对端反连本机外设 / 入组 / 回连传输通道）与其它收束汇总判定。
+   * 是否被对端处理由端到端信号（对端反连本机外设 / 入组 / 回连传输通道）与其它收尾汇总判定。
    */
   private logP2pWriteSummary(): void {
     if (!this.p2pWriteDone) {

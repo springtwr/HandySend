@@ -222,7 +222,7 @@ export default function MtaSendProtocolTest() {
       // 忙且原因为未知（0，含缺省）时按收尾期残留处理，允许复读
       expect(shouldRetryPeerBusy(1, 0)).assertTrue()
       expect(shouldRetryPeerBusy(1, 9)).assertTrue()
-      // 忙且原因为镜像/热点占用（明确冲突）时复读无益，直接收束
+      // 忙且原因为镜像/热点占用（明确冲突）时复读无益，直接结束本次发送
       expect(shouldRetryPeerBusy(1, MtaConstants.PEER_BUSY_REASON_MIRROR)).assertFalse()
       expect(shouldRetryPeerBusy(1, MtaConstants.PEER_BUSY_REASON_HOTSPOT)).assertFalse()
     })
@@ -1002,7 +1002,7 @@ export default function MtaSendProtocolTest() {
     })
 
     it('send_stage_forward_allows_new_session_and_terminal', 0, () => {
-      // 新会话起始（上一会话为终态）与终态收束不受单调限制
+      // 新会话起始（上一会话为终态）与终态收敛不受单调限制
       expect(isMtaSenderStageForward(MtaSenderStage.COMPLETED, MtaSenderStage.GATT_CONNECTING)).assertTrue()
       expect(isMtaSenderStageForward(MtaSenderStage.CANCELLED, MtaSenderStage.GATT_CONNECTING)).assertTrue()
       expect(isMtaSenderStageForward(MtaSenderStage.TRANSFERRING, MtaSenderStage.FAILED)).assertTrue()

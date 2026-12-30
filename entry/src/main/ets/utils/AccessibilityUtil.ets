@@ -211,7 +211,7 @@ export function a11yFocusBoxStyle(): FocusBoxStyle {
 
 /**
  * 公共对称热区几何工具：以控件视觉区域为中心、视觉尺寸不足目标值时向四周借空白扩展，
- * 字体会长高时保持不小于视觉尺寸，尺寸尚未测量时退化为控件自身区域；供需要对称外扩的组件按需选用，
+ * 字体会长高时保持不小于视觉尺寸，尺寸尚未测量时回退为控件自身区域；供需要对称外扩的组件按需选用，
  * 并作为热区纯函数测试的对称扩展基准。
  */
 export function a11yCenteredTouchRegion(visualWidth: number, visualHeight: number,
@@ -233,7 +233,7 @@ export function a11yCenteredTouchRegion(visualWidth: number, visualHeight: numbe
 
 /**
  * 保持控件完整宽度、仅向上下对称扩展热区：用于宽度已充足而高度受限的按钮或整行入口。
- * 尺寸尚未测量时退化为控件自身区域。
+ * 尺寸尚未测量时回退为控件自身区域。
  */
 export function a11yVerticalTouchRegion(visualHeight: number, targetHeight: number): Rectangle {
   if (visualHeight <= 0) {
@@ -252,7 +252,7 @@ export function a11yVerticalTouchRegion(visualHeight: number, targetHeight: numb
 
 /**
  * 按各方向独立扩展热区：横向以控件为中心对称外扩，纵向可分别向上下借空间，
- * 适合紧邻其他可点击控件或卡片边缘的按钮；尺寸尚未测量时退化为控件自身区域。
+ * 适合紧邻其他可点击控件或卡片边缘的按钮；尺寸尚未测量时回退为控件自身区域。
  */
 export function a11yExpandedTouchRegion(visualWidth: number, visualHeight: number,
   expandX: number, expandTop: number, expandBottom: number): Rectangle {

@@ -5,7 +5,7 @@
  * - events：info/warn/error/fatal，始终写入，永不写 debug，容量小、保留久
  * - detail：始终写 info+；详细日志开启时追加 debug，容量大，页面固定读取此通道
  *
- * 写入采用内存队列 + 批量 append；退后台/窗口销毁/退出时主动 flush。
+ * 写入采用内存队列 + 批量 append；退至后台/窗口销毁/退出时主动 flush。
  * 日志页只读取文件尾部，不依赖 AppCore 的全量内存缓冲。
  */
 
@@ -326,7 +326,7 @@ function flushChannelSync(channel: LogChannel): void {
   }
 }
 
-/** 主动 flush；sync=true 用于退出前收尾并等待 fsync，sync=false 用于退后台等场景（当前实现均同步持久化）。 */
+/** 主动 flush；sync=true 用于退出前收尾并等待 fsync，sync=false 用于退至后台等场景（当前实现均同步持久化）。 */
 export function flushDiagnosticLog(reason: string, sync: boolean): void {
   if (!initialized) {
     return;

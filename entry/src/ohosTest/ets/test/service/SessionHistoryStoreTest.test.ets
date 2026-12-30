@@ -1066,7 +1066,7 @@ export default function SessionHistoryStoreTest() {
     it('build_entry_durationMs_subSecondTransfer_atLeastOneSecond', 0, () => {
       resetRegistry()
       let s = createSession(terminalInput())
-      // 传输窗口不足 1 秒：耗时不得因秒级截断退化为 0（详情页会显示占位符），应记 1 秒
+      // 传输窗口不足 1 秒：耗时不得因秒级截断归为 0（详情页会显示占位符），应记 1 秒
       s.transferStartedAt = Date.now()
       finish(s.id, SessionStage.succeeded)
       let current = getSession(s.id)

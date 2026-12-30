@@ -149,7 +149,7 @@ async function ensureTargetsExist(
 
 /**
  * 写入单个语言的新版本特性。
- * 新版本特性必须走 app-language-info 的扁平 body；走 app-info 写 newFeatures 会返回成功但不落库。
+ * 新版本特性必须走 app-language-info 的扁平 body；走 app-info 写 newFeatures 会返回成功但不持久化。
  */
 async function updateLanguageInfo(
   domain: string,

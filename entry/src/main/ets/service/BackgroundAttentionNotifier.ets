@@ -4,9 +4,9 @@
  * 应用退到后台、PC 主窗口最小化或失去焦点时，把需要用户关注的待确认请求
  * （LocalSend / MTA 接收、Web 上传）收敛为**一条**系统通知，并在 PC/2in1 上同步应用角标。
  * 网页访问与下载不进入该通知：访问只写诊断日志并续期有界后台保活，
- * 下载批次由后台传输实况通知承载。
+ * 下载批次由后台传输实况窗通知承载。
  *
- * 通知使用独立 id（与后台传输实况通知区分）：单条待确认点击直达该请求详情，
+ * 通知使用独立 id（与后台传输实况窗通知区分）：单条待确认点击直达该请求详情，
  * 多条待确认点击回到任务中心。模块级单例，由 EntryAbility 生命周期与注册表变更共同驱动。
  */
 
@@ -29,7 +29,7 @@ import { LogDomains } from '../common/LogDomains';
 
 const logger = getLogger(LogDomains.TRANSFER, 'HandySend:BackgroundAttentionNotifier', '后台关注');
 
-// 后台关注通知 id：与后台传输任务的实况通知区分，避免相互覆盖
+// 后台关注通知 id：与后台传输任务的实况窗通知区分，避免相互覆盖
 const BACKGROUND_ATTENTION_NOTIFICATION_ID = 10001;
 
 /** 后台关注类别。 */

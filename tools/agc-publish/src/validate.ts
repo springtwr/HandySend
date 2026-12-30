@@ -23,7 +23,7 @@ function requireFile(absPath: string, configLocation: string): void {
 /**
  * 渲染前一次性校验配置引用的固定文件：共享样式、三端模板、设备框素材，
  * 以及特性图标名。任一缺失即抛错，错误信息包含缺失文件的绝对路径。
- * raw 截图不在校验范围：缺失时对应预览图自动退化为文字特性图（见 render.ts）。
+ * raw 截图不在校验范围：缺失时对应预览图自动降级为文字特性图（见 render.ts）。
  */
 export function validateFiles(toolRoot: string, config: Config): void {
   // 共享样式被三个模板引用，缺失会导致页面无样式静默出错，需前置检查

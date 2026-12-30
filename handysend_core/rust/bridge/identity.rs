@@ -505,7 +505,7 @@ pub fn cancel_hash(state: &Mutex<BridgeState>, cancel_id: &str) -> Result<(), Br
 static RUST_LOG_BUF: std::sync::Mutex<std::collections::VecDeque<String>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
-/// 缓冲条目上限：ArkTS 侧轮询间隔或退后台期间无人排空时，
+/// 缓冲条目上限：ArkTS 侧轮询间隔或退至后台期间无人排空时，
 /// 丢弃最旧日志避免无界累积。
 const MAX_LOG_BUF_ENTRIES: usize = 2000;
 

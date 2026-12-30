@@ -151,7 +151,7 @@ export function getPortalSites(): Array<PortalSite> {
   return sites.slice(0);
 }
 
-/** 订阅站点变化（复用全局变更总线）。 */
+/** 订阅站点变化（复用全局领域变更总线）。 */
 export function subscribePortalSites(callback: () => void): void {
   subscribe(callback);
 }

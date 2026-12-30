@@ -259,7 +259,7 @@ export default function MtaMainFlowTest() {
       warm.gattRunning = false
       expect(isReceiveServiceReusable(warm, sameToken)).assertFalse()
       warm.gattRunning = true
-      // 服务已停不可复用（退后台/开关关闭后的失效条件）
+      // 服务已停不可复用（退至后台/开关关闭后的失效条件）
       warm.running = false
       expect(isReceiveServiceReusable(warm, sameToken)).assertFalse()
     })

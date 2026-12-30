@@ -784,7 +784,7 @@ export function handleProgressUpdateTyped(event: NativeProgressEvent): void {
   let key: string = sessionId + ':' + fileId;
   let size: number = sessionFileSizes[key] !== undefined ? sessionFileSizes[key] : 0;
   if (size <= 0 && progressLogThrottle.shouldLog(sessionId + ':missing-size', Date.now())) {
-    // 诊断：进度事件到达但声明大小缺失，逐文件字节推算会退化为 0
+    // 诊断：进度事件到达但声明大小缺失，逐文件字节推算会归为 0
     logger.warn('接收进度缺少声明大小 会话=' + sessionId + ' 文件=' + fileId);
   }
   let totalBytes: number = size;

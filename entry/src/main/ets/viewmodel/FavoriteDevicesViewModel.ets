@@ -110,7 +110,7 @@ export class FavoriteDevicesViewModel {
     this.sendViewModel = sendViewModel;
   }
 
-  /** 订阅收藏变更总线。 */
+  /** 订阅收藏变更的领域变更总线。 */
   subscribeFavorites(): void {
     this.favoritesCallback = () => {
       this.refresh();
@@ -118,7 +118,7 @@ export class FavoriteDevicesViewModel {
     subscribeFavoritesBus(this.favoritesCallback);
   }
 
-  /** 取消订阅收藏变更总线。 */
+  /** 取消订阅收藏变更的领域变更总线。 */
   unsubscribeFavorites(): void {
     unsubscribeFavoritesBus(this.favoritesCallback);
   }

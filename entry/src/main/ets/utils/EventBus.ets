@@ -1,4 +1,4 @@
-// 事件总线唯一实现：订阅/退订/通知。
+// 领域变更总线实现：订阅/退订/通知。
 // AppCore 与 FavoritesService 各自持有一个实例，对外导出名保持一致，调用方零改动。
 import { getLogger } from './Logger';
 import { LogDomains } from '../common/LogDomains';

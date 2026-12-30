@@ -109,7 +109,7 @@ MTA 是「一端广播待接入、另一端发现后主动建链」的 C/S 结�
   │ ⑪ GET https://192.168.49.1:port/download?taskId= →│  流式 ZIP（chunked）
   │    边下载边解压持久化写入                            │
   │ ⑫ → action:100:status?{"taskId":..,"id":..,"type":1,"reason":"ok"}
-  │ ⑬ 断开、拆组、停服                               │
+  │ ⑬ 断开、拆组、停止服务                           │
 ```
 
 - 步骤 ③～⑦（GATT 凭据通道）[已取证]：中兴 `ble/BleGattService.java`（客户端）与 `ble/BleAdvertiserService.java`（服务端）；小米 `a/a/g.java`（客户端）与 `a/b/a.java`（服务端）。

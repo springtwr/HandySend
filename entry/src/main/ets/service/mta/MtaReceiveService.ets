@@ -160,11 +160,11 @@ export class MtaReceiveService {
   private mtaBrandId: number = MTA_BRAND_ID_THIRD_PARTY;
   /** 是否有会话正在处理（防止重复触发连接） */
   private sessionActive: boolean = false;
-  /** 会话世代：新会话与停止服务时递增，异步流程据此丢弃过期结果 */
+  /** 会话代次：新会话与停止服务时递增，异步流程据此丢弃过期结果 */
   private sessionGeneration: number = 0;
-  /** 当前活跃会话世代（0 表示无活跃会话或已进入收尾/决策锁定） */
+  /** 当前活跃会话代次（0 表示无活跃会话或已进入收尾/决策锁定） */
   private activeSessionGeneration: number = 0;
-  /** 已进入收尾的会话世代（避免同一会话重复收尾） */
+  /** 已进入收尾的会话代次（避免同一会话重复收尾） */
   private endingGeneration: number = 0;
   /** 待确认决策锁：接受、接受文本、拒绝与超时互斥 */
   private decisionLocked: boolean = false;
@@ -185,7 +185,7 @@ export class MtaReceiveService {
   /** 建链阶段耗时记录（接收侧统计规则：收到对端凭据起，覆盖「收凭据→本机弹窗」） */
   private linkTiming: MtaLinkTiming = new MtaLinkTiming();
   /**
-   * 预热/复用是否被显式抑制：应用退后台、互传开关关闭或显式停止接收服务时置真，
+   * 预热/复用是否被显式抑制：应用退至后台、互传开关关闭或显式停止接收服务时置真，
    * 使会话收尾不再复用对外服务（不后台常驻）；服务重新启动时复位。
    */
   private warmReuseSuppressed: boolean = false;
@@ -247,7 +247,7 @@ export class MtaReceiveService {
   }
 
   /**
-   * 使预热/复用失效：应用退后台或互传开关关闭时由仓储调用，
+   * 使预热/复用失效：应用退至后台或互传开关关闭时由仓储调用，
    * 保证随后不因复用策略继续保留对外服务，也不在后台常驻。
    */
   suppressWarmReuse(): void {
@@ -371,12 +371,12 @@ export class MtaReceiveService {
     logger.log(level, `${source}: ${content}`);
   }
 
-  /** 当前世代会话是否仍可继续推进（未被停止、未被新会话取代、未进入收尾/锁定） */
+  /** 当前代次会话是否仍可继续推进（未被停止、未被新会话取代、未进入收尾/锁定） */
   private isSessionCurrent(gen: number): boolean {
     return gen !== 0 && gen === this.activeSessionGeneration && this.sessionActive;
   }
 
-  /** 开始一次会话收尾（幂等）：校验世代、置结束标记并停掉超时定时器；不关闭资源 */
+  /** 开始一次会话收尾（幂等）：校验代次、置结束标记并停掉超时定时器；不关闭资源 */
   private claimTeardown(gen: number, requireActive: boolean): boolean {
     if (gen === 0 || gen !== this.sessionGeneration) {
       return false;
@@ -417,7 +417,7 @@ export class MtaReceiveService {
   }
 
   /**
-   * 决策持锁阶段意外异常的统一处理：当前世代仍有效时清锁并按失败收尾，
+   * 决策持锁阶段意外异常的统一处理：当前代次仍有效时清锁并按失败收尾，
    * 避免异常抛出后 decisionLocked 残留使后续决策全部失效。
    */
   private failDecisionException(gen: number, detail: string): void {
@@ -907,11 +907,11 @@ export class MtaReceiveService {
         success = true;
       } catch (e) {
         // 失败/超时的本次探测连接已由 MtaTransferClient 按归属清理（含在途 connect 结算），
-        // 不在此关闭共享客户端，避免旧世代误关新会话的 WS
+        // 不在此关闭共享客户端，避免旧代次误关新会话的 WS
         this.appendLog('WS', `连接失败：${String(e)}`, LogLevels.DEBUG);
       }
       if (!this.isSessionCurrent(gen)) {
-        // 非当前世代：旧会话资源由其收尾路径负责，旧连接直接退出，不再操作共享 transfer
+        // 非当前代次：旧会话资源由其收尾路径负责，旧连接直接退出，不再操作共享 transfer
         return;
       }
       if (success) {
@@ -1085,7 +1085,7 @@ export class MtaReceiveService {
 
   /**
    * 会话收尾公共骨架：关 WS、断开 P2P、复位会话状态，再按当前服务态恢复 BLE。
-   * 调用方须先通过 claimTeardown 取得该世代的收尾权。
+   * 调用方须先通过 claimTeardown 取得该代次的收尾权。
    * @param restore 恢复 BLE 的方式（等待态用 ensureBleRunning、完成后用 restartBleService）
    * @param restoredLog 恢复成功时的日志正文
    */
@@ -1374,12 +1374,12 @@ export class MtaReceiveService {
   /** 停止接收服务并释放会话资源 */
   async stopService(): Promise<void> {
     this.appendLog('服务', '停止接收服务', LogLevels.INFO);
-    // 停止服务即递增世代：在途会话编排、收尾与恢复流程据此失效，不再改动状态或资源
+    // 停止服务即递增代次：在途会话编排、收尾与恢复流程据此失效，不再改动状态或资源
     this.sessionGeneration++;
     this.activeSessionGeneration = 0;
     this.decisionLocked = false;
     this.sessionActive = false;
-    // 显式停止即抑制复用：退后台/开关关闭后不保留对外服务，也不后台常驻
+    // 显式停止即抑制复用：退至后台/开关关闭后不保留对外服务，也不后台常驻
     this.warmReuseSuppressed = true;
     // 停止对外服务即退订事件：避免发送期间仍收到本地 P2P/蓝牙事件，造成日志串台与误判
     this.ble.unregisterEvents();

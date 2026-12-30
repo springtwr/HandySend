@@ -169,7 +169,7 @@ export struct SendContent {
   @Local private plaintextConfirmTarget: string = ''
   private pendingPlaintextAction: (() => void) | undefined = undefined
   private plaintextConfirmDialogId: number = -1
-  // 明文确认弹窗打开的窗口断点签名与世代：跨形态后旧实例不可信
+  // 明文确认弹窗打开的窗口断点签名与代次：跨形态后旧实例不可信
   private plaintextConfirmBreakpoint: string = ''
   private plaintextConfirmGeneration: number = 0
   // 页面已销毁标记：在途发送的回调不再触碰 UI，避免在已销毁的组件上取 UIContext

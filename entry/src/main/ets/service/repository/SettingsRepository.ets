@@ -495,7 +495,7 @@ export function getCustomAlias(): string {
   return preferencesRepo.getCustomAlias();
 }
 
-// 主题已应用事件专用总线：仅通知窗口主题刷新方，与设置项变更总线隔离，
+// 主题已应用事件专用总线：仅通知窗口主题刷新方，与设置项领域变更总线隔离，
 // 避免任意设置变更都触发窗口刷新；回调由 EventBus 逐个隔离异常，且不重入 setColorMode。
 const themeAppliedBus: EventBus = new EventBus();
 

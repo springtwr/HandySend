@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   for (const { locale, platform, shots } of results) {
     console.log(`  [${locale} ${PLATFORM_LABELS[platform]} ${platform}] ${shots.length} 张`);
     for (const shot of shots) {
-      // 无 raw 截图而退化为特性图的条目单独标注，便于发现文件名笔误导致的静默降级
+      // 无 raw 截图而降级为特性图的条目单独标注，便于发现文件名笔误导致的静默降级
       const suffix = shot.style === 'feature' ? '（无截图，特性图）' : '';
       console.log(`    ${relative(toolRoot, shot.file)}${suffix}`);
     }

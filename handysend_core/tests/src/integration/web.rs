@@ -1735,7 +1735,7 @@ async fn test_capability_token_exchange_and_binding() {
     handle.abort();
 }
 
-/// 门禁组合矩阵：无门禁、仅访问码、仅能力令牌、两者并存时 API 与 `/` 页面口径一致。
+/// 门禁组合矩阵：无门禁、仅访问码、仅能力令牌、两者并存时 API 与 `/` 页面判定规则一致。
 #[tokio::test]
 async fn test_auth_gate_matrix_protects_all_api_routes() {
     for mode in ["none", "pin", "cap", "both"] {

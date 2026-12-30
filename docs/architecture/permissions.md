@@ -30,10 +30,10 @@
   `initAppService` 同步抛错、Promise 异常或超时（`STARTUP_PREP_TIMEOUT_MS`）同样放行后续调度，启动准备落定后延迟 `PERMISSION_GUIDE_SHOW_DELAY_MS` 再评估展示
 - **超时与真实落定修正**：超时先放行调度尝试展示作为降级保障；真实 Promise resolve/reject 到达时若仍在等待延迟评估，清除旧定时器并按真实落定时间重新计时。
   若此前仅因超时展示且半屏未触发 `onAppear`，由 `shouldResetUnmountedGuideAfterStartupResolved` 判定并延迟确认挂载动画结果，仍未挂载才复位 `isShowPermissionGuideSheet` 并重新调度，避免 picker 未退出时挂载失败后状态永久为真阻塞后续导航，也避免误取消正在挂载的半屏
-- **生命周期**：`permissionGuideTimer` 在 `onPageHide`、组件销毁时取消，调度与评估均要求前台状态；回到前台后由 `onPageShow` 或变更总线回调重新调度
+- **生命周期**：`permissionGuideTimer` 在 `onPageHide`、组件销毁时取消，调度与评估均要求前台状态；回到前台后由 `onPageShow` 或领域变更总线回调重新调度
 - **隐私未签署与重试**：评估前由 `shouldWaitForPrivacy` 判定是否等待隐私签署；未签署时不展示也不写标记，订阅隐私签署结果事件。
   等待隐私期间每次调度重试订阅；若已变为已签署则清理等待标记、退订并继续调度；订阅创建完成时主动复查已签署并回调；订阅不可用时清除等待状态并按 `PRIVACY_SUBSCRIBE_MAX_RETRIES` 做有上限的延迟重试，之后依赖下一次调度重试
-- **展示条件**：已记录标记、引导展示中、非前台、等待隐私时直接跳过；通知与蓝牙权限均已授予时记录标记并跳过展示；有权限缺失才展示 `bindSheet` 半屏，并在 `onAppear`（实际展示完成后）写入已展示标记，避免挂载失败或提前退后台消耗标记
+- **展示条件**：已记录标记、引导展示中、非前台、等待隐私时直接跳过；通知与蓝牙权限均已授予时记录标记并跳过展示；有权限缺失才展示 `bindSheet` 半屏，并在 `onAppear`（实际展示完成后）写入已展示标记，避免挂载失败或提前退至后台消耗标记
 - **半屏交互**：`buildPermissionGuideSheetOptions` 固定 `SheetSize.FIT_CONTENT`、`showClose: false`、`dragBar: false`，`onWillDismiss` 不调用 `dismiss`、`onWillSpringBackWhenDismiss` 始终 `springBack`，仅允许弹窗内两个按钮关闭。
   底部按钮左右并排：「暂不开启」在左（次要），「开启所需权限」在右（主操作）；按钮带 `accessibilityText`；内容外层用 `Scroll` 适配极端尺寸与大字号，最大高度由 `sheetContentMaxHeightVp` 约束（为标题栏与系统安全区预留空间）
 - **按钮回调**：点击「暂不开启」关闭半屏并补办被暂缓的待确认会话详情与导航。「开启所需权限」调用 `requestStartupPermissions`：隐私未签署时保留半屏等待；蓝牙授权后补调 `startMtaReceiveIfEnabled`；随后 `triggerRefresh` 并关闭半屏；申请期间按钮禁用避免重复弹窗
@@ -56,7 +56,7 @@
 
 - 通知权限项：未开启时点击先申请，仍被拒则拉起通知设置半模态/系统设置页；已开启时点击拉起通知设置以便撤销
 - 设备发现和连接项：未授予时点击先申请，仍被拒则拉起权限设置弹窗；已授予时跳转系统设置本应用详情页；授予成功后补启 MTA 接收服务
-- 权限状态在设置页加载与变更总线刷新时重新查询系统状态
+- 权限状态在设置页加载与领域变更总线刷新时重新查询系统状态
 
 ## 5. 隐私声明弹窗真机验证
 

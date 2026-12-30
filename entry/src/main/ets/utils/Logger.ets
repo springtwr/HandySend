@@ -6,7 +6,7 @@
  * Debug 开关：Debug/Release 构建有各自默认级别（前者含 DEBUG，后者仅 INFO 及以上），
  * 用户选择「记录详细日志」持久化后覆盖构建默认值。
  * 模块标签：getLogger 第三参数为模块级稳定短标签，输出形态为 `[标签] [上下文] 内容`
- * （未传标签时退化为 `[上下文] 内容`）。
+ * （未传标签时回退为 `[上下文] 内容`）。
  */
 
 import { hilog } from '@kit.PerformanceAnalysisKit';

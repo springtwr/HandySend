@@ -637,7 +637,7 @@ export default class EntryAbility extends UIAbility {
     syncSystemLanguageIfFollowing();
     // 补偿 API 24 以下无系统深浅色回调与后台期间系统主题切换：回前台按当前设置刷新窗口
     this.refreshWindowTheme();
-    // 回前台延迟停止长时任务（通知随之消失）；3 秒内重新退后台则取消停止并复用任务
+    // 回前台延迟停止长时任务（通知随之消失）；3 秒内重新退至后台则取消停止并复用任务
     stopTransferTask();
     // 同步复位 PC 最小化/焦点标记：窗口状态事件可能晚于前后台事件或缺失，
     // 避免回到前台后仍按最小化或失焦状态发布通知
@@ -659,9 +659,9 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // 应用退到后台
     logger.info('Ability 退到后台（onBackground）');
-    // 偏好写入为防抖刷盘，退后台时全部立即持久化，防止进程在后台被杀导致 pending 写入丢失
+    // 偏好写入为防抖刷盘，退至后台时全部立即持久化，防止进程在后台被杀导致 pending 写入丢失
     flushAllPreferences();
-    // 完成日志只 append 不逐条 fsync；退后台统一刷盘，进程强杀时页缓存仍可保底。
+    // 完成日志只 append 不逐条 fsync；退至后台统一刷盘，进程强杀时页缓存仍可保底。
     flushAllSessionDraftLogs();
     // MTA 接收进行中（建链/下载/写入磁盘）时跳过停止，由长时任务保活继续接收；
     // 其余情况（含等待本端确认）维持现状停止服务——后台无法完成确认操作
@@ -671,9 +671,9 @@ export default class EntryAbility extends UIAbility {
     // 有活跃传输则申请 dataTransfer 长时任务并发布进度通知；无传输仍为网页分享保留 5 分钟有界保活
     startTransferTaskIfActive(this.context);
     startWebKeepaliveIfEnabled(this.context);
-    // 前台期间已存在的待确认请求在退后台时补发关注通知
+    // 前台期间已存在的待确认请求在退至后台时补发关注通知
     refreshBackgroundAttention();
-    // 进程随时可能被系统回收，退后台即把最后一段日志交给文件系统。
+    // 进程随时可能被系统回收，退至后台即把最后一段日志交给文件系统。
     flushDiagnosticLog('background', false);
   }
 

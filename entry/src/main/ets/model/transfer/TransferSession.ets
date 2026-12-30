@@ -327,7 +327,7 @@ function truncatedElapsedMs(start: number, end: number): number {
 
 /**
  * 耗时（毫秒，展示规则）：起止时刻各自截断毫秒后取差，不足 1 秒记 1 秒
- * （短时长同样真实发生过，不因截断成 0 而退化为占位符）。
+ * （短时长同样真实发生过，不因截断成 0 而降级为占位符）。
  * 起点缺失（0）或结束早于起点（时钟异常）时返回 0，由展示层降级为占位符。
  */
 export function displayDurationMs(start: number, end: number): number {

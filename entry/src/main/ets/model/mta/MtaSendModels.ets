@@ -100,7 +100,7 @@ export function mtaPeerBusyReasonText(reason: number): string {
 
 /**
  * 对端忙是否值得短时复读（纯函数）：非忙一律不复读；原因码为「镜像占用/热点占用」等明确
- * 冲突时复读无益，直接收束；其余（含缺省 0 = 未知原因）按上一会话收尾期残留处理，允许复读。
+ * 冲突时复读无益，直接结束本次发送；其余（含缺省 0 = 未知原因）按上一会话收尾期残留处理，允许复读。
  */
 export function shouldRetryPeerBusy(state: number, reason: number): boolean {
   if (!isMtaPeerBusy(state)) {
@@ -211,7 +211,7 @@ const MTA_MAC_ADDRESS_PATTERN: RegExp = new RegExp('^[0-9a-fA-F]{2}(:[0-9a-fA-F]
 /**
  * 把本机 P2P 设备地址规范化为小写形式（纯函数）。
  * 中兴接收端用大小写敏感的 `equals` 与其发现阶段看到的（小写）地址比对，而本机 Native 以大写
- * `{:02X}` 生成，导致中兴匹配不到本机 `mac` 而退化为地址驱动连接并失败；小米用
+ * `{:02X}` 生成，导致中兴匹配不到本机 `mac` 而降级为地址驱动连接并失败；小米用
  * `equalsIgnoreCase` 不受大小写影响。统一小写可同时满足两类接收端，无需按厂商分支。
  * 仅对 MAC 地址形态归一：非该形态的输入（如 P2pInfo 加密分支的 Base64 密文，Base64 大小写敏感）
  * 原样返回，避免破坏密文；空串与不含字母的纯数字占位地址经归一后保持不变，不改变「地址不可得」的既有语义。
@@ -245,7 +245,7 @@ export class MtaCompanionPeerBehavior {
 
 /**
  * 汇总发送伴随外设上的对端行为（纯函数）。
- * 在发送收束（外设停止）时输出，作为「对端是否反连本机外设」及其读写行为的判定依据。
+ * 在发送收尾（外设停止）时输出，作为「对端是否反连本机外设」及其读写行为的判定依据。
  */
 export function formatCompanionPeerBehaviorSummary(behavior: MtaCompanionPeerBehavior): string {
   return `对端行为汇总：连接=${behavior.connectCount} 断开=${behavior.disconnectCount}` +
@@ -842,7 +842,7 @@ export function mtaSenderStageOrder(stage: MtaSenderStage): number {
 /**
  * 判断一次发送阶段切换是否为「向前推进」（纯函数）：
  * 双方都在有序序列内时要求序号不减小；任一方不在序列内（IDLE / 终态 / 取消相关阶段）
- * 视为可自由切换，保证新会话起始与终态收束不受限。
+ * 视为可自由切换，保证新会话起始与终态收敛不受限。
  */
 export function isMtaSenderStageForward(current: MtaSenderStage, next: MtaSenderStage): boolean {
   let currentOrder = mtaSenderStageOrder(current);

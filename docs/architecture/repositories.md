@@ -57,7 +57,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 ### 状态管理
 
 设置与运行时状态主要由 Repository 模块变量持有（少数纯偏好项直接读 Preferences，见下节）；**会话状态与聚合的事实源（SSOT）为 `service/transfer/TransferSessionRegistry`**，VM 通过注册表查询 + `subscribeSessions`/`notifyChange` 刷新。
-跨页面共享 URIs 通过 `setPendingSharedUris/consumePendingSharedUris` inbox 传递；接收文本消息/媒体文件信息以 `peek/consume` 队列供相册保存与文本展示消费；会话生命周期信号经注册表变更总线发布。
+跨页面共享 URIs 通过 `setPendingSharedUris/consumePendingSharedUris` inbox 传递；接收文本消息/媒体文件信息以 `peek/consume` 队列供相册保存与文本展示消费；会话生命周期信号经注册表领域变更总线发布。
 
 ### 设置访问约定
 
@@ -111,7 +111,7 @@ AppService 通过 `onBridgeEvent(type, handler)` 订阅；事件清单与载荷�
 - 传输中断（网络断开/写入或提交失败）时，核心将该文件置 `Failed`；同一会话内全部文件均进入终态（`Finished`/`Failed`）后，才以 `SessionEnd(Finished)` 结束会话、释放槽位——传输即时终止，与官方 LocalSend 行为一致
 - 正常路径 Rust 提交成功后先发 100% 进度再回结果 `Ok(())`，上游随后返回 200；会话全部文件终态时发出 `SessionEnd`，100% 先于 `SessionEnd` 入队；
   保留 3 秒延迟判定作为既有事件通道 1 秒超时（终值/关键事件仍可能丢失，见 [native-bridge.md](native-bridge.md) 事件推送）与调度边界的保障判定：
-  若期间会话完成导出则视为成功（不清理），否则按中断结果收口——已有文件完成时按部分失败（已完成文件保留并补记接收历史），
+  若期间会话完成导出则视为成功（不清理），否则按中断结果收敛——已有文件完成时按部分失败（已完成文件保留并补记接收历史），
   否则按失败处理（显示"传输失败"、清理进度与半成品文件）
 
 ## 发送 PIN 保护流程
@@ -138,7 +138,7 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
   （普通文件落 `ReceiveDirectory.ensureReceiveDirectory` 提供的接收目录，文本消息落 `filesDir/text_recv/`）；
   根目录同名整体改名、目录内 `uniquePath` 消歧，目标注册使用 `fd = -1` 路径目标模式，accept 前不持有 N 个 fd。
   接收完成不读取全文、不删除文本文件；目录安全的完整判定见 [user-file-access.md](user-file-access.md) §2.2。
-- **接收（MTA）**：`MtaReceiveService.acceptTextRequest` 在回执**之前**先做存储预留检查、再把文本写入接收文本目录；存储预检或写入失败不得产生成功终态与成功回执（成功语义契约），按 `failAndReset` 收口（见 [mta.md](mta.md) §5）。
+- **接收（MTA）**：`MtaReceiveService.acceptTextRequest` 在回执**之前**先做存储预留检查、再把文本写入接收文本目录；存储预检或写入失败不得产生成功终态与成功回执（成功语义契约），按 `failAndReset` 收敛（见 [mta.md](mta.md) §5）。
 - **发送**：局域网手输文本与互传发送文本写入 `filesDir/text_send/`（路径统一由 `SendRepository.sendTextDir` 提供）；未发起发送的暂存文本在移出/清空暂存时删除，已发起发送的文本（`StagedFile.persisted`）不被暂存清理删除。互传发送对端可见条目名保持 `sharedText.txt` 不变（协议行为不变）。
   发送文本目录不在冷启动清理范围内，只在删除/清空任务历史时按保留集清理，保留集与暂存列表例外见 [transfer-center-ui.md](transfer-center-ui.md) §5。
 - **路径贯通与文件夹摘要**：接收侧经 `LocalSendReceiveAdapter.updateReceiveSessionFileTargets` 批量写入逐文件最终路径与实际相对名，发送侧由发送适配器在会话创建时携带；归档逐文件透传路径。
@@ -169,7 +169,7 @@ LocalSend 协议以条目中的 `preview` 字段承载文本消息内容：接�
 
 `senderProtocol`：接收端通过 `cert_fingerprint` 是否存在判断发送端协议（有证书→HTTPS，无证书→HTTP），存入 `PendingRequest.senderProtocol`，用于接收对话框验证按钮状态。
 
-**发送前探活**：`sendToDevice` 先用 `/info` 做一次 5 秒超时探活，旧 IP 不可达时直接按连接失败收口，避免等满 prepare-upload 的 30 秒请求超时；同时校验响应指纹与发现记录一致，防止 DHCP 复用或设备互换 IP 后把内容发往其他设备。
+**发送前探活**：`sendToDevice` 先用 `/info` 做一次 5 秒超时探活，旧 IP 不可达时直接按连接失败收敛，避免等满 prepare-upload 的 30 秒请求超时；同时校验响应指纹与发现记录一致，防止 DHCP 复用或设备互换 IP 后把内容发往其他设备。
 
 ## 证书固定
 

@@ -318,7 +318,7 @@ async fn build_download_response(
     // 条目清单（fd/路径/声明大小/修改时间）直接用于写出，CRC 由写出库自动计算
     let files = ctx.files.clone();
     // 发送诊断：源读取与出网两路速率（源读取线程与 hyper 连接任务并发写入）。
-    // 进度上报同时读取其出网累计（网络字节口径），故先于上报器创建。
+    // 进度上报同时读取其出网累计（网络字节统计），故先于上报器创建。
     let diag = Arc::new(std::sync::Mutex::new(SendDiagnostics::new(&ctx.task_id)));
     let reporter = ProgressReporter {
         event_tx: ctx.event_tx.clone(),
@@ -507,7 +507,7 @@ impl Write for ChannelWriter {
 
 /// 发送进度上报：按时间节流上报"已读源字节"，结束时无条件上报终值。
 ///
-/// 每次上报同时携带出网字节累计（网络字节口径），供展示层以网络速率呈现；
+/// 每次上报同时携带出网字节累计（网络字节统计），供展示层以网络速率呈现；
 /// 出网计数由响应体帧消费侧（[`ZipStreamBody::poll_frame`]）写入，本结构与解析
 /// 写出线程通过共享诊断句柄读取。
 struct ProgressReporter {
@@ -651,7 +651,7 @@ impl SendDiagnostics {
         self.maybe_log();
     }
 
-    /// 当前累计出网字节（供进度事件上报网络字节口径，用于速率展示）。
+    /// 当前累计出网字节（供进度事件上报网络字节，用于速率展示）。
     fn net_total(&self) -> u64 {
         self.net_total
     }
@@ -988,8 +988,8 @@ mod tests {
         assert!(diag.last_log > diag.started);
     }
 
-    /// 发送进度事件携带出网字节累计（网络字节口径）：展示层据此计算网络速率，
-    /// 与有效数据口径的进度分子分离。
+    /// 发送进度事件携带出网字节累计（网络字节统计）：展示层据此计算网络速率，
+    /// 与有效数据统计的进度分子分离。
     #[tokio::test]
     async fn send_progress_event_carries_network_bytes() {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<BridgeEvent>(8);
@@ -1024,7 +1024,7 @@ mod tests {
         }
     }
 
-    /// 速率换算口径：字节差 ÷ 时间差 ÷ MiB；时间差非正或计数回退时返回 0。
+    /// 速率换算规则：字节差 ÷ 时间差 ÷ MiB；时间差非正或计数回退时返回 0。
     #[test]
     fn send_diag_lane_rate_matches_receive_convention() {
         // 1 MiB 增量 / 1s = 1.0 MiB/s

@@ -173,8 +173,8 @@ pub enum BridgeEvent {
     /// 对端开始下载 ZIP。
     MtaDownloadStarted { task_id: String },
     /// ZIP 发送进度（高频瞬态事件，channel 满时丢弃）。
-    /// `sent_bytes` 为已读源字节（有效数据口径，用于进度）；`network_bytes` 为出网字节累计
-    /// （网络口径，用于速率）。
+    /// `sent_bytes` 为已读源字节（按有效数据统计，用于进度）；`network_bytes` 为出网字节累计
+    /// （按网络字节统计，用于速率）。
     MtaSendProgress {
         sent_bytes: u64,
         total_bytes: u64,
@@ -182,8 +182,8 @@ pub enum BridgeEvent {
         network_bytes: u64,
     },
     /// ZIP 接收进度（高频瞬态事件，channel 满时丢弃）。
-    /// `received_bytes` 为已解压字节（有效数据口径，用于进度），`total_bytes` 为接收请求
-    /// 声明的原始总大小；`network_bytes` 为网络读入字节累计（网络口径，用于速率）；
+    /// `received_bytes` 为已解压字节（按有效数据统计，用于进度），`total_bytes` 为接收请求
+    /// 声明的原始总大小；`network_bytes` 为网络读入字节累计（按网络字节统计，用于速率）；
     /// `network_done` 为网络数据是否已全部读入（true 表示仍在解压/提交）。
     MtaReceiveProgress {
         received_bytes: u64,

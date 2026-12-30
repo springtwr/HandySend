@@ -16,7 +16,7 @@ const logger = getLogger(LogDomains.DISCOVERY, 'HandySend:DeviceRepository', '�
 let alias = '';
 let deviceModel = '';
 let deviceType = 'mobile';
-// 上一次打印的网卡过滤结果签名：仅在结果变化时输出，避免稳态高频调用刷屏
+// 上一次打印的网卡过滤结果签名：仅在结果变化时输出，避免稳态高频调用日志洪泛
 let lastLoggedInterfaceSignature = '';
 
 export function getDeviceAlias(): string {

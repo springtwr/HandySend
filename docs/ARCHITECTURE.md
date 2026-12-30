@@ -51,7 +51,7 @@ HandySend/
 │   │       ├── service/             # 业务服务层
 │   │       │   ├── AppService.ets   # 门面（初始化编排、事件分发、服务器生命周期）
 │   │       │   ├── NativeBridge.ets # NAPI 桥接封装
-│   │       │   ├── BackgroundTransferService.ets  # 后台传输服务（dataTransfer 长时任务 + 实况进度通知）
+│   │       │   ├── BackgroundTransferService.ets  # 后台传输服务（dataTransfer 长时任务 + 实况窗进度通知）
 │   │       │   ├── BackgroundAttentionNotifier.ets  # 后台关注通知层（待确认请求）
 │   │       │   ├── PermissionService.ets          # 运行时权限查询、启动引导申请与设置页引导（通知/蓝牙）
 │   │       │   ├── DialogService.ets
@@ -102,7 +102,7 @@ HandySend/
 - 后台传输生命周期编排（详见 [architecture/background-transfer.md](architecture/background-transfer.md)）：
   - `onCreate` 初始化 `BackgroundTransferService`
   - `onBackground`：MTA 接收活跃（`isMtaReceivingActive()`）则跳过停止 MTA 接收；启动后台传输任务并同步 `AppCore.setAppForeground(false)`，随后同步一次后台关注通知，补发前台期间已存在的待确认请求
-  - `onForeground`：延迟 3 秒停止后台传输任务（期间重新退后台则取消停止并复用），停止保活任务，按主窗口焦点状态重算后台关注通知并恢复前台状态（`setAppForeground(true)`）
+  - `onForeground`：延迟 3 秒停止后台传输任务（期间重新退至后台则取消停止并复用），停止保活任务，按主窗口焦点状态重算后台关注通知并恢复前台状态（`setAppForeground(true)`）
   - `onDestroy`：生命周期终止时保障停止长时任务并撤回后台关注通知/角标
 - 2in1 设备注册 `windowStageClose` 拦截（API 14+）：标题栏点 X 时同步判断聚合传输快照——无活跃传输返回 false 正常退出；有活跃传输同步返回 true 阻止关闭，并异步弹出应用内二次确认（继续/退出），选"退出"主动终止应用（平台无主窗口隐藏能力，不接入状态栏托盘、也不最小化窗口）
 - 2in1 设备注册主窗口 `windowStatusChange` 与 `windowEvent` 监听（API 11+）：把窗口最小化与焦点状态同步给后台关注层，用于主窗口最小化或被其他窗口遮挡、但 UIAbility 未必进入 `onBackground` 的场景下补发/撤回通知与角标；窗口恢复且获得焦点时撤回
@@ -161,7 +161,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 - `events`：始终只写 info 及以上，绝不写 debug，作为关键日志隔离通道，避免 debug 洪泛挤掉关键日志。
 - `detail`：始终写 info 及以上，详细日志开启时额外写 debug；页面固定读 `detail`，开关切换不换数据源，关闭时仍有 info。
 
-写入用内存队列 + 批量 append，退后台、窗口销毁与正常退出时主动 flush；`EntryAbility.onCreate` 第一行初始化，覆盖首帧前的启动链路。启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。
+写入用内存队列 + 批量 append，退至后台、窗口销毁与正常退出时主动 flush；`EntryAbility.onCreate` 第一行初始化，覆盖首帧前的启动链路。启动时 current 轮转为 previous；previous 不提供页面查看入口，只随 ZIP 导出。
 `AppCore` 仅保留固定条数上限的内存回退（见 `service/repository/AppCore.ets`），文件不可用时仍能显示临时日志。debug 写入受全局令牌桶限制（`DEBUG_BUDGET_PER_SECOND` / `DEBUG_BUDGET_BURST`），超限丢弃并在 detail 写入压制汇总，防止热点日志刷爆文件。
 
 诊断日志页只读文件尾部，按偏移增量刷新并滚动跟随（上滑暂停时浮出「回到底部」主色胶囊控件）；溢出菜单提供「日志设置」与「清空日志」，「日志设置」内只有一个持久化 Toggle「记录详细日志」，选择在重启后继续生效，可覆盖下次启动阶段的详细日志采集。
@@ -202,7 +202,7 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 `entry/src/main/ets/service/BackgroundAttentionNotifier.ets`
 
 应用退到后台、PC 主窗口最小化或失去焦点（可能被其他窗口遮挡）时，把需要用户关注的事件收敛为**一条**可点击回到前台的系统通知
-（独立通知 id，与实况进度通知区分）：只展示待确认请求（LocalSend / MTA 接收、Web 上传）。
+（独立通知 id，与实况窗进度通知区分）：只展示待确认请求（LocalSend / MTA 接收、Web 上传）。
 网页访问/网页下载不进入该通知：网页访问只写诊断日志，网页下载批次由传输长时任务（实况聚合通知）承载，与保活任务独立；保活窗口判定见 [architecture/background-transfer.md](architecture/background-transfer.md) §1.2。
 通知按统一注册表的待确认计数驱动发布/撤回，回到前台且窗口获得焦点、窗口恢复或相关会话结束即撤回；单条待确认点击直达该请求详情，多条合并回到任务中心。PC/2in1 上同时设置应用角标（`setBadgeNumber`，数量由同一待确认计数派生），撤回时清空；手机/平板只保留后台通知，不设置系统角标。
 
@@ -452,7 +452,7 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 - 统一会话状态：`TransferSessionRegistry` 为事实源（SSOT）；`TransferSession`/`SessionFile` 为 `@ObservedV2` 且进度/状态字段标 `@Trace`，列表条目按行内刷新（`Repeat` 键稳定，避免整行重建）
 - 会话生命周期通知：注册表复用 `AppCore` 领域变更总线（changeBus）发布 UI 变化，与跨层事件分发（`BridgeEvent` 按 type）区分；接收完成的交付信号（相册保存与文本展示）仍经一次性读取接口由 AppService 暴露给 ViewModel（详见 [architecture/session-engine.md](architecture/session-engine.md) §1「唯一通知入口」）
 - 任务：`TransferCenterViewModel` 从注册表读取全部会话与任务历史并合并为单一列表（进行中/待确认/终态可见窗口/历史按会话时间倒序、按统一会话标识去重），按会话状态展示与操作；行序列构建、行内展示与多选判定规则见 [architecture/transfer-center-ui.md](architecture/transfer-center-ui.md)
-- 新会话感知与通知深链：`MainTabViewModel` 经 `start()`/`stop()` 订阅同一变更总线（与任务列表由同一状态同时机刷新任务入口数量与待确认计数），出现新待确认会话即通知主页面在应用前台逐条推入会话详情页；
+- 新会话感知与通知深链：`MainTabViewModel` 经 `start()`/`stop()` 订阅同一领域变更总线（与任务列表由同一状态同时机刷新任务入口数量与待确认计数），出现新待确认会话即通知主页面在应用前台逐条推入会话详情页；
   通知点击意图经 Want 参数承载，冷启动与热启动统一解析后置位 `AppService` 一次性导航信号，落点按「单任务进详情、多任务回任务中心」选择；系统分享接收复用同一信号（目标 `send`，落点为发送页，见 §4.1）。
   队列去重、前后台边界、弹层让位与信号消费细则见 [architecture/session-engine.md](architecture/session-engine.md) §10，通知点击目标与落点判定规则见 [architecture/background-transfer.md](architecture/background-transfer.md) §3
 - 任务入口数量：`MainTabViewModel.activeTransferCount` 取 `TransferSessionRegistry.getUnfinishedCount()`（非终态 = 进行中 + 待确认），窄屏底部页签与宽屏侧边栏由同一字段派生
@@ -481,7 +481,7 @@ MTA（互传联盟）主流程接入复用上述统一列表：发现的互传�
 `module.json5` 声明 `dataTransfer` backgroundModes。
 
 除上表 `requestPermissions` 声明的权限外，应用还使用通知授权（Notification Kit）：首次启动经应用内权限引导半屏说明，用户点击「开启所需权限」后才申请系统权限弹窗，授权状态经 `PermissionService`（§4.11）查询。
-后台传输的实况进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
+后台传输的实况窗进度通知（§4.7）与后台关注通知（§4.8）依赖该授权——拒绝后通知发布失败、角标不显示，但后台传输不受影响，仅在通知栏不可见。
 通知授权与「设备发现和连接」（蓝牙）权限的状态展示与设置入口位于设置页「接收与发送」分组：未授权时点击先申请；已授权后通知项直接拉起通知设置关闭，设备发现和连接权限因系统只允许对已撤销的权限拉起设置弹窗，点击跳转系统设置的本应用详情页，返回应用时重新回查状态。
 
 注册的 skill：主屏启动 (`ohos.want.action.home`) + 系统分享接收 (`ohos.want.action.sendData/sendMultipleData`)

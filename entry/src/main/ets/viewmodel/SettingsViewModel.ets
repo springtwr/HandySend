@@ -461,7 +461,7 @@ export class SettingsViewModel {
     setAutoOpenSessionDetailAfterSend(on);
   }
 
-  // LocalSend 总开关：开启或无活跃传输时立即持久化并启停服务器（含设备发现）；
+  // LocalSend 总开关：开启或无活跃传输时立即持久化并启动或停止服务器（含设备发现）；
   // 关闭且有活跃传输（含待确认）时先二次确认，确认后写入、生效并逐会话中断
   setLocalSendEnabledValue(on: boolean): void {
     this.setProtocolToggleValue(on, LOCALSEND_SESSION_KEYS, $r('app.string.localsend_enabled_label'),
@@ -894,7 +894,7 @@ export class SettingsViewModel {
     setMtaSimulatedBrand(DEFAULT_MTA_SIMULATED_BRAND);
     this.mtaConnectionWarnings = DEFAULT_MTA_CONNECTION_WARNINGS;
     setMtaConnectionWarnings(DEFAULT_MTA_CONNECTION_WARNINGS);
-    // 网页方向允许开关复位：值变化时才启停服务，避免无谓操作
+    // 网页方向允许开关复位：值变化时才启动或停止服务，避免无谓操作
     let webSendWasAllowed: boolean = this.webSendAllowed;
     this.webSendAllowed = DEFAULT_WEB_SEND_ENABLED;
     setWebSendAllowed(DEFAULT_WEB_SEND_ENABLED);

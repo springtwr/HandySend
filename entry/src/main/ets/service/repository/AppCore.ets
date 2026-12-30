@@ -38,7 +38,7 @@ export function isAppForeground(): boolean {
   return appForeground;
 }
 
-// ── 事件总线（面向 UI 视图模型的变化通知） ──
+// ── 领域变更总线（面向 UI 视图模型的变化通知） ──
 
 const changeBus: EventBus = new EventBus();
 

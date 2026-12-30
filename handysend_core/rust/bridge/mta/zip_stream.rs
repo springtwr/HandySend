@@ -37,7 +37,7 @@ pub struct MtaFileEntry {
     pub path: String,
     /// ZIP 条目名（"{序号}/{显示文件名}"）
     pub entry_name: String,
-    /// 源文件修改时间（Unix 毫秒，可选）；缺省时条目时间退化为压缩基准时刻
+    /// 源文件修改时间（Unix 毫秒，可选）；缺省时条目时间取压缩基准时刻
     #[serde(default)]
     pub last_modified_ms: Option<u64>,
     /// 源文件大小（字节；ArkTS 取自已打开句柄 statSync，与将发送字节同源，供进度分母与 ZIP 大小字段）
@@ -62,7 +62,7 @@ const IO_BUFFER_SIZE: usize = 256 * 1024;
 /// 所有条目统一使用的压缩档位：压缩库允许的最快 Deflate 档。
 ///
 /// Deflate 档位下限为 1，无法对已压缩类型再降档；本设置不可删除或改写
-/// （「不设级别」会被库解释为默认档，删掉即静默退化），回归测试锁定该取值。
+/// （「不设级别」会被库解释为默认档，删掉即静默降级），回归测试锁定该取值。
 const COMPRESSION_LEVEL: i64 = 1;
 
 /// 从条目名去掉 "{序号}/" 前缀取显示文件名。
@@ -75,7 +75,7 @@ pub fn display_name(entry_name: &str) -> String {
 
 /// 由 Unix 毫秒编码 ZIP 条目时间（`zip::DateTime`）。
 ///
-/// 缺失、非法或超出 ZIP 可表示区间（1980–2107）时退化为 ZIP 缺省时刻
+/// 缺失、非法或超出 ZIP 可表示区间（1980–2107）时回退为 ZIP 缺省时刻
 /// 1980-01-01 00:00:00，保证与中央目录使用同一时间来源。
 fn entry_date_time(last_modified_ms: Option<u64>) -> zip::DateTime {
     let default = zip::DateTime::default();
@@ -594,7 +594,7 @@ mod tests {
         assert_eq!(entries[1].2, 1_600_000_000_000);
         assert_eq!(entries[2].0, "clip.mp4");
         assert_eq!(entries[2].1, video);
-        // 未提供修改时间的条目退化为缺省 DOS 时刻 1980-01-01 00:00:00 UTC
+        // 未提供修改时间的条目回退为缺省 DOS 时刻 1980-01-01 00:00:00 UTC
         assert_eq!(entries[2].2, 315_532_800_000);
 
         let _ = std::fs::remove_dir_all(&dir);

@@ -249,7 +249,7 @@ async function renderPlatform(
       const feature = config.features[featureId];
       const text = feature.text[locale];
       // 风格按 raw 截图是否存在自动推导：按候选顺序（png → jpg）取第一个实际存在的文件，
-      // 命中即用图（screenshot），两者皆无才退化为文字特性图（feature）
+      // 命中即用图（screenshot），两者皆无才降级为文字特性图（feature）
       let rawAbsPath: string | undefined;
       for (const candidate of rawCandidatesFor(platform, locale, featureId)) {
         const abs = resolve(rawRoot, candidate);

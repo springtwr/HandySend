@@ -311,7 +311,7 @@ fn heif_video_start(file: &mut File, total: u64) -> Result<Option<u64>> {
         }
         offset += size;
     }
-    // 顶层盒解析失败（例如 mdat 大小覆盖到文件尾）时，退化为扫描第二个 ftyp 盒。
+    // 顶层盒解析失败（例如 mdat 大小覆盖到文件尾）时，回退为扫描第二个 ftyp 盒。
     find_ftyp_in_file(file, 8, total)
 }
 

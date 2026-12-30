@@ -18,7 +18,7 @@ use crate::bridge::identity::device_type_to_string;
 /// 将上游 DiscoveryEvent 适配为桥接层事件。
 ///
 /// `full_device` 为编排层从 DiscoveryHandle 查询到的完整设备状态
-/// （含全部通道）；`None` 时退化为仅携带确认时通道的信息。
+/// （含全部通道）；`None` 时降级为仅携带确认时通道的信息。
 pub fn adapt_discovery_event(
     event: &DiscoveryEvent,
     full_device: Option<&StatefulDevice>,
@@ -34,7 +34,7 @@ pub fn adapt_discovery_event(
     (Some(BridgeEvent::DeviceFound { device }), Vec::new())
 }
 
-/// 从单通道 DiscoveredDevice 构造 DeviceDto（无完整状态时的退化路径）。
+/// 从单通道 DiscoveredDevice 构造 DeviceDto（无完整状态时的降级路径）。
 fn device_dto_from_discovered(device: &DiscoveredDevice) -> DeviceDto {
     let http = device.http();
     let protocol = http

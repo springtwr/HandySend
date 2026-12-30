@@ -77,7 +77,7 @@ export struct MtaSettingsSection {
   @Local pendingMtaAutoConfirmMode: string = ''
   // 自动确认警告框的目标档位快照（仅 paired/on），避免关闭动画或空值写入错误档位
   private autoDialogTargetMode: string = ''
-  // 自动确认警告框异步打开结果与当前代数：被取消/销毁后到达的弹窗 id 立即关闭
+  // 自动确认警告框异步打开结果与当前代次：被取消/销毁后到达的弹窗 id 立即关闭
   private autoDialogId: number = -1
   private autoDialogOpenPending: boolean = false
   private autoDialogToken: number = 0

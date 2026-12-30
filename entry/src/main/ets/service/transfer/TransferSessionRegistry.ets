@@ -8,8 +8,8 @@
  * - 终态判定权归适配器（协议可能无结束信号），注册表只负责终态之后的
  * 可见窗口、归档与回收；
  * - 终态收敛不变式：首次到达的终态胜出（取消/完成竞态给出唯一确定结果）；
- * - 回收带世代守卫，同标识重建不被旧定时器误删；
- * - 状态变化经既有变更总线（AppCore.subscribe/notifyChange）对外发布，
+ * - 回收带代次守卫，同标识重建不被旧定时器误删；
+ * - 状态变化经既有领域变更总线（AppCore.subscribe/notifyChange）对外发布，
  * 不使用按协议分散的一次性事件队列。
  */
 
@@ -85,7 +85,7 @@ export const NO_PROGRESS_ERROR_CODE: string = 'no_progress';
 const sessions: Map<string, TransferSession> = new Map();
 // 会话内文件标识 → 数组下标：文件数上千时逐条进度事件按标识线性查找代价过高
 const fileIndexes: Map<string, Map<string, number>> = new Map();
-// 会话回收定时器（会话标识 → timer id）；世代守卫见 scheduleReclaim
+// 会话回收定时器（会话标识 → timer id）；代次守卫见 scheduleReclaim
 const reclaimTimers: Map<string, number> = new Map();
 // 峰值速度估算器（会话标识 → 2 秒滑动窗口速率估算；含起点保护与中位数离群剔除）
 const speedEstimators: Map<string, SpeedEstimator> = new Map();
@@ -1108,7 +1108,7 @@ function cancelReclaim(sessionId: string): void {
   }
 }
 
-/** 安排终态会话的回收（世代守卫：同标识重建不被旧定时器误删）。 */
+/** 安排终态会话的回收（代次守卫：同标识重建不被旧定时器误删）。 */
 function scheduleReclaim(sessionId: string): void {
   let session = sessions.get(sessionId);
   if (session === undefined) {
@@ -1389,7 +1389,7 @@ export function getOverallSnapshot(prevPercent: number = 0): OverallSnapshot {
 
 // ── 订阅 ──
 
-/** 订阅会话变化（复用既有变更总线，作为唯一 UI 通知入口）。 */
+/** 订阅会话变化（复用既有领域变更总线，作为唯一 UI 通知入口）。 */
 export function subscribeSessions(callback: () => void): void {
   subscribe(callback);
 }

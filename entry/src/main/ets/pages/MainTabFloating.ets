@@ -201,7 +201,7 @@ struct MainTabFloating {
   private privacySubscribeRetryCount: number = 0;
   // 由应用外壳主动收起相册弹窗（导航/拖入）时抑制关闭后的自动复检，避免在子页面叠加新弹窗
   private suppressGalleryRecheck: boolean = false;
-  // 窗口监听注册世代（generation）守卫：销毁或重新注册时作废旧的在途窗口回调
+  // 窗口监听注册代次（generation）守卫：销毁或重新注册时作废旧的在途窗口回调
   private windowRegistrationToken: number = 0;
   private avoidAreaWindow: window.Window | null = null;
   private avoidAreaChangeCallback: (options: window.AvoidAreaOptions) => void =
@@ -314,7 +314,7 @@ struct MainTabFloating {
     this.refreshSettingsPendingState();
   }
 
-  // 变更总线回调：通知深链 / 系统分享（热启动经变更总线送达）与回前台补开详情页共用。
+  // 领域变更总线回调：通知深链 / 系统分享（热启动经领域变更总线送达）与回前台补开详情页共用。
   // 真机实测 onPageShow 可能早于 EntryAbility.onForeground（页面先显示、前台标志后更新），
   // 此时 onPageShow 内的补开详情页会因非前台被跳过；onForeground 末尾的 triggerRefresh 再经此处补充触发一次。
   private navigationCallback: () => void = (): void => {
@@ -387,7 +387,7 @@ struct MainTabFloating {
   /**
    * 首次启动评估权限引导：仅展示一次，且仅在通知或蓝牙权限有缺失时弹出；
    * 权限已齐全时直接记录跳过；隐私声明未签署时等待签署结果事件后再评估。
-   * 展示标记在 bindSheet 的 onAppear 中写入，避免挂载失败或提前退后台消耗标记。
+   * 展示标记在 bindSheet 的 onAppear 中写入，避免挂载失败或提前退至后台消耗标记。
    */
   private evaluatePermissionGuideOnStartup(): void {
     if (this.disposed || this.isShowPermissionGuideSheet || isPermissionGuideShown() || !isAppForeground()) {
@@ -505,7 +505,7 @@ struct MainTabFloating {
     }, PERMISSION_GUIDE_MOUNT_CHECK_DELAY_MS);
   }
 
-  /** bindSheet onAppear：半屏实际展示后才记录首次引导标记，避免挂载失败或提前退后台消耗标记 */
+  /** bindSheet onAppear：半屏实际展示后才记录首次引导标记，避免挂载失败或提前退至后台消耗标记 */
   private markPermissionGuideShown(): void {
     if (this.permissionGuideResetCheckTimer >= 0) {
       clearTimeout(this.permissionGuideResetCheckTimer);
@@ -630,7 +630,7 @@ struct MainTabFloating {
     // 此处在其后补一次，恢复「initAppService 先于发现扫描」的原有时序（该状态机幂等，重复调用无副作用）
     this.updateMtaScanByVisibility();
 
-    // 角标刷新订阅统一变更总线（与任务列表同源同时机）；
+    // 角标刷新订阅领域变更总线（与任务列表同源同时机）；
     // 新的待确认会话经 autoOpenSessionIds 队列（见 onAutoOpenSessionChanged）逐条进入详情页
     this.viewModel.start();
     // 发送页视图模型由页面宿主持有：在此注入上下文并订阅收藏，内容组件重建不改变其生命周期
@@ -639,7 +639,7 @@ struct MainTabFloating {
     this.transferViewModel.start();
     this.refreshSettingsPendingState();
 
-    // 相册保存自动提示：接收完成后用户未必停留在详情页，故在应用外壳订阅统一变更总线触发
+    // 相册保存自动提示：接收完成后用户未必停留在详情页，故在应用外壳订阅领域变更总线触发
     subscribeSessions(this.galleryPromptCallback);
     // 设置变化订阅：用于复位「两个协议均禁用」提示卡的关闭状态（详见回调注释）
     subscribe(this.settingsChangedCallback);
@@ -831,7 +831,7 @@ struct MainTabFloating {
   /**
    * 收到新的接收请求（新的待确认会话）：在应用前台且窗口可见时逐条进入这些会话的详情页。
    * 接收任务优先级高于当前页面；后打开的详情页覆盖先打开的页面，用户逐条处理后返回。
-   * 消费 autoOpenSessionIds 队列；非前台不消费（保留待回前台补开，见 onPageShow 与变更总线回调）。
+   * 消费 autoOpenSessionIds 队列；非前台不消费（保留待回前台补开，见 onPageShow 与领域变更总线回调）。
    */
   @Monitor('viewModel.autoOpenSessionVersion')
   onAutoOpenSessionChanged(): void {
@@ -1280,9 +1280,9 @@ struct MainTabFloating {
     // 冷启动/热启动补偿：消费可能仍待处理的导航信号（消费即清空，不重复导航）
     this.handlePendingNavigation();
     // 覆盖「待确认请求在后台到达、回到前台」的场景：补开详情页一次（非前台时未消费信号）。
-    // 真机实测 onPageShow 可能早于 onForeground，被前台判断拦下时由变更总线回调补充重试。
+    // 真机实测 onPageShow 可能早于 onForeground，被前台判断拦下时由领域变更总线回调补充重试。
     this.tryOpenPendingSessionDetail();
-    // 回前台后补调度首次启动权限引导（退后台时已取消未触发的展示定时器）
+    // 回前台后补调度首次启动权限引导（退至后台时已取消未触发的展示定时器）
     this.schedulePermissionGuideEvaluation();
   }
 
@@ -1553,7 +1553,7 @@ struct MainTabFloating {
   onPageHide(): void {
     // 显式离开页面：清除可见性期望与发送暂停两个发现意图
     stopMtaDiscoveryScan();
-    // 退后台/离开页面时取消尚未触发的权限引导展示，回到前台后由 onPageShow 重新调度
+    // 退至后台/离开页面时取消尚未触发的权限引导展示，回到前台后由 onPageShow 重新调度
     if (this.permissionGuideTimer >= 0) {
       clearTimeout(this.permissionGuideTimer);
       this.permissionGuideTimer = -1;

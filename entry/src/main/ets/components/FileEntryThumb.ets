@@ -56,7 +56,7 @@ export struct FileEntryThumb {
   @Local loadFailed: boolean = false
   // 预加载定时器（组件销毁时清理）
   private preloadTimer: number = -1
-  // 加载请求世代：路径变化或重新发起请求时递增，旧异步结果不得覆盖新请求状态
+  // 加载请求代次：路径变化或重新发起请求时递增，旧异步结果不得覆盖新请求状态
   private loadToken: number = 0
   // 组件已销毁标记：在途解码晚于销毁返回时直接释放结果，避免显存泄漏
   private disposed: boolean = false

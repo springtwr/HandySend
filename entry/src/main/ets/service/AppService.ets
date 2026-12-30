@@ -809,13 +809,13 @@ export interface PendingNavigation {
   sessionId: string
 }
 
-// 空导航意图（只读）：消费后复用同一实例，避免高频变更总线上重复分配。
+// 空导航意图（只读）：消费后复用同一实例，避免在领域变更总线上重复分配。
 const EMPTY_PENDING_NAVIGATION: PendingNavigation = { target: '', sessionId: '' };
 
 // 待消费的导航意图：通知点击或系统分享接收后由 EntryAbility 置位，主页面消费即清空。
 let pendingNavigation: PendingNavigation = EMPTY_PENDING_NAVIGATION;
 
-/** 置位导航信号并触发变更总线（幂等：重复设置同值安全）。 */
+/** 置位导航信号并触发领域变更总线（幂等：重复设置同值安全）。 */
 export function setPendingNavigation(target: string, sessionId: string = ''): void {
   pendingNavigation = { target: target, sessionId: sessionId };
   triggerRefresh();

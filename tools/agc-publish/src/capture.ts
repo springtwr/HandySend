@@ -199,7 +199,7 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** 最近一次计时打点时间（CAPTURE_TIMING=1 时输出各阶段耗时） */
+/** 最近一次计时采样时间（CAPTURE_TIMING=1 时输出各阶段耗时） */
 let lastTimingTick = Date.now();
 
 /** 输出上一阶段耗时，便于定位慢步骤（默认不输出） */
@@ -1215,7 +1215,7 @@ function quickRestartApp(ctx: CaptureContext): void {
   sleep(300);
 }
 
-/** 将应用拉回前台；若系统未刷新前台或语言，则快速重启一次兜底 */
+/** 将应用拉回前台；若系统未刷新前台或语言，则快速重启一次作为回退 */
 function bringAppToForeground(ctx: CaptureContext, locale: string): void {
   hdcShell(ctx.serial, ['aa', 'start', '-a', 'EntryAbility', '-b', 'com.springtwr.handysend'], '回到应用');
   sleep(250);
@@ -1655,7 +1655,7 @@ function readDetailState(driver: Driver): { percent: number; speedReady: boolean
 /** 退到桌面后下拉通知中心截取后台传输通知，再关闭通知中心 */
 function captureNotificationCenter(ctx: CaptureContext, locale: string): void {
   const { width, height } = ctx.screen;
-  // 应用退后台后系统实况通知才会出现在通知中心
+  // 应用退至后台后系统实况窗通知才会出现在通知中心
   ctx.driver.keyEvent('Home');
   sleep(800);
   ctx.driver.swipe(Math.round(width * 0.08), 2, Math.round(width * 0.08), Math.round(height * 0.6));

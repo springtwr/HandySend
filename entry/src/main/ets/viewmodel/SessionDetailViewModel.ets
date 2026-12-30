@@ -107,7 +107,7 @@ export function decidePreviewMode(files: Array<SessionFile>): SessionPreviewMode
  *
  * 详情展示子组件直接读取本实例上的 `@Trace` 字段（依赖由 ArkUI 追踪）；
  * 刷新时**原地更新同一实例**（不替换对象），使「传输详情」区块的耗时/速度随进度与墙钟变化，
- * 避免切换会话或实时退化为历史时子组件残留上一会话数据。
+ * 避免切换会话或实时降级为历史时子组件残留上一会话数据。
  */
 @ObservedV2
 export class SessionDetailMeta {

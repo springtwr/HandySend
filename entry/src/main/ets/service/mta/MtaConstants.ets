@@ -59,7 +59,7 @@ export class MtaConstants {
   /**
    * 对端忙复读次数与间隔（毫秒）：对端读到「未就绪」时，其自身已先等待最多 4000ms 才应答
    * （协议 §3.2），故复读间隔取 4000ms 与之对齐——间隔过短会落在同一次未就绪窗口内空读；
-   * 总窗约 12s 覆盖上一会话收尾残留与对端自行清忙所需时间，窗口用尽仍忙才收束。
+   * 总窗约 12s 覆盖上一会话收尾残留与对端自行清忙所需时间，窗口用尽仍忙才结束本次发送。
    */
   static readonly PEER_BUSY_RETRY_MAX_ATTEMPTS: number = 3;
   static readonly PEER_BUSY_RETRY_INTERVAL_MS: number = 4000;

@@ -14,7 +14,7 @@
 
 | 能力域 | 契约与易错点 | 详见 |
 |---|---|---|
-| TLS 身份与初始化 | 加载时校验证书与私钥配对，不配对/损坏时重新生成并持久化；持久化失败返回错误且不更新内存态，临时文件写失败可能残留 `.tmp`（加载只读 `identity.key`/`identity.pem`，不读取 `.tmp`）；两次重命名之间崩溃遗留的不配对文件由配对校验收束 | `repositories.md`「主要编排函数」 |
+| TLS 身份与初始化 | 加载时校验证书与私钥配对，不配对/损坏时重新生成并持久化；持久化失败返回错误且不更新内存态，临时文件写失败可能残留 `.tmp`（加载只读 `identity.key`/`identity.pem`，不读取 `.tmp`）；两次重命名之间崩溃遗留的不配对文件由配对校验收尾 | `repositories.md`「主要编排函数」 |
 | 设备发现 | 分阶段发现（announce → probe → grace → 双协议并行子网扫描）；已知通道探测成功只证明 HTTP 可达，只有 announce 应答或 server register 确认才跳过子网扫描 | 本文「Discovery 说明」 |
 | LocalSend 收发与取消 | accept 前逐文件预注册接收目标；`sendKey` 是本会话原生发送键，prepare 成功后另以接收方会话标识登记同一令牌别名；`nativeGetCurrentSendSessionId()` 仅用于诊断，并发发送下不可作为按会话取消的依据 | `session-engine.md` §3、本文「直读/直写收发」 |
 | Web Share | 服务启停串行、就地换表、上传会话决策与下载批次取消；访问码与能力令牌并列门禁 | 本文「Web Share 架构」 |
@@ -102,15 +102,15 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 ### 服务与会话
 
 1. ArkTS `WebShareRepository` 组装配置（别名、本次访问码、能力令牌、上传开关、上传目录、文件表、首选端口）→ `start_web_service` 启动 hyper 服务 → 返回实际端口 → 出示地址、二维码（URL 携带 `?t=<能力令牌>`）与本次访问码
-2. 浏览器经二维码能力令牌或本次访问码门禁，二者并列、任一通过即可：`GET /?t=`（或 `/upload?t=`）校验令牌后下发 HttpOnly Cookie（`handysend_web_cap`，HTTPS 下为 `handysend_web_cap_https` 且带 `Secure`；绑定对端 IP 与 User-Agent 摘要）并 302 到去掉令牌的干净地址；无令牌打开裸地址时渲染整页访问码页；
-   令牌错误或服务重启后旧链接失效时返回「链接已失效」提示页。`POST /web/auth` 校验访问码并下发 `handysend_web_auth`（HTTPS 下为 `handysend_web_auth_https` 且带 `Secure`；同样绑定 IP/UA），裸地址可直接提交，不要求先持能力 Cookie；
+2. 浏览器经二维码能力令牌或本次访问码门禁，二者并列、任一通过即可：`GET /?t=`（或 `/upload?t=`）校验令牌后下发 HttpOnly Cookie（`handysend_web_cap`，HTTPS 下为 `handysend_web_cap_https` 且带 `Secure`；绑定对端 IP 与 User-Agent 摘要）并 302 到去掉令牌的干净地址；打开无令牌地址时渲染整页访问码页；
+   令牌错误或服务重启后旧链接失效时返回「链接已失效」提示页。`POST /web/auth` 校验访问码并下发 `handysend_web_auth`（HTTPS 下为 `handysend_web_auth_https` 且带 `Secure`；同样绑定 IP/UA），无令牌地址可直接提交，不要求先持能力 Cookie；
    `/caps`、建会话、下载、上传与完成回执要求能力 Cookie 或访问码 Cookie 之一。两种 Cookie 均按协议区分名称：浏览器禁止 HTTP 源用同名非 Secure Cookie 覆盖 HTTPS 下发的 Secure Cookie，否则关闭加密传输后，访问码登录成功也不会被浏览器保存。
 3. 浏览器建会话即出示文件清单（下载）/声明清单（上传），会话键为浏览器 UUID token（IP 绑定，多标签/多浏览器互不踢）；`GET /caps` 只读快照，不建会话。
   下载会话只做授权与快照缓存：绝对 TTL 2 小时、最多 32 个，页面每次下载前 prepare 刷新；访问只记日志，不建任务（保活窗口判定见 [background-transfer.md](background-transfer.md) §1.2）。
-4. 上传仍走待确认流程（`PrepareUploadRequested`，接受/拒绝/过期）；下载不等待应用确认，页面门禁通过即直接回文件表。下载批次开始/结束经 `WebDownloadStarted` / `WebDownloadEnded` 收口；上传完成回执（`POST /web/finish`）与惰性打扫收口上传终态。
+4. 上传仍走待确认流程（`PrepareUploadRequested`，接受/拒绝/过期）；下载不等待应用确认，页面门禁通过即直接回文件表。下载批次开始/结束经 `WebDownloadStarted` / `WebDownloadEnded` 收敛；上传完成回执（`POST /web/finish`）与惰性打扫收敛上传终态。
    上传会话终结原因（拒绝、待确认/未开始/空闲超时、应用取消、页面关闭、分享结束等）写入短期原因墓碑，经状态查询 404 JSON、单文件上传失败响应与 SSE（服务端推送事件）`session-end` 携带原因码下发，页面按原因提示具体失败原因而非统一默认提示。
 
-二维码与本次访问码是并列的页面入口：扫描二维码免密进入，裸地址展示访问码页。访问码由客户端每次启动服务时生成（6 位数字，仅本次分享有效），分享停止或服务重启即失效，不进入设置持久化；服务端仍兼容空值与旧调用（测试），空值表示免访问码。
+二维码与本次访问码是并列的页面入口：扫描二维码免密进入，无令牌地址展示访问码页。访问码由客户端每次启动服务时生成（6 位数字，仅本次分享有效），分享停止或服务重启即失效，不进入设置持久化；服务端仍兼容空值与旧调用（测试），空值表示免访问码。
 能力令牌只解决「谁可以打开页面」：令牌可能被转发/截图，IP+UA 绑定也不构成强身份；设置访问码时，通过任一入口即构成外发授权。生产环境始终有访问码/能力令牌；无门禁仅测试/旧调用放行并告警。
 
 服务监听 `0.0.0.0`（全部网卡）；`WebServiceConfig.port` 为 0 时由系统随机分配，非 0 时优先绑定该端口，被占用则回退随机端口并返回实际端口。ArkTS 侧在本次进程内复用上次实际端口，应用重启后重新优先尝试配置端口；实际端口与设置端口不一致时面板提示回退。
@@ -123,11 +123,11 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 ### 下载（本机 → 浏览器）
 
 - 单文件 `GET /web/download`：按 token 查快照归属后下发；fd 内容源在换表时由保留区 `dup` 私有副本、请求定位时再复制一份消费（`pread` 显式偏移直读，同一文件可重复/并发下载），路径内容源走文件流式读；支持 Range 分片。
-  同 `token + fileId + dl`（`dl` 为页面每次触发下载生成的尝试标识）的并发/重试 Range 流由 `SingleFileDownload`（`single_downloads`）聚合共享覆盖与取消：整包/`bytes=0-` 启动任务，纯分片归并到该任务、不单独建任务或误取消，全部覆盖完整才成功收口，空闲宽限/取消语义与 ZIP 批次一致。应用取消按该键登记取消墓碑（`cancelled_single`，与 `PENDING_BATCH_TTL` 同量级），旧 `dl` 的整包/Range 自动重试返回 410 并中止活动连接；用户重新点击下载生成新 `dl` 正常建立新任务。
+  同 `token + fileId + dl`（`dl` 为页面每次触发下载生成的尝试标识）的并发/重试 Range 流由 `SingleFileDownload`（`single_downloads`）聚合共享覆盖与取消：整包/`bytes=0-` 启动任务，纯分片归并到该任务、不单独建任务或误取消，全部覆盖完整才成功收敛，空闲宽限/取消语义与 ZIP 批次一致。应用取消按该键登记取消墓碑（`cancelled_single`，与 `PENDING_BATCH_TTL` 同量级），旧 `dl` 的整包/Range 自动重试返回 410 并中止活动连接；用户重新点击下载生成新 `dl` 正常建立新任务。
 - 多文件 `POST /web/download-batch` 登记选中文件（或 `all=true`）→ `GET /web/download-batch?batch=` 流式 ZIP；ZIP 条目以文件名去重、不预打包、不写临时文件。
   - **冻结计划**：`PendingZipBatch` 在 POST 登记时冻结文件清单、条目布局与字节区间计划，后续同 `batchId` 请求及换表后重试统一使用该计划，不随文件表刷新漂移；批次在 5 分钟 TTL 内可重复请求。
-  - **任务启动与进度**：整包/`bytes=0-` 流启动任务，同批次并发/重试的 `Range` 流并入同一 `BatchDownload` 协调状态，按 ZIP 逻辑字节区间去重汇总已交付覆盖；所有流合计覆盖完整 ZIP 后只成功收口一次，进度/文件完成按覆盖映射单调上报。
-  - **终止条件**：单流（含客户端主动断开）只减少活动流，不把整个任务标为取消；全部流结束后进入空闲宽限（`BATCH_IDLE_GRACE`，覆盖浏览器下载确认弹窗停留与下载管理器重连空档），宽限内同批次新流可保活同一任务，到期仍无活动流才收口为取消/失败。
+  - **任务启动与进度**：整包/`bytes=0-` 流启动任务，同批次并发/重试的 `Range` 流并入同一 `BatchDownload` 协调状态，按 ZIP 逻辑字节区间去重汇总已交付覆盖；所有流合计覆盖完整 ZIP 后只成功收敛一次，进度/文件完成按覆盖映射单调上报。
+  - **终止条件**：单流（含客户端主动断开）只减少活动流，不把整个任务标为取消；全部流结束后进入空闲宽限（`BATCH_IDLE_GRACE`，覆盖浏览器下载确认弹窗停留与下载管理器重连空档），宽限内同批次新流可保活同一任务，到期仍无活动流才收敛为取消/失败。
   - **应用取消**：置位冻结批次的共享取消标志并立即终结协调状态；同 batchId 后续 GET/Range 重试一律 410 拒绝，活动流看到取消标志后以响应体错误中止连接，只发一次取消终态；重新点击下载登记新 batchId 不受旧批次取消影响。
   进度准确性与背压：单块送入响应体通道后即记账，因此响应体通道容量限制为 1 块（`BODY_CHANNEL_CAPACITY`），发送等待可被取消标志/客户端断开打断并带停滞超时；避免多 Range 并发时每流预刷多块导致应用任务进度明显领先下载管理器实际下载进度，也保证取消能及时停下阻塞写线程。
   探测请求可能读完小 ZIP 而看起来成功，因此无论整包/分片成败都保留批次到 TTL 过期，供下载管理器重试；取消的批次保留取消标记到 TTL 过期，期间后续请求按已取消拒绝。
@@ -135,11 +135,11 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
   `Range` 区间完全落在单个 `Stored` 条目数据区时走纯数据直读快速路径（按显式偏移读源文件切片），不从 ZIP 头重放前缀；跨本地头/数据描述符/中央目录的区间回退完整 ZIP 生成路径，字节结果与完整 ZIP 等价。
 - ZIP 使用 `Stored`，发响应头前按条目名/大小精确计算 `Content-Length`（含 Zip64），浏览器下载管理器因此能显示百分比；条目时间取源文件本地时间，单个文件 ≥4GB 使用 `large_file`。
 - 批次事件 `WebDownloadStarted` / `WebDownloadProgress` / `WebDownloadFileDone` / `WebDownloadEnded`（`batchId` 为任务主键）：`Started`/`Ended` 由协调状态按整包流启动与覆盖完成/空闲宽限统一发出一次；分片 `Range` 在任务已启动后贡献进度但不单独建任务，纯分片且从未有整包/`bytes=0-` 流时不建任务也不发孤儿终态；事件在锁外按 FIFO 单发送者出队，避免持锁阻塞。
-- 任务取消调用 `cancel_web_download`（`WebServiceState::cancel_download_batch`：优先取消 `zip_batches` 协调状态并标记待下载批次，其次按单文件任务登记取消墓碑，未命中回退 `active_batches`）；取消立即终结并只发一次取消终态，旧流结束不会补发误杀新任务，同批次/旧尝试的后续请求由取消状态拒绝。
+- 任务取消调用 `cancel_web_download`（`WebServiceState::cancel_download_batch`：优先取消 `zip_batches` 协调状态并标记待下载批次，其次按单文件任务登记取消墓碑，未命中回退 `active_batches`）；取消立即终结并只发一次取消终态，旧流结束不会误取消新任务，同批次/旧尝试的后续请求由取消状态拒绝。
 - 同一批次后续再次 `Started` 时（探测后的正式下载或失败重试），前一次已终结任务的会话与历史条目会被移除，任务历史只保留最新一次，避免探测成功与正式下载各留一条记录。
 - 文件表热换仍版本号单调增，被删文件保留宽限；页面通过 `/web/events` SSE 感知变化并静默重拉完整文件表，短暂提示「文件列表已更新」；15 秒低频 `/caps` 轮询作为降级保障。SSE 子流遇广播滞后（`Lagged`）只跳过丢失事件并继续接收后续事件，连接仅在广播关闭时结束。
 - 网页访问只在新建 token 时发 `WebAccess`（IP/UA/文件数），应用只记日志；下载没有页面心跳、leave、下载 session-end。停止分享先 `mark_web_service_stopped` 标记 stopped 并广播，保留服务约 30 秒供页面收尾/刷新，
-  再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收口清理并取消活动批次、清理未完成上传临时文件，
+  再由 `stop_web_service` 关闭监听；服务直接停止/重建（`runtime::stop`/`start`）前同样先执行收尾清理并取消活动批次、清理未完成上传临时文件，
   避免遗留永久 active 的 Web 任务或半成品。网页服务启停串行执行：并发启动互斥；同步停止后立即启动会等待旧任务退出并释放监听后再绑定首选端口；
   启动期间收到停止请求则放弃登记并回收本次创建的任务与状态。
 - 服务硬停止/重启会关闭已有 TCP/SSE 连接，避免浏览器复用旧 keep-alive 连接读到停止态。
@@ -154,12 +154,12 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
   页面单文件上传仅在网络中断或请求体不完整时原地重试一次，接收端已明确返回错误（如原子提交失败）时不重试
 - 单次建会话文件数上限为 `MAX_UPLOAD_FILES`（文本占位计入），超过上限服务端返回 400 JSON 原因码 `too_many_files`；页面预检并在选择/发送前给出本地化提示，不发起无效上传
 - 未完成字节写在目标目录下的应用保留子目录 `.handysend-temp/web/`（与最终文件同父目录，完成后原子改名；临时区按协议分子目录，其他协议的同名临时文件不会被本协议清理）；最终/临时路径确定后先写入会话草稿，再创建占位文件，强杀窗口内恢复仍可按草稿清理；
-  会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录，非完成收口同时记录终结原因墓碑（短期保留供页面状态查询与刷新恢复取得原因）；
+  会话终结（完成/拒绝/取消/超时/停止服务）时删除未完成文件并移除已空的临时目录，非完成收尾同时记录终结原因墓碑（短期保留供页面状态查询与刷新恢复取得原因）；
   进程被强制终止时留下的半成品由下次接受上传时清理，旧名 `.handysend-upload-part` 与旧协议子目录 `local-send` 作为 legacy 目录清理，不会触碰用户文件或已交付文件。页面关闭/刷新时标记离开，服务端 15s 宽限后按 `page_closed` 结束会话；
   刷新后的页面按 caps 的 shareId 核对分享归属，同一分享才按 token 恢复上传状态：待确认期间保持发送入口禁用，应用已接受但刷新后无法续传时结束会话并提示重新发送；分享已更换则丢弃旧 token。
 - 终结/过期只清理未完成的临时文件，不删除已改名为最终交付物的文件
 - 上传建会话的文件 DTO 携带 `preview`（仅整批单条手动文本），接收端据此识别文本消息；文件与文本混合时文本按普通文本文件处理
-- ArkTS 侧按 token 归属统一会话（`WebUploadAdapter`），终态后写接收历史；开启免确认时建会话后直接预置写临时区目标并放行；任务声明 `canCancel`，结束任务或超时收口时经 `expireWebSession(token, reason)` 携带原因码（`pending_timeout` / `peer_no_upload` / `peer_idle` / `user_cancelled`）移除服务端上传会话；
+- ArkTS 侧按 token 归属统一会话（`WebUploadAdapter`），终态后写接收历史；开启免确认时建会话后直接预置写临时区目标并放行；任务声明 `canCancel`，结束任务或超时收敛时经 `expireWebSession(token, reason)` 携带原因码（`pending_timeout` / `peer_no_upload` / `peer_idle` / `user_cancelled`）移除服务端上传会话；
   正在写入的请求体在下个读块停止并清理临时区，页面据此提示对应原因
 - 上传终态以建会话时的声明清单为准：清单内全部声明文件都完成且回填最终路径后才按成功终结（`UploadDone` 后同步推进统一会话文件状态，0 字节文件也能标完成）；不依据已知文件子集或静默窗口猜测，避免后续文件尚未开始时提前成功。
   上传请求体读取设空闲超时并周期检查会话存活，`sweep` 对停滞（stalled）的 `uploading` 会话同样按最近活动时刻回收；待确认 / 等首包 / 传输中三类超时均通知原生 `expire` 清理会话与半成品临时文件。
@@ -183,7 +183,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - **发送**：`prepareSendFiles` 不拷贝文件，`SendFileItem.filePath` 承载源定位（picker URI 或沙箱路径）；`sendToDevice` 每次 `nativeSendFiles` 前优先 `dup` 暂存句柄，句柄失效时按路径打开，并携带 `fd`。
   fd 所有权契约：调用正常返回后 Rust 对所有传入 fd 负全责（被上传消费的经 `from_raw_fd` 关闭，prepare 失败/取消/未轮到上传的由 `close_remaining_fds` 统一关闭）；调用抛错时 fd 仍由 ArkTS 发送循环的 catch 关闭，Rust 不可重复关闭
 - **失败回退**：`send_files` 的结果除 `failedFiles` 外另有 `sourceFailedFiles`，只列出因本地源文件打不开/读取失败而失败的条目；`sendToDevice` 仅对同时命中两者的路径模式条目改用句柄重发一次。接收端 HTTP 错误（如保存目录无权限/不存在的 500）不在其中，避免对端重复收到请求
-- **无会话收口**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，`send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
+- **无会话收敛**：`prepare-upload` 返回 204（如单条文本消息仅预览送达、未建会话）时，`send_files` 直接以 `error.kind=statusCode`、`status=204` 返回，不进入上传循环；否则缺 token 会被误判为 `partialFailure`，发送结局与接收方实际选择不一致
 - **接收**：确认接收时（`respondToRequest`/auto-accept 内部 `acceptWithTargets`）先经 `ReceiveDirectory.ensureReceiveDirectory` 获取接收目录（默认经 `DocumentViewPicker.save` DOWNLOAD 模式取 Download/`<包名>/`；
   自定义目录经 FOLDER Picker 选择并持久化读写授权）→ 解析相对路径并逐段净化 → 接收根目录与目标已有文件/目录同名时整体改名 → 每个最终目录内用 `uniquePath` 消歧 → 先把最终/临时路径写入会话草稿 → 创建最终目录与 `.handysend-temp/localsend/` 下的空临时文件后立即关闭 → `registerRecvFileFd(sessionId, fileId, -1, 最终路径)` 预注册路径目标 → 再发送 accept。
   Rust `handle_file_upload` 在上传到达时取回预注册目标与元数据：`fd >= 0` 接管已打开的临时文件句柄，`fd = -1` 用 `O_NOFOLLOW` 打开预创建的临时路径；
@@ -207,7 +207,7 @@ MTA 待发送条目可携带可选 `lastModifiedMs`，`zip_stream.rs` 据其写�
 - 页头可切换主题（跟随系统/浅色/深色）与语言（简体/繁体/英文），偏好存于浏览器 `localStorage`
 - 下载页支持多选 + zip 批次：单文件直接下载，多文件由服务端统一 zip；浏览器用精确 `Content-Length` 显示进度；点击整行或复选框均可勾选，Shift 连选按展示顺序处理整段，Ctrl/Cmd+A 全选、Esc 取消全选（输入控件与预览正文内保留原生快捷键）；文件名可拖选或长按复制，触屏仅从复选框起手才能滑选多行；
   窄屏与触屏下文件名换行完整展示；文件列表经 SSE `/web/events` 感知变化后静默重拉完整文件表，实时更新并短暂提示「文件列表已更新」
-- 访问码页（服务端按 Cookie 注入 `data-auth`，裸地址进入时展示）、错误码映射（400/401/403/404/410/413；上传另有 202/409）、上传全部完成后 `sendBeacon` 上报完成回执
+- 访问码页（服务端按 Cookie 注入 `data-auth`，无令牌地址进入时展示）、错误码映射（400/401/403/404/410/413；上传另有 202/409）、上传全部完成后 `sendBeacon` 上报完成回执
 
 ## Discovery — 设备发现
 
