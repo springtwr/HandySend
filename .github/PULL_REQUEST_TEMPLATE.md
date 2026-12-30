@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] 已阅读 [CONTRIBUTING.md](CONTRIBUTING.md)
+- [ ] 已阅读 [CONTRIBUTING.md](../CONTRIBUTING.md)
 - [ ] 本地构建通过（`hvigorw assembleHap`）
 - [ ] 通过 Lefthook 检查（大文件检测 / gitleaks / ArkTS 静态检查 / Rust fmt & clippy / commitlint）
 - [ ] 代码遵循 ArkTS/Rust 规范，注释为中文

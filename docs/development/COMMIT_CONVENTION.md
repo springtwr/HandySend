@@ -89,9 +89,7 @@
 - 每行不超过 72 个字符
 - 使用中文
 - 与标题空一行
-- 多项内容用 `-` 列表，便于阅读
-- 列表项必须以 `- ` 顶格开头（`-` 前不能有空格或 tab）
-- 列表项过长时可在下一行用 4 个空格缩进续行
+- 正文只接受列表形态：每个非空行必须是 `- ` 顶格的列表项（`-` 前不能有空格或 tab），或上一列表项的 4 个空格缩进续行；不能出现无列表标记的普通段落，列表块之间可用空行分隔（commitlint 自定义规则 `body-lines-start-with-dash` 会校验）
 
 ### 不该写进正文的内容
 
@@ -142,7 +140,7 @@ fix(transfer): 修复小文件传输时进度条提前到 100%
 ```
 refactor(native)!: 重构 Rust NAPI 层接口
 
-将轮询机制迁移到事件回调模式，桥接层拆分为多模块。
+- 将轮询机制迁移到事件回调模式，桥接层拆分为多模块
 
 BREAKING CHANGE: NativeBridge 的 onDiscovery 回调签名变更，调用方需适配新参数结构
 ```
@@ -173,7 +171,7 @@ feat(log): 统一日志系统 — Logger 模块封装 hilog + Debug 开关
 ```
 refactor(bridge)!: 桥接层拆分为多模块
 
-将单一 NativeBridge 拆分为 DiscoveryBridge、TransferBridge、ServerBridge。
+- 将单一 NativeBridge 拆分为 DiscoveryBridge、TransferBridge、ServerBridge
 
 BREAKING CHANGE: 原 NativeBridge 类已移除，需按功能引入对应 Bridge
 Closes #12
