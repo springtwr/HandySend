@@ -4,7 +4,7 @@
 #
 # 用法见 --help；可在主工作树或任意 worktree 中运行，只写目标 worktree，不修改仓库内容。
 # 易错约束：已存在且内容不同的文件默认不覆盖（--force 才覆盖）；.env 的真实文件不删除、不覆盖。
-# worktree 说明见 docs/development/DEVELOPMENT_WORKFLOW.md §4.5。
+# worktree 说明见 docs/development/GIT_WORKTREE.md §5。
 #
 set -euo pipefail
 

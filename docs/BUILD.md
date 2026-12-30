@@ -60,7 +60,7 @@ submodule 指向 fork 仓库 `springtwr/localsend-ohos`，其默认分支即 Han
 > - HandySend 的定制提交只推送到 `main` 分支，不推送 localsend 上游
 > - 编译 `.so` 不需要 Flutter：`--init` 不递归初始化嵌套子模块（`support/submodules/flutter`，Flutter SDK 约 176MB，仅服务于上游 app），可避免初始化嵌套子模块与下载额外 SDK
 
-> submodule 工作流（定制提交、worktree、上游升级）见 [DEVELOPMENT_WORKFLOW.md](development/DEVELOPMENT_WORKFLOW.md)。
+> submodule 工作流（定制提交、上游升级）见 [DEVELOPMENT_WORKFLOW.md](development/DEVELOPMENT_WORKFLOW.md)；git worktree 使用见 [GIT_WORKTREE.md](development/GIT_WORKTREE.md)。
 
 ## 2.1 安装 Git Hooks（推荐）
 

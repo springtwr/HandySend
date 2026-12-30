@@ -215,9 +215,9 @@ AppService 是业务层的门面（facade）：初始化编排、Rust 事件分�
 把六条传输路径（LocalSend 发送/接收、MTA 发送/接收、Web 分享下载/上传）的会话与待确认请求统一到**会话注册表（事实源 SSOT，Single Source of Truth）**，协议差异下沉到**协议适配器**；Web 下载以“下载批次”建模：单文件一批、多文件一个 zip 批，一个批次一个任务；网页访问不建任务。
 核心不变式：UI（任务、通用详情页）、后台长时任务与通知聚合、批量操作一律从注册表读取；取消/确认/拒绝/重试动作按适配器能力声明分发；终态判定权归适配器，注册表负责终态之后的可见窗口、归档与回收；接收类协议的文件清单在原子提交到最终路径后由适配器整体替换；
 LocalSend 发送的校验和准备阶段以专用准备进度字段与传输进度严格分离；任务历史（`SessionHistoryStore`）独立持久化，与文件级接收历史相互独立。强杀恢复：传输会话（接收/发送）在创建/文件完成时写应用沙箱草稿（`filesDir/session_drafts/`），启动时按最终文件大小补写任务历史与接收历史；
-发送方向只补任务历史并标记中断；MTA 逐条目提交后失败按已提交文件记录部分完成；接收临时区按协议分子目录。恢复只读，不自动续传（详见 `architecture/session-engine.md` §5.1）。
+发送方向只补任务历史并标记中断；MTA 逐条目提交后失败按已提交文件记录部分完成；接收临时区按协议分子目录。恢复只读，不自动续传（详见 [architecture/session-engine.md](architecture/session-engine.md) §5.1）。
 
-详见 [architecture/session-engine.md](architecture/session-engine.md)。
+跨层不变式与契约的导航索引见 [architecture/contracts.md](architecture/contracts.md)（只做索引，规则以各权威章节与代码为准）。
 
 ### 4.10 动态照片传输
 
