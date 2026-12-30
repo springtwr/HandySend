@@ -34,7 +34,7 @@
 ### 代码规范
 
 - **ArkTS**：遵循 [AGENTS.md](AGENTS.md)「ArkTS 规范」「注释规范」「UI 设计系统」与「ArkTS 编码规则」。
-  其中编码规则包括状态管理统一 V2、禁止 `any`/`unknown` 与类型断言、显式继承、显式类型上下文、动态属性访问限制；UI 使用 `DesignTokens` 常量与 `$r()` 资源引用，不硬编码数值
+  其中编码规则包括状态管理统一 V2、禁止 `any`/`unknown` 与绕过类型检查的断言、显式继承、显式类型上下文、动态属性访问限制；UI 使用 `DesignTokens` 常量与 `$r()` 资源引用，不硬编码数值
 - **Rust**（`handysend_core/` 下非 third_party 的代码）：通过 `cargo fmt --check` 与 `cargo clippy -- -D warnings`
 - **提交信息**：遵循 [docs/development/COMMIT_CONVENTION.md](docs/development/COMMIT_CONVENTION.md)（约定式提交）
 

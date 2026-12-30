@@ -121,7 +121,6 @@ HandySend（便捷快传）— 基于 LocalSend 协议的 HarmonyOS 局域网文
 - 文件定位同时支持两种形式：应用沙箱/公共目录的绝对路径，与文件选择器返回的 `file://` URI。`file://` 可经 `@ohos.file.fs` 直接 open/read，不要一律换算成本机路径后再访问
 - 文件属性类接口（如 `fs.stat`）的参数是应用沙箱路径；选择器来源 URI 的换算路径本应用通常无直接访问权，此类校验须按输入形式优先路由、失败回退另一种方式，不要只按一种形式静默判定
 - API 能力判断用 `deviceInfo.apiAvailable(...)`：API 26 以下传整数版本号，API 26 及以上传字符串版本号（如 `'26.0.0'`），并先用 `sdkApiVersion` 前置短路。
-- 禁止对非 `Record` 对象使用动态属性访问（如 `obj[key]`，key 为变量）；`Record<K, V>` 上的按键访问允许。
 
 ## 项目约定
 
@@ -207,9 +206,9 @@ HandySend（便捷快传）— 基于 LocalSend 协议的 HarmonyOS 局域网文
 2. 状态管理统一使用 V2：`@ComponentV2` 组件 + `@Local` / `@Param` / `@Event` / `@Provider` / `@Consumer` 等 V2 装饰器，
    不写 V1 的 `@State` / `@Link` / `@Prop` / `@ObjectLink`；V1 与 V2 装饰器不可混用。
 3. 禁止 `any`、`unknown`（用户明确允许除外）。
-4. 禁止 `as` 类型断言（`as any`、`as unknown as T`、`{...} as T`）。
+4. 禁止绕过类型检查的断言：`as any`、`as unknown`、`as unknown as T`、对象字面量整体断言（`{...} as T`）。
 5. 禁止结构化类型，改用显式继承或接口实现。
-6. 禁止动态属性访问（如 `obj[key]`，key 为变量）。
+6. 禁止对非 `Record` 对象使用动态属性访问（如 `obj[key]`，key 为变量）；`Record<K, V>` 上的按键访问允许。
 7. 对象字面量必须有显式类型上下文（赋给带类型的变量，或作为带类型的参数传入）。
 
 ### 构建失败诊断
